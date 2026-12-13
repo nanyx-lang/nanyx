@@ -1,0 +1,83 @@
+--| Where a cell is on the sheet, and how a formula names it: a column letter and a row number, from
+  `A1` in the top left corner to `H20` in the bottom right.
+module cell
+
+import nanyx/math as math & (max, min)
+
+--| A cell's column, from 0 for `A`, and its row, from 0 for the first.
+export type Cell = (column: int, row: int)
+
+--| How many columns and rows the sheet has.
+export def columns: int = 8
+export def rows: int = 20
+
+--| The letters of the columns, in order.
+def letters: list(string) = ["A", "B", "C", "D", "E", "F", "G", "H"]
+
+--| Whether `cell` is on the sheet.
+export def Cell.onSheet: Cell -> bool = { cell ->
+  cell.column >= 0 and cell.column < columns and cell.row >= 0 and cell.row < rows
+}
+
+--| The letter of column `column`: `"A"` for 0.
+export def columnName: int -> string = { column ->
+  letters \at(column) ?? "?"
+}
+
+--| The cell's name, as a formula writes it: `"B3"`.
+export def Cell.name: Cell -> string = { cell ->
+  "{columnName(cell.column)}{cell.row + 1}"
+}
+
+--| The cell a name such as `"B3"` names, letter and number, if it names one on the sheet. The
+  letter may be written small.
+export def Cell.fromName: string -> #some(Cell) | #notACell = { name ->
+  match string.chars(name)
+    | [letter, ...digits] ->
+      def column = letters \indexOf(string.uppercase(char.toString(letter)))
+
+      match column, int.fromString(string.fromChars(digits))
+        | #some(c), #some(r) ->
+          def cell = Cell(column = c, row = r - 1)
+          if Cell.onSheet(cell) then #some(cell) else #notACell
+        | _ -> #notACell
+    | [] -> #notACell
+}
+
+--| The cells of the rectangle with corners `a` and `b`, row by row.
+export def Cell.span: Cell, Cell -> list(Cell) = { a, b ->
+  list.build {
+    for [min(a.row, b.row)..max(a.row, b.row)] | row ->
+      for [min(a.column, b.column)..max(a.column, b.column)] | column ->
+        Cell(column = column, row = row)
+  }
+}
+
+--| The cell `columns` across and `rows` down from `cell`, kept on the sheet.
+export def Cell.moved: Cell, int, int -> Cell = { cell, across, down ->
+  Cell(
+    column = math.clamp(cell.column + across, min = 0, max = columns - 1)
+    row = math.clamp(cell.row + down, min = 0, max = rows - 1)
+  )
+}
+
+@test
+def `a cell's name reads back as the cell` = {
+  def cell = Cell(column = 3, row = 11)
+
+  assert(Cell.name(cell) == "D12")
+  assert(Cell.fromName("D12") == #some(cell))
+  assert(Cell.fromName("d12") == #some(cell))
+  assert(Cell.fromName("Z1") == #notACell)
+  assert(Cell.fromName("A0") == #notACell)
+  assert(Cell.fromName("A21") == #notACell)
+}
+
+@test
+def `a span holds every cell of its rectangle, whichever corners it is given` = {
+  def a = Cell(column = 0, row = 0)
+  def b = Cell(column = 1, row = 2)
+
+  assert(list.length(Cell.span(a, b)) == 6)
+  assert(Cell.span(b, a) == Cell.span(a, b))
+}

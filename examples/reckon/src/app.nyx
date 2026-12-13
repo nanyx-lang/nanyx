@@ -1,0 +1,346 @@
+--| What Reckon does with what the user does: select a cell, type into it, change it, and go back
+  and forward through the changes. Everything here is pure: a [`Book`] is the sheet, the cell
+  selected, what is being typed, and the history of changes, and each function gives the next.
+module app
+
+import (
+  cell
+  sheet
+)
+
+--| A change to a cell: which, and its text before and after, so that it can be undone and done
+  again.
+export type Edit = (cell: Cell, before: string, after: string)
+
+--| Whether a cell's text is being typed, and what has been typed so far: typed with the focus on
+  the sheet, or in the formula bar, whose field holds what is typed there; or nothing is.
+export type Draft = #typing(string) | #typingInBar(string) | #idle
+
+--| What has been typed, if anything is being typed.
+export def Draft.text: Draft -> #some(string) | #none = { draft ->
+  match draft
+    | #typing(text) -> #some(text)
+    | #typingInBar(text) -> #some(text)
+    | #idle -> #none
+}
+
+--| The app: the sheet; the cell selected; what is being typed into it; the changes that can be
+  undone, the latest first, and those undone that can be done again; the cells the last change
+  worked out, and how many changes there have been, which names each one; and what the status bar
+  says about the last.
+export type Book = (
+  sheet: Sheet
+  selected: Cell
+  draft: Draft
+  done: list(Edit)
+  undone: list(Edit)
+  worked: list(Cell)
+  changes: int
+  status: string
+)
+
+--| What the user does: select a cell; type into the formula bar, or press a key there or anywhere
+  else; undo or redo a change; or something the app doesn't use.
+export type Msg =
+  | #select(Cell)
+  | #typed(string)
+  | #fieldKey(Key)
+  | #key(Key)
+  | #undo
+  | #redo
+  | #ignored
+
+--| The cells of the example a new book opens with: a training log in distances and times, and
+  the work of a climb.
+def example: list((string, string)) = [
+  ("A1", "Leg")
+  ("B1", "Distance")
+  ("C1", "Time")
+  ("D1", "Speed")
+  ("E1", "Pace")
+  ("A2", "Run")
+  ("B2", "5 km")
+  ("C2", "25 min")
+  ("D2", "=B2 / C2 to km/h")
+  ("E2", "=C2 / B2")
+  ("A3", "Ride")
+  ("B3", "32 km")
+  ("C3", "1.25 h")
+  ("D3", "=B3 / C3")
+  ("E3", "=C3 / B3 to min/km")
+  ("A4", "Swim")
+  ("B4", "1500 m")
+  ("C4", "40 min")
+  ("D4", "=B4 / C4 to km/h")
+  ("E4", "=C4 / B4 to min/km")
+  ("A5", "Walk")
+  ("B5", "3 mi")
+  ("C5", "55 min")
+  ("D5", "=B5 / C5 to km/h")
+  ("E5", "=C5 / B5 to min/km")
+  ("A6", "Total")
+  ("B6", "=SUM(B2:B5)")
+  ("C6", "=SUM(C2:C5) to h")
+  ("D6", "=B6 / C6")
+  ("E6", "=C6 / B6 to min/km")
+  ("A8", "Climber")
+  ("B8", "70 kg")
+  ("A9", "Climb")
+  ("B9", "300 m")
+  ("A10", "Work")
+  ("B10", "=B8 * 9.81 m/s² * B9 to kJ")
+  ("A11", "Eaten")
+  ("B11", "=B10 to kcal")
+  ("A12", "Took")
+  ("B12", "20 min")
+  ("A13", "Power")
+  ("B13", "=B10 / B12 to W")
+]
+
+--| A new book, open at the example, with `A1` selected.
+export def Book.new: () -> Book = { _ ->
+  def entries = example \map { e -> (Cell.fromName(e.0) \orCrash("a cell of the example"), e.1) }
+
+  Book(
+    sheet = Sheet.load(entries)
+    selected = Cell(column = 0, row = 0)
+    draft = #idle
+    done = []
+    undone = []
+    worked = []
+    changes = 0
+    status = "Select a cell and type. A formula starts with =."
+  )
+}
+
+--| The cells of `cells`, named and separated by commas, the first few of a long list.
+def named: list(Cell) -> string = { cells ->
+  def names = cells \take(8) \map(Cell.name) \string.join(", ")
+  if list.length(cells) > 8 then "{names} and {list.length(cells) - 8} more" else names
+}
+
+--| What the status bar says after a change that worked out `worked` and found `cyclic` in a cycle.
+def reported: Recalculation -> string = { recalculation ->
+  def count = list.length(recalculation.worked)
+  def cells = if count == 1 then "cell" else "cells"
+
+  def worked =
+    if count == 0
+      then "Worked out no cells."
+      else "Worked out {count} {cells}: {named(recalculation.worked)}."
+
+  match recalculation.cyclic
+    | [] -> worked
+    | cyclic -> "{worked} In a cycle: {named(cyclic)}."
+}
+
+--| `book` with `text` in `at`, its cells worked out again, and the cell selected; the change is
+  not recorded, as an undo or a redo already is.
+def applied: Book, Cell, string -> Book = { book, at, text ->
+  def recalculation = Sheet.set(book.sheet, at, text)
+
+  book with (
+    sheet = recalculation.sheet
+    selected = at
+    draft = #idle
+    worked = [...recalculation.worked, ...recalculation.cyclic]
+    changes = book.changes + 1
+    status = reported(recalculation)
+  )
+}
+
+--| `book` with `text` typed into its selected cell, as a change that can be undone, if it changes
+  the cell; typing what was there already changes nothing.
+def entered: Book, string -> Book = { book, text ->
+  def at = book.selected
+  def before = Sheet.text(book.sheet, at)
+
+  if text == before then book with (draft = #idle) else
+    applied(book, at, text) with (
+      done = [Edit(cell = at, before = before, after = text), ...book.done]
+      undone = []
+    )
+}
+
+--| `book` with what is being typed entered, if anything is.
+def committed: Book -> Book = { book ->
+  match Draft.text(book.draft)
+    | #some(text) -> entered(book, text)
+    | #none -> book
+}
+
+--| `book` with the cell `across` and `down` from the selected one selected, after entering what is
+  being typed.
+def moved: Book, int, int -> Book = { book, across, down ->
+  def after = committed(book)
+  after with (selected = Cell.moved(after.selected, across, down))
+}
+
+--| Whether a cell's name clicked while `text` is typed goes into it, as it does after a sign in a
+  formula: `=B2 /` and a click on `C2` is `=B2 / C2`.
+def pointing: string -> bool = { text ->
+  def trimmed = string.trimEnd(text)
+
+  string.startsWith(trimmed, "=") and [
+    "="
+    "+"
+    "-"
+    "*"
+    "/"
+    "("
+    ","
+    ":"
+    "^"
+  ] \any { s -> string.endsWith(trimmed, s) }
+}
+
+--| A cell clicked: its name goes into a formula being typed that is waiting for one, and
+  otherwise what is being typed is entered and the cell selected.
+def clicked: Book, Cell -> Book = { book, at ->
+  match Draft.text(book.draft)
+    | #some(text & { t -> pointing(t) }) -> book with (draft = #typing("{text}{Cell.name(at)}"))
+    | _ -> committed(book) with (selected = at)
+}
+
+--| A key pressed in the formula bar: Enter enters what is typed and moves down, Tab moves right,
+  and Escape leaves the cell as it was. The bar types every other key itself, and from the first,
+  the view leaves what the field holds to it: set by the view as well, a character typed between
+  the key and what the field holds after it would be lost (#4120).
+def fieldKey: Book, Key -> Book = { book, key ->
+  match key
+    | #enter -> moved(book, 0, 1)
+    | #tab -> moved(book, 1, 0)
+    | #escape -> book with (draft = #idle)
+    | _ -> book with (
+      draft = #typingInBar(Draft.text(book.draft) ?? Sheet.text(book.sheet, book.selected))
+    )
+}
+
+--| A key pressed while typing in a cell, with the focus on the sheet: a character is typed, and
+  Backspace takes the last away; Enter, Tab and the arrows enter it and move; Escape leaves the
+  cell as it was.
+def typingKey: Book, string, Key -> Book = { book, text, key ->
+  match key
+    | #character(c) -> book with (draft = #typing("{text}{c}"))
+    | #space -> book with (draft = #typing("{text} "))
+    | #backspace -> book with (draft = #typing(string.take(text, string.length(text) - 1)))
+    | #escape -> book with (draft = #idle)
+    | _ -> sheetKey(book with (draft = #typing(text)), key)
+}
+
+--| A key pressed with the focus on the sheet, when nothing is being typed: the arrows, Tab and
+  Enter move, Delete and Backspace empty the cell, F2 starts typing what it holds, and a
+  character starts typing over it.
+def sheetKey: Book, Key -> Book = { book, key ->
+  match key
+    | #arrowUp -> moved(book, 0, -1)
+    | #arrowDown | #enter -> moved(book, 0, 1)
+    | #arrowLeft -> moved(book, -1, 0)
+    | #arrowRight | #tab -> moved(book, 1, 0)
+    | #delete | #backspace -> entered(book, "")
+    | #other("F2") -> book with (draft = #typing(Sheet.text(book.sheet, book.selected)))
+    | #character(c) -> book with (draft = #typing(c))
+    | _ -> book
+}
+
+--| The last change undone, if there is one, with its cell selected.
+def undo: Book -> Book = { book ->
+  match book.done
+    | [edit, ...rest] ->
+      applied(book with (draft = #idle), edit.cell, edit.before) with (
+        done = rest
+        undone = [edit, ...book.undone]
+      )
+    | [] -> book
+}
+
+--| The last change undone done again, if there is one.
+def redo: Book -> Book = { book ->
+  match book.undone
+    | [edit, ...rest] ->
+      applied(book with (draft = #idle), edit.cell, edit.after) with (
+        done = [edit, ...book.done]
+        undone = rest
+      )
+    | [] -> book
+}
+
+--| `book` after `msg`.
+export def Book.update: Book, Msg -> Book = { book, msg ->
+  match msg
+    | #select(at) -> clicked(book, at)
+    | #typed(text) -> book with (draft = #typingInBar(text))
+    | #fieldKey(key) -> fieldKey(book, key)
+    | #key(key) ->
+      match Draft.text(book.draft)
+        | #some(text) -> typingKey(book, text, key)
+        | #none -> sheetKey(book, key)
+    | #undo -> undo(book)
+    | #redo -> redo(book)
+    | #ignored -> book
+}
+
+--| The cell named `name`, which the tests know is on the sheet.
+def at: string -> Cell = { name ->
+  Cell.fromName(name) \orCrash("no cell {name}")
+}
+
+--| `book` after each of `msgs`.
+def after: Book, list(Msg) -> Book = { book, msgs ->
+  msgs \fold(book) { b, m -> Book.update(b, m) }
+}
+
+--| The messages of typing `text` with the focus on the sheet.
+def typing: string -> list(Msg) = { text ->
+  string.chars(text) \map { c ->
+    def key: Key = if c == " " then #space else #character(char.toString(c))
+    #key(key)
+  }
+}
+
+@test
+def `typing into a cell and pressing Enter changes it, and moves down` = {
+  def book = after(Book.new(), [#select(at("B2")), ...typing("10 km"), #key(#enter)])
+
+  assert(Sheet.text(book.sheet, at("B2")) == "10 km")
+  assert(book.selected == at("B3"))
+  assert(book.worked \contains(at("D2")))
+  assert(book.worked \contains(at("B6")))
+}
+
+@test
+def `a change is undone, and done again` = {
+  def changed = after(
+    Book.new()
+    [#select(at("B2")), #fieldKey(#character("6")), #typed("6 km"), #fieldKey(#enter)]
+  )
+
+  def undone = Book.update(changed, #undo)
+
+  assert(Sheet.text(undone.sheet, at("B2")) == "5 km")
+  assert(Sheet.value(undone.sheet, at("D2")) == Sheet.value(Book.new().sheet, at("D2")))
+  assert(undone.selected == at("B2"))
+
+  def redone = Book.update(undone, #redo)
+  assert(Sheet.text(redone.sheet, at("B2")) == "6 km")
+  assert(redone.undone == [])
+}
+
+@test
+def `a click while a formula waits for a cell puts the cell's name in it` = {
+  def book = after(Book.new(), [#select(at("F2")), ...typing("=B2 /"), #select(at("C2"))])
+
+  assert(book.draft == #typing("=B2 /C2"))
+  assert(book.selected == at("F2"))
+
+  def entered = Book.update(book, #key(#enter))
+  assert(Sheet.text(entered.sheet, at("F2")) == "=B2 /C2")
+}
+
+@test
+def `Escape leaves the cell as it was` = {
+  def book = after(Book.new(), [#select(at("B2")), ...typing("oops"), #key(#escape)])
+
+  assert(Sheet.text(book.sheet, at("B2")) == "5 km")
+  assert(book.done == [])
+}

@@ -1,0 +1,339 @@
+--| Formulas: what a cell holds after its `=`, read into an [`Expr`] by a recursive-descent parser.
+
+  A formula is arithmetic on numbers with units, `5 km / 25 min`, cells, `B2 * 2`, and calls,
+  `SUM(B2:B5)`, which alone may take a span of cells. `^` raises to a whole power, `m²` and `m³`
+  are written with their own signs too, and the formula may end with `to` and units, `B2 / C2 to
+  km/h`, to show its value in them. Units are written right after a number, `3 m/s`, and a unit
+  is only one the sheet knows (see `quantity`), so `3 m / 2 s` is three metres over two seconds.
+module formula
+
+import (
+  cell
+  quantity
+)
+
+--| A piece of a formula: a number, a word (a unit, a function or `to`), a cell's name, or a sign.
+export type Token = #number(float) | #word(string) | #cell(Cell) | #symbol(string)
+
+--| How a token is written in an error.
+def Token.toString: Token -> string = { token ->
+  match token
+    | #number(n) -> "{n}"
+    | #word(w) -> w
+    | #cell(c) -> Cell.name(c)
+    | #symbol(s) -> s
+}
+
+--| An arithmetic operator.
+export type Operator = #add | #subtract | #multiply | #divide
+
+--| A formula, read: a number with its units, a cell, a span of cells (only in a call), a negation,
+  arithmetic on two, a whole power, a call of a function by its name, or a conversion to units.
+export type Expr =
+  | #quantity(Quantity)
+  | #ref(Cell)
+  | #span(Cell, Cell)
+  | #negate(Expr)
+  | #binary(Operator, Expr, Expr)
+  | #power(Expr, int)
+  | #call(string, list(Expr))
+  | #convert(Expr, Units)
+
+--| Why a formula can't be read, in words.
+export type Bad = #bad(string)
+
+--| The chars at the start of `chars` that `keep` holds for, and the rest.
+def spanOf: list(char), (char -> bool) -> (list(char), list(char)) = { chars, keep ->
+  (list.takeWhile(chars, keep), list.skipWhile(chars, keep))
+}
+
+--| Whether `c` is part of a number.
+def isNumeric: char -> bool = { c ->
+  char.isDigit(c) or c == "."
+}
+
+--| The tokens of `chars`, after `done`, which are those before them in reverse.
+def tokensOf: list(char), list(Token) -> #some(list(Token)) | Bad = { chars, done ->
+  match chars
+    | [] -> #some(list.reverse(done))
+    | [{ c -> char.isWhitespace(c) }, ...rest] -> tokensOf(rest, done)
+    | [{ c -> isNumeric(c) }, ..._] ->
+      def digits, rest = spanOf(chars, isNumeric)
+      def text = string.fromChars(digits)
+
+      match float.fromString(text)
+        | #some(n) -> tokensOf(rest, [#number(n), ...done])
+        | #invalidFloat -> #bad("{text} isn't a number")
+    | [c & { x -> char.isAsciiLetter(x) }, ..._] ->
+      def letters, afterLetters = spanOf(chars, char.isAsciiLetter)
+      def digits, afterDigits = spanOf(afterLetters, char.isDigit)
+      def word = string.fromChars(letters)
+      def single = list.length(letters) == 1 and char.isAsciiUppercase(c)
+
+      match Cell.fromName("{word}{string.fromChars(digits)}")
+        | #some(named) & { _ -> single } -> tokensOf(afterDigits, [#cell(named), ...done])
+        | _ -> tokensOf(afterLetters, [#word(word), ...done])
+    | ["²", ...rest] -> tokensOf(rest, [#number(2.0), #symbol("^"), ...done])
+    | ["³", ...rest] -> tokensOf(rest, [#number(3.0), #symbol("^"), ...done])
+    | [c, ...rest] ->
+      def sign = char.toString(c)
+
+      if ["+", "-", "*", "/", "^", "(", ")", ",", ":", "·"] \contains(sign)
+        then tokensOf(rest, [#symbol(sign), ...done])
+        else #bad("{sign} isn't part of a formula")
+}
+
+--| The tokens of `text`.
+export def tokenize: string -> #some(list(Token)) | Bad = { text ->
+  tokensOf(string.chars(text), [])
+}
+
+--| Part of a formula, read, and the tokens after it.
+type Parsed = (expr: Expr, rest: list(Token))
+
+--| Units, read, and the tokens after them.
+type ParsedUnits = (units: Units, rest: list(Token))
+
+--| A whole power written after `^`: `2`, or `-1`.
+def wholePower: list(Token) -> #some(int, list(Token)) | #none = { tokens ->
+  def whole = { n, sign, rest ->
+    def k = float.toInt(n, #truncate)
+    if int.toFloat(k) == n then #some(k * sign, rest) else #none
+  }
+
+  match tokens
+    | [#number(n), ...rest] -> whole(n, 1, rest)
+    | [#symbol("-"), #number(n), ...rest] -> whole(n, -1, rest)
+    | _ -> #none
+}
+
+--| A unit and its power, `s` or `m^2`, if `tokens` start with a unit the sheet knows that isn't
+  called as a function.
+def unitPower: list(Token) -> #some(Units, list(Token)) | #none = { tokens ->
+  match tokens
+    | [#word(_), #symbol("("), ..._] -> #none
+    | [#word(symbol), ...rest] ->
+      match Unit.named(symbol)
+        | #some(unit) ->
+          match rest
+            | [#symbol("^"), ...after] ->
+              match wholePower(after)
+                | #some(n, more) -> #some([Power(unit = unit, power = n)], more)
+                | #none -> #none
+            | _ -> #some([Power(unit = unit, power = 1)], rest)
+        | #unknownUnit(_) -> #none
+    | _ -> #none
+}
+
+--| `so far` followed by more units, each after a `/`, a `*` or a `·`, for as long as a unit
+  follows the sign: in `3 m/s * 2 s`, the `*` is followed by a number, so the units are `m/s`.
+def moreUnits: ParsedUnits -> ParsedUnits = { soFar ->
+  def next = { sign, rest ->
+    match unitPower(rest)
+      | #some(units, after) ->
+        def power = if sign == "/" then -1 else 1
+
+        moreUnits(
+          ParsedUnits(units = Units.times(soFar.units, Units.toPower(units, power)), rest = after)
+        )
+      | #none -> soFar
+  }
+
+  match soFar.rest
+    | [#symbol("/"), ...rest] -> next("/", rest)
+    | [#symbol("*"), ...rest] -> next("*", rest)
+    | [#symbol("·"), ...rest] -> next("·", rest)
+    | _ -> soFar
+}
+
+--| The units at the start of `tokens`, none if they don't start with a unit.
+def unitsOf: list(Token) -> ParsedUnits = { tokens ->
+  match unitPower(tokens)
+    | #some(units, rest) -> moreUnits(ParsedUnits(units = units, rest = rest))
+    | #none -> ParsedUnits(units = [], rest = tokens)
+}
+
+--| The tokens' first, in an error: what was found where something else was expected.
+def unexpected: list(Token) -> Bad = { tokens ->
+  match tokens
+    | [] -> #bad("the formula ends too soon")
+    | [#word(w), ..._] -> #bad("{w} isn't a unit or a function the sheet knows")
+    | [token, ..._] -> #bad("{Token.toString(token)} is out of place")
+}
+
+--| The arguments of a call, after its `(`, up to its `)`: expressions, or spans of cells,
+  separated by commas, gathered after `done`.
+def arguments: list(Token), list(Expr) -> #some(list(Expr), list(Token)) | Bad = { tokens, done ->
+  proc {
+    def arg = try expression(tokens)
+    def all = list.append(done, arg.expr)
+
+    match arg.rest
+      | [#symbol(","), ...rest] -> (return try arguments(rest, all))
+      | [#symbol(")"), ...rest] -> (return (all, rest))
+      | rest -> return try unexpected(rest)
+  }
+}
+
+--| An atom: a number and its units, a span or a cell, a call, or a formula in brackets.
+def atom: list(Token) -> #some(Parsed) | Bad = { tokens ->
+  match tokens
+    | [#number(n), ...rest] ->
+      def units = unitsOf(rest)
+
+      match units.rest
+        | [#word({ w -> w != "to" }), ..._] -> unexpected(units.rest)
+        | _ -> #some(
+          Parsed(expr = #quantity(Quantity(value = n, units = units.units)), rest = units.rest)
+        )
+    | [#cell(a), #symbol(":"), #cell(b), ...rest] -> #some(Parsed(expr = #span(a, b), rest = rest))
+    | [#cell(a), ...rest] -> #some(Parsed(expr = #ref(a), rest = rest))
+    | [#word(name), #symbol("("), #symbol(")"), ...rest] ->
+      #some(Parsed(expr = #call(string.uppercase(name), []), rest = rest))
+    | [#word(name), #symbol("("), ...rest] -> proc {
+      def args, after = try arguments(rest, [])
+      return Parsed(expr = #call(string.uppercase(name), args), rest = after)
+    }
+    | [#symbol("("), ...rest] -> proc {
+      def inner = try expression(rest)
+
+      match inner.rest
+        | [#symbol(")"), ...after] -> (return inner with (rest = after))
+        | after -> return try unexpected(after)
+    }
+    | _ -> unexpected(tokens)
+}
+
+--| A power: an atom, raised to a whole power if `^` follows it.
+def power: list(Token) -> #some(Parsed) | Bad = { tokens ->
+  proc {
+    def base = try atom(tokens)
+
+    match base.rest
+      | [#symbol("^"), ...after] ->
+        match wholePower(after)
+          | #some(n, rest) -> (return Parsed(expr = #power(base.expr, n), rest = rest))
+          | #none -> return try #bad("a power is a whole number")
+      | _ -> return base
+  }
+}
+
+--| A factor: a power, or a factor negated.
+def factor: list(Token) -> #some(Parsed) | Bad = { tokens ->
+  match tokens
+    | [#symbol("-"), ...rest] -> factor(rest) \mapSome { p -> p with (expr = #negate(p.expr)) }
+    | _ -> power(tokens)
+}
+
+--| `left` followed by more of what `next` reads, each after one of `operators`' signs, put together
+  from the left: `a - b - c` is `(a - b) - c`.
+def chain
+  : Parsed, list((string, Operator)), (list(Token) -> #some(Parsed) | Bad) -> #some(Parsed) | Bad
+  = { left, operators, next ->
+    match left.rest
+      | [#symbol(sign & { s -> operators \any { o -> o.0 == s } }), ...rest] -> proc {
+        def #some(_, operator) = operators \find { o -> o.0 == sign
+        } except #notFound -> return left
+
+        def right = try next(rest)
+
+        return try chain(
+          Parsed(expr = #binary(operator, left.expr, right.expr), rest = right.rest)
+          operators
+          next
+        )
+      }
+      | _ -> #some(left)
+  }
+
+--| A term: factors multiplied and divided.
+def term: list(Token) -> #some(Parsed) | Bad = { tokens ->
+  proc {
+    def first = try factor(tokens)
+    return try chain(first, [("*", #multiply), ("·", #multiply), ("/", #divide)], factor)
+  }
+}
+
+--| An expression: terms added and taken away.
+def expression: list(Token) -> #some(Parsed) | Bad = { tokens ->
+  proc {
+    def first = try term(tokens)
+    return try chain(first, [("+", #add), ("-", #subtract)], term)
+  }
+}
+
+--| The formula `text`, everything after its `=`: an expression, and `to` and units if it ends
+  with them.
+export def Expr.parse: string -> #some(Expr) | Bad = { text ->
+  proc {
+    def tokens = try tokenize(text)
+    def read = try expression(tokens)
+
+    match read.rest
+      | [] -> (return read.expr)
+      | [#word("to"), ...rest] ->
+        def target = unitsOf(rest)
+
+        match target.units, target.rest
+          | [], _ -> (return try #bad("to needs units after it"))
+          | units, [] -> (return #convert(read.expr, units))
+          | _, after -> return try unexpected(after)
+      | rest -> return try unexpected(rest)
+  }
+}
+
+--| What a cell's text is, if it isn't a formula: a number with its units, as `5 km` or `-2`, or
+  `#text` for anything else.
+export def literal: string -> #some(Quantity) | #text = { text ->
+  match Expr.parse(text)
+    | #some(#quantity(q)) -> #some(q)
+    | #some(#negate(#quantity(q))) -> #some(Quantity.negate(q))
+    | _ -> #text
+}
+
+@test
+def `a formula is read with the usual precedence` = {
+  def a1 = Cell(column = 0, row = 0)
+  def b2 = Cell(column = 1, row = 1)
+
+  assert(
+    Expr.parse("A1 + B2 * 2") ==
+      #some(#binary(#add, #ref(a1), #binary(#multiply, #ref(b2), #quantity(Quantity.plain(2.0)))))
+  )
+
+  assert(
+    Expr.parse("1 - 2 - 3") \mapSome { e -> e is #binary(#subtract, #binary(#subtract, _, _), _)
+      } == #some(true)
+  )
+
+  assert(
+    Expr.parse("SUM(A1:B2, 4)") \mapSome { e -> e is #call("SUM", [#span(_, _), _]) } == #some(true)
+  )
+}
+
+@test
+def `units are read after a number, and stop where a number follows a sign` = {
+  def speed = Expr.parse("3 m / 2 s") \orCrash("parsed")
+  assert(speed is #binary(#divide, #quantity(_), #quantity(_)))
+
+  def #some(q) = literal("3 m/s") except #text -> crash("a literal")
+  assert(Quantity.toString(q) == "3 m/s")
+
+  def #some(area) = literal("12 m²") except #text -> crash("a literal")
+  assert(Quantity.toString(area) == "12 m²")
+}
+
+@test
+def `a formula can end by converting its value` = {
+  assert(Expr.parse("A1 to km/h") \mapSome { e -> e is #convert(#ref(_), [_, _]) } == #some(true))
+  assert(Expr.parse("A1 to") == #bad("to needs units after it"))
+}
+
+@test
+def `a formula that can't be read says why` = {
+  assert(Expr.parse("1 +") == #bad("the formula ends too soon"))
+  assert(Expr.parse("5 parsecs") == #bad("parsecs isn't a unit or a function the sheet knows"))
+  assert(Expr.parse("2 $") == #bad("$ isn't part of a formula"))
+  assert(literal("Leg") == #text)
+  assert(literal("-2") == #some(Quantity.plain(-2.0)))
+}

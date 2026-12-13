@@ -78,6 +78,14 @@ export const demos = [
       "A JSON playground: paste or type JSON and see where it goes wrong as you type, fold it as a tree, format, " +
       "minify or sort it, and ask it questions in a small query language, `.books[] | select(.year > 1900) | .title`.",
   },
+  {
+    name: "reckon",
+    package: "examples/reckon",
+    title: "Reckon",
+    description:
+      "A spreadsheet whose cells know their units: 5 km / 25 min is a speed, and 5 km + 25 min an error. A change " +
+      "works out again only the cells that read it, and flashes them; cycles are caught, and every change can be undone.",
+  },
 ];
 
 /** Where the demos are unpacked, found from the repository, since `/demos` reads it from the site's bundled chunks. */

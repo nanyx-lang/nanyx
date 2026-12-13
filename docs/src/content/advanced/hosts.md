@@ -451,6 +451,9 @@ two keys. In a scene of 1,000 walls under one key, with a camera and three sprit
 library drawn so, keeps its shelves, its books and its on-screen pad in three lazy parts.
 [`examples/thaw`](https://github.com/nanyx-lang/nanyx/tree/main/examples/thaw), a block breaker, keys its wall by the
 score, which changes exactly when a block is hit, so the wall is drawn again only then.
+[`examples/reckon`](https://github.com/nanyx-lang/nanyx/tree/main/examples/reckon), a spreadsheet, keys each row by
+the number of changes made, the cell selected and, for the selected cell's row, the text being typed, so typing a
+formula draws one row of the twenty.
 
 ## Effects in `update`
 

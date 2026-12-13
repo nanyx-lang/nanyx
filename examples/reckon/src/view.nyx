@@ -1,0 +1,237 @@
+--| How Reckon looks: a bar of buttons, the formula bar, which shows and edits the selected cell's
+  text, the grid of cells, and a status bar that says what the last change worked out. The cells
+  a selected cell's formula reads, and those that read it, are marked, and the cells a change
+  worked out flash.
+module view
+
+import (
+  app
+  cell
+  quantity
+  sheet
+)
+
+--| What a cell shows for `value`: its number and units, its words, nothing, or its error's mark.
+def shownValue: Value -> string = { value ->
+  match value
+    | #number(q) -> Quantity.toString(q)
+    | #words(w) -> w
+    | #empty -> ""
+    | #error(e) -> CellError.mark(e)
+}
+
+--| The class that says what kind of value a cell holds, which `reckon.css` aligns and colours.
+def kindOf: Value -> string = { value ->
+  match value
+    | #number(_) -> "number"
+    | #words(_) -> "words"
+    | #empty -> "empty"
+    | #error(_) -> "error"
+}
+
+--| What hovering over a cell shows: what it holds, and what is wrong with it if anything is.
+def hint: Sheet, Cell -> string = { sheet, at ->
+  def text = Sheet.text(sheet, at)
+
+  match Sheet.value(sheet, at)
+    | #error(e) -> "{Cell.name(at)}: {text}\n{CellError.describe(e)}"
+    | _ -> if string.isEmpty(text) then Cell.name(at) else "{Cell.name(at)}: {text}"
+}
+
+--| How a cell is marked: selected; read by the selected cell's formula; reading the selected
+  cell; and, if the last change, numbered `changes`, worked it out, flashing, by one of two
+  animations taken in turn, so that a cell worked out by two changes in a row flashes for each.
+def marks: Book, Cell, list(Cell), Set(Cell) -> string = { book, at, reads, readBy ->
+  string.concat(
+    [
+      (if at == book.selected then " selected" else "")
+      (if reads \contains(at) then " reads" else "")
+      (if Set.contains(readBy, at) then " read-by" else "")
+      if book.worked \contains(at) then " worked-{book.changes % 2}" else ""
+    ]
+  )
+}
+
+--| A cell of the grid, which selects it when it is clicked.
+def cellView: Book, Cell, list(Cell), Set(Cell) -> Html(Msg) = { book, at, reads, readBy ->
+  def value = Sheet.value(book.sheet, at)
+  def select: Msg = #select(at)
+
+  def shown =
+    match Draft.text(book.draft)
+      | #some(text) & { _ -> at == book.selected } -> text
+      | _ -> shownValue(value)
+
+  div(
+    [
+      key(Cell.name(at))
+      class("cell {kindOf(value)}{marks(book, at, reads, readBy)}")
+      title(hint(book.sheet, at))
+      onClick(select)
+    ]
+  ) {
+    text(shown)
+  }
+}
+
+--| Row `row` of the grid: its number and its cells.
+def rowView: Book, int, list(Cell), Set(Cell) -> Html(Msg) = { book, row, reads, readBy ->
+  div([class("row")]) {
+    div([class("row-name")]) { text("{row + 1}") }
+    for [0..<columns] | column -> cellView(book, Cell(column = column, row = row), reads, readBy)
+  }
+}
+
+--| The text typed into the selected cell, shown by the row that has it while it is typed.
+def draftIn: Book, int -> string = { book, row ->
+  if book.selected.row == row then Draft.text(book.draft) ?? "" else ""
+}
+
+--| The grid: the columns' letters, then the rows. Each row is a lazy part, drawn again only when a
+  change is made, when another cell is selected, or, for the row being typed in, when the text
+  typed changes, which its key names: so typing a formula draws one row.
+def gridView: Book -> Html(Msg) = { book ->
+  def reads = Sheet.precedents(book.sheet, book.selected)
+  def readBy = Sheet.dependents(book.sheet, book.selected)
+  def selected = Cell.name(book.selected)
+
+  div([class("grid")]) {
+    div([class("row heading")]) {
+      div([class("row-name")]) { }
+      for [0..<columns] | column -> div([class("column-name")]) { text(columnName(column)) }
+    }
+
+    for [0..<rows] | row ->
+      lazy(
+        key = "row-{row}-{book.changes}-{selected}-{draftIn(book, row)}"
+        render = { rowView(book, row, reads, readBy) }
+      )
+  }
+}
+
+--| Undo and redo, as the toolbar shows them: named, and disabled when there is nothing to do.
+def historyButton: string, Msg, list(Edit) -> Html(Msg) = { label, msg, edits ->
+  button([class("history"), disabled(list.isEmpty(edits)), onClick(msg)]) {
+    text("{label} ({list.length(edits)})")
+  }
+}
+
+--| The messages of the toolbar's buttons and the formula bar, named at their type.
+def undoing: Msg = #undo
+def redoing: Msg = #redo
+
+--| A key pressed in the formula bar.
+def barKey: Key -> Msg = { key ->
+  #fieldKey(key)
+}
+
+--| What is typed in the formula bar.
+def barInput: string -> Msg = { text ->
+  #typed(text)
+}
+
+--| The toolbar: the app's name, and undo and redo.
+def toolbar: Book -> Html(Msg) = { book ->
+  div([class("toolbar")]) {
+    span([class("title")]) { text("Reckon") }
+    span([class("tagline")]) { text("a spreadsheet that knows its units") }
+    historyButton("↶ Undo", undoing, book.done)
+    historyButton("↷ Redo", redoing, book.undone)
+  }
+}
+
+--| The formula bar: the selected cell's name, and its text, or what is being typed into it. While
+  it is typed in the bar, the field holds it, and the view doesn't set it (see `app`'s `fieldKey`).
+def formulaBar: Book -> Html(Msg) = { book ->
+  def attributes = [
+    class("formula")
+    placeholder("Type a number with units, words, or = and a formula")
+    onInput(barInput)
+    onKeyDown(barKey)
+  ]
+
+  def shown =
+    match book.draft
+      | #typingInBar(_) -> attributes
+      | #typing(text) -> [value(text), ...attributes]
+      | #idle -> [value(Sheet.text(book.sheet, book.selected)), ...attributes]
+
+  div([class("formula-bar")]) {
+    span([class("cell-name")]) { text(Cell.name(book.selected)) }
+    input(shown)
+  }
+}
+
+--| What the status bar says about the selected cell: what it reads, what reads it, and what is
+  wrong with it.
+def about: Book -> string = { book ->
+  def at = book.selected
+  def reads = Sheet.precedents(book.sheet, at)
+  def readBy = Sheet.dependents(book.sheet, at) \toList \sortBy { c -> (c.row, c.column) }
+
+  def names = { (cells: list(Cell)) -> cells \map(Cell.name) \string.join(", ") }
+
+  def parts = list.build {
+    if not list.isEmpty(reads) then "reads {names(reads)}"
+    if not list.isEmpty(readBy) then "read by {names(readBy)}"
+
+    match Sheet.value(book.sheet, at)
+      | #error(e) -> CellError.describe(e)
+      | _ -> ()
+  }
+
+  match parts
+    | [] -> Cell.name(at)
+    | _ -> "{Cell.name(at)} {string.join(parts, " · ")}"
+}
+
+--| The status bar: what the selected cell reads and is read by, and what the last change did.
+def statusBar: Book -> Html(Msg) = { book ->
+  div([class("status")]) {
+    p([class("about")]) { text(about(book)) }
+    p([class("worked")]) { text(book.status) }
+  }
+}
+
+--| The units a number can be written in, for the help under the grid.
+def unitList: string = known \map { u -> u.symbol } \string.join(" ")
+
+--| How to use the sheet, under the grid.
+def help: () -> Html(Msg) = { _ ->
+  div([class("help")]) {
+    p([]) {
+      text(
+        "Click a cell, or move with the arrows, and type. Enter or Tab puts it in. A formula starts with =: "
+      )
+
+      code([]) { text("=B2 / C2 to km/h") }
+      text(", ")
+      code([]) { text("=SUM(B2:B5)") }
+      text(", ")
+      code([]) { text("=B8 * 9.81 m/s² * B9") }
+      text(". While a formula waits for a cell, a click puts the cell's name in it.")
+    }
+
+    p([]) {
+      text(
+        "Units: {unitList}. Adding a distance to a time is an error; dividing one by the other is a speed."
+      )
+    }
+  }
+}
+
+--| The app, drawn. Keys move and type wherever the focus is but the formula bar, which handles
+  its own.
+export def view: Book -> Html(Msg) = { book ->
+  def pressed: Key -> Msg = { key ->
+    #key(key)
+  }
+
+  div([class("reckon"), onKeyDown(pressed)]) {
+    toolbar(book)
+    formulaBar(book)
+    gridView(book)
+    statusBar(book)
+    lazy(key = "help", render = { help() })
+  }
+}
