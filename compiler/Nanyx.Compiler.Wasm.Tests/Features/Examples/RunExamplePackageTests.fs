@@ -112,6 +112,18 @@ let ``examples/thaw, a block-breaking game, builds, and the tests of its rules p
     Assert.Contains("15 passed", tested.StandardOutput)
 
 [<Fact>]
+let ``examples/unfold, a JSON playground that depends on nanyx.json from the index, builds, and the tests of its queries pass`` () =
+    use directory = new TempDirectory()
+    copyExample "unfold" directory.Path
+    let built = nanyxIn directory.Path [ "build" ]
+    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    for file in [ "unfold.wasm"; "index.html"; "program.json"; "unfold.css" ] do
+        Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
+    let tested = nanyxIn directory.Path [ "test" ]
+    Assert.True((tested.ExitCode = 0), $"nanyx test failed:\n{tested.StandardOutput}\n{tested.StandardError}")
+    Assert.Contains("10 passed", tested.StandardOutput)
+
+[<Fact>]
 let ``examples/todo.app, a server and its client sharing a library, builds both, and its project tests all three`` () =
     use directory = new TempDirectory()
     copyExample "todo.app" directory.Path

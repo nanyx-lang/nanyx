@@ -41,7 +41,15 @@ one. How to use it is in [The browser host](../advanced/hosts#the-browser-host),
    a key or a pad button is held, on a tick each frame, and the ember moves in slices of at most 4ms, so that it can't
    pass through a block between two. The wall is a lazy part of the view, keyed by the score, which changes exactly
    when a block is hit. It is built, and served at `/demos/thaw` from the first release that has it.
-7. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
+7. **Unfold**, [`examples/unfold`](https://github.com/nanyx-lang/nanyx/tree/main/examples/unfold), the seventh and the
+   first that isn't a game: a JSON playground on [`nanyx.json`](../stdlib/json), a package from the index. The text in
+   a `textarea` is read with `json.parse` at each input, and a mistake is shown on its line, with a caret under its
+   column. The document is a tree whose arrays and objects fold, a lazy part of the view keyed by a count of the changes
+   to the document and to what is folded, or formatted text, and its Query tab runs a small part of jq's language,
+   `.books[] | select(.year > 1900) | .title`, read and run in `query.nyx` and tested with `nanyx test`. An input's text
+   reaches the program cut to 64 KB ([#4115](https://github.com/nanyx-lang/nanyx/issues/4115)). It is built, and served
+   at `/demos/unfold` from the first release that has it.
+8. **A `browser` template**, when `nanyx new` has [templates](./templates): what `--host nanyx.browser.host` makes
    today, a counter, is the start of one.
 
 Keeping the model across a change to the code is [Hot reloading](./hot-reloading)'s, and going back through an app's

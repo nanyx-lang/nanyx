@@ -1,0 +1,703 @@
+--| Unfold's queries, a small part of jq's language: a path into the document, such as
+  `.books[0].title`, steps joined by `|`, and a few functions, such as `keys`, `length`,
+  `map(.price)` and `select(.year > 1950)`.
+
+  A query is read into a list of steps, and run on a value as a stream: each step takes each value
+  the step before it gave, and gives none, one or many, as `.[]` gives each element of an array.
+module query
+
+import nanyx.json/json as json & (Json)
+
+--| A comparison in a `select`.
+export type Comparison = #eq | #ne | #lt | #le | #gt | #ge
+
+--| One step of a query: a member of an object, by name; an element of an array, by position,
+  counting from the end when it is negative; each element of an array or value of an object; a
+  function with no argument, by name; or `map`, `select`, `sortBy` or `has`, with theirs.
+export type Step =
+  | #field(string)
+  | #index(int)
+  | #each
+  | #call(string)
+  | #map(list(Step))
+  | #select(list(Step), (#some(Comparison, Json) | #none))
+  | #sortBy(list(Step))
+  | #has(string)
+
+--| Where a query stops making sense and why: the character it is at, counting from 0, and a message.
+export type QueryError = #badQuery(int, string)
+
+-- Reading ---------------------------------------------------------------------------------------
+
+--| A token of a query: punctuation, a comparison, a name, a quoted string or a number.
+type Token =
+  | #dot
+  | #open
+  | #close
+  | #openParen
+  | #closeParen
+  | #pipe
+  | #compare(Comparison)
+  | #name(string)
+  | #quoted(string)
+  | #number(float)
+  | #end
+
+--| A token and the character it starts at.
+type Placed = (token: Token, at: int)
+
+--| The functions that take no argument.
+export def functions: list(string) = [
+  "keys"
+  "values"
+  "length"
+  "type"
+  "sort"
+  "reverse"
+  "first"
+  "last"
+  "flatten"
+  "sum"
+  "min"
+  "max"
+  "unique"
+  "not"
+]
+
+--| Whether `c` can be in a name: a letter, a digit or `_`.
+def isNameChar: char -> bool = { c ->
+  char.isAsciiAlphanumeric(c) or c == "_"
+}
+
+--| The characters of a name, from the start of `cs`, and what follows them.
+def nameFrom: list(char), list(char) -> (list(char), list(char)) = { cs, taken ->
+  match cs
+    | [c & { x -> isNameChar(x) }, ...rest] -> nameFrom(rest, [c, ...taken])
+    | _ -> (list.reverse(taken), cs)
+}
+
+--| The characters of a number, from the start of `cs`, and what follows them.
+def numberFrom: list(char), list(char) -> (list(char), list(char)) = { cs, taken ->
+  match cs
+    | [c & { x -> char.isDigit(x) or x == "." or x == "-" or x == "e" or x == "E" }, ...rest] ->
+      numberFrom(rest, [c, ...taken])
+    | _ -> (list.reverse(taken), cs)
+}
+
+--| What reading a quoted string gives: its characters and what follows its closing quote, with how
+  many characters were read, or why it isn't a string.
+type Quoted = #some(string, list(char), int) | QueryError
+
+--| The character an escape, a `\` and `e`, writes: a line feed for `n`, a tab for `t`, and `e`
+  itself for any other, as `\"` and `\\` are.
+def unescaped: char -> char = { e ->
+  def newline: char = "\n"
+  def tab: char = "\t"
+
+  match e
+    | "n" -> newline
+    | "t" -> tab
+    | _ -> e
+}
+
+--| The rest of a string that started at `start`, `read` characters in, after the opening quote.
+def quotedFrom: list(char), int, int, list(char) -> Quoted = { cs, start, read, taken ->
+  match cs
+    | [] -> #badQuery(start, "This string has no closing quote")
+    | ["\"", ...rest] -> #some(string.fromChars(list.reverse(taken)), rest, read + 1)
+    | ["\\", e, ...rest] ->
+      quotedFrom(rest, start, read + 2, [unescaped(e), ...taken])
+    | [c, ...rest] -> quotedFrom(rest, start, read + 1, [c, ...taken])
+}
+
+--| The tokens of `cs`, which starts at character `at`, after `taken`, which is reversed.
+def tokensFrom
+  : list(char), int, list(Placed) -> #some(list(Placed)) | QueryError
+  = { cs, at, taken ->
+    def put = { token, length, rest -> tokensFrom(
+        rest
+        at + length
+        [Placed(token = token, at = at), ...taken]
+      )
+    }
+
+    match cs
+      | [] -> #some(list.reverse([Placed(token = #end, at = at), ...taken]))
+      | [{ x -> char.isWhitespace(x) }, ...rest] -> tokensFrom(rest, at + 1, taken)
+      | [".", ...rest] -> put(#dot, 1, rest)
+      | ["[", ...rest] -> put(#open, 1, rest)
+      | ["]", ...rest] -> put(#close, 1, rest)
+      | ["(", ...rest] -> put(#openParen, 1, rest)
+      | [")", ...rest] -> put(#closeParen, 1, rest)
+      | ["|", ...rest] -> put(#pipe, 1, rest)
+      | ["=", "=", ...rest] -> put(#compare(#eq), 2, rest)
+      | ["!", "=", ...rest] -> put(#compare(#ne), 2, rest)
+      | ["<", "=", ...rest] -> put(#compare(#le), 2, rest)
+      | [">", "=", ...rest] -> put(#compare(#ge), 2, rest)
+      | ["<", ...rest] -> put(#compare(#lt), 1, rest)
+      | [">", ...rest] -> put(#compare(#gt), 1, rest)
+      | ["\"", ...rest] ->
+        match quotedFrom(rest, at, 1, [])
+          | #some(s, after, length) -> put(#quoted(s), length, after)
+          | #badQuery(where, message) -> #badQuery(where, message)
+      | [{ x -> char.isDigit(x) or x == "-" }, ..._] ->
+        def (digits, rest) = numberFrom(cs, [])
+        def written = string.fromChars(digits)
+
+        match float.fromString(written)
+          | #some(n) -> put(#number(n), digits.length, rest)
+          | _ -> #badQuery(at, "'{written}' isn't a number")
+      | [{ x -> isNameChar(x) }, ..._] ->
+        def (name, rest) = nameFrom(cs, [])
+        put(#name(string.fromChars(name)), name.length, rest)
+      | [c, ..._] -> #badQuery(at, "A query can't have '{char.toString(c)}' here")
+  }
+
+--| The tokens of `text`.
+def tokens: string -> #some(list(Placed)) | QueryError = { text ->
+  tokensFrom(string.chars(text), 0, [])
+}
+
+--| What reading part of a query gives: the part and the tokens after it, or why it can't be read.
+type Read(a) = #some(a, list(Placed)) | QueryError
+
+--| The token at the front of `ts`.
+def front: list(Placed) -> Placed = { ts ->
+  match ts
+    | [t, ..._] -> t
+    | [] -> Placed(token = #end, at = 0)
+}
+
+--| The tokens after the front one.
+def after: list(Placed) -> list(Placed) = { ts ->
+  match ts
+    | [_, ...rest] -> rest
+    | [] -> []
+}
+
+--| What a message calls `token`.
+def described: Token -> string = {
+  | #dot -> "'.'"
+  | #open -> "'['"
+  | #close -> "']'"
+  | #openParen -> "'('"
+  | #closeParen -> "')'"
+  | #pipe -> "'|'"
+  | #compare(_) -> "a comparison"
+  | #name(name) -> "'{name}'"
+  | #quoted(s) -> "\"{s}\""
+  | #number(n) -> "{n}"
+  | #end -> "the end of the query"
+}
+
+--| An error at the front of `ts`: `expected`, and what was found instead.
+def expecting: list(Placed), string -> QueryError = { ts, expected ->
+  def t = front(ts)
+  #badQuery(t.at, "Expected {expected}, found {described(t.token)}")
+}
+
+--| `ts` after `token`, which must be at its front.
+def skip: list(Placed), Token, string -> #some(list(Placed)) | QueryError = { ts, token, expected ->
+  if front(ts).token == token then #some(after(ts)) else expecting(ts, expected)
+}
+
+--| The steps of a pipeline, terms joined by `|`, which ends at `)` or at the end of the query.
+def pipeline: list(Placed) -> Read(list(Step)) = { ts ->
+  proc {
+    def (first, rest) = try term(ts)
+    return try pipelineAfter(rest, first)
+  }
+}
+
+--| The steps after `steps`, which a `|` and another term may follow.
+def pipelineAfter: list(Placed), list(Step) -> Read(list(Step)) = { ts, steps ->
+  match front(ts).token
+    | #pipe ->
+      proc {
+        def (more, rest) = try term(after(ts))
+        return try pipelineAfter(rest, steps ++ more)
+      }
+    | _ -> #some(steps, ts)
+}
+
+--| A term: a path, which starts with `.`, or a function.
+def term: list(Placed) -> Read(list(Step)) = { ts ->
+  match front(ts).token
+    | #dot -> path(after(ts), [], true)
+    | #name(name) -> call(name, front(ts).at, after(ts))
+    | _ -> expecting(ts, "a path, such as '.name', or a function, such as 'keys'")
+}
+
+--| The rest of a path, after a `.`: a name or a quoted string; or a `[`, either at the start or
+  after a `.`; and then, while it goes on, another `.` or `[`. `dotted` says whether a `.` was just
+  read, so that `.` alone is the whole value.
+def path: list(Placed), list(Step), bool -> Read(list(Step)) = { ts, steps, dotted ->
+  match front(ts).token
+    | #name(name) & { _ -> dotted } -> path(after(ts), steps ++ [#field(name)], false)
+    | #quoted(name) & { _ -> dotted } -> path(after(ts), steps ++ [#field(name)], false)
+    | #dot & { _ -> not dotted } -> path(after(ts), steps, true)
+    | #open -> bracketed(after(ts), steps)
+    | _ -> #some(steps, ts)
+}
+
+--| What is between `[` and `]`: nothing, for each element; a position; or a quoted name.
+def bracketed: list(Placed), list(Step) -> Read(list(Step)) = { ts, steps ->
+  def step =
+    match front(ts).token
+      | #close -> #some(#each, ts)
+      | #number(n & { (x: float) -> x % 1.0 == 0.0 }) -> #some(
+        #index(float.toInt(n, #truncate))
+        after(ts)
+      )
+      | #quoted(name) -> #some(#field(name), after(ts))
+      | _ -> expecting(ts, "a position, a quoted name or ']'")
+
+  proc {
+    def (s, rest) = try step
+    def closed = try skip(rest, #close, "']'")
+    return try path(closed, steps ++ [s], false)
+  }
+}
+
+--| A function, `name`, which starts at character `at`, and its argument, if it takes one.
+def call: string, int, list(Placed) -> Read(list(Step)) = { name, at, ts ->
+  match name
+    | "map" -> withArgument(ts) { inner -> #map(inner) }
+    | "sortBy" -> withArgument(ts) { inner -> #sortBy(inner) }
+    | "select" -> selection(ts)
+    | "has" ->
+      proc {
+        def opened = try skip(ts, #openParen, "'('")
+
+        def key =
+          match front(opened).token
+            | #quoted(key) -> #some(key)
+            | _ -> expecting(opened, "a quoted name")
+
+        def k = try key
+        def closed = try skip(after(opened), #closeParen, "')'")
+        return ([#has(k)], closed)
+      }
+    | _ ->
+      if list.contains(functions, name)
+        then #some([#call(name)], ts)
+        else #badQuery(at, "There's no function '{name}'")
+}
+
+--| A function's argument, a pipeline in brackets, made into its step by `make`.
+def withArgument: list(Placed), (list(Step) -> Step) -> Read(list(Step)) = { ts, make ->
+  proc {
+    def opened = try skip(ts, #openParen, "'('")
+    def (inner, rest) = try pipeline(opened)
+    def closed = try skip(rest, #closeParen, "')'")
+    return ([make(inner)], closed)
+  }
+}
+
+--| A literal: a number, a quoted string, `true`, `false` or `null`.
+def literal: list(Placed) -> Read(Json) = { ts ->
+  def value =
+    match front(ts).token
+      | #number(n) -> #some(#number(n))
+      | #quoted(s) -> #some(#string(s))
+      | #name("true") -> #some(#bool(true))
+      | #name("false") -> #some(#bool(false))
+      | #name("null") -> #some(#null)
+      | _ -> #none
+
+  match value
+    | #some(v) -> #some(v, after(ts))
+    | #none -> expecting(ts, "a number, a quoted string, true, false or null")
+}
+
+--| `select`'s argument: a pipeline, and a comparison with a literal if one follows it.
+def selection: list(Placed) -> Read(list(Step)) = { ts ->
+  proc {
+    def opened = try skip(ts, #openParen, "'('")
+    def (inner, rest) = try pipeline(opened)
+
+    match front(rest).token
+      | #compare(how) ->
+        def (value, more) = try literal(after(rest))
+        def closed = try skip(more, #closeParen, "')'")
+        return ([#select(inner, #some(how, value))], closed)
+      | _ ->
+        def closed = try skip(rest, #closeParen, "a comparison or ')'")
+        def step: Step = #select(inner, #none)
+        return ([step], closed)
+  }
+}
+
+--| The steps `text` writes, or where it stops making sense and why. An empty query is the whole
+  document, as `.` is.
+export def parse: string -> #some(list(Step)) | QueryError = { text ->
+  if string.isBlank(text) then #some([]) else
+    proc {
+      def ts = try tokens(text)
+      def (steps, rest) = try pipeline(ts)
+      def ended = try skip(rest, #end, "'|' or the end of the query")
+      return steps
+    }
+}
+
+-- Running ---------------------------------------------------------------------------------------
+
+--| What running a query gives: the values it gives, in order, or why it can't go on.
+export type Ran = #some(list(Json)) | #failed(string)
+
+--| What a message calls the kind of `value`.
+export def kindOf: Json -> string = {
+  | #null -> "null"
+  | #bool(_) -> "boolean"
+  | #number(_) -> "number"
+  | #string(_) -> "string"
+  | #array(_) -> "array"
+  | #object(_) -> "object"
+}
+
+--| The rank of a value's kind in the order `sort` puts values in, as jq does: null, false, true,
+  numbers, strings, arrays, then objects.
+def rank: Json -> int = {
+  | #null -> 0
+  | #bool(false) -> 1
+  | #bool(true) -> 2
+  | #number(_) -> 3
+  | #string(_) -> 4
+  | #array(_) -> 5
+  | #object(_) -> 6
+}
+
+--| Whether `a` comes before `b`, after it, or is the same, in the order `sort` puts values in.
+export def compare: Json, Json -> #less | #equal | #greater = { a, b ->
+  match a, b
+    | #number(x), #number(y) -> (if x < y then #less else if x > y then #greater else #equal)
+    | #string(x), #string(y) -> string.compare(x, y)
+    | #array(xs), #array(ys) -> compareLists(xs, ys)
+    | _ ->
+      def ra = rank(a)
+      def rb = rank(b)
+      if ra < rb then #less else if ra > rb then #greater else #equal
+}
+
+--| Two arrays in order: by their first elements that differ, or by their lengths.
+def compareLists: list(Json), list(Json) -> #less | #equal | #greater = { xs, ys ->
+  match xs, ys
+    | [], [] -> #equal
+    | [], _ -> #less
+    | _, [] -> #greater
+    | [x, ...xr], [y, ...yr] ->
+      match compare(x, y)
+        | #equal -> compareLists(xr, yr)
+        | other -> other
+}
+
+--| Whether `value` counts as true, as jq has it: anything but `false` and `null`.
+def truthy: Json -> bool = {
+  | #null | #bool(false) -> false
+  | _ -> true
+}
+
+--| Whether `how` holds between `a` and `b`.
+def holds: Comparison, Json, Json -> bool = { how, a, b ->
+  def order = compare(a, b)
+
+  match how
+    | #eq -> a == b
+    | #ne -> a != b
+    | #lt -> order == #less
+    | #le -> order != #greater
+    | #gt -> order == #greater
+    | #ge -> order != #less
+}
+
+--| The element of `items` at `i`, counting from the end when `i` is negative, or `null`.
+def element: list(Json), int -> Json = { items, i ->
+  def at = if i < 0 then items.length + i else i
+  list.at(items, at) ?? #null
+}
+
+--| The values each of `values` gives under `f`, in order, or the first failure.
+def eachOf: list(Json), (Json -> Ran), list(Json) -> Ran = { values, f, taken ->
+  match values
+    | [] -> #some(taken)
+    | [v, ...rest] ->
+      match f(v)
+        | #some(given) -> eachOf(rest, f, taken ++ given)
+        | failure -> failure
+}
+
+--| `steps` run on `value`.
+export def run: list(Step), Json -> Ran = { steps, value ->
+  runAll(steps, [value])
+}
+
+--| `steps` run on each of `values`.
+def runAll: list(Step), list(Json) -> Ran = { steps, values ->
+  match steps
+    | [] -> #some(values)
+    | [step, ...rest] ->
+      match eachOf(values, { v -> apply(step, v) }, [])
+        | #some(given) -> runAll(rest, given)
+        | failure -> failure
+}
+
+--| The one value `steps` give for `value`, or `null` when they give none.
+def single: list(Step), Json -> #some(Json) | #failed(string) = { steps, value ->
+  match run(steps, value)
+    | #some([v, ..._]) -> #some(v)
+    | #some([]) -> #some(#null)
+    | #failed(why) -> #failed(why)
+}
+
+--| What `step` gives for `value`.
+def apply: Step, Json -> Ran = { step, value ->
+  match step, value
+    | #field(name), #object(members) -> #some([json.member(members, name) ?? #null])
+    | #field(_), #null -> #some([#null])
+    | #field(name), _ -> #failed("Can't read .{name} of {kindOf(value) \withArticle}")
+    | #index(i), #array(items) -> #some([element(items, i)])
+    | #index(_), #null -> #some([#null])
+    | #index(i), _ -> #failed("Can't read [{i}] of {kindOf(value) \withArticle}")
+    | #each, #array(items) -> #some(items)
+    | #each, #object(members) -> #some(members \map { (_, v) -> v })
+    | #each, _ -> #failed("Can't go through each of {kindOf(value) \withArticle}")
+    | #has(key), #object(members) -> #some([#bool(json.member(members, key) is #some(_))])
+    | #has(key), _ -> #failed("Can't ask whether {kindOf(value) \withArticle} has \"{key}\"")
+    | #map(inner), #array(items) ->
+      match eachOf(items, { v -> run(inner, v) }, [])
+        | #some(given) -> #some([#array(given)])
+        | failure -> failure
+    | #map(_), _ -> #failed("Can't map {kindOf(value) \withArticle}")
+    | #select(inner, test), _ -> selected(inner, test, value)
+    | #sortBy(inner), #array(items) -> sortedBy(inner, items)
+    | #sortBy(_), _ -> #failed("Can't sort {kindOf(value) \withArticle}")
+    | #call(name), _ -> called(name, value)
+}
+
+--| `kind` with "a" or "an" before it.
+def withArticle: string -> string = { kind ->
+  match kind
+    | "array" | "object" -> "an {kind}"
+    | _ -> "a {kind}"
+}
+
+--| `value`, if `inner`, compared by `test` if there is one, holds for it; or nothing.
+def selected: list(Step), (#some(Comparison, Json) | #none), Json -> Ran = { inner, test, value ->
+  match single(inner, value)
+    | #some(found) ->
+      def keep =
+        match test
+          | #some(how, literal) -> holds(how, found, literal)
+          | #none -> truthy(found)
+
+      #some(if keep then [value] else [])
+    | #failed(why) -> #failed(why)
+}
+
+--| `items`, sorted by what `inner` gives for each.
+def sortedBy: list(Step), list(Json) -> Ran = { inner, items ->
+  match eachOf(items, { v -> single(inner, v) \keyed(v) }, [])
+    | #some(pairs) ->
+      def sorted = pairs \pairsOf \sortWith { (ka, _), (kb, _) -> compare(ka, kb) }
+      #some([#array(sorted \map { (_, v) -> v })])
+    | failure -> failure
+}
+
+--| The key `single` gave for `v`, with `v`, as an array of the two, so that `eachOf` can gather
+  them.
+def keyed: (#some(Json) | #failed(string)), Json -> Ran = { found, v ->
+  match found
+    | #some(k) -> #some([#array([k, v])])
+    | #failed(why) -> #failed(why)
+}
+
+--| The pairs `keyed` gathered, as pairs again.
+def pairsOf: list(Json) -> list((Json, Json)) = { gathered ->
+  gathered \map {
+    | #array([k, v]) -> (k, v)
+    | other -> (#null, other)
+  }
+}
+
+--| The numbers of `items`, or a failure naming what isn't one.
+def numbers: string, list(Json) -> #some(list(float)) | #failed(string) = { name, items ->
+  def found =
+    items \filterMap {
+      | #number(n) -> #some(n)
+      | _ -> #skip
+    }
+
+  if found.length == items.length then #some(found) else #failed("{name} needs an array of numbers")
+}
+
+--| What the function `name` gives for `value`.
+def called: string, Json -> Ran = { name, value ->
+  def one = { v -> #some([v]) }
+  def cant = { #failed("Can't take the {name} of {kindOf(value) \withArticle}") }
+
+  match name, value
+    | "keys", #object(members) -> one(#array(members \map { (k, _) -> #string(k) }))
+    | "keys", #array(items) -> one(
+      #array([0..<items.length] \map { i -> #number(float.fromInt(i)) })
+    )
+    | "values", #object(members) -> one(#array(members \map { (_, v) -> v }))
+    | "values", #array(_) -> one(value)
+    | "length", #object(members) -> one(#number(float.fromInt(members.length)))
+    | "length", #array(items) -> one(#number(float.fromInt(items.length)))
+    | "length", #string(s) -> one(#number(float.fromInt(string.chars(s).length)))
+    | "length", #null -> one(#number(0.0))
+    | "type", _ -> one(#string(kindOf(value)))
+    | "not", _ -> one(#bool(not truthy(value)))
+    | "sort", #array(items) -> one(#array(items \sortWith(compare)))
+    | "reverse", #array(items) -> one(#array(list.reverse(items)))
+    | "reverse", #string(s) -> one(#string(string.reverse(s)))
+    | "unique", #array(items) -> one(#array(items \sortWith(compare) \distinct))
+    | "first", #array(items) -> one(element(items, 0))
+    | "last", #array(items) -> one(element(items, -1))
+    | "flatten", #array(items) -> one(#array(flattened(items)))
+    | "sum", #array(items) ->
+      match numbers("sum", items)
+        | #some(ns) -> one(#number(list.sum(ns)))
+        | #failed(why) -> #failed(why)
+    | "min", #array(items) -> one(extreme(items, #less))
+    | "max", #array(items) -> one(extreme(items, #greater))
+    | _ -> cant()
+}
+
+--| The elements of `items`, with the elements of each array among them in its place, at every
+  depth.
+def flattened: list(Json) -> list(Json) = { items ->
+  items \flatMap {
+    | #array(inner) -> flattened(inner)
+    | other -> [other]
+  }
+}
+
+--| The element of `items` that comes first, `#less`, or last, `#greater`, in sorted order, or
+  `null` when there are none.
+def extreme: list(Json), (#less | #greater) -> Json = { items, way ->
+  def none: Json = #null
+
+  items \fold(none) { best, v ->
+    if best == #null or compare(v, best) == way then v else best
+  }
+}
+
+-- Paths -----------------------------------------------------------------------------------------
+
+--| Whether `key` can be written after a `.` as it is: a name, which doesn't start with a digit.
+def isName: string -> bool = { key ->
+  match string.chars(key)
+    | [] -> false
+    | [c, ...rest] -> not char.isDigit(c) and isNameChar(c) and list.all(rest, isNameChar)
+}
+
+--| The step to the member `key`, as a query writes it: `.name`, or `["two words"]`.
+export def fieldPath: string -> string = { key ->
+  if isName(key) then ".{key}" else "[{json.print(#string(key))}]"
+}
+
+--| The step to the element at `i`, as a query writes it: `[2]`.
+export def indexPath: int -> string = { i ->
+  "[{i}]"
+}
+
+--| A whole path, made of steps `fieldPath` and `indexPath` wrote, as a query: `.` for none, and
+  with a `.` before a first `[`.
+export def pathQuery: string -> string = { steps ->
+  if steps == "" then "." else if string.startsWith(steps, "[") then ".{steps}" else steps
+}
+
+-- Tests -----------------------------------------------------------------------------------------
+
+--| The values `query` gives for the document `text`, each printed, or the failure as text.
+def results: string, string -> list(string) = { query, text ->
+  def document = json.parse(text) \orCrash("a test's document is JSON")
+
+  match parse(query)
+    | #some(steps) ->
+      match run(steps, document)
+        | #some(values) -> values \map(json.print)
+        | #failed(why) -> ["failed: {why}"]
+    | #badQuery(at, message) -> ["at {at}: {message}"]
+}
+
+def library: string =
+  '{"books": [{"title": "Dune", "year": 1965, "tags": ["sf"]}, {"title": "Emma", "year": 1815, "tags": []}, {"title": "Ubik", "year": 1969, "tags": ["sf", "pkd"]}], "open": true}'
+
+@test
+def `a path reads members and elements, counting back from the end when negative` = {
+  assert(results(".books[0].title", library) == ["\"Dune\""])
+  assert(results(".books[-1].year", library) == ["1969"])
+  assert(results(".[\"open\"]", library) == ["true"])
+  assert(results(".missing", library) == ["null"])
+  assert(results(".", library) == [json.print(json.parse(library) \orCrash("JSON"))])
+  assert(results("", library) == results(".", library))
+}
+
+@test
+def `each element of an array, and a pipe, give a stream of values` = {
+  assert(results(".books[].title", library) == ["\"Dune\"", "\"Emma\"", "\"Ubik\""])
+  assert(results(".books[] | .tags | length", library) == ["1", "0", "2"])
+}
+
+@test
+def `select keeps the values its test holds for` = {
+  assert(results(".books[] | select(.year > 1900) | .title", library) == ["\"Dune\"", "\"Ubik\""])
+  assert(results(".books[] | select(.tags[0] == \"sf\") | .year", library) == ["1965", "1969"])
+  assert(results(".books[] | select(has(\"title\")) | .year", library) == ["1965", "1815", "1969"])
+}
+
+@test
+def `functions take arrays and objects apart and sort them` = {
+  assert(results("keys", library) == ["[\"books\",\"open\"]"])
+  assert(results(".books | map(.year) | sort", library) == ["[1815,1965,1969]"])
+  assert(results(".books | map(.year) | max", library) == ["1969"])
+  assert(results(".books | map(.year) | sum", library) == ["5749"])
+
+  assert(
+    results(".books | sortBy(.title) | map(.title) | reverse | first", library) == ["\"Ubik\""]
+  )
+
+  assert(results(".books | map(.tags) | flatten | unique", library) == ["[\"pkd\",\"sf\"]"])
+}
+
+@test
+def `a query that makes no sense says where` = {
+  assert(
+    results(".books[", library) ==
+      ["at 7: Expected a position, a quoted name or ']', found the end of the query"]
+  )
+
+  assert(results("lenght", library) == ["at 0: There's no function 'lenght'"])
+
+  assert(
+    results(".books | select(.year >)", library) ==
+      ["at 23: Expected a number, a quoted string, true, false or null, found ')'"]
+  )
+
+  assert(results(".a \"b", library) == ["at 3: This string has no closing quote"])
+}
+
+@test
+def `a step that doesn't fit the value says why` = {
+  assert(results(".open.name", library) == ["failed: Can't read .name of a boolean"])
+  assert(results(".books | sum", library) == ["failed: sum needs an array of numbers"])
+  assert(results(".open | keys", library) == ["failed: Can't take the keys of a boolean"])
+}
+
+@test
+def `a path is written as a query would read it` = {
+  assert(
+    pathQuery(fieldPath("books") ++ indexPath(2) ++ fieldPath("two words")) ==
+      ".books[2][\"two words\"]"
+  )
+
+  assert(pathQuery(indexPath(0)) == ".[0]")
+  assert(pathQuery("") == ".")
+
+  assert(
+    results(pathQuery(fieldPath("books") ++ indexPath(2) ++ fieldPath("title")), library) ==
+      ["\"Ubik\""]
+  )
+}
