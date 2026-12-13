@@ -71,6 +71,14 @@ export const demos = [
       "four walls of thicker ice. The arrows or A and D slide it, and on a phone, a pad to hold.",
   },
   {
+    name: "unfold",
+    package: "examples/unfold",
+    title: "Unfold",
+    description:
+      "A JSON playground: paste or type JSON and see where it goes wrong as you type, fold it as a tree, format, " +
+      "minify or sort it, and ask it questions in a small query language, `.books[] | select(.year > 1900) | .title`.",
+  },
+  {
     name: "reckon",
     package: "examples/reckon",
     title: "Reckon",

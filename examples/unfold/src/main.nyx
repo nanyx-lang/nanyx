@@ -1,0 +1,83 @@
+--| Unfold, a JSON playground for the browser host: JSON typed or pasted on the left is read with
+  `nanyx.json` as it is typed, and shown on the right as a tree to fold, as the answer to a query,
+  or formatted. The queries are in `query`, what is counted and rewritten in `document`, and the
+  page in `view`.
+module main
+
+import (
+  document as document
+  nanyx.json/json as json & (Json)
+  samples as samples & (Sample)
+  view as view & (Model, Msg)
+)
+
+--| `model` with `source` as its text, read again, and the tree unfolded if the text is a different
+  document.
+def withSource: Model, string -> Model = { model, source ->
+  model with (source = source, parsed = json.parse(source), revision = model.revision + 1)
+}
+
+--| `model` with the text rewritten from the document it reads as by `write`, if it is JSON.
+def rewritten: Model, (Json -> string) -> Model = { model, write ->
+  match model.parsed
+    | #some(value) -> withSource(model, write(value))
+    | _ -> model
+}
+
+--| The model of `sample`, opened, with the view picked kept.
+def opened: Model, Sample -> Model = { model, sample ->
+  withSource(model, sample.text) with (
+    folded = Set.empty
+    suggestions = sample.queries
+    query = list.head(sample.queries) ?? ""
+  )
+}
+
+--| What a message does.
+def update: Model, Msg -> Model = { model, msg ->
+  match msg
+    | #edited(source) -> withSource(model, source)
+    | #open(sample) -> opened(model, sample)
+    | #format -> rewritten(model) { v -> json.printPretty(v, indent = 2) }
+    | #minify -> rewritten(model, json.print)
+    | #sortKeys -> rewritten(model) { v -> json.printPretty(document.sortKeys(v), indent = 2) }
+    | #show(tab) -> model with (tab = tab)
+    | #toggle(path) ->
+      def folded =
+        if Set.contains(model.folded, path)
+          then Set.remove(model.folded, path)
+          else Set.insert(model.folded, path)
+
+      model with (folded = folded, revision = model.revision + 1)
+    | #unfoldAll -> model with (folded = Set.empty, revision = model.revision + 1)
+    | #foldAll ->
+      match model.parsed
+        | #some(value) ->
+          model with (
+            folded = Set.fromList(document.innerPaths(value, ""))
+            revision = model.revision + 1
+          )
+        | _ -> model
+    | #queried(q) -> model with (query = q)
+    | #ask(q) -> model with (query = q, tab = #query)
+}
+
+--| The page as it first opens: the first sample, as a tree.
+def start: () -> Model = {
+  def first = list.head(samples.samples) \orCrash("there is a sample")
+
+  def blank = Model(
+    source = ""
+    parsed = json.parse("null")
+    tab = #tree
+    query = ""
+    folded = Set.empty
+    suggestions = []
+    revision = 0
+  )
+
+  opened(blank, first)
+}
+
+@entry
+def main = (init = start(), update = update, view = view.view)

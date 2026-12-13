@@ -355,7 +355,8 @@ yourself, set `NANYX_BROWSER_ZIP` to its zip.
 
 **The demos.** The site's [demos](/demos), browser apps of the repository's `examples` directory, are built the same
 way: `docs/site/demos.mjs` names each one, `lost-ping` for `examples/lostping`, and the `Browser test` job builds each
-with the compiler it has just tested, `nanyx build --release`, into a directory of the demo's name, zips them as
+with the compiler it has just tested, `nanyx pull` and then `nanyx build --release`, the pull fetching what a demo
+depends on from the package index, as Unfold does `nanyx.json`, into a directory of the demo's name, zips them as
 `nanyx-demos.zip`, builds the site with it and checks each demo's page there, and the `Release` job attaches it to the
 release. The docs build unpacks the asset of the release `playgroundRelease` names into `public/demos`, so a demo runs
 on the playground's release, and gives each demo's page a `<base>` of its own directory, since it is served at

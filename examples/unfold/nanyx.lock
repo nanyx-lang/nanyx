@@ -1,0 +1,10 @@
+-- Written by nanyx, which keeps it up to date: don't edit it by hand.
+version = 1
+packages = [
+  (package = "nanyx.analysis", version = "0.82.0", sha256 = "100171c834cb1cf2c204ce39d1e82beb0c7fac9fa0a7682eacb945c65032f67f", dependencies = [])
+  (package = "nanyx.browser.host", version = "0.82.0", sha256 = "e52f10cb48a360ae196b14721e3d7f2283b5d6d4fd0b1677c50ebfa0299c4a56", dependencies = ["nanyx.html", "nanyx.http"])
+  (package = "nanyx.html", version = "0.82.0", sha256 = "550f229937d9fa462545dad911ccd27e5f6dfb34f256b3ae8927ad55d22d2146", dependencies = [])
+  (package = "nanyx.http", version = "0.82.0", sha256 = "6908cc8f9a02d5ca5296a6852c86afac336678f8c39f7121a5edc5cd43c8684c", dependencies = [])
+  (package = "nanyx.json", version = "0.7.0", sha256 = "9225e747ff82c3f7009426a9d1e8e90ab5b930464a17c4df36aa1777c9994174", dependencies = [])
+  (package = "nanyx.lint", version = "0.82.0", sha256 = "52580184571b3cd70069efebf9c8760bf22e600af4e238a7df0abc58769ac3b9", dependencies = ["nanyx.analysis"])
+]
