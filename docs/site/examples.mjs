@@ -234,6 +234,7 @@ export const examplePackages = [
   { directory: "hello.server", title: "Hello server", description: "A package under the HTTP host, which serves its @entry." },
   { directory: "sleepers", title: "Sleepers", description: "A package whose tasks take turns while they sleep." },
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
+  { directory: "tidy", title: "Tidy", description: "A command-line tool that puts a folder's files on shelves, its core written against contexts whose handlers its command line chooses: the disk, or an overlay for a dry run, a log that is terse, verbose or journalled, and moves asked about or not, its tests run over files in memory at a time they choose." },
   { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
   { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
   { directory: "nim.page", title: "Nim (page)", description: "A game under the browser host: Nim, each player a strategy that is a context the game is played in, a human's clicks among them, with a switch that checks the moves, its rules tested with @test." },

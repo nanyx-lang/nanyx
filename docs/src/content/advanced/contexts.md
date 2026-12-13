@@ -1194,3 +1194,9 @@ A `use` still gives an instance to a type that has none of its own, such as `Eq`
 - Effects are explicit: if a function touches IO or state, it must declare a context.
 - You can swap implementations by loading different context instances.
 - They enable typeclass-style generic programming without extra syntax.
+
+The example package [`examples/tidy`](https://github.com/nanyx-lang/nanyx/tree/main/examples/tidy) shows the first two
+at the size of a program. Its core requires `FileSystem`, a `Log` and an `Ask` of its own, and names no handler. Its
+command line runs it on the disk, or over `fs.overlay` for a dry run, with a log that is terse, verbose or journalled to
+a file at the `Clock`'s time, and its tests run it over `fs.inMemory`, at a time they choose, reading the lines it
+logged.

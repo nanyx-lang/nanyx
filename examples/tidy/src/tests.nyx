@@ -1,0 +1,148 @@
+--| Tidy's tests. Each runs Tidy over files in memory, with `fs.inMemory`, and chooses the other
+  handlers too: a `Clock` stopped where the test wants it, answers to `Ask`, and a `Log` whose lines
+  it reads. The test host provides no `Clock` or `FileSystem`, so a test that forgot to supply one
+  wouldn't compile.
+module tests
+
+import (
+  ask as ask & (Ask)
+  log as log
+  nanyx.fs/dir as dir
+  nanyx.fs/file as file
+  nanyx.fs/filesystem as fs
+  nanyx.fs/path as path
+  shelves as shelves
+  tidy as (Summary, plan, relative, tidy)
+)
+
+def inbox: Path = path.of("inbox")
+
+--| The paths in `inbox`, and in the folders in it, written from it, in order.
+def everything: [Async, FileSystem] () -> list(string) = {
+  walk(inbox)
+}
+
+def walk: [Async, FileSystem] Path -> list(string) = { folder ->
+  match dir.list(folder)
+    | #some(entries) ->
+      entries \list.flatMap { at ->
+        match dir.list(at)
+          | #some(_) -> walk(at)
+          | _ -> [relative(inbox, at)]
+      }
+    | _ -> []
+}
+
+--| Runs `block` with a `Clock` stopped at `iso`.
+def stoppedAt: [c] string, ([c, Clock] () -> a) -> a = { iso, block ->
+  def at = Instant.fromIsoString(iso) \orCrash("the test's time is an instant")
+  use Clock(now = { at }, ticks = { 0ns }, sleep = { _ -> () }) in block()
+}
+
+@test
+def `a file goes on the shelf for its extension` = {
+  assert(shelves.shelfOf(path.of("a/notes.MD")) == #some("Notes"))
+  assert(shelves.shelfOf(path.of("a/prices.csv")) == #some("Data"))
+  assert(shelves.shelfOf(path.of("a/photo.jpg")) == #none)
+  assert(shelves.shelfOf(path.of("a/README")) == #none)
+  assert(shelves.shelfOf(path.of("a/.tidy.log")) == #none)
+}
+
+@test
+def `plans a move for each file it knows, and a second copy onto Duplicates` = {
+  fs.inMemory(
+    [("inbox/a.md", "one"), ("inbox/b.md", "one"), ("inbox/c.csv", "1,2"), ("inbox/d.jpg", "")]
+  ) {
+    match plan(inbox)
+      | #some(moves) ->
+        def planned = moves \list.map { m -> "{relative(inbox, m.from)} -> {relative(inbox, m.to)}"
+        }
+
+        assert(planned == ["a.md -> Notes/a.md", "b.md -> Duplicates/b.md", "c.csv -> Data/c.csv"])
+      | e -> crash("couldn't plan: {e}")
+  }
+}
+
+@test
+def `tidies a folder, journalling each move at the clock's time` = {
+  fs.inMemory([("inbox/a.md", "one"), ("inbox/c.csv", "1,2"), ("inbox/d.jpg", "")]) {
+    def (outcome, lines) = log.collected {
+      stoppedAt("2026-01-02T03:04:00Z") { ask.always { log.journalled(inbox) { tidy(inbox) } } }
+    }
+
+    assert(outcome == #some(Summary(moved = 2, declined = 0, failed = 0)))
+
+    assert(
+      lines ==
+        [
+          "moved a.md to Notes/a.md"
+          "  its extension goes on Notes"
+          "moved c.csv to Data/c.csv"
+          "  its extension goes on Data"
+        ]
+    )
+
+    assert(everything() == [".tidy.log", "Data/c.csv", "Notes/a.md", "d.jpg"])
+
+    def journal = "2026-01-02 03:04  moved a.md to Notes/a.md\n2026-01-02 03:04  moved c.csv to Data/c.csv\n"
+
+    assert(file.read(path.join(inbox, ".tidy.log")) == #some(journal))
+  }
+}
+
+@test
+def `a dry run says what it would do and leaves the folder as it was` = {
+  fs.inMemory([("inbox/a.md", "one"), ("inbox/c.csv", "1,2")]) {
+    def (_, lines) = log.collected {
+      log.prefixed("dry run: ") {
+        stoppedAt("2026-01-02T03:04:00Z") {
+          fs.overlay { ask.always { log.journalled(inbox) { tidy(inbox) } } }
+        }
+      }
+    }
+
+    assert(
+      lines \list.filter { l -> not string.startsWith(l, " ") } ==
+        ["dry run: moved a.md to Notes/a.md", "dry run: moved c.csv to Data/c.csv"]
+    )
+
+    assert(everything() == ["a.md", "c.csv"])
+  }
+}
+
+@test
+def `leaves a file where it is when the answer is no` = {
+  fs.inMemory([("inbox/a.md", "one"), ("inbox/b.md", "two"), ("inbox/c.md", "three")]) {
+    def (outcome, _) = log.collected { ask.scripted([true, false]) { tidy(inbox) } }
+    assert(outcome == #some(Summary(moved = 1, declined = 2, failed = 0)))
+    assert(everything() == ["Notes/a.md", "b.md", "c.md"])
+  }
+}
+
+@test
+def `gives a file the first free name on its shelf` = {
+  fs.inMemory(
+    [("inbox/a.md", "new"), ("inbox/Notes/a.md", "old"), ("inbox/Notes/a (2).md", "older")]
+  ) {
+    def (_, lines) = log.collected { ask.always { tidy(inbox) } }
+    assert(lines == ["moved a.md to Notes/a (3).md", "  its extension goes on Notes"])
+    assert(file.read(path.of("inbox/Notes/a (3).md")) == #some("new"))
+  }
+}
+
+@test
+def `tidying twice moves nothing the second time` = {
+  fs.inMemory([("inbox/a.md", "one")]) {
+    log.collected { ask.always { tidy(inbox) } }
+    def (_, lines) = log.collected { ask.always { tidy(inbox) } }
+    assert(lines == ["nothing to tidy"])
+  }
+}
+
+@test
+def `says that a folder that isn't there can't be tidied` = {
+  fs.inMemory([]) {
+    def (outcome, _) = log.collected { ask.always { tidy(inbox) } }
+    assert(outcome == #notFound)
+  }
+}

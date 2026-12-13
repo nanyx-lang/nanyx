@@ -1,0 +1,154 @@
+--| Tidy's core: what to move where, and moving it. It names no host and no handler: it requires
+  `FileSystem` to read and write, `Log` to say what it did and `Ask` to check first, and whoever
+  calls it chooses each one.
+export module tidy
+
+import (
+  ask as (Ask)
+  log as (Log)
+  nanyx.fs/dir as dir
+  nanyx.fs/file as file
+  nanyx.fs/path as path
+  shelves as shelves
+)
+
+--| Why a file moves: onto its shelf, or onto the shelf of duplicates since it has the same text as
+  a file that goes before it.
+export type Why = #shelf(string) | #duplicateOf(Path)
+
+--| A file to move, where to, and why.
+export type Move = (from: Path, to: Path, why: Why)
+
+--| What tidying did.
+export type Summary = (moved: int, declined: int, failed: int)
+
+--| The moves planned so far, and the first file seen with each text.
+type Planned = (seen: Map(string, Path), moves: list(Move))
+
+--| The moves that tidy `folder`: each file with a shelf goes on it, in a folder of that name in
+  `folder`, but for one whose text a file before it, by name, has too, which goes on the shelf of
+  duplicates. A file it can't read stays where it is. Only `folder`'s own files move, not those in
+  the folders in it, so tidying it twice moves nothing the second time.
+export def plan: [Async, FileSystem] Path -> #some(list(Move)) | FsError = { folder ->
+  match dir.list(folder)
+    | #some(entries) ->
+      def planned = entries \list.fold(
+        Planned(seen = Map.empty, moves = [])
+        { state, at ->
+          match (shelves.shelfOf(at), file.read(at))
+            | (#some(shelf), #some(text)) ->
+              match Map.at(state.seen, text)
+                | #some(first) ->
+                  state with (
+                    moves = [
+                      moveOf(folder, at, shelves.duplicates, #duplicateOf(first))
+                      ...state.moves
+                    ]
+                  )
+                | #notFound ->
+                  Planned(
+                    seen = Map.insert(state.seen, text, at)
+                    moves = [moveOf(folder, at, shelf, #shelf(shelf)), ...state.moves]
+                  )
+            | _ -> state
+        }
+      )
+
+      #some(list.reverse(planned.moves))
+    | e -> e
+}
+
+--| The move of the file at `at` onto `shelf` in `folder`.
+def moveOf: Path, Path, string, Why -> Move = { folder, at, shelf, why ->
+  def name = path.fileName(at) \orCrash("a listed file has a name")
+  Move(from = at, to = path.join(path.join(folder, shelf), name), why = why)
+}
+
+--| Carries out `moves`, each once `Ask` says yes, and says what it did. A move whose shelf holds a
+  file of its name already gives it the first free name, `notes (2).md`. A move that fails is said
+  and the rest go on.
+export def carryOut: [Async, Ask, FileSystem, Log] Path, list(Move) -> Summary = { folder, moves ->
+  moves \list.fold(Summary(moved = 0, declined = 0, failed = 0)) { summary, move ->
+    def from = relative(folder, move.from)
+    def shelf = path.parent(move.to) \orCrash("a shelf is a folder") \relativeTo(folder)
+
+    if not confirm("Move {from} to {shelf}/?") then
+      explain("left {from} where it is")
+      summary with (declined = summary.declined + 1)
+    else
+      match moved(move)
+        | #some(to) ->
+          say("moved {from} to {relative(folder, to)}")
+          explain(whyOf(folder, move.why))
+          summary with (moved = summary.moved + 1)
+        | e ->
+          say("couldn't move {from}: {e}")
+          summary with (failed = summary.failed + 1)
+  }
+}
+
+--| Why a move was made, in words.
+def whyOf: Path, Why -> string = { folder, why ->
+  match why
+    | #shelf(shelf) -> "its extension goes on {shelf}"
+    | #duplicateOf(first) -> "it has the same text as {relative(folder, first)}"
+}
+
+--| Moves a file, by writing its text at its new place and then deleting it, and gives where it
+  went. Its shelf is made first if it isn't there.
+def moved: [Async, FileSystem] Move -> #some(Path) | FsError = { move ->
+  proc {
+    def shelf = path.parent(move.to) \orCrash("a shelf is a folder")
+    if not file.exists(shelf) then (try done(dir.create(shelf))) else ()
+    def text = try file.read(move.from)
+    def to = freeName(move.to, 1)
+    try done(file.write(to, text))
+    try done(file.delete(move.from))
+    return to
+  }
+}
+
+--| `#ok` as `#some(())`, for `try`, which goes on only from a `#some`.
+def done: (#ok | FsError) -> #some() | FsError = {
+  | #ok -> #some()
+  | e -> e
+}
+
+--| `at`, or, when something is there already, the first of `name (2).ext`, `name (3).ext` and on
+  that isn't.
+def freeName: [Async, FileSystem] Path, int -> Path = { at, n ->
+  def tried = if n == 1 then at else numbered(at, n)
+  if file.exists(tried) then freeName(at, n + 1) else tried
+}
+
+--| `at` with ` (n)` after its name, before its extension.
+def numbered: Path, int -> Path = { at, n ->
+  def folder = path.parent(at) \orCrash("a shelf is a folder")
+  def name = path.fileName(at) \orCrash("a file has a name")
+
+  match path.extension(at)
+    | #some(extension) -> path.join(
+      folder
+      "{string.removeSuffix(name, ".{extension}")} ({n}).{extension}"
+    )
+    | #none -> path.join(folder, "{name} ({n})")
+}
+
+--| `at`, written from `folder`.
+export def relative: Path, Path -> string = { folder, at ->
+  string.removePrefix(Path.toString(at), "{Path.toString(folder)}/")
+}
+
+--| `relative` with its arguments the other way round, for a pipe.
+def relativeTo: Path, Path -> string = { at, folder ->
+  relative(folder, at)
+}
+
+--| Tidies `folder`: plans its moves and carries them out.
+export def tidy: [Async, Ask, FileSystem, Log] Path -> #some(Summary) | FsError = { folder ->
+  match plan(folder)
+    | #some(moves) ->
+      if moves \list.isEmpty then say("nothing to tidy") else ()
+      #some(carryOut(folder, moves))
+    | e -> e
+}
