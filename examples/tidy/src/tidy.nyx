@@ -108,7 +108,7 @@ def moved: [Async, FileSystem] Move -> #some(Path) | FsError = { move ->
   }
 }
 
---| `#ok` as `#some(())`, for `try`, which goes on only from a `#some`.
+--| `#ok` as `#some()`, for `try`, which goes on only from a `#some`.
 def done: (#ok | FsError) -> #some() | FsError = {
   | #ok -> #some()
   | e -> e
