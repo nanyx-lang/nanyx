@@ -407,8 +407,9 @@ hand, where `list.select` with `yield` made 3,150,015.
 | `Emit(a)`, and the builders pushing through it | [#2566](https://github.com/nanyx-lang/nanyx/issues/2566) | done |
 | A builder inside a `use` of `Emit` at another type finds its own handler | [#2570](https://github.com/nanyx-lang/nanyx/issues/2570) | done |
 | A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | Done, behind `WasmOptions.FrameDrops` until something drops a frame ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
-| `@resumes(#never \| #once \| #many)`: the declaration's shape checked, a call that leaves the continuation out, split points for capturing members, a delimiter at each `use`, `k` given to the handler, each stop marked with the handler it is for, and the scoped-context rule | | proposed |
-| A frame can be copied, for `#many`: a copy function for each state, and a resume that copies only when the frames are shared | | proposed |
+| `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | proposed |
+| `#once` and `#never` in the backend: split points for capturing members, a delimiter at each `use`, `k` given to the handler, and each stop marked with the handler it is for | [#4129](https://github.com/nanyx-lang/nanyx/issues/4129) | proposed |
+| A frame can be copied, for `#many`: a copy function for each state, a resume that copies only when the frames are shared, and the scoped-context rule | [#4130](https://github.com/nanyx-lang/nanyx/issues/4130) | proposed |
 | `seq` as a handler of `Yield`, and the `#yield` rewrite deleted | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426), [#2427](https://github.com/nanyx-lang/nanyx/issues/2427) | Planning |
 | A frame that stops again as soon as it is resumed keeps its block | | proposed |
 | `#once` captures, tasks first, on stack switching, behind `TaskLowering` | [#2164](https://github.com/nanyx-lang/nanyx/issues/2164) | Planning |
