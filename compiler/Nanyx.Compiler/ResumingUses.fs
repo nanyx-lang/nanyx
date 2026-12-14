@@ -65,6 +65,14 @@ module ResumingUses =
         | IdentifierExpr local -> local = madeMember memberName
         | _ -> false
 
+    /// The call of `callee` with `args` at `origin`, as the parser gives one: several arguments are one tuple, which
+    /// the type checker fits to the callee's input as a whole, so that a variable two parameters share is one.
+    let private callOf (origin: Expression) (callee: Identifier) (args: Expression list) : Expression =
+        let node = Expression.from origin
+        match args with
+        | [ single ] -> node (FunctionCall(callee, None, [ single ]))
+        | several -> node (FunctionCall(callee, None, [ node (TupleExpr several) ]))
+
     /// `value`, an instance written out, `Dice(roll = h)`, as the type checker reads it where it has a capturing
     /// member: the statements that close each such member's handler, `def __handler_roll = __handler1(__tied, h)`, those that
     /// make the member of it under the prompt, `def __member_roll = __resuming1(__prompt, 1, __handler_roll)`, and the
@@ -89,12 +97,12 @@ module ResumingUses =
                         match memberOfHandler info name, arity info name with
                         | Some (helper, closing, resumes), Some arity ->
                             let node = Expression.from given
-                            let closed = node (FunctionCall(closing, None, [ node (IdentifierExpr tied); given ]))
+                            let closed = callOf given closing [ node (IdentifierExpr tied); given ]
                             let flag = node (LiteralExpr(IntLit(if resumes then 1I else 0I)))
-                            let call = node (FunctionCall(helper, None, [ node (IdentifierExpr prompt); flag; node (IdentifierExpr(handlerOf name)) ]))
+                            let call = callOf given helper [ node (IdentifierExpr prompt); flag; node (IdentifierExpr(handlerOf name)) ]
                             let parameters = List.init arity (fun index -> $"__a{index}") @ [ "__k" ]
                             let passed = (List.init arity (fun index -> node (IdentifierExpr $"__a{index}"))) @ [ node (FunctionCall(ResumesSyntax.retied, None, [ node (IdentifierExpr "__k") ])) ]
-                            let called = node (FunctionCall(madeMember name, None, passed))
+                            let called = callOf given (madeMember name) passed
                             [ Statement.from closed (DefStatement(false, handlerOf name, None, closed)) ],
                             [ Statement.from call (DefStatement(false, madeMember name, None, call)) ],
                             node (Lambda(parameters |> List.map (fun parameter -> parameter, None), called, false))
@@ -111,11 +119,13 @@ module ResumingUses =
                     ))
         | _ -> None
 
-    /// The call of `__handle` with `handled`, passed through `__handled`, as the function of its prompt, at `origin`.
-    let private handle (origin: Expression) (handled: Expression) : Statement =
+    /// The call of `__handle` at `origin` with, as the function of its prompt, a block of `members`, the statements
+    /// that make each member of its handler, and then `handled` passed through `__handled`.
+    let private handle (origin: Expression) (members: Statement list) (handled: Expression) : Statement =
         let node = Expression.from origin
         let passed = node (FunctionCall(ResumesSyntax.handled, None, [ handled ]))
-        let call = node (FunctionCall(ResumesSyntax.handle, None, [ node (IdentifierExpr tied); node (Lambda([ prompt, None ], passed, false)) ]))
+        let block = node (Block(members @ [ Statement.from passed (ExprStatement passed) ]))
+        let call = callOf origin ResumesSyntax.handle [ node (IdentifierExpr tied); node (Lambda([ prompt, None ], block, false)) ]
         Statement.from call (ExprStatement call)
 
     /// The call of `__tying` at `origin` with `statements`, the handlers closed and the call of `__handle`, as the
@@ -129,7 +139,7 @@ module ResumingUses =
         made state value
         |> Option.map (fun (handlers, members, value) ->
             let handled = Expression.from expr (UseIn(value, body))
-            { expr with Kind = (tying expr (handlers @ [ handle expr (Expression.from expr (Block(members @ [ Statement.from handled (ExprStatement handled) ]))) ])).Kind })
+            { expr with Kind = (tying expr (handlers @ [ handle expr members handled ])).Kind })
 
     /// What `expr`, a block of `statements`, is read as, if one of them is a `use` of an instance with a capturing
     /// member: the statements before it, then the call that handles those from it on. The handled code is a `use ...
@@ -145,12 +155,8 @@ module ResumingUses =
         |> Option.map (fun index ->
             let before, from = List.splitAt index statements
             let handlers, members, value = (madeOf from.Head).Value
-            let loaded =
-                if from.Tail.IsEmpty then { from.Head with Kind = UseStatement value }
-                else
-                    let handled = Expression.from expr (UseIn(value, Expression.from expr (Block from.Tail)))
-                    Statement.from handled (ExprStatement handled)
-            let call = tying expr (handlers @ [ handle expr (Expression.from expr (Block(members @ [ loaded ]))) ])
+            let rest = if from.Tail.IsEmpty then Expression.from expr (TupleExpr []) else Expression.from expr (Block from.Tail)
+            let call = tying expr (handlers @ [ handle expr members (Expression.from expr (UseIn(value, rest))) ])
             { expr with Kind = Block(before @ [ Statement.from call (ExprStatement call) ]) })
 
     /// Whether `read`, what an expression was read as, is what `ofUseIn` or `ofBlock` gives: a call of `__tying`, or

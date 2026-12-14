@@ -1,5 +1,6 @@
-/// A context's capturing member, marked `@resumes` (see `Resumes`): the backend doesn't make a call's continuation
-/// yet (#4129), so a program that calls one is not supported, and one that only loads a handler runs.
+/// A context's member marked `@resumes(#many)` (see `Resumes`): the backend doesn't copy a continuation's frames yet
+/// (#4130), so a program that calls one is not supported, and one that only loads a handler runs. Members that resume
+/// at most once are compiled (see `RunResumingHandlers`).
 module TranspilerWasmTests.Features.Contexts.CapturingMembers
 
 open Xunit
@@ -15,7 +16,7 @@ let private dice =
 """
 
 [<Fact>]
-let ``A call of a capturing member is not supported yet, at the call`` () =
+let ``A call of a member that resumes more than once is not supported yet, at the call`` () =
     let source =
         dice
         + """
@@ -29,7 +30,7 @@ def attack: [Dice] () -> int = {
     | Ok _ -> failwith "Expected the backend to fail"
     | Error diagnostic ->
         Assert.Equal(NyxCompiler.DiagnosticCodes.UnsupportedByBackend.Code, diagnostic.Code)
-        Assert.Equal("It can't compile a call of 'roll', a member that captures its continuation, yet", diagnostic.Message)
+        Assert.Equal("It can't compile a call of 'roll', a member that resumes its continuation more than once, yet", diagnostic.Message)
         Assert.Equal(8, diagnostic.Span.Value.StartLine)
 
 [<Fact>]

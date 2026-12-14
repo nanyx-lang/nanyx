@@ -403,7 +403,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       VariableArguments = fun _ _ _ -> Map.empty
       FoundMember = fun _ _ _ _ -> None
       LocalCallees = Map.empty
-      ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty }
+      ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty; Capturing = Set.empty }
       AmbientMembers = Map.empty
       UseKeys = Map.empty
       UseBindingContexts = Map.empty

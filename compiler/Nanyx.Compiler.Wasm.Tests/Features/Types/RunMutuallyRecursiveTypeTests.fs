@@ -160,6 +160,6 @@ let ``A group of types that each hold all the others lowers to an IR type the si
     let source = (names |> List.map definition |> String.concat "\n\n") + "\n\ndef a: A = #a\n"
     let result = Compiler.compile source
     Assert.Empty(result.Diagnostics)
-    let layouts: Transpiler.Wasm.ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty }
+    let layouts: Transpiler.Wasm.ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty; Capturing = Set.empty }
     let size = irSize (Transpiler.Wasm.CoreIrLowerTypes.toIrTypeIn layouts result.Typed.Value.Types.["a"])
     Assert.True(size < 200, $"The IR type of 'A' has {size} parts")
