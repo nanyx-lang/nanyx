@@ -61,6 +61,15 @@ module Resumes =
         | Some _ -> calledAs declared |> Option.defaultValue declared
         | None -> declared
 
+    /// Whether the associated type `name` of the instance of `ctxName` at `argTys` is one the code its `use` handles
+    /// fixes: it is among `answers`, what the handlers of the instance's capturing members give (see
+    /// `Contexts.answersOfUse`), which is the handled code's value. That code is inferred after the instance, so the
+    /// instance's members needn't say what the type is.
+    let fixedByHandled (state: InferState.InferState) (answers: Ty list) (ctxName: Identifier) (argTys: Ty list) (name: string) : bool =
+        let ofAnswers = answers |> List.map (InferState.resolveSoFar state >> TypeEnv.freeTyVars) |> Set.unionMany
+        WrittenContexts.associatedArguments state ctxName argTys
+        |> List.exists (fun (associated, ty) -> associated = name && Set.isSubset (TypeEnv.freeTyVars (InferState.resolveSoFar state ty)) ofAnswers)
+
     /// The capturing members of the contexts among `typeDefs`, each by its symbol, with its context's name and its own.
     let capturingMembers (typeDefs: Map<string, TypeDefInfo>) : Map<SymbolId, string * Identifier> =
         typeDefs
