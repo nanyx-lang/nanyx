@@ -23,7 +23,21 @@
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 10%;
 
-    --primary: 262 83% 58%;
+    /* The logo's blue-to-purple fade, for gradients on large text, borders and tints. */
+    --brand-blue: 217 100% 59%;
+    --brand-violet: 245 100% 68%;
+    --brand-purple: 274 100% 65%;
+    --brand-gradient: linear-gradient(
+      90deg,
+      hsl(var(--brand-blue)),
+      hsl(var(--brand-violet)) 55%,
+      hsl(var(--brand-purple))
+    );
+    /* The same fade, darker, so that white text on it keeps a contrast of 5:1 at every point. */
+    --brand-gradient-strong: linear-gradient(90deg, hsl(217 100% 50%), hsl(245 100% 64%) 55%, hsl(274 90% 56%));
+
+    /* A solid blue-leaning blurple, for links and small text, where a gradient reads badly. */
+    --primary: 245 100% 64%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 174 62% 47%;
@@ -32,12 +46,12 @@
     --muted: 220 14% 94%;
     --muted-foreground: 220 9% 46%;
 
-    --accent: 262 83% 95%;
-    --accent-foreground: 262 83% 40%;
+    --accent: 245 100% 96%;
+    --accent-foreground: 245 70% 45%;
 
     --border: 220 13% 90%;
     --input: 220 13% 90%;
-    --ring: 262 83% 58%;
+    --ring: 245 100% 64%;
 
     --radius: 0.625rem;
 
@@ -56,7 +70,7 @@
     --popover: 240 10% 9%;
     --popover-foreground: 210 20% 94%;
 
-    --primary: 262 83% 65%;
+    --primary: 246 100% 74%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 174 62% 50%;
@@ -65,12 +79,12 @@
     --muted: 240 6% 15%;
     --muted-foreground: 220 9% 60%;
 
-    --accent: 262 40% 18%;
-    --accent-foreground: 262 83% 78%;
+    --accent: 245 45% 18%;
+    --accent-foreground: 245 100% 82%;
 
     --border: 240 6% 18%;
     --input: 240 6% 18%;
-    --ring: 262 83% 65%;
+    --ring: 246 100% 74%;
 
     --code-bg: 240 10% 10%;
     --code-border: 240 6% 18%;
@@ -105,6 +119,30 @@
   pre {
     font-family: "Hasklig", "JetBrains Mono", monospace;
   }
+}
+
+/* The brand's fade: a button filled with it, text painted with it, and a tint of it behind an icon. */
+.brand-button {
+  background-image: var(--brand-gradient-strong);
+  color: #fff;
+  box-shadow: 0 4px 14px -4px hsl(var(--brand-violet) / 0.55);
+  transition: filter 150ms, box-shadow 150ms;
+}
+
+.brand-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 18px -4px hsl(var(--brand-violet) / 0.7);
+}
+
+.brand-text {
+  background-image: var(--brand-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.brand-tint {
+  background-image: linear-gradient(135deg, hsl(var(--brand-blue) / 0.14), hsl(var(--brand-purple) / 0.14));
 }
 
 /* Layout */
@@ -247,7 +285,7 @@
 
 .docs-sidebar-link[aria-current="page"] {
   color: hsl(var(--accent-foreground));
-  background: hsl(var(--accent));
+  background-image: linear-gradient(90deg, hsl(var(--brand-blue) / 0.14), hsl(var(--brand-purple) / 0.1));
   font-weight: 500;
 }
 
@@ -369,7 +407,7 @@
 
 .toc .toc-link.toc-active {
   color: hsl(var(--foreground));
-  border-left-color: hsl(var(--primary));
+  border-image: linear-gradient(to bottom, hsl(var(--brand-blue)), hsl(var(--brand-purple))) 1;
 }
 
 .toc .toc-link.toc-h1 {

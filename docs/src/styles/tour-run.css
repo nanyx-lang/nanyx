@@ -20,9 +20,9 @@
 }
 
 .tour-run-button {
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  border-color: transparent;
+  background-image: var(--brand-gradient-strong);
+  color: #fff;
   font-weight: 500;
 }
 
