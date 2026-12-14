@@ -55,13 +55,13 @@
 .pg-primary {
   min-width: 4.5rem;
   border-color: transparent;
-  background-image: var(--brand-gradient-strong);
+  background-image: var(--brand-gradient);
   color: #fff;
   font-weight: 500;
 }
 
 .pg-primary:hover:not(:disabled) {
-  background-image: var(--brand-gradient-strong);
+  background-image: var(--brand-gradient);
   filter: brightness(1.08);
 }
 

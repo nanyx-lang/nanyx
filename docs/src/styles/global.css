@@ -28,13 +28,11 @@
     --brand-violet: 245 100% 68%;
     --brand-purple: 274 100% 65%;
     --brand-gradient: linear-gradient(
-      90deg,
+      135deg,
       hsl(var(--brand-blue)),
       hsl(var(--brand-violet)) 55%,
       hsl(var(--brand-purple))
     );
-    /* The same fade, darker, so that white text on it keeps a contrast of 5:1 at every point. */
-    --brand-gradient-strong: linear-gradient(90deg, hsl(217 100% 50%), hsl(245 100% 64%) 55%, hsl(274 90% 56%));
 
     /* The fade for small text: fixed to the viewport, so that a short link shows the part of it
        where it sits rather than the whole of it. Each stop is 5:1 or more on the page and on code. */
@@ -129,7 +127,7 @@
 
 /* The brand's fade: a button filled with it, text painted with it, and a tint of it behind an icon. */
 .brand-button {
-  background-image: var(--brand-gradient-strong);
+  background-image: var(--brand-gradient);
   color: #fff;
   box-shadow: 0 4px 14px -4px hsl(var(--brand-violet) / 0.55);
   transition: filter 150ms, box-shadow 150ms;
