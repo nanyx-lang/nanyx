@@ -30,3 +30,28 @@ export function runDirectory(target: LiveTarget, workspaceFolder: string | undef
 export function filesInPackages(files: string[], packageOf: (file: string) => string | undefined = packageDirectoryOf): string[] {
   return files.filter((file) => packageOf(file) !== undefined);
 }
+
+/** A line that marks a def as the program's entry point, `@entry`, as the compiler's `Attributes.entryAttribute` names it. */
+const entryLine = /^\s*@entry\b/;
+
+/** The lines of `text`, a file's, counted from 0, that mark a def `@entry`. */
+export function entryLines(text: string): number[] {
+  return text.split(/\r?\n/).flatMap((line, index) => (entryLine.test(line) ? [index] : []));
+}
+
+/**
+ * The **Run** and **Debug** lenses above an `@entry` of `file`, in the package of `packageDirectory` if it is in one:
+ * the line each goes above; what **Run** runs, the package, as the editor's **Run the current package** button does, or
+ * else the file; and what **Debug** debugs, the package's directory or else the file, so the program runs where **Run**
+ * runs it.
+ */
+export interface EntryLens {
+  line: number;
+  runs: "package" | "file";
+  debugs: string;
+}
+
+/** The lenses of `file`, whose text is `text`, above each of its `@entry`s (see `EntryLens`). */
+export function entryLenses(text: string, file: string, packageDirectory: string | undefined): EntryLens[] {
+  return entryLines(text).map((line) => ({ line, runs: packageDirectory ? "package" : "file", debugs: packageDirectory ?? file }));
+}

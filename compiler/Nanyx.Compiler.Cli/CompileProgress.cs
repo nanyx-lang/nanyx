@@ -14,7 +14,10 @@ using NyxCompiler;
 /// Given the writer of a run's <see cref="RunBox"/> for stderr, it draws inside the box: from the start with timings,
 /// since the tree will follow, and otherwise leaves its final line for the box to take in if the box opens.
 /// Stop it with <see cref="Finish"/> before anything else is written, or the next line lands on top of the stopwatch.
-/// Give the compiler <see cref="Listener"/> to hear from it.
+/// Give the compiler <see cref="Listener"/> to hear from it. The same stopwatch times a step of a command that is not a
+/// compile, such as <c>nanyx test</c>'s check of the package and its lowering to WebAssembly, in its own words
+/// (<c>Checked …</c>, <c>Generated WebAssembly for …</c>); <see cref="Took"/> writes the line of a step that writes
+/// lines of its own while it works, once it is done.
 /// </summary>
 internal sealed class CompileProgress : CompileListener, IDisposable
 {
@@ -25,6 +28,8 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     private readonly RunBox? _box;
     private readonly Func<string, string> _display;
     private readonly string _what;
+    private readonly string _doing;
+    private readonly string _done;
     private readonly CompileTimings? _timings;
     private readonly bool _live;
     private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
@@ -36,7 +41,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     private int _drawn;
     private bool _finished;
 
-    private CompileProgress(TextWriter errors, string what, Func<string, string> display, bool timings)
+    private CompileProgress(TextWriter errors, string what, Func<string, string> display, bool timings, string doing, string done)
     {
         _errors = errors;
         _box = (errors as RunBox.Writer)?.Box;
@@ -44,6 +49,8 @@ internal sealed class CompileProgress : CompileListener, IDisposable
         _terminal = screen == Console.Error && Terminal.IsTerminal(screen) ? screen : null;
         _display = display;
         _what = what;
+        _doing = doing;
+        _done = done;
         _current = what;
         _timings = timings ? new CompileTimings(this) : null;
         _live = _timings is not null && _terminal is not null && Terminal.TakesEscapes(_terminal);
@@ -64,10 +71,25 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     /// <paramref name="errors"/> when that is a terminal; the stopwatch writes nothing when it is any other writer.
     /// <paramref name="display"/> shortens the paths the compiler names for the user. With <paramref name="timings"/>,
     /// the stopwatch is the live view of the modules' checks, and <see cref="Finish"/> writes each module's time to
-    /// <paramref name="errors"/>.
+    /// <paramref name="errors"/>. <paramref name="doing"/> and <paramref name="done"/> are the words before
+    /// <paramref name="what"/> on the stopwatch's line while it runs and once it has finished.
     /// </summary>
-    public static CompileProgress Start(TextWriter errors, string what, Func<string, string> display, bool timings = false) =>
-        new(errors, what, display, timings);
+    public static CompileProgress Start(
+        TextWriter errors, string what, Func<string, string> display, bool timings = false, string doing = "Compiling", string done = "Compiled") =>
+        new(errors, what, display, timings, doing, done);
+
+    /// <summary>
+    /// Writes "<paramref name="done"/> in {elapsed}" on <paramref name="errors"/> when that is a terminal, as a stopwatch's
+    /// final line, for a step that has taken <paramref name="elapsed"/> and wrote lines of its own while it ran, over
+    /// which a stopwatch's line would have been drawn.
+    /// </summary>
+    public static void Took(TextWriter errors, string done, TimeSpan elapsed)
+    {
+        if (errors == Console.Error && Terminal.IsTerminal(errors))
+        {
+            errors.WriteLine($"{done} in {elapsed.TotalSeconds:0.0}s");
+        }
+    }
 
     /// <summary>What the compiler reports to: the stopwatch itself, through the timings when they are recorded.</summary>
     public CompileListener Listener => _timings ?? (CompileListener)this;
@@ -119,7 +141,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     }
 
     /// <summary>
-    /// Stops the stopwatch and leaves "Compiled {what} in {elapsed}" where it was, erasing the live view if there was
+    /// Stops the stopwatch and leaves "{done} {what} in {elapsed}", "Compiled greeter (12 files) in 4.7s", where it was, erasing the live view if there was
     /// one, then the tree of module checks when timings are recorded. A second call does nothing.
     /// </summary>
     public void Finish()
@@ -155,7 +177,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
                     Draw(Array.Empty<string>());
                 }
 
-                var compiled = Fitted([$"Compiled {_what} in {Elapsed}"], Terminal.Size().Width)[0];
+                var compiled = Fitted([$"{_done} {_what} in {Elapsed}"], Terminal.Size().Width)[0];
                 Overwrite(compiled);
                 if (_box is { IsOpen: false })
                 {
@@ -198,13 +220,13 @@ internal sealed class CompileProgress : CompileListener, IDisposable
                 var (width, height) = Terminal.Size();
                 var frame = ModuleCheckModule.live(FuncConvert.FromFunc(_display), _timings!.SoFar, height - 1).ToList();
                 // Until the first module's check starts there is no tree, so the stopwatch says what is being compiled.
-                Draw(Fitted(frame.Count > 0 ? frame : [$"Compiling {_current}… {Elapsed}"], width));
+                Draw(Fitted(frame.Count > 0 ? frame : [$"{_doing} {_current}… {Elapsed}"], width));
                 return;
             }
 
             // The file's own module is checked first, under its own name: only its imports are worth a mention.
             var imports = string.Concat(_checking.Where(name => name != _current).Select(name => $" › {name}"));
-            Overwrite(Fitted([$"Compiling {_current}{imports}… {Elapsed}"], Terminal.Size().Width)[0]);
+            Overwrite(Fitted([$"{_doing} {_current}{imports}… {Elapsed}"], Terminal.Size().Width)[0]);
         }
     }
 

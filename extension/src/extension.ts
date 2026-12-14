@@ -23,8 +23,8 @@ import { CoverageView } from "./coverageView";
 import { EnteredView } from "./enteredView";
 import { LiveMode } from "./liveMode";
 import { packageDirectoryOf, targetOf } from "./live";
-import { deleteDbgChannels, run, watchPackageFiles } from "./run";
-import { registerDebugger } from "./debugger";
+import { deleteDbgChannels, registerEntryLenses, run, watchPackageFiles } from "./run";
+import { COMMAND_DEBUG_FILE, registerDebugger } from "./debugger";
 import { TestExplorer } from "./testController";
 
 const COMMAND_DOWNLOAD = "nanyx.downloadCompiler";
@@ -98,6 +98,7 @@ export async function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand(COMMAND_RUN, (uri?: vscode.Uri) => runCurrentFile(context, uri)),
     vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri?: vscode.Uri) => runCurrentPackage(context, uri)),
     ...watchPackageFiles(),
+    registerEntryLenses({ runFile: COMMAND_RUN, runPackage: COMMAND_RUN_PACKAGE, debug: COMMAND_DEBUG_FILE }),
     ...registerDebugger(() => compiler, (file) => testExplorer?.debugFile(file) ?? false),
     vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt),
     vscode.workspace.onDidChangeConfiguration((event) => {

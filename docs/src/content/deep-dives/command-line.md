@@ -72,7 +72,10 @@ reports it reused; one the build did not check is checked once per process, so o
 reports its check, and later ones report it reused.
 
 `CompileProgress.cs` draws the stopwatch, ten times a second, only when stderr is a terminal. Its line is cut to the
-terminal's width, so it never wraps onto a line it can't rewrite.
+terminal's width, so it never wraps onto a line it can't rewrite. `nanyx test` starts one for each of its steps in its
+own words: checking the package (`Package.testBuildReporting`), compiling the test root, and lowering the build to
+WebAssembly (`TestBuild.assemble`). Reading the manifest and its dependencies writes lines of its own while it runs,
+over which a stopwatch would be drawn, so `CompileProgress.Took` writes its line once it is done.
 
 ## Timings
 

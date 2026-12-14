@@ -934,8 +934,9 @@ module Package =
             Diagnostics = placed build.Diagnostics |> List.distinct }
 
     /// Checks every source file and every test file of `package` (see `withTests`), and the tests in its doc comments
-    /// (see `DocTests`), as `build` checks its sources; or why the test host, found in `store`, can't be read.
-    let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+    /// (see `DocTests`), as `buildReporting` checks its sources, telling `listener`; or why the test host, found in
+    /// `store`, can't be read.
+    let testBuildReporting (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
         withTests store package
         |> Result.bind (fun underTest ->
             match underTest.TestHost with
@@ -944,7 +945,11 @@ module Package =
                 | Some inMemory -> Result.Ok { underTest with TestHost = Some (inMemory, hostPackage) }
                 | None -> Result.Error (Hosts.noFilesInMemory host)
             | _ -> Result.Ok underTest)
-        |> Result.map (withDocTests >> build >> docTestsPlaced)
+        |> Result.map (withDocTests >> buildReporting listener >> docTestsPlaced)
+
+    /// `testBuildReporting`, telling nobody.
+    let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+        testBuildReporting store CompileListener.none filesInMemory package
 
     /// The modules of the package `build` built that mark a def `@test`, by name, in the order of its files, each with
     /// how many it marks.
@@ -982,10 +987,9 @@ module Package =
         | [] -> None
         | counted ->
             let path = testRootIn build.Package.Manifest
-            // It is compiled as a file of the package, so its imports name the package's modules.
-            let packageModules = modules build.Package
-            let packageModules = { packageModules with Files = packageModules.Files @ [ path ] }
-            let result = Compiler.compileSourceIn packageModules Linters.none path (testRootSource counted)
+            // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
+            // build's modules are the same, so the modules it checked are reused rather than checked again.
+            let result = Compiler.compileSourceIn (modules build.Package) Linters.none path (testRootSource counted)
             let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
             // A test's output writes a measured value in the units its module sees, its own and those it imports, and the
             // root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
