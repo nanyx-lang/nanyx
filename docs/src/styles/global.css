@@ -130,6 +130,9 @@
 .brand-button {
   background-image: var(--brand-gradient);
   color: #fff;
+  /* White on the fade's light blue end is 3.7:1; a bolder weight and a faint shadow firm the letters up. */
+  font-weight: 600;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.25);
   box-shadow: 0 4px 14px -4px hsl(var(--brand-violet) / 0.55);
   transition: filter 150ms, box-shadow 150ms;
 }
