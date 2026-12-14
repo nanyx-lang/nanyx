@@ -125,8 +125,9 @@
   }
 }
 
-/* The brand's fade: a button filled with it, a box that shows it fixed to the viewport, links painted with it,
-   and a tint of it behind an icon. */
+/* The brand's fade. A real call to action, such as "Get started", is a .brand-button, fading across its own
+   width; ordinary buttons and other filled elements are .brand-fill, a window onto the fade fixed to the
+   viewport, which the links' text (.brand-ink) shares. .brand-tint is a wash of it behind an icon. */
 .brand-button {
   background-image: var(--brand-gradient);
   color: #fff;
