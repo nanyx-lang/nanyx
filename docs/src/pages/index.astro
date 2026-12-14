@@ -95,10 +95,10 @@ const features = [
 <Base title="Nanyx docs">
   <div class="min-h-screen bg-background">
     <header class="relative overflow-hidden">
-      <div class="absolute inset-0 bg-gradient-to-br from-primary/5 via-transparent to-secondary/5"></div>
+      <div class="absolute inset-0 hero-glow"></div>
       <div class="relative max-w-5xl mx-auto px-4 sm:px-6 pt-20 pb-12 md:pt-28 md:pb-16 text-center">
         <div class="inline-flex items-center gap-2.5 mb-8">
-          <div class="h-12 w-12 rounded-xl flex items-center justify-center shadow-lg shadow-primary/25">
+          <div class="h-12 w-12 rounded-xl flex items-center justify-center shadow-lg shadow-[hsl(var(--brand-violet)/0.3)]">
             <img src="/nanyx.svg" alt="" width="48" height="48" />
           </div>
           <h1 class="text-4xl md:text-5xl font-bold tracking-tight">Nanyx</h1>
@@ -114,7 +114,7 @@ const features = [
         <div class="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-center gap-3 max-w-xs sm:max-w-none mx-auto">
           <a
             href={gettingStarted}
-            class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg bg-primary text-primary-foreground font-medium hover:bg-primary/90 transition-colors shadow-md shadow-primary/20"
+            class="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-lg brand-button font-medium"
           >
             Get started
             <ArrowRight className="h-4 w-4" />
@@ -168,7 +168,7 @@ const features = [
                 <a
                   href={example.playground}
                   data-astro-reload
-                  class="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                  class="inline-flex items-center gap-1.5 text-sm font-medium brand-ink hover:underline"
                 >
                   <Play className="h-3.5 w-3.5" />
                   Run in the playground
@@ -213,8 +213,8 @@ const features = [
           ))
         }
         <p class="mt-4 text-sm text-muted-foreground">
-          Or let the <a class="text-primary hover:underline" href="/docs/standard-tools/vs-code-extension">VS Code extension</a> download it for you.
-          See <a class="text-primary hover:underline" href="/docs/getting-started/installation">Installation</a> for the details.
+          Or let the <a class="brand-ink hover:underline" href="/docs/standard-tools/vs-code-extension">VS Code extension</a> download it for you.
+          See <a class="brand-ink hover:underline" href="/docs/getting-started/installation">Installation</a> for the details.
         </p>
       </div>
     </section>
@@ -262,7 +262,7 @@ const features = [
         {
           features.map((feature) => (
             <a href={feature.href} class="group block">
-              <div class="h-10 w-10 rounded-lg bg-accent flex items-center justify-center mb-3">
+              <div class="h-10 w-10 rounded-lg brand-tint flex items-center justify-center mb-3">
                 <feature.icon className="h-5 w-5 text-primary" />
               </div>
               <h3 class="font-semibold mb-1.5 group-hover:text-primary transition-colors">{feature.title}</h3>
@@ -286,7 +286,7 @@ const features = [
                 class="group p-6 rounded-xl border border-border hover:border-primary/30 hover:bg-accent/30 transition-all"
               >
                 <div class="flex items-start gap-4">
-                  <div class="h-10 w-10 rounded-lg bg-accent flex items-center justify-center shrink-0">
+                  <div class="h-10 w-10 rounded-lg brand-tint flex items-center justify-center shrink-0">
                     <Icon className="h-5 w-5 text-primary" />
                   </div>
                   <div>
@@ -317,6 +317,14 @@ const features = [
     border-color: hsl(var(--border));
     border-bottom-color: hsl(var(--code-bg));
     margin-bottom: -1px;
+    background-image: var(--brand-gradient);
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+  }
+  .hero-glow {
+    background:
+      radial-gradient(40rem 22rem at 30% 0%, hsl(var(--brand-blue) / 0.1), transparent 70%),
+      radial-gradient(40rem 22rem at 70% 10%, hsl(var(--brand-purple) / 0.1), transparent 70%);
   }
   .home-tabs .pill {
     color: hsl(var(--muted-foreground));
@@ -346,7 +354,11 @@ const features = [
     font-size: 0.8125rem;
   }
   .install-steps a {
-    color: hsl(var(--primary));
+    background-image: var(--brand-ink);
+    background-attachment: fixed;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .install-steps a:hover {
     text-decoration: underline;

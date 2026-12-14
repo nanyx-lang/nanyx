@@ -20,9 +20,9 @@
 }
 
 .tour-run-button {
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  border-color: transparent;
+  background-image: var(--brand-gradient);
+  color: #fff;
   font-weight: 500;
 }
 
@@ -46,7 +46,7 @@
 }
 
 .prose a.tour-run-open:not(.heading-anchor):hover {
-  color: hsl(var(--primary));
+  color: transparent;
   text-decoration: underline;
 }
 
