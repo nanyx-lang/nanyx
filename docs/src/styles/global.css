@@ -36,7 +36,7 @@
 
     /* The fade for small text: fixed to the viewport, so that a short link shows the part of it
        where it sits rather than the whole of it. Each stop is 5:1 or more on the page and on code. */
-    --brand-ink: linear-gradient(90deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
 
     /* A solid blue-leaning blurple, for icons and the ring, which a gradient can't paint. */
     --primary: 245 100% 64%;
@@ -72,7 +72,7 @@
     --popover: 240 10% 9%;
     --popover-foreground: 210 20% 94%;
 
-    --brand-ink: linear-gradient(90deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
 
     --primary: 246 100% 74%;
     --primary-foreground: 0 0% 100%;
@@ -405,6 +405,30 @@
   margin-left: 0.25rem;
 }
 
+/* The marker beside the headings in view: one bar, cut out of a fade that runs down the whole list, so its
+   colour follows where it sits. The scroll-spy in Toc.astro sets where it starts and ends. */
+.toc .toc-items {
+  position: relative;
+}
+
+.toc .toc-items::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0.5ch;
+  height: var(--toc-list-height, 100%);
+  background-image: linear-gradient(
+    to bottom,
+    hsl(var(--brand-blue)),
+    hsl(var(--brand-violet)) 55%,
+    hsl(var(--brand-purple))
+  );
+  clip-path: inset(var(--toc-bar-top, 100%) 0 var(--toc-bar-bottom, 0) 0);
+  transition: clip-path 200ms;
+  pointer-events: none;
+}
+
 .toc .toc-link {
   display: block;
   font-size: 0.875rem;
@@ -424,7 +448,6 @@
 
 .toc .toc-link.toc-active {
   color: hsl(var(--foreground));
-  border-image: linear-gradient(to bottom, hsl(var(--brand-blue)), hsl(var(--brand-purple))) 1;
 }
 
 .toc .toc-link.toc-h1 {
