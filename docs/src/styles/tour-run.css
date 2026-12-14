@@ -21,7 +21,6 @@
 
 .tour-run-button {
   border-color: transparent;
-  background-image: var(--brand-gradient);
   color: #fff;
   font-weight: 600;
   text-shadow: 0 1px 1px rgb(0 0 0 / 0.25);
