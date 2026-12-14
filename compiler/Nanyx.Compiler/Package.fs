@@ -934,8 +934,9 @@ module Package =
             Diagnostics = placed build.Diagnostics |> List.distinct }
 
     /// Checks every source file and every test file of `package` (see `withTests`), and the tests in its doc comments
-    /// (see `DocTests`), as `build` checks its sources; or why the test host, found in `store`, can't be read.
-    let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+    /// (see `DocTests`), as `buildReporting` checks its sources, telling `listener`; or why the test host, found in
+    /// `store`, can't be read.
+    let testBuildReporting (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
         withTests store package
         |> Result.bind (fun underTest ->
             match underTest.TestHost with
@@ -944,7 +945,11 @@ module Package =
                 | Some inMemory -> Result.Ok { underTest with TestHost = Some (inMemory, hostPackage) }
                 | None -> Result.Error (Hosts.noFilesInMemory host)
             | _ -> Result.Ok underTest)
-        |> Result.map (withDocTests >> build >> docTestsPlaced)
+        |> Result.map (withDocTests >> buildReporting listener >> docTestsPlaced)
+
+    /// `testBuildReporting`, telling nobody.
+    let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+        testBuildReporting store CompileListener.none filesInMemory package
 
     /// The modules of the package `build` built that mark a def `@test`, by name, in the order of its files, each with
     /// how many it marks.

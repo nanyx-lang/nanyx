@@ -196,12 +196,24 @@ internal static partial class CliCommands
 
                 package = made.ResultValue;
             }
-            else if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out package, out failed))
+            else
             {
-                return failed;
+                // Bringing the lockfile up to date may say so on stderr, so its line is written once it is done.
+                var reading = System.Diagnostics.Stopwatch.StartNew();
+                if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out package, out failed))
+                {
+                    return failed;
+                }
+
+                CompileProgress.Took(shell.Error, $"Read {package.Manifest.Name}'s manifest and dependencies", reading.Elapsed);
             }
 
-            var built = PackageModule.testBuild(shell.Packages, filesInMemory, package);
+            FSharpResult<PackageBuild, string> built;
+            using (var checking = CompileProgress.Start(shell.Error, $"{package.Manifest.Name} ({FileCount(package)})", shell.DisplayPath, timings, "Checking", "Checked"))
+            {
+                built = PackageModule.testBuildReporting(shell.Packages, checking.Listener, filesInMemory, package);
+            }
+
             if (built.IsError)
             {
                 shell.Error.WriteLine($"error: the test host can't be read: {built.ErrorValue}");
@@ -269,7 +281,12 @@ internal static partial class CliCommands
         // what a test ran from its instance however the test ended (see `WasmTester`).
         var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
         var options = new Backend.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
-        var assembled = TestBuild.assemble(options, root.Value.Typed.Value);
+        FSharpResult<byte[], Diagnostic> assembled;
+        using (var generating = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, doing: "Generating WebAssembly for", done: "Generated WebAssembly for"))
+        {
+            assembled = TestBuild.assemble(options, root.Value.Typed.Value);
+        }
+
         if (assembled.IsError)
         {
             var notCompiled = ListModule.OfSeq(new[] { assembled.ErrorValue });
