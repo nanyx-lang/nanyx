@@ -37,8 +37,8 @@ const searchItems = (await getAllPages()).map(({ page, section }) => ({
     <Header sidebar={false} />
     <main class="pg-main">
       <div class="pg-toolbar" role="toolbar" aria-label="Playground">
-        <button type="button" class="pg-button pg-primary" data-run disabled title="Run (Ctrl+Enter)">Run</button>
-        <button type="button" class="pg-button pg-primary" data-stop hidden>Stop</button>
+        <button type="button" class="pg-button pg-primary brand-fill" data-run disabled title="Run (Ctrl+Enter)">Run</button>
+        <button type="button" class="pg-button pg-primary brand-fill" data-stop hidden>Stop</button>
         <select class="pg-select" data-examples aria-label="Examples">
           <option value="">Examples…</option>
           {
