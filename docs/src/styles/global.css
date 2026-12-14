@@ -36,7 +36,7 @@
 
     /* The fade for small text: fixed to the viewport, so that a short link shows the part of it
        where it sits rather than the whole of it. Each stop is 5:1 or more on the page and on code. */
-    --brand-ink: linear-gradient(135deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
+    --brand-ink: linear-gradient(90deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
 
     /* A solid blue-leaning blurple, for icons and the ring, which a gradient can't paint. */
     --primary: 245 100% 64%;
@@ -72,7 +72,7 @@
     --popover: 240 10% 9%;
     --popover-foreground: 210 20% 94%;
 
-    --brand-ink: linear-gradient(135deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
+    --brand-ink: linear-gradient(90deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
 
     --primary: 246 100% 74%;
     --primary-foreground: 0 0% 100%;
