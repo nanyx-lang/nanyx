@@ -22,6 +22,7 @@ from the Nanyx language server.
   the file and runs it with `nanyx run`, as a task in a terminal of its own, so the program can read from
   stdin and Ctrl+C stops it. It uses the `nanyx` the language server runs from, and its working directory is
   the file's workspace folder, or the file's own folder when it is in none.
+- **Run** and **Debug** links above each `@entry`, which run or debug its package, or the file when it is in none.
 - Commands: **Nanyx: Run the current file**, **Nanyx: Download the compiler** and **Nanyx: Restart the
   language server**.
 

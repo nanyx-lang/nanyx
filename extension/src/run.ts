@@ -5,8 +5,8 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { HitReader } from "./dbgValues";
 import { DbgView } from "./dbgView";
-import { LiveTarget } from "./live";
-import { filesInPackages, runArguments, runDirectory, runTaskDefinition } from "./runTarget";
+import { LiveTarget, packageDirectoryOf } from "./live";
+import { entryLenses, filesInPackages, runArguments, runDirectory, runTaskDefinition } from "./runTarget";
 
 /** The files runs still going write their `dbg`s to, which are deleted when the run ends or the extension stops. */
 const channels = new Set<string>();
@@ -35,6 +35,38 @@ export function watchPackageFiles(): vscode.Disposable[] {
   const manifests = vscode.workspace.createFileSystemWatcher("**/*.nyxp", false, true, false);
   update();
   return [manifests, manifests.onDidCreate(update), manifests.onDidDelete(update), vscode.window.onDidChangeVisibleTextEditors(update)];
+}
+
+/** The commands the lenses above an `@entry` call: those that run a file, run a package and debug a file or package. */
+export interface EntryCommands {
+  runFile: string;
+  runPackage: string;
+  debug: string;
+}
+
+/**
+ * Shows **Run** and **Debug** links above each `@entry` of a `.nyx` file on disk (see `EntryLens`): **Run** runs its
+ * package, or else the file, as the editor title's run buttons do, and **Debug** debugs the same program.
+ */
+export function registerEntryLenses(commands: EntryCommands): vscode.Disposable {
+  return vscode.languages.registerCodeLensProvider(
+    { language: "nanyx", scheme: "file" },
+    {
+      provideCodeLenses(document) {
+        return entryLenses(document.getText(), document.fileName, packageDirectoryOf(document.fileName)).flatMap((lens) => {
+          const range = new vscode.Range(lens.line, 0, lens.line, 0);
+          return [
+            new vscode.CodeLens(range, {
+              title: "$(play) Run",
+              command: lens.runs === "package" ? commands.runPackage : commands.runFile,
+              arguments: [document.uri]
+            }),
+            new vscode.CodeLens(range, { title: "$(debug-alt) Debug", command: commands.debug, arguments: [vscode.Uri.file(lens.debugs)] })
+          ];
+        });
+      }
+    }
+  );
 }
 
 /**
