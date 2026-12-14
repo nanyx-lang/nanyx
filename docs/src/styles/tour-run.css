@@ -46,7 +46,7 @@
 }
 
 .prose a.tour-run-open:not(.heading-anchor):hover {
-  color: hsl(var(--primary));
+  color: transparent;
   text-decoration: underline;
 }
 

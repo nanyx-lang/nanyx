@@ -36,7 +36,11 @@
     /* The same fade, darker, so that white text on it keeps a contrast of 5:1 at every point. */
     --brand-gradient-strong: linear-gradient(90deg, hsl(217 100% 50%), hsl(245 100% 64%) 55%, hsl(274 90% 56%));
 
-    /* A solid blue-leaning blurple, for links and small text, where a gradient reads badly. */
+    /* The fade for small text: fixed to the viewport, so that a short link shows the part of it
+       where it sits rather than the whole of it. Each stop is 5:1 or more on the page and on code. */
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
+
+    /* A solid blue-leaning blurple, for icons and the ring, which a gradient can't paint. */
     --primary: 245 100% 64%;
     --primary-foreground: 0 0% 100%;
 
@@ -69,6 +73,8 @@
 
     --popover: 240 10% 9%;
     --popover-foreground: 210 20% 94%;
+
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
 
     --primary: 246 100% 74%;
     --primary-foreground: 0 0% 100%;
@@ -139,6 +145,26 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+
+@layer components {
+  .brand-ink {
+    background-image: var(--brand-ink);
+    background-attachment: fixed;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-decoration-color: hsl(var(--primary) / 0.6);
+  }
+
+  .brand-ink:hover {
+    text-decoration-color: hsl(var(--primary));
+  }
+
+  /* An icon in a link is drawn in currentColor, which the fade leaves transparent. */
+  .brand-ink svg {
+    color: hsl(var(--primary));
+  }
 }
 
 .brand-tint {
@@ -471,7 +497,7 @@
 }
 
 .prose a:not(.heading-anchor) {
-  @apply text-primary underline underline-offset-2 hover:text-primary/80 transition-colors;
+  @apply brand-ink underline underline-offset-2;
 }
 
 .prose strong {
@@ -500,8 +526,12 @@
 
 .prose code:not(pre code) {
   @apply px-1.5 py-0.5 rounded text-sm font-medium;
-  background: hsl(var(--code-bg));
-  color: hsl(var(--accent-foreground));
+  /* The fade paints the letters; a flat layer under it, clipped to the box, keeps the code's background. */
+  background-image: var(--brand-ink), linear-gradient(hsl(var(--code-bg)), hsl(var(--code-bg)));
+  background-attachment: fixed, scroll;
+  -webkit-background-clip: text, padding-box;
+  background-clip: text, padding-box;
+  color: transparent;
 }
 
 .prose pre {

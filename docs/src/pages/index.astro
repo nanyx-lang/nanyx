@@ -168,7 +168,7 @@ const features = [
                 <a
                   href={example.playground}
                   data-astro-reload
-                  class="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+                  class="inline-flex items-center gap-1.5 text-sm font-medium brand-ink hover:underline"
                 >
                   <Play className="h-3.5 w-3.5" />
                   Run in the playground
@@ -213,8 +213,8 @@ const features = [
           ))
         }
         <p class="mt-4 text-sm text-muted-foreground">
-          Or let the <a class="text-primary hover:underline" href="/docs/standard-tools/vs-code-extension">VS Code extension</a> download it for you.
-          See <a class="text-primary hover:underline" href="/docs/getting-started/installation">Installation</a> for the details.
+          Or let the <a class="brand-ink hover:underline" href="/docs/standard-tools/vs-code-extension">VS Code extension</a> download it for you.
+          See <a class="brand-ink hover:underline" href="/docs/getting-started/installation">Installation</a> for the details.
         </p>
       </div>
     </section>
@@ -354,7 +354,11 @@ const features = [
     font-size: 0.8125rem;
   }
   .install-steps a {
-    color: hsl(var(--primary));
+    background-image: var(--brand-ink);
+    background-attachment: fixed;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
   .install-steps a:hover {
     text-decoration: underline;
