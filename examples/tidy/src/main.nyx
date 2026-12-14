@@ -1,0 +1,166 @@
+--| Tidy puts the files of a folder on shelves: notes in `Notes`, data in `Data` and so on, and a
+  second copy of a file in `Duplicates`. Its core, `tidy`, requires the contexts it uses, and this
+  module chooses their handlers: the console's file system or one in memory, an overlay for a dry
+  run, a log that is terse or verbose, and moves asked about or not.
+module main
+
+import (
+  ask as ask & (Ask)
+  log as log
+  nanyx.fs/dir as dir
+  nanyx.fs/file as file
+  nanyx.fs/filesystem as fs
+  nanyx.fs/path as path
+  tidy as (Summary, tidy)
+)
+
+--| What the command line asked for.
+type Options = (folder: #some(string) | #none, dryRun: bool, verbose: bool, ask: bool)
+
+--| The options `arguments` give, or the first one that isn't an option.
+def optionsOf: list(string) -> #some(Options) | #unknown(string) = { arguments ->
+  def none: #some(Options) | #unknown(string) = #some(
+    Options(folder = #none, dryRun = false, verbose = false, ask = false)
+  )
+
+  arguments \list.fold(none) { parsed, argument ->
+    match parsed
+      | #some(o) ->
+        match argument
+          | "--dry-run" -> #some(o with (dryRun = true))
+          | "--verbose" -> #some(o with (verbose = true))
+          | "--ask" -> #some(o with (ask = true))
+          | _ ->
+            if string.startsWith(argument, "-") or o.folder is #some(_)
+              then #unknown(argument)
+              else #some(o with (folder = #some(argument)))
+      | e -> e
+  }
+}
+
+--| How to run Tidy.
+def usage: string = "usage: tidy <folder> [--dry-run] [--verbose] [--ask]"
+
+--| Tidies `folder` as `o` asks: the handlers are chosen here, and `tidy` is the same whichever
+  they are. A dry run runs it over `fs.overlay`, which keeps what it writes in memory, so the disk
+  is never touched.
+def run
+  : [Async, Clock, Console, FileSystem] Path, Options -> #some(Summary) | FsError
+  = { folder, o ->
+    if o.dryRun then fs.overlay { tidyWith(folder, o) } else tidyWith(folder, o)
+  }
+
+--| Tidies `folder` with the log and the questions `o` asks for, and a journal. A dry run's lines
+  say so.
+def tidyWith
+  : [Async, Clock, Console, FileSystem] Path, Options -> #some(Summary) | FsError
+  = { folder, o ->
+    def mark = if o.dryRun then "dry run: " else ""
+
+    log.onConsole(o.verbose) {
+      log.prefixed(mark) {
+        asking(o.ask) {
+          log.journalled(folder) { tidy(folder) }
+        }
+      }
+    }
+  }
+
+--| Runs `block` asking the person at the console before each move when `askFirst`, and saying
+  yes to each when not.
+def asking: [Console, c] bool, ([c, Ask] () -> a) -> a = { askFirst, block ->
+  if askFirst then ask.onConsole(block) else ask.always(block)
+}
+
+--| Prints what `summary` says.
+def report: [Console] Summary -> () = { summary ->
+  println("{summary.moved} moved, {summary.declined} left, {summary.failed} failed")
+}
+
+--| Prints the files and folders in `folder`, and in the folders in it, a line each.
+def show: [Async, Console, FileSystem] Path, string -> () = { folder, indent ->
+  match dir.list(folder)
+    | #some(entries) ->
+      for entries | at ->
+        def name = path.fileName(at) \orCrash("a listed path has a name")
+
+        match dir.list(at)
+          | #some(_) ->
+            println("{indent}{name}/")
+            show(at, indent ++ "  ")
+          | _ -> println("{indent}{name}")
+    | _ -> ()
+}
+
+--| A folder that needs tidying, in memory: two copies of a budget, a note whose name is taken on
+  its shelf already, and a photo, which Tidy leaves alone.
+def sample: list((string, string)) = [
+  ("inbox/shopping.md", "eggs, flour, milk\n")
+  ("inbox/meeting.txt", "Ship Tidy on Friday.\n")
+  ("inbox/budget.csv", "month,spent\nNovember,410\n")
+  ("inbox/copy of budget.csv", "month,spent\nNovember,410\n")
+  ("inbox/server.log", "started\nstopped\n")
+  ("inbox/hello.nyx", "println(\"Hello\")\n")
+  ("inbox/photo.jpg", "")
+  ("inbox/Notes/shopping.md", "last week's list\n")
+]
+
+--| Runs `block` with a `Clock` stopped at noon on 13 December 2026, so that what the journal says is
+  the same on every run.
+def atNoon: [c] ([c, Clock] () -> a) -> a = { block ->
+  def noon = Instant.fromIsoString("2026-12-13T12:00:00Z") \orCrash("noon is an instant")
+  use Clock(now = { noon }, ticks = { 0ns }, sleep = { _ -> () }) in block()
+}
+
+--| Tidies `sample`, in memory, at noon: a dry run first, which leaves the folder as it was, then a
+  run that explains each move, whose `Ask` says no to the meeting notes.
+def demo: [Async, Console] () -> () = {
+  def inbox = path.of("inbox")
+
+  atNoon {
+    fs.inMemory(sample) {
+      println("A dry run, which leaves the folder as it was:")
+
+      log.onConsole(false) {
+        log.prefixed("dry run: ") {
+          fs.overlay { ask.always { tidy(inbox) } }
+        }
+      } \summarised
+
+      show(inbox, "  ")
+
+      println("")
+      println("Tidying, saying no to the meeting notes:")
+
+      log.onConsole(true) {
+        use Ask(confirm = { question -> not string.contains(question, "meeting") })
+        log.journalled(inbox) { tidy(inbox) }
+      } \summarised
+
+      show(inbox, "  ")
+
+      println("")
+      println("The journal:")
+      print(file.read(path.join(inbox, ".tidy.log")) \orCrash("Tidy wrote a journal"))
+    }
+  }
+}
+
+--| Reports what tidying did, or why it couldn't.
+def summarised: [Console] (#some(Summary) | FsError) -> () = {
+  | #some(summary) -> report(summary)
+  | e -> println("couldn't tidy: {e}")
+}
+
+@entry
+def main = {
+  match optionsOf(args())
+    | #some(o) ->
+      match o.folder
+        | #some(folder) -> run(path.of(folder), o) \summarised
+        | #none -> demo()
+    | #unknown(argument) ->
+      eprintln("tidy: I don't know '{argument}'")
+      eprintln(usage)
+      exit(2)
+}
