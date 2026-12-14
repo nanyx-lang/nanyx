@@ -126,7 +126,8 @@ Each function is in `stdlib/nanyx/prelude-contexts.nyx`, and its type is what ma
   w`, and `__handler1` beside the handler, whose continuation is `[c] r -> w`. So `c` is what the handled code
   requires, and a continuation requires it too: a handler that keeps its continuation at a type that requires less is
   an error at the handler ([NYX0227](../standard-tools/errors#nyx0227)), and a continuation of code that waits is a
-  function that waits. The made calls pass their arguments as the parser does, as one tuple, since the type checker
+  function that waits. A continuation kept in a local def that writes such a type isn't caught by the checker yet, and
+  the backend refuses it ([#4138](https://github.com/nanyx-lang/nanyx/issues/4138)). The made calls pass their arguments as the parser does, as one tuple, since the type checker
   fits the arguments of a call it reads as a list one at a time, which would leave `c` to each.
 - **`__handled` requires `Resuming`,** a context of the prelude with no members that only `__handle` supplies, so that
   the function the handled code is in is one whose type says it can stop.

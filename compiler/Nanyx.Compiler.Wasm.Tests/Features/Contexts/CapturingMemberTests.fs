@@ -82,4 +82,4 @@ def total: list(int) -> string = { numbers ->
         Assert.Equal(
             "It can't compile 'checked' given as a function value, which requires a context with a member that captures its continuation: write a function that calls it, as in `{ x -> checked(x) }`, yet",
             diagnostic.Message)
-        Assert.Equal(14, diagnostic.Span.Value.StartLine)
+        Assert.Equal(13, diagnostic.Span.Value.StartLine)
