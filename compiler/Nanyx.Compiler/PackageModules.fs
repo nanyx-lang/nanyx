@@ -163,9 +163,12 @@ module PackageModules =
                 parse file (readFile file)
                 |> Option.bind (fun (declaration, exported, _) -> declaration |> Option.map (fun (moduleName, _) -> (moduleName, exported), file))))
 
-    /// Whether `filePath` is one of the package's source files.
+    /// Whether `filePath` is one of the package's source files, or, in a package's test build, its root, which is
+    /// compiled as a file of the package, so that its imports name the package's modules. A script has no files of its
+    /// own (see `Script`).
     let contains (modules: PackageModules) (filePath: string) =
         modules.Files |> List.exists (samePath filePath)
+        || not modules.Script && modules.TestRoot |> Option.exists (samePath filePath)
 
     /// The package of the build `modules` that `filePath` is a source file of: the package itself, or one it depends
     /// on, directly or through others.
