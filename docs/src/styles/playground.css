@@ -54,14 +54,15 @@
 
 .pg-primary {
   min-width: 4.5rem;
-  border-color: hsl(var(--primary));
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  border-color: transparent;
+  background-image: var(--brand-gradient);
+  color: #fff;
   font-weight: 500;
 }
 
 .pg-primary:hover:not(:disabled) {
-  background: hsl(var(--primary) / 0.9);
+  background-image: var(--brand-gradient);
+  filter: brightness(1.08);
 }
 
 .pg-status {
