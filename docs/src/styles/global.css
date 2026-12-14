@@ -125,7 +125,7 @@
   }
 }
 
-/* The brand's fade: a button filled with it, text painted with it, and a tint of it behind an icon. */
+/* The brand's fade: a button filled with it, links painted with it, and a tint of it behind an icon. */
 .brand-button {
   background-image: var(--brand-gradient);
   color: #fff;
@@ -136,13 +136,6 @@
 .brand-button:hover:not(:disabled) {
   filter: brightness(1.08);
   box-shadow: 0 6px 18px -4px hsl(var(--brand-violet) / 0.7);
-}
-
-.brand-text {
-  background-image: var(--brand-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
 }
 
 @layer components {
