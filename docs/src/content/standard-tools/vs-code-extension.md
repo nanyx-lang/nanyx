@@ -32,6 +32,7 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - an [info view](#info-view), a view in the secondary side bar that shows what the compiler knows at the cursor
 - a [library browser](#library), which lists what the standard library exports, and a [search](#searching-the-library) of it by name and by type
 - a run button, which runs the file as `nanyx run` does, and, for a file in a package, one that runs the package; a manifest has neither
+- **Run** and **Debug** links above each `@entry`, which run or debug the program it starts ([Running from an entry point](#running-from-an-entry-point))
 - the values a run's [`dbg`](../stdlib/console#dbg)s gave, at the end of their lines ([dbg values](#dbg-values))
 - [live mode](#live-mode), which re-runs a program on every save
 - the package's [tests](#testing) in VS Code's **Testing** view, with a **Run test** link above each one
@@ -386,6 +387,14 @@ The program's working directory is the workspace folder the file is in, or the f
 A `.nyx` file in a package, one with a `.nyxp` manifest in its folder or a folder above it, also has a **Run the current package** button, beside the run button. It, or **Nanyx: Run the current package** from the command palette, saves the package's open files and runs the package of the nearest manifest above the file, as `nanyx run` does given the package's folder, so its `@entry` runs whichever of its files is open. The program runs in the package's folder, in a terminal of its own, with its [`dbg` values](#dbg-values) in the editor, as a file's run does.
 
 Neither command has a keyboard shortcut. To give one a shortcut, look for it in **Keyboard Shortcuts**.
+
+## Running from an entry point
+
+Above each def marked `@entry` are two links, **Run** and **Debug**. **Run** runs the program that `@entry` starts: in a
+package, the package, as **Run the current package** does, and otherwise the file, as the run button does. **Debug**
+debugs the same program with the [debugger](#debugging), in the package's folder for a package. A script whose
+statements are its entry point has no `@entry` to put them above, so it is run with the run button, and debugged with F5.
+VS Code's `editor.codeLens` setting hides them, as it hides the other lenses.
 
 ## dbg values
 
