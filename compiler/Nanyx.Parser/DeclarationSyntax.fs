@@ -102,6 +102,23 @@ module WorkflowSyntax =
     /// where the body ends: the body's other results, a failure or a `return`'s value, end the loop (see `forMember`).
     let nextItemTag = "__nextItem"
 
+/// How many times the handler of a context's capturing member may resume the continuation it is given, as
+/// `@resumes(#once)` on the member says (see the Effect handlers page): never, at most once, or any number of times.
+[<RequireQualifiedAccess>]
+type Resumption =
+    | Never
+    | Once
+    | Many
+
+/// A context's capturing member: `@resumes(#many)` before `yield: [c] (a, ([c] () -> answer)) -> answer`. Its type
+/// declares its continuation, the rest of the handled code, as its last parameter, and a call leaves it out.
+module ResumesSyntax =
+    /// The attribute that marks a context's member as capturing: `@resumes(#once)`.
+    let attribute = "resumes"
+
+    /// What `@resumes` takes, each by the tag that names it: `@resumes(#many)`.
+    let resumptions = [ "never", Resumption.Never; "once", Resumption.Once; "many", Resumption.Many ]
+
 /// Units of measure: `dimension Time`, `@storageUnit unit ns: Time` and `unit ms: Time = 1_000us`. The words are not
 /// reserved: each begins a declaration only at the start of a top-level item, with a name after it on its line, so code
 /// that uses them as names keeps working.

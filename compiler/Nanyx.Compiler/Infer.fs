@@ -432,12 +432,17 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             let withFields = extendEnvWithRecordFields (FromUse value.Id) nextState env typedValue.Type
             let envWithUse, nextState = useInstance withFields nextState value typedValue.Type
             let scopeErrors, envWithUse = ScopedCalls.instanceInScope envWithUse nextState value
-            match ownInstanceErrors withFields envWithUse nextState value @ scopeErrors with
+            match ownInstanceErrors withFields envWithUse nextState (answersOfUse nextState typedValue.Type) value @ scopeErrors with
             | _ :: _ as errors -> Error errors
             | [] ->
             match inferExpr envWithUse nextState body with
             | Ok (typedBody, finalState) ->
-                Ok (mkTypedExpr expr typedBody.Type (Some typedBody) None None, finalState)
+                // What the handled code gives is what a capturing member's handler does, its answer (see `Resumes`).
+                match answersOfUse finalState typedValue.Type with
+                | [] -> Ok (mkTypedExpr expr typedBody.Type (Some typedBody) None None, finalState)
+                | answer :: _ as answers ->
+                    let finalState = answers |> List.fold (fun current each -> addAssignableConstraintAt body.Span typedBody.Type each current) finalState
+                    Ok (mkTypedExpr expr answer (Some typedBody) None None, finalState)
             | Error err -> Error err
     | WorkflowBindExpr _ ->
         Error [ Diagnostics.at DiagnosticCodes.WorkflowKeywordOutsideWorkflow expr.Span "A workflow's bind is outside a builder block: write it inside one, such as `proc { ... }`" ]
@@ -1058,6 +1063,8 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
         let mutable lastExpr = mkTypedExpr (Expression.synthetic (LiteralExpr (IntLit 0I))) (TyPrimitive "unit") None None None
         let mutable typedStatements: TypedStatement list = []
         let mutable errors: Diagnostic list = []
+        // What the handlers of the capturing members its `use` statements load give (see `answersOfUse`).
+        let mutable answers: Ty list = []
         for statement in statements do
             match statement.Kind with
             | DefStatement(isExport, name, typeOpt, written) ->
@@ -1200,11 +1207,12 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                         let withFields = extendEnvWithRecordFields (FromUse value.Id) next env' typedExpr.Type
                         let withUse, next = useInstance withFields next value typedExpr.Type
                         let scopeErrors, withUse = ScopedCalls.instanceInScope withUse next value
-                        match ownInstanceErrors withFields withUse next value @ scopeErrors with
+                        match ownInstanceErrors withFields withUse next (answersOfUse next typedExpr.Type) value @ scopeErrors with
                         | _ :: _ as replaced -> errors <- replaced
                         | [] ->
                             current <- next
                             env' <- withUse
+                            answers <- answers @ answersOfUse next typedExpr.Type
                             typedStatements <- typedStatements @ [ TypedUseStatement typedExpr ]
                     | Error err -> errors <- err
             | ExprStatement expr ->
@@ -1224,7 +1232,11 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
             current <- WorkflowRests.joinArguments env' statements current
             let localDefs = statements |> List.choose (fun statement -> match statement.Kind with DefStatement(_, name, _, _) -> Some name | _ -> None)
             current <- leaveLocalContextRequirements state localDefs current
-            let blockExpr = mkTypedExpr block lastExpr.Type (Some lastExpr) (Some typedStatements) None
+            // The rest of the block after a `use` of a capturing member is what its handler handles, so the block gives
+            // the handler's answer (see `Resumes`).
+            current <- answers |> List.fold (fun next answer -> addAssignableConstraintAt lastExpr.Expr.Span lastExpr.Type answer next) current
+            let blockTy = answers |> List.tryHead |> Option.defaultValue lastExpr.Type
+            let blockExpr = mkTypedExpr block blockTy (Some lastExpr) (Some typedStatements) None
             Ok (blockExpr, current)
         else
             Error errors

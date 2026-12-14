@@ -290,6 +290,12 @@ module Attributes =
         | Some (Kind (TagExpr(tag, None))) -> WorkflowSyntax.keywordKinds |> List.tryFind (fst >> (=) tag) |> Option.map snd
         | _ -> None
 
+    /// What a `@resumes` attribute's argument names, as `#once` does (see `ResumesSyntax.resumptions`).
+    let private (|ResumptionTag|_|) (argument: Expression option) =
+        match argument with
+        | Some (Kind (TagExpr(tag, None))) -> ResumesSyntax.resumptions |> List.tryFind (fst >> (=) tag) |> Option.map snd
+        | _ -> None
+
     /// The attributes written before the members of a context declaration (see `TypeFieldAttribute`), each with the
     /// member it is written before.
     let private memberAttributes (modifiers: TypeDefModifier list) (body: TypeExpr) =
@@ -417,6 +423,38 @@ module Attributes =
         | _ ->
             Some (Diagnostics.at DiagnosticCodes.UnknownKeywordKind span $"Attribute '@{name}' takes the keyword's kind, as `@{name}(#bind)`: the kinds are {kinds}")
 
+    /// The error for a `@resumes` attribute at `span` whose argument, `argument`, doesn't say how often the
+    /// continuation may be resumed.
+    let private resumptionError (span: SourceSpan) (argument: Expression option) =
+        let resumptions = ResumesSyntax.resumptions |> List.map (fun (tag, _) -> $"`#{tag}`") |> String.concat ", "
+        let name = ResumesSyntax.attribute
+        match argument with
+        | Some (Kind (TagExpr(tag, None))) ->
+            Some (Diagnostics.at DiagnosticCodes.UnknownResumption span $"It is one of {resumptions}" |> Diagnostics.about $"#{tag}")
+        | _ ->
+            Some (Diagnostics.at DiagnosticCodes.UnknownResumption span
+                      $"Attribute '@{name}' takes how often the member's continuation may be resumed, as `@{name}(#once)`: one of {resumptions}")
+
+    /// The error for a capturing member, `memberName`, marked `@resumes` at `span`, whose type, `typeOpt`, doesn't
+    /// declare its continuation: its last parameter is the rest of the handled code, a function, and its result is that
+    /// function's, what the `use` that handles it gives (see `Resumes`).
+    let private resumesTypeError (span: SourceSpan) (memberName: Identifier) (typeOpt: TypeExpr option) =
+        let continuation = typeOpt |> Option.bind parameterTypes |> Option.bind List.tryLast
+        let fits =
+            match continuation |> Option.bind resultType, typeOpt |> Option.bind resultType with
+            | Some ofContinuation, Some ofMember -> ofContinuation = ofMember
+            | _ -> false
+        if fits then None
+        else
+            let wrong =
+                match continuation |> Option.bind resultType with
+                | Some _ -> "its result isn't its continuation's"
+                | None -> "its last parameter isn't a function"
+            Some (
+                Diagnostics.at DiagnosticCodes.ResumesMemberType span
+                    $"'{memberName}' is a capturing member, whose last parameter is its continuation, the rest of the handled code, and whose result is the continuation's, but {wrong}: its type must be of the form `[c] (a, ([c] b -> answer)) -> answer`"
+                |> Diagnostics.about memberName)
+
     /// The attributes written before the fields of `module'`'s record type definitions, which a type's description
     /// gives to a library (see `FieldAttribute`): each with its argument and span.
     let private typeFieldAttributes (module': Module) =
@@ -445,7 +483,8 @@ module Attributes =
             | _ -> [])
 
     /// The errors in the attributes of `module'`'s record types' fields. A member of a context declaration may have
-    /// only `@customKeywordType`, with a kind from `WorkflowSyntax.keywordKinds` that the member's type fits. A field of
+    /// only `@customKeywordType`, with a kind from `WorkflowSyntax.keywordKinds` that the member's type fits, and
+    /// `@resumes`, with how often its continuation may be resumed, on a member whose type declares one. A field of
     /// a record type's definition may have any, whose argument is made of literals. No other record type's field may
     /// have one.
     let private fieldAttributeErrors (module': Module) : Diagnostic list =
@@ -477,8 +516,12 @@ module Attributes =
                 |> Diagnostics.about $"@{name}")
         let onMember ((name: Identifier, argument: Expression option, span: SourceSpan), field: TypeRecordField) =
             match argument, field with
+            | ResumptionTag _, TypeField(memberName, _, typeOpt, _) when name = ResumesSyntax.attribute -> resumesTypeError span memberName typeOpt
+            | _ when name = ResumesSyntax.attribute -> resumptionError span argument
             | _ when name <> customKeywordTypeAttribute ->
-                Some (Diagnostics.at DiagnosticCodes.UnknownAttribute span $"A context's member can have only '@{customKeywordTypeAttribute}'" |> Diagnostics.about $"@{name}")
+                Some (Diagnostics.at DiagnosticCodes.UnknownAttribute span
+                          $"A context's member can have only '@{customKeywordTypeAttribute}' and '@{ResumesSyntax.attribute}'"
+                      |> Diagnostics.about $"@{name}")
             | KeywordKindTag kind, TypeField(memberName, _, typeOpt, _) -> keywordTypeError span memberName kind typeOpt
             | KeywordKindTag _, _ -> None
             | _ -> keywordKindError name span argument

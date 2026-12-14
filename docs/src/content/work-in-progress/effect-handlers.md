@@ -12,7 +12,7 @@ to run later. It is the "effect handlers in general" question on
 - **Pushing: `Emit(a)`.** Built ([#2566](https://github.com/nanyx-lang/nanyx/issues/2566)): the builders push
   through a prelude context, described in [Lazy sequences](../deep-dives/lazy-sequences#pushing-with-emit).
 - **Capturing: members marked `@resumes`.** Designed with the maintainer on 2026-11-24, and its declarations
-  changed on 2026-12-14 to write the continuation; not started
+  changed on 2026-12-14 to write the continuation; the checker has it, the backend not yet
   ([below](#capturing-members-that-take-the-rest-of-the-block)): a member may capture the rest of the block, resumed
   once or many times, on async's state machines. `yield` is the first such member
   ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426), with what is left of
@@ -65,7 +65,8 @@ builders that take a function requiring it and run it under a handler that appen
 
 # Capturing: members that take the rest of the block
 
-Designed with the maintainer on 2026-11-24. Nothing of it is built. `yield` is its first user; the language's other
+Designed with the maintainer on 2026-11-24. The checker's half is built ([below](#what-is-built)), and nothing of
+the backend's. `yield` is its first user; the language's other
 capturing operations, `Async`'s waits, are hard-wired today and become its second. It is built beside
 [workflows](../advanced/workflows), not in their place: a workflow's keyword costs a closure and needs nothing of the
 backend, and a capture costs a frame for each function it stops in. The prelude's contexts use it first, and a
@@ -107,8 +108,9 @@ context Stop(a) = (
   handler gives back, and which a function that calls the member never writes. As a type variable of the member it
   would be chosen afresh at each call, so a handler could only pass on what `k` gives, as `Proc`'s `try` does; one
   that builds the answer, as a sequence's does, is then a type mismatch ([the spike](#declared-continuations)).
-- **A member of any other shape is an error at the attribute:** its last parameter must be a function, and its result
-  that function's.
+- **A member of any other shape is an error at the attribute**
+  ([NYX0060](../standard-tools/errors#nyx0060)): its last parameter must be a function, and its result that
+  function's.
 
 - **No attribute:** a plain member, as every member is today. It runs and returns, and costs a call.
 - **`@resumes(#never)`:** the handler is given `k` and may not resume it (2026-12-14), as Koka's `final ctl`. No frame
@@ -157,7 +159,8 @@ export def seq: ([Yield(a), c] () -> ()) -> [c] seq(a) = { body ->
 - **`k` may outlive its `use`,** as a sequence's does. Resuming it runs the rest of the handled code under the same
   handler, wherever it is resumed.
 - **No return clause.** Koka's handlers have one, to turn the body's value into the handler's; in Nanyx that is the last
-  line of the `in` block, `#done` above.
+  line of the `in` block, `#done` above. So the value of a `use ... in`, or of a block after a `use` statement, has
+  the instance's `answer` as its type, and what the handled code gives must fit it.
 - **Deep.** When `k` runs the rest of the block and that calls `yield` again, the same `use` handles it, as its scope
   says.
 - **A handler that resumes at once** is written as any other, `{ sides, k -> k(n) }`. Calling `k` once as its last
@@ -232,13 +235,36 @@ keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
 - **The rewrite's limits go:** a `yield` in a `while` loop, and a `return` in a sequence's block.
 - **The `#yield` keyword kind goes,** with its hard-wired calls to `seq.cons`, `__seqLast` and the rest.
 
+## What is built
+
+The checker's half ([#4128](https://github.com/nanyx-lang/nanyx/issues/4128)), in `Resumes.fs`:
+
+- **The attribute and the declaration's shape** are checked with the other attributes of a context's members
+  (`Attributes.fs`), and a context's definition keeps the attribute with its member, as it keeps `#collect`'s, so an
+  imported context's member is capturing where it is imported.
+- **A member in scope by its name has the type it is called at** (`Resumes.inScopeAs`), wherever a context's members
+  are bound: in a def or a lambda that requires the context, after a `use`, and as `C(T).member`.
+- **A `use` gives its handler's answer** (`Contexts.answersOfUse`): the handled code's value is checked against the
+  result each capturing member declares, at what the instance makes it, and that is the type of the `use ... in` or of
+  the block. So the handled code fixes `answer`, and an instance isn't reported for leaving it unfixed before the
+  code is inferred.
+- **The backend refuses a call of a capturing member** as something it can't compile yet
+  ([NYX0301](../standard-tools/errors#nyx0301)), at the call (`CodeGenContexts.capturingMemberNamed`). A program that
+  loads a handler and never calls the member compiles and runs.
+
+Hover shows a capturing member at the type it is called at where it is called, and its declaration as written. The
+generated reference has no capturing member to show until the prelude declares one.
+
 ## Diagnostics
 
 - A `#once` continuation resumed twice, or a `#never` one resumed: a crash at run time, with its stack.
 - A `#many` capture across a scoped context: a compile error at the call.
 - A capturing member whose type doesn't end with its continuation, or whose result isn't the continuation's: a
   compile error at the attribute.
-- A call of a capturing member that passes its continuation: a compile error at the call.
+- A call of a capturing member that passes its continuation: one argument too many
+  ([NYX0304](../standard-tools/errors#nyx0304)) at the call.
+- `@resumes` with anything but `#never`, `#once` or `#many`: a compile error at the attribute
+  ([NYX0059](../standard-tools/errors#nyx0059)).
 - `@resumes` on anything but a member of a `context` declaration: a compile error at the attribute.
 
 ## Stack switching
@@ -407,7 +433,7 @@ hand, where `list.select` with `yield` made 3,150,015.
 | `Emit(a)`, and the builders pushing through it | [#2566](https://github.com/nanyx-lang/nanyx/issues/2566) | done |
 | A builder inside a `use` of `Emit` at another type finds its own handler | [#2570](https://github.com/nanyx-lang/nanyx/issues/2570) | done |
 | A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | Done, behind `WasmOptions.FrameDrops` until something drops a frame ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
-| `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | proposed |
+| `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | done ([What is built](#what-is-built)) |
 | `#once` and `#never` in the backend: split points for capturing members, a delimiter at each `use`, `k` given to the handler, and each stop marked with the handler it is for | [#4129](https://github.com/nanyx-lang/nanyx/issues/4129) | proposed |
 | A frame can be copied, for `#many`: a copy function for each state, a resume that copies only when the frames are shared, and the scoped-context rule | [#4130](https://github.com/nanyx-lang/nanyx/issues/4130) | proposed |
 | `seq` as a handler of `Yield`, and the `#yield` rewrite deleted | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426), [#2427](https://github.com/nanyx-lang/nanyx/issues/2427) | Planning |

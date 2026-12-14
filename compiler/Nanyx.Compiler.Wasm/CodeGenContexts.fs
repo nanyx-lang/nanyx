@@ -460,6 +460,21 @@ let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeI
         |> Map.ofSeq
     references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq
 
+/// The first name in `module'` the type checker resolved to a capturing member of a context among `typeDefs`, with the
+/// member's name: a call of one needs its continuation made, which the backend doesn't do yet (see `Resumes`).
+let capturingMemberNamed (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeId, SymbolId>) (module': TopLevelItem list) : (Expression * string) option =
+    let capturing = Resumes.capturingMembers typeDefs
+    if capturing.IsEmpty then None
+    else
+        module'
+        |> Seq.collect SyntaxTree.ofItem
+        |> Seq.collect SyntaxTree.expressionsWithin
+        |> Seq.tryPick (fun expr ->
+            references
+            |> Map.tryFind expr.Id
+            |> Option.bind (fun symbol -> capturing |> Map.tryFind symbol)
+            |> Option.map (fun (_, memberName) -> expr, memberName))
+
 /// The names `contexts`, the contexts a definition's signature requires, give the associated contexts of each, `effect`
 /// in `[Walk(c, effect), effect]` (see `LowerInput.AssociatedContextVariables`).
 let associatedContextVariables (typeDefs: Map<string, TypeDefInfo>) (contexts: TypeExpr list) : string list =

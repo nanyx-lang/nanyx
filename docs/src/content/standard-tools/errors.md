@@ -1058,6 +1058,40 @@ def notes = '''
 To fix it, open and close the string with one quote more than the longest run in its text: `''''` holds `'''`. A
 string on one line can't end its text with a quote, so write one that does across lines.
 
+# NYX0059: Unknown resumption
+
+`@resumes` before a member of a context says how often the member's handler may resume the continuation it is given:
+`#never`, `#once` or `#many`. This one names something else, or nothing:
+
+```nanyx
+context Dice = (
+  answer: type
+  @resumes(#twice)  -- error NYX0059: It is one of `#never`, `#once`, `#many`
+  roll: [c] (int, ([c] int -> answer)) -> answer
+)
+```
+
+To fix it, write one of the three: `@resumes(#once)` for a handler that carries on at most once, `@resumes(#many)` for
+one that may run the rest of the code several times, and `@resumes(#never)` for one that only ever ends it.
+
+# NYX0060: Capturing member whose type doesn't declare its continuation
+
+A member marked `@resumes` is a capturing one: its handler is given the rest of the handled code, its continuation.
+The member's type declares it, as its last parameter, a function of what the member gives back where it is called,
+and the member's result is that function's, what the `use` that handles it gives. This member's type doesn't end with
+a function, or gives something else:
+
+```nanyx
+context Dice = (
+  @resumes(#once)  -- error NYX0060: 'roll' is a capturing member, whose last parameter is its continuation, the rest of the handled code, and whose result is the continuation's, but its last parameter isn't a function: its type must be of the form `[c] (a, ([c] b -> answer)) -> answer`
+  roll: int -> int
+)
+```
+
+To fix it, write the continuation and the answer, as
+`roll: [c] (int, ([c] int -> answer)) -> answer` with `answer: type` among the context's members, or take the
+attribute away for a member that runs and returns. Code that calls the member leaves the continuation out: `roll(6)`.
+
 # NYX0101: Unknown identifier
 
 A name is used that nothing in scope defines. When a standard library module exports the name, the message says which
