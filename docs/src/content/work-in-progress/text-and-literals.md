@@ -21,8 +21,10 @@ what a reader sees: its elements are graphemes, and its length, padding and reve
 
 A string stays what it is today: UTF-8, and always well-formed.
 
-- **It is `Iterable`, and its elements are its bytes.** `elem` is `UInt8`, and the cursor is a byte offset. A string has
-  no `Iterable` today, so this breaks no code. Its `chars` and `codePoints` stay, as views for code that needs scalar
+- **It is `Iterable`, and its elements are its bytes.** A `for` over a string gives UTF-8's unit, the byte: `elem` is
+  `UInt8`, and the cursor is a byte offset, which agrees with `length`, `substring` and `indexOf`. A newcomer writing
+  `for c in "héllo"` gets six numbers, and a `Text` is what walks what a reader sees. A string has no `Iterable` today,
+  so this breaks no code. Its `chars` and `codePoints` stay, as views for code that needs scalar
   values, such as a lexer or a parser.
 - **A cut never splits a character.** `substring`, `take` and `skip` cut at a byte, and today they can cut through the
   middle of a character and give bytes that aren't UTF-8. A cut inside a character moves to the start of that character,
@@ -143,9 +145,6 @@ knowledge of either in the compiler.
 - **When is a refused literal reported?** At compile time needs the compiler to run `fromLiteral`, which is Nanyx
   code, on a constant. Until it can, a refused literal could fail when the module is first loaded, which is a weaker
   promise.
-- **Should a `for` over a string give its bytes?** It agrees with `length` and `substring`, but a newcomer writing
-  `for c in "héllo"` gets six numbers. The other choice is for `string` to have no `Iterable`, and to be walked only
-  through a view, `s \bytes` or `s \chars`.
 - **Do `println` and the rest of `Console` take a `Text`?** Through `ToString` they can take either, at the cost of a
   context on every call.
 - **Is a grapheme the right unit for padding?** A CJK grapheme takes two columns in a terminal. Lining up columns
