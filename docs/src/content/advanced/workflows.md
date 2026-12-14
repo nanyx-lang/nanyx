@@ -88,7 +88,7 @@ println(items \seq.take(1) \seq.toList)
 
 The code after a `yield` runs only when the sequence is pulled that far, so the program above prints `Yielding 1` and `[1]`, and never `Yielding 2`.
 
-It isn't an ordinary workflow: the rest of the block runs only when the sequence is pulled, after `seq` has returned, so there's no builder's context left for it to call. Instead `yield` is a keyword of kind `#yield`, which rewrites the block into the sequence itself, with no context left in it:
+It isn't an ordinary workflow. A block of statements one after another could be: a `#bind` member can keep its continuation and run it when the sequence is pulled. A loop can't: a keyword in a loop's body is given the rest of the body, not the rest of the loop, so the loop can't stop partway and carry on later. Instead `yield` is a keyword of kind `#yield`, which rewrites the block into the sequence itself, with no context left in it:
 
 ```nanyx fragment
 def items = seq({

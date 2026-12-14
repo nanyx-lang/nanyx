@@ -334,11 +334,12 @@ println(toList(items))
 - **A member-generic answer can't build one.** With `roll: [c] (int, ([c] int -> r)) -> r` and no associated type, the
   handler `{ sides, k -> k(sides) }` checks, and `{ sides, k -> [k(1), k(sides)] }` is `NYX0201`, `r` against `list(r)`.
 - **The second program is an ordinary workflow,** with `give` a `#bind` keyword, and it is lazy: the code after a
-  `give!` runs when the stream is pulled that far, under the handler its lambda carries.
-  [Workflows](../advanced/workflows#yield-and-sequences) says a sequence's block can't be one, since no builder's
-  context is left when the rest runs; that looks out of date, and is worth checking before the `#yield` rewrite is
-  replaced.
-- **Not tried:** two capturing contexts handled around one block, and a `for` loop in such a block.
+  `give!` runs when the stream is pulled that far, under the handler its lambda carries. What a workflow can't do
+  is a loop: with `for [1, 2, 3] | n -> give! n` in the block, the continuation `give` is passed is the rest of the
+  loop's body, which gives `#__nextItem` where the handler needs the rest of the stream (`NYX0201`), so no `for`
+  member can make the loop lazy. That, not the builder's context, is what the `#yield` rewrite is for today
+  ([Lazy sequences](../deep-dives/lazy-sequences#yield)), and what a capture replaces.
+- **Not tried:** two capturing contexts handled around one block.
 
 ## Capturing on async's lowering
 

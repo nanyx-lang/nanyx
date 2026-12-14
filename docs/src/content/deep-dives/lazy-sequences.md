@@ -240,8 +240,12 @@ flowchart TD
 # `yield`
 
 A block with `yield` in it is a sequence, and `seq { ... }` makes one: the code after a `yield` doesn't run until the
-next element is pulled. An ordinary workflow couldn't do it: under the one desugaring rule `yield x` is
-`yield(x, rest)`, and `rest` needs the builder's context, which is gone by the time the sequence is pulled. So the
+next element is pulled. An ordinary workflow couldn't do all of it. Under the one desugaring rule `yield x` is
+`yield(x, rest)`, and a member can keep `rest` and run it when the sequence is pulled, since the lambda carries the
+builder's instance: a block of statements one after another is lazy that way
+([Effect handlers](../work-in-progress/effect-handlers#declared-continuations)). But in a loop's body `rest` is the
+rest of the body, which gives the builder's `for` member `#__nextItem`, not the rest of the sequence, so a loop can't
+stop at a `yield` and carry on when pulled. So the
 prelude's `Yield` context declares `yield` as a keyword of kind `#yield`, and any lambda with one in it, a block after
 `seq` included, is rewritten into the sequence itself (`WorkflowDesugaring`): `yield x` with the rest `k` is
 `seq.cons(x, { k })`, the end of the block `seq.empty()`, and a `for` loop whose body yields
