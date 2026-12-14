@@ -178,7 +178,8 @@ let internal emitContext
       StateMachines = machines
       YieldAtEveryWait = options.YieldAtEveryWait
       FrameDrops = options.FrameDrops
-      BorrowedIn = CoreIrCounting.borrowedIn ownership }
+      BorrowedIn = CoreIrCounting.borrowedIn ownership
+      Tidy = true }
 
 /// What emitting the module's functions has noted so far.
 type internal Emission =
