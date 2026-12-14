@@ -101,6 +101,7 @@
     <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
     <Compile Include="Resumes.fs" />
+    <Compile Include="ResumingUses.fs" />
     <Compile Include="CollectStatements.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />

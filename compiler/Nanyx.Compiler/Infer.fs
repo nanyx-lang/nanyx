@@ -420,6 +420,9 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | ContextNames(_, body) ->
         inferExpr env state body
         |> Result.map (fun (typedBody, next) -> mkTypedExpr expr typedBody.Type (Some typedBody) None None, next)
+    // A `use` of an instance with a capturing member is read as its code handled by the prelude (see `ResumingUses`).
+    | UseIn(value, body) when (ResumingUses.ofUseIn state expr value body).IsSome -> inferRead env state expr (ResumingUses.ofUseIn state expr value body).Value
+    | Block statements when (ResumingUses.ofBlock state expr statements).IsSome -> inferRead env state expr (ResumingUses.ofBlock state expr statements).Value
     | UseIn(value, body) when (ContextNames.loaded env state value).IsSome ->
         let scheme, instance = (ContextNames.loaded env state value).Value
         inferExpr (ContextNames.load env value instance) (ContextNames.recordLoad value scheme instance state |> ContextNames.noteUnchanged env value instance |> LambdaContexts.enterUse value) body
@@ -623,6 +626,10 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
 
 /// An operator applied to `left` and `right` that is neither `**`, a composition nor `??`: read through a definition
 /// of it if one is found, or else as the operator built in.
+/// `expr` inferred as `read`, what it is read as, which is recorded in `ReadAs` to be written as it.
+and private inferRead (env: TypeEnv) (state: InferState) (expr: Expression) (read: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
+    inferExpr env state read |> Result.map (fun (typed, next) -> { typed with Expr = expr }, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
+
 and private inferOperator (env: TypeEnv) (state: InferState) (expr: Expression) (left: Expression) (right: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
     // A string literal compared with a `char` is one, on either side (see `CharLiterals`): on the right, it is checked
     // knowing so; on the left, it is read again once the right is known, a literal's type taking no constraint.

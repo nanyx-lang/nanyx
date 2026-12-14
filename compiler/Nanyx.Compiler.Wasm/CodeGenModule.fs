@@ -270,10 +270,28 @@ let internal renderTasks (options: WasmOptions) (context: CoreIrEmit.EmitContext
                 usedHelpers.Add Helpers.free |> ignore
                 TaskLowering.yieldHelpers (context.FunctionSlot TaskLowering.Names.yieldResume 1)
             else []
+        // The runtime's part of resuming handlers (see `WasmHandlers`), in a module that calls it, whose frames it drops.
+        let handlers, handlerDrops =
+            if usedHelpers |> Seq.exists WasmHandlers.intrinsics.Contains then
+                for helper in WasmHandlers.dependencies do
+                    usedHelpers.Add helper |> ignore
+                context.IndirectCall([ "i32"; "i64" ], "i32")
+                let handleResume = context.FunctionSlot WasmHandlers.Names.handleResume 1
+                let handlerResume = context.FunctionSlot WasmHandlers.Names.handlerResume 1
+                WasmHandlers.helpers
+                    handleResume
+                    handlerResume
+                    (context.FunctionSlot WasmHandlers.Names.captureResume 1)
+                    (context.FunctionSlot WasmHandlers.Names.continuationDrop 1)
+                    (TaskLowering.resumeTypeName "i32")
+                    (indirectTypeName [ "i32"; "i32" ] "i32")
+                    (indirectTypeName [ "i32"; "i64" ] "i32"),
+                WasmHandlers.frameDrops handleResume handlerResume
+            else [], []
         let dropping =
-            if options.FrameDrops then
+            if context.FrameDrops then
                 usedHelpers.Add Helpers.free |> ignore
-                [ TaskLowering.frameDrop (List.ofSeq emission.FrameDrops) ]
+                [ TaskLowering.frameDrop (List.ofSeq emission.FrameDrops @ handlerDrops) ]
             else []
         for helper in WasmScheduler.dependencies do
             usedHelpers.Add helper |> ignore
@@ -289,7 +307,7 @@ let internal renderTasks (options: WasmOptions) (context: CoreIrEmit.EmitContext
                 (context.FunctionSlot WasmScheduler.Names.cellDrop 1)
                 (TaskLowering.resumeTypeName "i32")
                 (indirectTypeName [ "i32"; "i32" ] "i32")
-        TaskLowering.globals @ yielding @ dropping @ scheduler |> String.concat "\n"
+        TaskLowering.globals @ yielding @ dropping @ scheduler @ handlers |> String.concat "\n"
 
 /// The functions `loweredModule` was compiled into, and the specialisations of its definitions.
 let internal backendReport (loweredModule: LoweredModule) (definitionFunctions: CoreIr.Function list) (startFunction: CoreIr.Function option) =

@@ -262,10 +262,41 @@ module Intrinsics =
     /// Waits until a task of the innermost scope has given back its value: a call that can stop.
     let scopeWaitAny = prefix + "scope_wait_any"
 
+    /// The intrinsics of resuming handlers, which the prelude's `__handle` and `__resuming` functions are written on
+    /// (see `WasmHandlers` in the backend and `docs/src/content/deep-dives/resuming-handlers.md`). A value crosses them
+    /// as a function of nothing that gives it, so that the runtime holds a value of any type the same way. A
+    /// continuation is a counted object of the type `(() -> r) -> (() -> answer)`, which nothing calls.
+    /// Runs a block under a prompt of its own, which it is given, until it gives back its answer: a call that can
+    /// stop, when the block stops for something other than a capture for its prompt. It takes the block over.
+    let handle = prefix + "handle"
+    /// Captures the continuation up to the block running under a prompt, which is given to the function, with whether
+    /// the member resumes (1) or never does (0): a call that stops. It gives back what the continuation is resumed
+    /// with, and takes the function over.
+    let capture = prefix + "capture"
+    /// Resumes a continuation with a value, which it takes over, and gives back the answer of the block it was captured
+    /// in: a call that can stop, as `handle` can.
+    let resume = prefix + "resume"
+    /// Whether a continuation can still be resumed: it was captured by a member that resumes, and hasn't been.
+    let resumable = prefix + "resumable"
+    /// A capturing member's function of its arguments alone, as the value of the member's declared type that an
+    /// instance is given: the backend lays a capturing member out as it is called (see `Resumes.calledAs`).
+    let resuming = prefix + "resuming"
+
+    /// The intrinsics that take over their operand at an index, among those of resuming handlers.
+    let handlerTakesOver (name: string) (index: int) =
+        name = handle || (name = capture && index = 2) || (name = resume && index = 1)
+
     /// The contexts a task's function requires, whatever they are.
     let private contextsVar = TyVar.ordinary (-4) (Some "k")
     /// A task's cell, which holds what it gives back, a value of the type `a` (see `taskStart`).
     let private taskCell = TyFunc(unitTy, element, [])
+
+    /// The type of a value as a function of nothing that gives it, and a continuation that takes an `a` and gives an
+    /// `answer`.
+    let private given (ty: Ty) = TyFunc(unitTy, ty, [])
+    let private answerVar = TyVar.ordinary (-5) (Some "answer")
+    let private handlerContextsVar = TyVar.ordinary (-6) (Some "h")
+    let private continuation = TyFunc(given element, given (TyVar answerVar), [ TyVar contextsVar ])
 
     let private keyVar = TyVar.ordinary (-2) (Some "k")
     let private valueVar = TyVar.ordinary (-3) (Some "v")
@@ -369,6 +400,23 @@ module Intrinsics =
           taskDone, { Quantified = set [ elementVar.Id ]; Type = TyFunc(taskCell, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
           scopeWaitAny, TypeEnv.mono (TyFunc(unitTy, unitTy, []))
           hostWait, { Quantified = set [ contextsVar.Id ]; Type = TyFunc(tuple [ TyFunc(i32Ty, unitTy, [ TyVar contextsVar ]); i32Ty ], unitTy, []); Symbol = None; ProvidedBy = None }
+          handle,
+          { Quantified = set [ answerVar.Id; contextsVar.Id ]
+            Type = TyFunc(TyFunc(intTy, given (TyVar answerVar), [ TyVar contextsVar ]), given (TyVar answerVar), [])
+            Symbol = None
+            ProvidedBy = None }
+          capture,
+          { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id; handlerContextsVar.Id ]
+            Type = TyFunc(tuple [ intTy; intTy; TyFunc(continuation, given (TyVar answerVar), [ TyVar handlerContextsVar ]) ], given element, [])
+            Symbol = None
+            ProvidedBy = None }
+          resume,
+          { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]
+            Type = TyFunc(tuple [ continuation; given element ], given (TyVar answerVar), [])
+            Symbol = None
+            ProvidedBy = None }
+          resumable, { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]; Type = TyFunc(continuation, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
+          resuming, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(element, TyVar valueVar, []); Symbol = None; ProvidedBy = None }
           regionExit, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, unitTy, []); Symbol = None; ProvidedBy = None }
           isExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
           listSetTail, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ listOf element; listOf element ], unitTy, []); Symbol = None; ProvidedBy = None }

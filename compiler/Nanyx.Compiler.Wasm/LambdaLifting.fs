@@ -493,7 +493,10 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                 let unique = keys |> List.filter (snd >> (=) memberName) |> List.length = 1
                 contextMemberParameter key, (if unique then [ key; NamedMember memberName ] else [ key ]))
         let outerUseMembers = useMembers
-        useMembers <- useMembers @ instanceMembers
+        // A member this lambda is passed is not one it captures (see `withMembers`), so the local a `use` around it
+        // loaded the member from is not in scope inside it: a lambda nested in it has the member from the one passed.
+        let passedHere = passedMembers local lambda
+        useMembers <- (useMembers |> List.filter (fun (_, keys) -> not (keys |> List.exists passedHere.Contains))) @ instanceMembers
         // A lambda nested inside may capture what this one binds and what encloses this one alike;
         // what it captures from outside is then referenced here, so this lambda captures it in turn.
         let liftedBody = liftExpr (Set.union scope innerScope) body

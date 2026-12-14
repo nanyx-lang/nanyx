@@ -30,7 +30,7 @@ type LocalTools =
 
 /// Whether `contexts`, what a context variable holds, can wait: it holds `Async`.
 let private waitsIn (layouts: ContextLayouts) (contexts: Ty) =
-    FunctionContexts.flatten [ contexts ] |> List.exists (function TyApply(name, []) -> layouts.Waiting.Contains name | _ -> false)
+    FunctionContexts.flatten [ contexts ] |> List.exists (ContextLayouts.canStop layouts)
 
 /// Whether a local function of type `localTy` is generic in variables of its own: type variables, or context variables,
 /// which it is lowered apart for where they hold a context that can wait, as a top-level def is (#3966).

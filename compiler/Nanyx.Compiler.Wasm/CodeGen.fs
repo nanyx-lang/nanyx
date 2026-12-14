@@ -149,6 +149,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let libraryFiles = System.Collections.Generic.SortedSet<string>()
     // How many probes the module has numbered (see `EmitContext.ProbeId`).
     let probes = ref 0
+    // A continuation dropped before it is resumed drops its frames, so a module with resuming handlers has drop entries.
+    let options = if WasmHandlers.calledIn all then { options with FrameDrops = true } else options
     let machines = stateMachines options cachedNames all
     let context =
         emitContext options tagIdMap layout functionTable recordTable withOwningEntry signatures libraryFiles probes ownership machines

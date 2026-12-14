@@ -198,7 +198,7 @@ module Helpers =
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
     /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
     /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
-    /// which take the array over, those that give a task its function and its result, which it keeps, and those that
+    /// which take the array over, those that give a task or a handled block what it keeps, and those that
     /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).
     let operandUse (name: string) (index: int) =
         if name = listCons
@@ -212,8 +212,8 @@ module Helpers =
            || (name = NyxCompiler.Intrinsics.listSetTail && index = 1)
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive
-           || name = NyxCompiler.Intrinsics.taskStart
-           || name = NyxCompiler.Intrinsics.taskFinish
+           || name = NyxCompiler.Intrinsics.taskStart || name = NyxCompiler.Intrinsics.taskFinish
+           || NyxCompiler.Intrinsics.handlerTakesOver name index
            || returnSlotWidths |> List.exists (fun width -> name = returnSlotSet width) then
             Owned
         else

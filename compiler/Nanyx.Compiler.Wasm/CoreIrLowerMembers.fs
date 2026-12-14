@@ -205,6 +205,13 @@ let neverGivesWhereWanted (given: IrType) (wanted: IrType) : bool =
     | IrFunction(_, IrTags [], _, _), IrFunction(_, output, _, _) -> output <> IrTags []
     | _ -> false
 
+/// The type of a function value of type `ty` as the runtime calls it (see `WasmHandlers`): with its arguments and
+/// nothing else, so it holds the members it requires, and as one that can stop.
+let calledByRuntime (ty: IrType) : IrType =
+    match ty with
+    | IrFunction(input, output, _, _) -> IrFunction(input, output, [], true)
+    | other -> other
+
 /// `atom` as a value of type `expected`. A function value where it requires other contexts' members where it is
 /// called, takes or returns values boxed where `expected` does not or the other way round, takes or returns values
 /// that need adapting, or never returns where `expected` gives a value (see `neverGivesWhereWanted`), is a closure over an adapter that holds it and calls it with the members it requires, those

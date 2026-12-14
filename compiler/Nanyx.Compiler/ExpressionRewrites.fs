@@ -138,6 +138,9 @@ module internal ExpressionRewrites =
                 | FunctionCall(_, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when
                     readArgs.Length = args.Length && List.forall2 (fun (arg: Expression) (read: Expression) -> arg.Id = read.Id) args readArgs ->
                     FunctionCall(callee, span, args)
+                // A `use` of an instance with a capturing member is read as its code handled (see `ResumingUses`), which
+                // is that code as it is rewritten.
+                | (UseIn _ | Block _), Some read when ResumingUses.isHandled read -> ResumingUses.rewritten readAs read current kind
                 // A call of a record's function field is read as a block that calls it (see `FieldCalls`).
                 | FunctionCall(_, _, args), Some read ->
                     match read with

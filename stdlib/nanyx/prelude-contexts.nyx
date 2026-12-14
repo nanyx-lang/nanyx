@@ -565,3 +565,192 @@ export context Emit(a) = (
   @customKeywordType(#collect)
   emit: a -> ()
 )
+
+-- Resuming handlers -----------------------------------------------------------------------------
+
+--| What a block that can be captured requires: a `use` of an instance with a `@resumes` member runs
+  its block with it, so that the block can stop at a call of the member and carry on when its
+  continuation is resumed. Only that `use` provides it, so no program names it.
+export context Resuming = protected ()
+
+--| What a `use` of an instance with a `@resumes` member is read as: `block` run under a prompt of
+  its own, a number it is given, until it gives back its answer. A call of the member in it stops
+  it there, and the handler's value is the answer. `tie` is the `use`'s (see [`__tying`]).
+export def __handle: [c] ([c] () -> ()), ([Resuming, c] int -> w) -> w = { tie, block ->
+  __nanyx_handle(
+    __stopping(
+      { prompt ->
+        def value = block(prompt)
+        { value }
+      }
+    )
+  )()
+}
+
+--| What a `use` of an instance with a `@resumes` member is read inside: `body` given a tie, a
+  function nothing calls whose type names the contexts the code the `use` handles requires, `c`.
+  [`__handle`] takes it with the handled code, and each handler's [`__handler0`] with the handler,
+  so that the continuations the handlers are given require those contexts.
+export def __tying: [c, d] ([d] ([c] () -> ()) -> w) -> w = { body ->
+  body({ () })
+}
+
+--| A continuation as a member's declaration types it, `[c] r -> w`, without its contexts. The
+  variable a declaration writes there stands for what the handled code requires, which only the
+  `use` knows. The type checker reads a `@resumes` member's function through this; nothing calls
+  it.
+export def __retied: [c] ([c] r -> w) -> r -> w = { k ->
+  __nanyx_resuming(k)
+}
+
+--| The value of the code a `use` of a capturing instance handles, which is code that can stop: a
+  call of this says so in the type of the function the code is in.
+export def __handled: [Resuming] a -> a = { value -> value }
+
+--| `f`, a function the runtime calls that can stop where it is captured: its type says so.
+export def __stopping: [c] ([Resuming, c] a -> b) -> [Resuming, c] a -> b = { f -> f }
+
+--| A continuation as the function a handler is given: it resumes the block it was captured in with
+  `x`, and gives back the block's answer. It requires what the block does, `c`, since the block
+  may wait before it ends. It crashes when the continuation has been resumed already, or was
+  captured by a member that never resumes.
+export def __continuation: [c] ((() -> r) -> () -> w) -> [c] r -> w = { k ->
+  { x ->
+    if __nanyx_resumable(k) then
+      def __callee = __nanyx_resume(k, { x })
+      __callee()
+    else crash(
+      "This continuation can't be resumed: it was resumed already, or its member never resumes"
+    )
+  }
+}
+
+--| The handler of a `@resumes` member of no arguments as the runner of the handled code calls it:
+  with the continuation the runtime made, which it gives the handler as a function (see
+  [`__continuation`]), and nothing else, since it holds the members of the contexts the handler
+  requires. Those are the contexts of the code around the `use`, where this is called, and `tie`
+  is that `use`'s, so that the continuation requires what the handled code does.
+export def __handler0
+  : [h, c]
+    ([c] () -> ()), ([Resuming, h] ([c] r -> w) -> w) -> [Resuming] ((() -> r) -> () -> w) -> w
+  = { tie, handler ->
+    __nanyx_resuming(__stopping({ k -> handler(__continuation(k)) }))
+  }
+
+--| As [`__handler0`], for a member of one argument.
+export def __handler1
+  : [h, c]
+    ([c] () -> ()),
+    ([Resuming, h] a, ([c] r -> w) -> w)
+    -> [Resuming] (a, ((() -> r) -> () -> w)) -> w
+  = { tie, handler ->
+    __nanyx_resuming(__stopping({ a, k -> handler(a, __continuation(k)) }))
+  }
+
+--| As [`__handler0`], for a member of two arguments.
+export def __handler2
+  : [h, c]
+    ([c] () -> ()),
+    ([Resuming, h] a, b, ([c] r -> w) -> w)
+    -> [Resuming] (a, b, ((() -> r) -> () -> w)) -> w
+  = { tie, handler ->
+    __nanyx_resuming(__stopping({ a, b, k -> handler(a, b, __continuation(k)) }))
+  }
+
+--| As [`__handler0`], for a member of three arguments.
+export def __handler3
+  : [h, c]
+    ([c] () -> ()),
+    ([Resuming, h] a, b, d, ([c] r -> w) -> w)
+    -> [Resuming] (a, b, d, ((() -> r) -> () -> w)) -> w
+  = { tie, handler ->
+    __nanyx_resuming(__stopping({ a, b, d, k -> handler(a, b, d, __continuation(k)) }))
+  }
+
+--| The `@resumes` member of no arguments an instance is given, in a `use` whose block runs under
+  `prompt`, of its handler as [`__handler0`] closed it: the member as it is called, which captures
+  the block's continuation and has the block's runner call `handler` with it. `resumes` is 0 for
+  a member that never resumes. It requires `Resuming`, so the block that makes the instance is one
+  that can stop, and so does the handler, which stops where a continuation it resumes does. The
+  type it gives is the member's as it is declared, but for the continuation's contexts, which the
+  type checker reads the instance through: the backend lays a capturing member out as it is
+  called.
+export def __resuming0
+  : [Resuming] int, int, ([Resuming] ((() -> r) -> () -> w) -> w) -> (r -> w) -> w
+  = { prompt, resumes, handler ->
+    __nanyx_resuming(
+      {
+        __nanyx_capture(
+          prompt
+          resumes
+          __stopping(
+            { k ->
+              def value = handler(k)
+              { value }
+            }
+          )
+        )()
+      }
+    )
+  }
+
+--| As [`__resuming0`], for a member of one argument.
+export def __resuming1
+  : [Resuming] int, int, ([Resuming] a, ((() -> r) -> () -> w) -> w) -> (a, (r -> w)) -> w
+  = { prompt, resumes, handler ->
+    __nanyx_resuming(
+      { a ->
+        __nanyx_capture(
+          prompt
+          resumes
+          __stopping(
+            { k ->
+              def value = handler(a, k)
+              { value }
+            }
+          )
+        )()
+      }
+    )
+  }
+
+--| As [`__resuming0`], for a member of two arguments.
+export def __resuming2
+  : [Resuming] int, int, ([Resuming] a, b, ((() -> r) -> () -> w) -> w) -> (a, b, (r -> w)) -> w
+  = { prompt, resumes, handler ->
+    __nanyx_resuming(
+      { a, b ->
+        __nanyx_capture(
+          prompt
+          resumes
+          __stopping(
+            { k ->
+              def value = handler(a, b, k)
+              { value }
+            }
+          )
+        )()
+      }
+    )
+  }
+
+--| As [`__resuming0`], for a member of three arguments.
+export def __resuming3
+  : [Resuming]
+    int, int, ([Resuming] a, b, d, ((() -> r) -> () -> w) -> w) -> (a, b, d, (r -> w)) -> w
+  = { prompt, resumes, handler ->
+    __nanyx_resuming(
+      { a, b, d ->
+        __nanyx_capture(
+          prompt
+          resumes
+          __stopping(
+            { k ->
+              def value = handler(a, b, d, k)
+              { value }
+            }
+          )
+        )()
+      }
+    )
+  }

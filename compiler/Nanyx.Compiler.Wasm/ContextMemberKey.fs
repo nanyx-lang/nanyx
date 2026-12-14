@@ -29,8 +29,21 @@ type ContextLayouts =
       Plain: Map<string, (ContextMemberKey * NyxCompiler.Ty) list>
       /// Of each parameterised context: its parameters, and each member's name and declared type in them.
       Parameterised: Map<string, NyxCompiler.TyVar list * (string * NyxCompiler.Ty) list>
-      /// The names `nanyx/async`'s `Async` is known by: a function that requires it can wait.
-      Waiting: Set<string> }
+      /// The names `nanyx/async`'s `Async` is known by: a function that requires it can wait. In a module with a
+      /// context that has a capturing member, the prelude's `Resuming` is among them (see `ResumesSyntax.resuming`).
+      Waiting: Set<string>
+      /// The contexts with a member that captures its continuation and may resume it (see `Resumes`), by name: a
+      /// function that requires one can stop at a call of the member, as one that waits can.
+      Capturing: Set<string> }
+
+module ContextLayouts =
+    /// Whether a function that requires `context` can stop: it is `Async`, or a context with a capturing member.
+    let canStop (layouts: ContextLayouts) (context: NyxCompiler.Ty) : bool =
+        match context with
+        | NyxCompiler.TyApply(name, [])
+        | NyxCompiler.TyAlias(name, [], _) -> layouts.Waiting.Contains name || layouts.Capturing.Contains name
+        | NyxCompiler.TyApply(name, _) -> layouts.Capturing.Contains name
+        | _ -> false
 
 module ContextMemberKey =
     /// A name in a key's text, with each `_` written `-5F-`, so that `_` only ever separates the parts.

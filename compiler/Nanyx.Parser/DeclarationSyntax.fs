@@ -115,6 +115,21 @@ type Resumption =
 module ResumesSyntax =
     /// The attribute that marks a context's member as capturing: `@resumes(#once)`.
     let attribute = "resumes"
+    /// The prelude's context that a block that can be captured requires, and the prelude's functions a `use` of an
+    /// instance with a capturing member is read as: the one that runs its block, and the one that makes a member of
+    /// `arity` arguments of its handler, where there is one.
+    let resuming = "Resuming"
+    let handle = "__handle"
+    /// The prelude's function the handled code's value is passed through, so that the function of its prompt can stop.
+    let handled = "__handled"
+    /// The prelude's function that closes the handler of a member called with `arity` arguments over the members it
+    /// requires, where its `use` is written, where there is one.
+    let handlerOf (arity: int) = if arity >= 0 && arity <= 3 then Some $"__handler{arity}" else None
+    /// The prelude's function that gives a `use` the tie of its handled code's contexts to its continuations'.
+    let tying = "__tying"
+    /// The prelude's function a continuation typed as its member declares it is passed through to the member made.
+    let retied = "__retied"
+    let memberOfHandler (arity: int) = if arity >= 0 && arity <= 3 then Some $"__resuming{arity}" else None
 
     /// What `@resumes` takes, each by the tag that names it: `@resumes(#many)`.
     let resumptions = [ "never", Resumption.Never; "once", Resumption.Once; "many", Resumption.Many ]
