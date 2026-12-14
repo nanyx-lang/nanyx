@@ -509,6 +509,43 @@ let capturingMemberNamed (typeDefs: Map<string, TypeDefInfo>) (references: Map<N
         |> Seq.collect SyntaxTree.expressionsWithin
         |> Seq.tryPick (fun expr -> references |> Map.tryFind expr.Id |> Option.bind (fun symbol -> notCompiled |> Map.tryFind symbol) |> Option.map (fun what -> expr, what))
 
+/// The first name in `module'` that gives, as a function value, a top-level def that requires a context with a
+/// capturing member, where the value's type among `exprTypes` doesn't require the context: the instance is found where
+/// the def is named, so nothing in the value's type says that a call of it can stop, and what it is given to would
+/// carry on past a call that stopped. With the def's name. A lambda that calls the def requires the context, and is
+/// compiled.
+let capturingFunctionNamed (typeDefs: Map<string, TypeDefInfo>) (symbols: Map<SymbolId, Symbol>) (references: Map<NodeId, SymbolId>) (exprTypes: Map<NodeId, Ty>) (module': TopLevelItem list) : (Expression * string) option =
+    let capturing =
+        typeDefs
+        |> Map.filter (fun _ info -> info.IsContext && info.Members |> Map.exists (fun memberName _ -> (Resumes.resumption info memberName).IsSome))
+    let isCapturing (context: TypeExpr) =
+        match context.Kind with
+        | TypeName name
+        | TypeApply(name, _) -> capturing.ContainsKey name
+        | _ -> false
+    let requiring =
+        module'
+        |> List.choose (function
+            | Kind (Def (ValueDef(_, name, typeOpt, value))) when extractContextTypes typeOpt value |> List.exists isCapturing -> Some name
+            | _ -> None)
+        |> Set.ofList
+    let requiresOne (ty: Ty) =
+        match Unifier.unalias ty with
+        | TyFunc(_, _, contexts) ->
+            contexts |> List.exists (fun context -> match Unifier.unalias context with TyApply(name, _) | TyAlias(name, _, _) -> capturing.ContainsKey name | _ -> false)
+        | _ -> false
+    if capturing.IsEmpty || requiring.IsEmpty then None
+    else
+        module'
+        |> Seq.collect SyntaxTree.ofItem
+        |> Seq.collect SyntaxTree.expressionsWithin
+        |> Seq.tryPick (fun expr ->
+            match expr.Kind with
+            | IdentifierExpr name when requiring.Contains name ->
+                let isTopLevel = references |> Map.tryFind expr.Id |> Option.bind (fun symbol -> symbols |> Map.tryFind symbol) |> Option.exists (fun symbol -> symbol.Kind = TopLevelValue)
+                if isTopLevel && not (exprTypes |> Map.tryFind expr.Id |> Option.exists requiresOne) then Some (expr, name) else None
+            | _ -> None)
+
 /// The names `contexts`, the contexts a definition's signature requires, give the associated contexts of each, `effect`
 /// in `[Walk(c, effect), effect]` (see `LowerInput.AssociatedContextVariables`).
 let associatedContextVariables (typeDefs: Map<string, TypeDefInfo>) (contexts: TypeExpr list) : string list =

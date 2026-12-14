@@ -1,6 +1,7 @@
-/// A context's member marked `@resumes(#many)` (see `Resumes`): the backend doesn't copy a continuation's frames yet
-/// (#4130), so a program that calls one is not supported, and one that only loads a handler runs. Members that resume
-/// at most once are compiled (see `RunResumingHandlers`).
+/// What the backend doesn't compile yet of a context's members marked `@resumes` (see `Resumes`): a call of one
+/// marked `#many`, whose continuation's frames it doesn't copy (#4130), though a program that only loads its handler
+/// runs; and a def that requires a context with a capturing member given by its name as a function value. Members
+/// that resume at most once are compiled (see `RunResumingHandlers`).
 module TranspilerWasmTests.Features.Contexts.CapturingMembers
 
 open Xunit
@@ -51,3 +52,34 @@ println(six())
     let outcome = runSource source
     Assert.Equal("6\n", outcome.StandardOutput)
     Assert.Equal(0, outcome.ExitCode)
+
+[<Fact>]
+let ``A def that requires a context with a capturing member, given by its name, is not supported yet where it is named`` () =
+    let source =
+        """context Fail = (
+  answer: type
+  @resumes(#never)
+  fail: [c] (string, ([c] () -> answer)) -> answer
+)
+
+def checked: [Fail] int -> int = { n ->
+  if n < 0 then fail("{n} is negative")
+  n
+}
+
+def total: list(int) -> string = { numbers ->
+  use Fail(fail = { why, k -> "stopped: {why}" })
+  def sum = numbers \list.map(checked) \list.fold(0, { sum, n -> sum + n })
+  "total {sum}"
+}
+"""
+    let result = NyxCompiler.Compiler.compile (source.ReplaceLineEndings "\n")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    match Transpiler.Wasm.CodeGen.tryTranspileTypedModuleToWat result.Typed.Value with
+    | Ok _ -> failwith "Expected the backend to fail"
+    | Error diagnostic ->
+        Assert.Equal(NyxCompiler.DiagnosticCodes.UnsupportedByBackend.Code, diagnostic.Code)
+        Assert.Equal(
+            "It can't compile 'checked' given as a function value, which requires a context with a member that captures its continuation: write a function that calls it, as in `{ x -> checked(x) }`, yet",
+            diagnostic.Message)
+        Assert.Equal(14, diagnostic.Span.Value.StartLine)
