@@ -1,6 +1,6 @@
 ---
 title: "Proposal: Effect handlers"
-description: "Contexts whose members a handler runs at once or captures: Emit's pushing builders, capturing members marked @resumes(#once | #many) that declare their continuation, and what two spikes showed"
+description: "Contexts whose members a handler runs at once or captures: Emit's pushing builders, capturing members marked @resumes(#never | #once | #many) that declare their continuation, and what two spikes showed"
 order: 7
 ---
 
@@ -92,6 +92,12 @@ context Coroutine = (
   @resumes(#once)
   pause: [c] ((), ([c] () -> answer)) -> answer
 )
+
+context Stop(a) = (
+  answer: type
+  @resumes(#never)
+  stop: [c] (a, ([c] () -> answer)) -> answer
+)
 ```
 
 - **A capturing member has the shape of a `#bind` member.** What differs is who makes the continuation: for a `#bind`
@@ -105,6 +111,10 @@ context Coroutine = (
   that function's.
 
 - **No attribute:** a plain member, as every member is today. It runs and returns, and costs a call.
+- **`@resumes(#never)`:** the handler is given `k` and may not resume it (2026-12-14), as Koka's `final ctl`. No frame
+  is saved: the capture is an unwind to the `use`, dropping what the functions it leaves hold. Early exit and
+  `list.selectOne` are this, and so would a `try` inside a lambda be, which a workflow can't have. Resuming it is a
+  crash, with its stack.
 - **`@resumes(#once)`:** the handler is given `k`, and may resume it once or not at all. Resuming it a second time is a
   crash, with its stack.
 - **`@resumes(#many)`:** `k` may be resumed any number of times, within the rule [below](#many-and-scoped-contexts).
@@ -150,6 +160,9 @@ export def seq: ([Yield(a), c] () -> ()) -> [c] seq(a) = { body ->
   line of the `in` block, `#done` above.
 - **Deep.** When `k` runs the rest of the block and that calls `yield` again, the same `use` handles it, as its scope
   says.
+- **A handler that resumes at once** is written as any other, `{ sides, k -> k(n) }`. Calling `k` once as its last
+  act needs no capture: the member can run as a plain call and return `n`, since the caller checks whether it stopped
+  after the call anyway. That is an optimisation for later, which changes nothing a program writes (2026-12-14).
 - **Not resuming** is not calling `k`: `list.selectOne` is a handler that keeps the first value and drops `k`. Dropping
   `k` gives up what its frames hold, as dropping any value does.
 - **The handler an operation reaches** is the innermost `use` of its context, as for any member. A stop goes up
@@ -221,7 +234,7 @@ keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
 
 ## Diagnostics
 
-- A `#once` continuation resumed twice: a crash at run time, with its stack.
+- A `#once` continuation resumed twice, or a `#never` one resumed: a crash at run time, with its stack.
 - A `#many` capture across a scoped context: a compile error at the call.
 - A capturing member whose type doesn't end with its continuation, or whose result isn't the continuation's: a
   compile error at the attribute.
@@ -363,10 +376,23 @@ Summing `1..300000`:
 | the spike's `generate { for 1..n \| i -> gen.yield(i) }` | 2,100,007 | 7 | 44.4 MB |
 
 The spike's three extra blocks per element are frames, allocated at each stop and freed at each resume; a frame that
-stops again as soon as it is resumed could keep its block. It did not measure a yield from deep in a recursion, where
-every function between the `yield` and its `use` stops and is entered again for each element
-([#2561](https://github.com/nanyx-lang/nanyx/issues/2561) measured that for a wait); measure it before the `#yield`
-rewrite goes.
+stops again as soon as it is resumed could keep its block.
+
+It did not measure a yield from deep in a recursion, where every function between the `yield` and its `use` stops and
+is entered again for each element. A wait is the nearest thing main has, so on 2026-12-14 the program of
+[#2561](https://github.com/nanyx-lang/nanyx/issues/2561), 20,000 tasks awaited one at a time from a loop `d` calls
+deep, was run again with `nanyx run --memory`:
+
+| Depth `d` | allocations | per wait |
+|---|---|---|
+| 0 | 200,001 | 10 |
+| 10 | 200,011 | 10 |
+| 100 | 200,101 | 10 |
+
+A function keeps its frame between stops now, so depth costs one frame for each level once, not at each wait, where
+the issue measured 110 allocations a wait at depth 100. What is left for each level is a return and a call: 400,000
+waits at depth 1,000 took about 2 seconds longer than at depth 0, some 5 ns a level for each wait, timed roughly
+through the CLI. So a deep yield is not what decides when the `#yield` rewrite can go.
 
 The same spike measured pushing, before `Emit` was built: as built in
 [#2566](https://github.com/nanyx-lang/nanyx/issues/2566), over 300,000 elements emitting 1.5 values each,
@@ -381,7 +407,7 @@ hand, where `list.select` with `yield` made 3,150,015.
 | `Emit(a)`, and the builders pushing through it | [#2566](https://github.com/nanyx-lang/nanyx/issues/2566) | done |
 | A builder inside a `use` of `Emit` at another type finds its own handler | [#2570](https://github.com/nanyx-lang/nanyx/issues/2570) | done |
 | A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | Done, behind `WasmOptions.FrameDrops` until something drops a frame ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
-| `@resumes(#once \| #many)`: the declaration's shape checked, a call that leaves the continuation out, split points for capturing members, a delimiter at each `use`, `k` given to the handler, each stop marked with the handler it is for, and the scoped-context rule | | proposed |
+| `@resumes(#never \| #once \| #many)`: the declaration's shape checked, a call that leaves the continuation out, split points for capturing members, a delimiter at each `use`, `k` given to the handler, each stop marked with the handler it is for, and the scoped-context rule | | proposed |
 | A frame can be copied, for `#many`: a copy function for each state, and a resume that copies only when the frames are shared | | proposed |
 | `seq` as a handler of `Yield`, and the `#yield` rewrite deleted | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426), [#2427](https://github.com/nanyx-lang/nanyx/issues/2427) | Planning |
 | A frame that stops again as soon as it is resumed keeps its block | | proposed |
@@ -392,12 +418,6 @@ The drop functions come first: without them a sequence abandoned partway leaks t
 
 # Open questions
 
-- **A member that never resumes.** `@resumes(#never)`, Koka's `final ctl`: its handler may not call `k`, so no frame
-  is saved and the capture is an unwind. Early exit and `list.selectOne` are this, and so would a `try` inside a
-  lambda be, which a workflow can't have.
-- **A handler that resumes at once.** A handler written `{ sides, k -> k(n) }`, calling `k` once as its last act, needs
-  no capture: the member can run as a plain call and return `n`, since the caller checks whether it stopped after
-  the call anyway. Whether the compiler finds these, so that a handler pays only for the rung it uses.
 - **Reuse tokens and `#many`.** A frame can hold a reuse token, which its drop function frees; a copied frame needs a
   rule for it.
 - **A keyword for a plain call.** Whether `emit! x` becomes a keyword, with a keyword kind for a member that is called
