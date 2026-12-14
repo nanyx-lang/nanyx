@@ -98,6 +98,10 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
     // The module's types, and the contexts of the modules it imports that it doesn't name itself, which a definition
     // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
     let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
+    match CodeGenContexts.capturingMemberNamed typeDefs typed.References module' with
+    | Some (expr, memberName) ->
+        raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet $"a call of '{memberName}', a member that captures its continuation,") (Some expr.Span)))
+    | None -> ()
     // The members of each context, as a function value that requires the context takes them.
     let contextLayouts = contextLayoutsOf typeDefs typeLayouts (membersCalledWaiting typed module')
     // A lambda lifted out of a function that requires contexts captures the function's members it may call, by the names

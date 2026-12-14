@@ -1123,15 +1123,16 @@ let private ownInstanceAdvice (ctxName: Identifier) =
 /// The errors for `value`, loaded with `use` into `env` to give `withUse`, for each instance it loads for a type that has
 /// its own (see `hasOwnInstance`): a `use` can't replace a type's own instance, so `1 == 2` reads `int`'s `==`
 /// wherever it is written, and a set built in one place is read with the same `Hash` in another. So is each instance it
-/// loads whose members leave one of the context's associated types unfixed (see `AssociatedTypes`).
-let internal ownInstanceErrors (env: TypeEnv) (withUse: TypeEnv) (state: InferState) (value: Expression) : Diagnostic list =
+/// loads whose members leave one of the context's associated types unfixed (see `AssociatedTypes`), but for one the
+/// code the `use` handles fixes, being among `answers` (see `Resumes.fixedByHandled`).
+let internal ownInstanceErrors (env: TypeEnv) (withUse: TypeEnv) (state: InferState) (answers: Ty list) (value: Expression) : Diagnostic list =
     let loaded = withUse.Instances |> List.filter (fun instance -> not (env.Instances |> List.contains instance))
     let unfixed =
         loaded
         |> List.choose (fun instance ->
             match resolveSoFar state instance.Context with
             | TyApply(ctxName, (forType :: _ as argTys)) ->
-                match unfixedAssociated env state true ctxName argTys with
+                match unfixedAssociated env state true ctxName argTys |> List.filter (Resumes.fixedByHandled state answers ctxName argTys >> not) with
                 | [] -> None
                 | names -> Some (unfixedError state true ctxName argTys (attachedTypeNames forType |> List.tryHead |> Option.defaultValue "T") names value.Span)
             | _ -> None)

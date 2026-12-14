@@ -73,6 +73,14 @@ let internal ambientContexts (state: InferState) : Set<Identifier> =
 let private isSupplied (env: TypeEnv) (state: InferState) (ctxName: Identifier) =
     tryFindTypeDef ctxName state |> Option.exists (fun info -> env.Supplied.ContainsKey(TypeDefInfo.nominalId info))
 
+/// The context whose instance a value of type `ty` is, with parameters or without, if it is one.
+let private contextOfInstance (state: InferState) (ty: Ty) : TypeDefInfo option =
+    match resolveSoFar state ty with
+    | TyNominal(id, _, _, _) -> tryFindNominalDef id state |> Option.filter _.IsContext
+    | TyAlias(name, _, _)
+    | TyApply(name, _) -> state.TypeDefs |> Map.tryFind name |> Option.filter _.IsContext
+    | _ -> None
+
 /// `env` with the members of the instance a `use` of a value of type `ty` loads, each bound by its name. When the
 /// type names a plain context, as `Foo(bar = ...)`'s does, each member has the symbol the context's definition
 /// declared, as in a def that declares the context, so a lambda that calls it requires the context (see
@@ -88,9 +96,12 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
         | TyApply(name, []) -> state.TypeDefs |> Map.tryFind name |> Option.filter plain
         | _ -> None
     let env = context |> Option.fold (fun acc info -> withSupplied provider info acc) env
+    // A capturing member is in scope at the type it is called at (see `Resumes`), whatever its context's parameters.
+    let declaring = contextOfInstance state ty
     let addFields fields =
         fields
         |> Map.fold (fun acc name fieldTy ->
+            let fieldTy = declaring |> Option.fold (fun declared info -> Resumes.inScopeAs info name declared) fieldTy
             let symbol = context |> Option.bind (fun info -> info.Members |> Map.tryFind name)
             let quantified = if context.IsSome then TypeEnv.freeTyVars fieldTy else Set.empty
             TypeEnv.extend name { TypeEnv.mono fieldTy with Quantified = quantified; Symbol = symbol; ProvidedBy = Some provider } acc) env
@@ -101,6 +112,28 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
         | TyRecord(fields, _) -> addFields fields
         | _ -> env
     | _ -> env
+
+/// What the handlers of the capturing members of the instance a `use` of a value of type `ty` loads give, each the
+/// result its member declares, `answer` in `roll: [c] (int, ([c] int -> answer)) -> answer` at what the instance makes
+/// it (see `Resumes`): what the code the `use` handles gives is one, since a handler's answer is the `use`'s.
+let internal answersOfUse (state: InferState) (ty: Ty) : Ty list =
+    let fields =
+        match Unifier.unalias ty with
+        | TyRecord(fields, _) -> fields
+        | RecursiveNominals.Nominal(_, _, underlying, _) ->
+            match Unifier.unalias underlying with
+            | TyRecord(fields, _) -> fields
+            | _ -> Map.empty
+        | _ -> Map.empty
+    match contextOfInstance state ty with
+    | Some info ->
+        fields
+        |> Map.toList
+        |> List.choose (fun (name, fieldTy) ->
+            match Resumes.resumption info name, Unifier.unalias fieldTy with
+            | Some _, TyFunc(_, answer, _) -> Some answer
+            | _ -> None)
+    | None -> []
 
 /// `tys` with each of their type variables but those in `keep` made a fresh one, the same one wherever it is. A fresh
 /// variable is never one being replaced, since `Unifier.apply` follows a variable to what it is replaced by.
@@ -202,8 +235,8 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
     | _ -> [], state
 
 /// The type of the member `memberName` of the context `ctxExpr` names, `C(T)` as `C(T).member` writes it: the member's
-/// type in the context's definition, with the context's parameters the types it is applied to. None if the context
-/// has no such member.
+/// type in the context's definition, with the context's parameters the types it is applied to, and for a capturing
+/// member the type it is called at (see `Resumes`). None if the context has no such member.
 let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Identifier) : (Ty * InferState) option =
     match ctxExpr.Kind with
     | TypeApply(name, args) ->
@@ -216,7 +249,7 @@ let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Ide
                 |> Map.tryFind memberName
                 |> Option.map (fun ty ->
                     let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
-                    Unifier.applyToParameters info.Parameters argTys ty, next)
+                    Resumes.inScopeAs info memberName (Unifier.applyToParameters info.Parameters argTys ty), next)
             | _ -> None
         | _ -> None
     | _ -> None
@@ -253,6 +286,15 @@ let private extendEnvWithContextsFrom (provider: TypeExpr -> ContextProvider) (e
     for ctx in contexts do
         let members, next = collectContextMembers current ctx
         current <- next
+        // A capturing member is in scope at the type it is called at (see `Resumes`).
+        let members =
+            match ctx.Kind with
+            | TypeName name
+            | TypeApply(name, _) ->
+                match tryFindTypeDef name current with
+                | Some info -> members |> List.map (fun (memberName, ty, symbol) -> memberName, Resumes.inScopeAs info memberName ty, symbol)
+                | None -> members
+            | _ -> members
         let fixedVars = instanceFixedVars current ctx
         let memberScheme ty =
             let quantified =
@@ -292,7 +334,8 @@ let private extendEnvWithInstance (provider: ContextProvider) (env: TypeEnv) (na
     let fixedVars = argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany
     let members =
         match Unifier.unalias info.Underlying with
-        | TyRecord(fields, _) -> fields |> Map.toList |> List.map (fun (name, ty) -> name, Unifier.applyToParameters info.Parameters argTys ty)
+        | TyRecord(fields, _) ->
+            fields |> Map.toList |> List.map (fun (name, ty) -> name, Resumes.inScopeAs info name (Unifier.applyToParameters info.Parameters argTys ty))
         | _ -> []
     let env = TypeEnv.withInstance { Context = TyApply(name, argTys); Written = written; Provider = provider } env
     members
