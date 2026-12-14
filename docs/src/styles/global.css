@@ -125,7 +125,8 @@
   }
 }
 
-/* The brand's fade: a button filled with it, links painted with it, and a tint of it behind an icon. */
+/* The brand's fade: a button filled with it, a box that shows it fixed to the viewport, links painted with it,
+   and a tint of it behind an icon. */
 .brand-button {
   background-image: var(--brand-gradient);
   color: #fff;
@@ -136,6 +137,13 @@
 .brand-button:hover:not(:disabled) {
   filter: brightness(1.08);
   box-shadow: 0 6px 18px -4px hsl(var(--brand-violet) / 0.7);
+}
+
+/* A background that is a window onto the fade laid across the viewport, as the links' text is, so that
+   filled boxes and links in the same part of the screen share its colour. */
+.brand-fill {
+  background-image: var(--brand-gradient);
+  background-attachment: fixed;
 }
 
 @layer components {
