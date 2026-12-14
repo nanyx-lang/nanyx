@@ -622,8 +622,24 @@ module IrType =
         | IrSelf(index, 0) -> $"self{index}"
         | IrSelf(index, groupMember) -> $"self{index}.{groupMember}"
 
-    /// The type as part of a WebAssembly name, such as `list_string` in `id__list_string`.
-    let rec mangle (ty: IrType) : string = named mangled mangleAfresh ty
+    /// A 64-bit FNV-1a hash of `text`, in hex.
+    let private hashed (text: string) =
+        let hash = text |> Seq.fold (fun (hash: uint64) c -> (hash ^^^ uint64 c) * 1099511628211UL) 14695981039346656037UL
+        $"{hash:x16}"
+
+    /// The longest a type's part of a WebAssembly name is written out: a longer one is named by a hash of it (see
+    /// `mangle`).
+    let mangledLimit = 48
+
+    /// The type as part of a WebAssembly name, such as `list_string` in `id__list_string`. A type whose name would be
+    /// longer than `mangledLimit` is named `h_` and a hash of that name instead: every name that holds it, a
+    /// specialisation's and a drop function's, and every call to them, is written out in the module's text, which each
+    /// pass after emitting reads again (#3328).
+    let rec mangle (ty: IrType) : string = named mangled mangleShort ty
+
+    and private mangleShort (ty: IrType) : string =
+        let name: string = mangleAfresh ty
+        if name.Length > mangledLimit then $"h_{hashed name}" else name
 
     and private mangleAfresh (ty: IrType) =
         match ty with
@@ -651,9 +667,8 @@ module IrType =
         // A group's bodies would make the name of each of its types as long as all of them: it is named by a hash of
         // them, and which of them it is.
         | IrRecursive(selected, bodies) ->
-            let text = bodies |> List.map mangle |> String.concat "__"
-            let hash = text |> Seq.fold (fun (hash: uint64) c -> (hash ^^^ uint64 c) * 1099511628211UL) 14695981039346656037UL
-            $"mu{selected}_{hash:x16}"
+            let hash = bodies |> List.map mangle |> String.concat "__" |> hashed
+            $"mu{selected}_{hash}"
         | _ -> show ty
 
 /// The bits an integer constant is held in: its low 64, so that a `UInt64` past the largest `int` is negative.
