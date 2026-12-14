@@ -73,6 +73,14 @@ let internal ambientContexts (state: InferState) : Set<Identifier> =
 let private isSupplied (env: TypeEnv) (state: InferState) (ctxName: Identifier) =
     tryFindTypeDef ctxName state |> Option.exists (fun info -> env.Supplied.ContainsKey(TypeDefInfo.nominalId info))
 
+/// The context whose instance a value of type `ty` is, with parameters or without, if it is one.
+let private contextOfInstance (state: InferState) (ty: Ty) : TypeDefInfo option =
+    match resolveSoFar state ty with
+    | TyNominal(id, _, _, _) -> tryFindNominalDef id state |> Option.filter _.IsContext
+    | TyAlias(name, _, _)
+    | TyApply(name, _) -> state.TypeDefs |> Map.tryFind name |> Option.filter _.IsContext
+    | _ -> None
+
 /// `env` with the members of the instance a `use` of a value of type `ty` loads, each bound by its name. When the
 /// type names a plain context, as `Foo(bar = ...)`'s does, each member has the symbol the context's definition
 /// declared, as in a def that declares the context, so a lambda that calls it requires the context (see
@@ -89,12 +97,7 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
         | _ -> None
     let env = context |> Option.fold (fun acc info -> withSupplied provider info acc) env
     // A capturing member is in scope at the type it is called at (see `Resumes`), whatever its context's parameters.
-    let declaring =
-        match resolveSoFar state ty with
-        | TyNominal(id, _, _, _) -> tryFindNominalDef id state |> Option.filter _.IsContext
-        | TyAlias(name, _, _)
-        | TyApply(name, _) -> state.TypeDefs |> Map.tryFind name |> Option.filter _.IsContext
-        | _ -> None
+    let declaring = contextOfInstance state ty
     let addFields fields =
         fields
         |> Map.fold (fun acc name fieldTy ->
@@ -114,12 +117,6 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
 /// result its member declares, `answer` in `roll: [c] (int, ([c] int -> answer)) -> answer` at what the instance makes
 /// it (see `Resumes`): what the code the `use` handles gives is one, since a handler's answer is the `use`'s.
 let internal answersOfUse (state: InferState) (ty: Ty) : Ty list =
-    let declaring =
-        match resolveSoFar state ty with
-        | TyNominal(id, _, _, _) -> tryFindNominalDef id state |> Option.filter _.IsContext
-        | TyAlias(name, _, _)
-        | TyApply(name, _) -> state.TypeDefs |> Map.tryFind name |> Option.filter _.IsContext
-        | _ -> None
     let fields =
         match Unifier.unalias ty with
         | TyRecord(fields, _) -> fields
@@ -128,7 +125,7 @@ let internal answersOfUse (state: InferState) (ty: Ty) : Ty list =
             | TyRecord(fields, _) -> fields
             | _ -> Map.empty
         | _ -> Map.empty
-    match declaring with
+    match contextOfInstance state ty with
     | Some info ->
         fields
         |> Map.toList
