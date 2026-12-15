@@ -6,7 +6,7 @@ package: nanyx.json 0.7.0
 ---
 
 `json.encode` writes a value of any type as JSON text, and `json.decode` reads text into the type it is given, by
-walking the type's description, as [inspecting a type](../advanced/type-arguments#inspecting-a-type) does. Nothing is written for
+walking the type's description, as [inspecting a type](../language-guide/type-arguments#inspecting-a-type) does. Nothing is written for
 the type: no encoder and no decoder, only a `@json(name = "...")` attribute for a field whose key isn't its name. They
 are in `nanyx.json/json` with the rest of [json](json), and what `encode` writes, `decode` reads back.
 

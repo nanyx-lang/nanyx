@@ -4,7 +4,7 @@ description: "Why types are passed and inspected as they are, how a match on a T
 order: 16
 ---
 
-A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../advanced/type-arguments#inspecting-a-type)
+A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../language-guide/type-arguments#inspecting-a-type)
 describes. This page gives the design behind type arguments and descriptions, and says how the compiler checks a match
 on one and what it compiles to. What is still planned is in issues: a nominal type of
 the caller's own module through `Typed` ([#2382](https://github.com/nanyx-lang/nanyx/issues/2382)), a type's own
@@ -20,7 +20,7 @@ written by hand or built into the compiler. A decoder, `def deserialise: [Decode
 only in its output, so the call site had no good way to say which `a` it wants, as Haskell's `read` and Rust's `parse`
 have none, and where nothing fixed `a` the user got an ambiguity error that is hard to read. And a constraint over
 collections had to carry the element type everywhere, `[Iterable(c, a)]`, though it follows from the container. Associated
-types ([Contexts](../advanced/contexts#associated-types)) answer the last; type arguments answer the other two. Both are
+types ([Contexts](../language-guide/contexts#associated-types)) answer the last; type arguments answer the other two. Both are
 the same thing: a record member whose value is a type.
 
 - **A type is passed as an argument,** a value of type `Type(a)`, `type Point` at the call, always written there. It is
@@ -75,7 +75,7 @@ Precedents: Jane Street's `typerep` for OCaml, GHC's `Type.Reflection`, and the 
   procedural macros and ppx. A built-in set of derivations would not let libraries add their own, such as JSON or SQL
   mapping.
 - **Structural context synthesis.** Context synthesis works by name: the compiler builds `Add(Point)` from `Point`'s
-  attached definitions. Only the [well-known contexts](../advanced/contexts#common-contexts), `Eq`, `Ord`, `Hash` and
+  attached definitions. Only the [well-known contexts](../language-guide/contexts#common-contexts), `Eq`, `Ord`, `Hash` and
   `ToString`, are also derived from structure, so that `Eq` of a record is built from the `Eq` of its fields. Opening
   that to any context would need no new syntax, but it cannot express library-specific behaviour such as JSON field
   names.

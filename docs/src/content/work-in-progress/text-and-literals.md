@@ -12,7 +12,7 @@ order: 44
 > Code in plain blocks is proposed syntax, which the compiler does not read.
 
 A [`string`](../stdlib/string) is UTF-8 bytes, and most of its functions count bytes: `length`, `substring`, `indexOf`.
-A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../advanced/types-in-depth#characters), one Unicode
+A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../language-guide/types-in-depth#characters), one Unicode
 scalar value, and `padStart` and `padEnd` pad to a width in chars. What a reader takes for one character is neither: it
 is a [`Grapheme`](../stdlib/string-graphemes), which may be several chars, as "👍🏽" and "🇬🇧" are. So one type answers
 "how long is this?" in three units, and the unit a person means, graphemes, is the one it doesn't use.
@@ -59,7 +59,7 @@ What is proposed:
 - **It is `Iterable`, and its elements are `Grapheme`s.** Its cursor is a `Text.Position`, a byte offset underneath
   that no one else can make, so a `for` over a text segments as it goes and never builds the index, as
   `Text.graphemes` does today. A slice between two positions is a slice of the string.
-- **`Text.toString` is its [`ToString`](../advanced/contexts#tostringa)**, so a text goes in a hole as it is, and
+- **`Text.toString` is its [`ToString`](../language-guide/contexts#tostringa)**, so a text goes in a hole as it is, and
   `t \chars` gives its chars, as a string's do.
 - **Reversing counts graphemes.** `Text.reverse` replaces `string.reverse`.
 

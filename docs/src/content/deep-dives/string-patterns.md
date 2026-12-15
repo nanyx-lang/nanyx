@@ -4,10 +4,10 @@ description: "How a string pattern with holes and scan are parsed, rewritten, an
 order: 12.5
 ---
 
-[String patterns](../advanced/string-patterns) describes the language, and [Format
+[String patterns](../language-guide/string-patterns) describes the language, and [Format
 patterns](../work-in-progress/format-patterns) in Work in progress what is still open. This page says how the compiler
 builds them: the parser reads a string with holes in a pattern as a pattern of its own, a pass before type checking
-declares a [custom pattern](../advanced/custom-patterns) for each one, and prelude functions split the string and read
+declares a [custom pattern](../language-guide/custom-patterns) for each one, and prelude functions split the string and read
 each hole's text. `scan` reads its template the same way, and is rewritten as code that splits and reads it too.
 
 # Parsing

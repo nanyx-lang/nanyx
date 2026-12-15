@@ -9,7 +9,7 @@ Nanyx does not use classes or inheritance. Instead, it separates data, behavior,
 For people coming from C#, Java, TypeScript, or Kotlin, the mental model is:
 
 - **class fields** → record fields,
-- **instance/static methods** → regular functions or [attached definitions](../advanced/attached-definitions),
+- **instance/static methods** → regular functions or [attached definitions](../language-guide/attached-definitions),
 - **inheritance hierarchies** → composition and tagged unions,
 - **private internals** → module boundaries and nominal (protected and private) types.
 
@@ -60,7 +60,7 @@ Encapsulation is done with module exports and type boundaries, not class visibil
 - Expose smart constructors and helper functions.
 - Use protected or private types when representation must be controlled.
 
-See [Nominal Types](../advanced/nominal-and-protected-types).
+See [Nominal Types](../language-guide/nominal-and-protected-types).
 
 # State and mutation
 
@@ -68,7 +68,7 @@ Nanyx supports mutation, but it is explicit and scoped through contexts (for exa
 
 This keeps mutation local rather than making every instance implicitly mutable.
 
-See [Memory](../advanced/memory) for details.
+See [Memory](../language-guide/memory) for details.
 
 # Inheritance alternatives
 

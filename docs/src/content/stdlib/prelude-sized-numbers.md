@@ -4,7 +4,7 @@ description: Arithmetic, comparison, hashing and text for Int8 to UInt64 and Flo
 order: 5
 ---
 
-The definitions attached to the [sized number types](../advanced/sized-numbers), `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`, that give each the operators and contexts `int` and `float` have, and the wrapping arithmetic of `int` and the sized integers. They are in the [prelude](prelude), so no import is needed. Converting between them is on the [conversions](prelude-conversions) page.
+The definitions attached to the [sized number types](../language-guide/sized-numbers), `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`, that give each the operators and contexts `int` and `float` have, and the wrapping arithmetic of `int` and the sized integers. They are in the [prelude](prelude), so no import is needed. Converting between them is on the [conversions](prelude-conversions) page.
 
 # Reference
 

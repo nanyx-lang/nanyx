@@ -4,7 +4,7 @@ description: Lists, maps, sets, and mutability
 order: 15
 ---
 
-Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../advanced/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and they are imported from [`nanyx/collections.mutable`](../stdlib/collections-mutable): [`MList`](../stdlib/mlist), [`MStack`](../stdlib/mstack), [`MArray`](../stdlib/marray) and [`MSlice`](../stdlib/mslice), and a single cell, [`MRef`](../stdlib/mref), from [`nanyx/memory`](../stdlib/memory).
+Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../language-guide/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and they are imported from [`nanyx/collections.mutable`](../stdlib/collections-mutable): [`MList`](../stdlib/mlist), [`MStack`](../stdlib/mstack), [`MArray`](../stdlib/marray) and [`MSlice`](../stdlib/mslice), and a single cell, [`MRef`](../stdlib/mref), from [`nanyx/memory`](../stdlib/memory).
 
 # Immutable vs mutable
 
@@ -51,7 +51,7 @@ println(Slice.toArray(middle))
 
 This prints `#some(20)`, `#notFound`, `5` and `[20, 30, 40]`. To work on part of an array, or of a string, without copying it, take a slice of a [range](./ranges) of indices: `xs \slice(1..<4)` is a [`Slice`](../stdlib/slice) that views the elements from index 1 up to but not including 4, and shares the array's storage, and `xs \slice(2..)` views everything from index 2. The indices clamp, so a slice past the end is shorter, never an error. `Slice.toArray` copies the run into an array of its own. A slice has the functions a list has: those that make new elements, such as `Slice.map`, `Slice.filter` and `Slice.sort`, give an `Array`, and `Slice.take` and `Slice.skip` give a slice of the same array. An [`MSlice`](../stdlib/mslice) does the same for a mutable array, so `ys \slice(0..<3) \sort` sorts part of it in place, and a [`StringSlice`](../stdlib/string#stringslice) views part of a string.
 
-The functions on arrays are on the [array](../stdlib/array) page. For an array whose elements change, see [Memory](../advanced/memory#mutable-collections).
+The functions on arrays are on the [array](../stdlib/array) page. For an array whose elements change, see [Memory](../language-guide/memory#mutable-collections).
 
 # Common collection abstractions
 
@@ -90,7 +90,7 @@ println([1, 2, 3, 4] \list.product)
 
 This prints `10`, `#some(120)`, `#empty` and `24`.
 
-Each collection is made from a [sequence](../stdlib/prelude-sequences) with `fromSeq`, which pulls the whole sequence, and from a block that emits its elements with `build`, which adds each element as it is emitted. Each statement of the block that isn't `()` is an element, as if written `emit(...)` ([Building a collection](../advanced/sequences-and-queries#building-a-collection)):
+Each collection is made from a [sequence](../stdlib/prelude-sequences) with `fromSeq`, which pulls the whole sequence, and from a block that emits its elements with `build`, which adds each element as it is emitted. Each statement of the block that isn't `()` is an element, as if written `emit(...)` ([Building a collection](../language-guide/sequences-and-queries#building-a-collection)):
 
 ```nanyx
 def squares = seq[1..4] \seq.map { n -> n * n } \Array.fromSeq
@@ -173,7 +173,7 @@ println(Set.length(s))
 println(l)
 ```
 
-A literal expected as a type variable without `FromArray` stays a list. See [FromArray(c)](../advanced/contexts#fromarrayc).
+A literal expected as a type variable without `FromArray` stays a list. See [FromArray(c)](../language-guide/contexts#fromarrayc).
 
 Anything that can be iterated can be spread into a literal: a list, an array, a set, a map, a slice, a sequence, or a type of your own that attaches `begin` and `step`. A sequence is pulled when the literal is built, and spreading one whose steps need a context makes the literal need it:
 
@@ -222,4 +222,4 @@ A blank cell for a field that has no default and isn't optional is a missing fie
 
 The items of a list and the fields of a record are separated by commas, or by newlines when each is on a line of its own.
 
-For iteration constructs, see [Loops](./loops). For query-style collection programming, see [Sequences and queries](../advanced/sequences-and-queries).
+For iteration constructs, see [Loops](./loops). For query-style collection programming, see [Sequences and queries](../language-guide/sequences-and-queries).

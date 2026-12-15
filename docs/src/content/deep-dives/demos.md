@@ -14,7 +14,7 @@ and Reckon are described in the [browser host's plan](../work-in-progress/browse
 
 [`examples/nim.page`](https://github.com/nanyx-lang/nanyx/tree/main/examples/nim.page), served at `/demos/nim`, is the
 game of Nim: Alice and Bob take 1, 2 or 3 sticks from a heap in turn, and whoever takes the last stick wins. Its point
-is that a strategy is a [context](../advanced/contexts): a turn asks `move(player, heap)` how many sticks to take, and
+is that a strategy is a [context](../language-guide/contexts): a turn asks `move(player, heap)` how many sticks to take, and
 doesn't know who answers. It is a program of its own, apart from the console version, `examples/Nim.nyx`; the two
 don't share a module.
 

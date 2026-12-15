@@ -5,7 +5,7 @@ order: 10.58
 ---
 
 `nanyx/memory` is the public module of `MRef`, a single value that can be read and replaced in place inside a
-[memory block](../advanced/memory). It re-exports it from [mref](./mref), whose page is its reference:
+[memory block](../language-guide/memory). It re-exports it from [mref](./mref), whose page is its reference:
 
 ```nanyx
 import nanyx/memory

@@ -315,7 +315,7 @@ shape. A body is an expression with a type on every node:
 | `makeRecord(f1 = atom, ...)` | allocates a record, its fields in the order they are stored |
 | `field(atom, slot)` | reads the field stored in a slot of a record |
 | `updateRecord(atom, slot = atom, ...)` | a record with some fields replaced (`record with (f = v)`): the same one, updated in place, when it is held once, and a copy otherwise |
-| `x := atom` | gives a local cell a new value, dropping the one it held (see [Memory](../advanced/memory)) |
+| `x := atom` | gives a local cell a new value, dropping the one it held (see [Memory](../language-guide/memory)) |
 | `x[slot] := atom` | writes a field of a box a lambda shares, dropping the value it held: how a captured cell changes |
 | `makeList(atoms)` | builds a list |
 | `callRuntime(helper, atoms)` | calls a runtime helper: an intrinsic, or what `++` and `==` on strings, lists and tags need |
@@ -683,7 +683,7 @@ cell too, which promotes it onto the `MList`'s region, so `__nanyx_list_set_tail
 block can only stay reachable after the block ends through its result or a store into an outer block's box, both of
 which move it out, nothing the program can still reach refers to what is left on a block's region when it ends. This
 holds whatever the type checker allows, so a hole in the escape check
-([Memory](../advanced/memory#values-cannot-escape-memory-scope)) would make an object live longer, not be freed while
+([Memory](../language-guide/memory#values-cannot-escape-memory-scope)) would make an object live longer, not be freed while
 it is used, except in the outermost block, whose result has no region to move to.
 
 **Ending a block.** `__nanyx_region_exit` promotes the block's result, when it can hold a mutable object and there is

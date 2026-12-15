@@ -9,13 +9,13 @@ order: 39
 > ([#3495](https://github.com/nanyx-lang/nanyx/issues/3495)), `Request.segments`
 > ([#3496](https://github.com/nanyx-lang/nanyx/issues/3496)) and the todo API routed on them
 > ([#3501](https://github.com/nanyx-lang/nanyx/issues/3501)) are described in [String
-> patterns](../advanced/string-patterns) and its [Deep dive](../deep-dives/string-patterns). Code in plain blocks is
+> patterns](../language-guide/string-patterns) and its [Deep dive](../deep-dives/string-patterns). Code in plain blocks is
 > proposed syntax, which the compiler does not read.
 
 # Why
 
 A hole writes a value into a string by its `ToString`, or by a format spec that its [`Format`](../stdlib/prelude-format)
-reads. A [string pattern](../advanced/string-patterns), `"{name}: {age:d}"`, and `scan` read one back through the same
+reads. A [string pattern](../language-guide/string-patterns), `"{name}: {age:d}"`, and `scan` read one back through the same
 template, the holes with a spec through [`Scan`](../stdlib/prelude-scan). What follows is what that doesn't do yet.
 
 # `Scan` for instants and unit quantities

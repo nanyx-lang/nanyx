@@ -29,7 +29,7 @@ def lookup = { key -> Map.get(table \Lazy.value, key) }
 # Why it is not mutation
 
 A library type can't do this today. Keeping what a computation gave means writing it into a cell, a cell needs
-`Memory`, and a value that needs `Memory` can't leave its `memory` block ([Memory](../advanced/memory)). So a lazy
+`Memory`, and a value that needs `Memory` can't leave its `memory` block ([Memory](../language-guide/memory)). So a lazy
 value written in the library would be useless outside one block.
 
 But running a pure computation once, when it is first needed, is not mutation in the sense `memory` controls. Nothing a
@@ -92,7 +92,7 @@ export def Lazy.value: Lazy(a) -> a
 `lazy` is a prelude function called with a trailing lambda, as `memory { }` is, not a keyword such as `start!`
 ([#3902](https://github.com/nanyx-lang/nanyx/issues/3902) asked which):
 
-- **It needs nothing new.** A `#delay` keyword is in scope only where its context is ([Workflows](../advanced/workflows)),
+- **It needs nothing new.** A `#delay` keyword is in scope only where its context is ([Workflows](../language-guide/workflows)),
   and `lazy` has none, so a keyword would have needed a word the language reserves or a new way to declare one.
 - **The braces show what is put off.** A `#delay` keyword takes the whole expression after it, so
   `start! client.get(url) \orCrash("failed")` puts off the `orCrash` too. In `lazy { buildIndex(bytes) } \Lazy.value`,

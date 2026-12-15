@@ -10,7 +10,7 @@
   runs at the same time as the code that started it, in the same instance, and can't outlive the def
   that started it, which waits for its tasks before it returns. `start` and `await` are attached to
   `Async`, so they are in scope wherever it is. How to use them is on the
-  [Async](../advanced/async) page.
+  [Async](../language-guide/async) page.
 export module async
 --| The capability to wait. It has no members: the functions that wait, such as `http.get` and
   `file.read`, require it, so their type says that they can. Only a host provides it: its prelude

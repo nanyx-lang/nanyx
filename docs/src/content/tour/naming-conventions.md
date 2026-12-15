@@ -30,7 +30,7 @@ type Greeter = (greet: () -> ())
 
 Because a record type alias is callable as a constructor (see [Constructing records from a type alias](./records#constructing-records-from-a-type-alias)), a Pascal-cased name in expression position is almost always such a constructor: `Point(x = 1, y = 2)`.
 
-Custom patterns use Pascal case after the `#` so that they are visually distinct from ordinary tags; see [Custom patterns](../advanced/custom-patterns).
+Custom patterns use Pascal case after the `#` so that they are visually distinct from ordinary tags; see [Custom patterns](../language-guide/custom-patterns).
 
 # Names in backticks
 

@@ -99,7 +99,7 @@ And one rule that keeps the feature small:
 ## Structured concurrency
 
 `start!`, `await`, each def as the scope of its tasks, `concurrent` for a smaller one, `race`, cancellation and the
-linter's `unawaitedTask` are built: how to use them is on [Async](../advanced/async), and how they are built on
+linter's `unawaitedTask` are built: how to use them is on [Async](../language-guide/async), and how they are built on
 [Async](../deep-dives/async#tasks-and-scopes) in Deep dives.
 
 Why structured, not free `spawn`: a task can't leak, a def's type says everything it needs, and the scope is where a
@@ -110,7 +110,7 @@ task's crash and cancellation go. A free-running task is a process (below), whic
 Cancellation arrives as a value at the next point where a task waits, as decided with the maintainer on 2026-11-17
 ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890)), and is built: `#cancelled` is a case of `HttpError` and
 `FsError`, cancelling a task cancels every task it started, `await` never reports it, and `race` cancels the losers
-([Cancelling](../advanced/async#cancelling)). Still open:
+([Cancelling](../language-guide/async#cancelling)). Still open:
 
 - **`timeout`,** which gives `#some(a) | #timedOut`, cancelling the task when time runs out: `race` against a sleep does
   it today, so it is a convenience.

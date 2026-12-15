@@ -6,7 +6,7 @@ order: 20
 
 A function that can wait requires the [`Async`](../stdlib/async) context, which the console and HTTP hosts provide
 ([Hosts](../standard-tools/hosts#the-console-host)), and tasks do several things at once
-([Async](../advanced/async)). This page says how they are built and why they have this shape. Async streams and crash
+([Async](../language-guide/async)). This page says how they are built and why they have this shape. Async streams and crash
 boundaries are not built yet; they are on
 [Concurrency and crash boundaries](../work-in-progress/concurrency-and-crash-boundaries) in Work in progress.
 
@@ -209,7 +209,7 @@ Nothing starts it: like `Console`, the host provides it.
 # Tasks and scopes
 
 `start!` starts a task, `await` waits for one, and each module-level def is the scope of the tasks it starts
-([Async](../advanced/async)).
+([Async](../language-guide/async)).
 
 - **The library.** `nanyx/async` declares them on six intrinsics (`Intrinsics.taskStart` and the others, in
   `Builtins.fs`), and `nanyx/host.async` a host's waits on a seventh, `Intrinsics.hostWait` (below). `TaskScope` is a scoped context, as `Memory` is, and `Task(a)` is a type in its scope,

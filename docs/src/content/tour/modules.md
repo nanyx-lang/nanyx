@@ -70,7 +70,7 @@ d.process(...) -- uses the alias `d` for dataProcessing
 
 A plain import like `userManagement` above lifts every exported member of that module directly into scope, unqualified. This is deliberate, and pairs with private-by-default module members ([Exports](#exports)): a module only exports what it explicitly marks with `export`, so the exporting module — not the importer — controls what enters its public API. Because of that, it's safe for a plain import to be open by default; qualification via an alias, and selective imports, remain available whenever you want to be more explicit.
 
-Note that most standard library functions are [attached definitions](../advanced/attached-definitions) such as `list.map` or `string.split`, which are resolved by the type of the value piped into them (`xs \map(f)`) rather than imported as bare names. This is why importing several standard library modules at once rarely produces ambiguous names.
+Note that most standard library functions are [attached definitions](../language-guide/attached-definitions) such as `list.map` or `string.split`, which are resolved by the type of the value piped into them (`xs \map(f)`) rather than imported as bare names. This is why importing several standard library modules at once rarely produces ambiguous names.
 
 ## Importing modules by file path
 
@@ -316,7 +316,7 @@ def price: Money = Money.new(250)
 println(price \toString)
 ```
 
-This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../advanced/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. Moving the block to a file of its own later, `money.nyx` beside this one and starting `module money`, changes nothing that uses it: `import money` then finds the file.
+This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../language-guide/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. Moving the block to a file of its own later, `money.nyx` beside this one and starting `module money`, changes nothing that uses it: `import money` then finds the file.
 
 A block is imported exactly as a file module is:
 

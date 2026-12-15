@@ -96,7 +96,7 @@ def main = {
 }
 ```
 
-A record of functions is still a value, and is the thing to reach for when you want to pass behaviour around as data. See [Contexts](../advanced/contexts#declaring-a-context).
+A record of functions is still a value, and is the thing to reach for when you want to pass behaviour around as data. See [Contexts](../language-guide/contexts#declaring-a-context).
 
 ## 4) One pattern for many problems
 
@@ -127,4 +127,4 @@ In practice, these are complementary: records model data, attached definitions p
 - Prefer small capability contexts (`Eq`, `Hash`, `Add`) over large “god interfaces.”
 - Treat context requirements as part of the API contract.
 
-For full details on contexts, see [Contexts](../advanced/contexts).
+For full details on contexts, see [Contexts](../language-guide/contexts).

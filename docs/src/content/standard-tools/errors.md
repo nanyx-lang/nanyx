@@ -100,7 +100,7 @@ def f(a: int) = a + 1  -- error NYX0001: A function is a lambda that a `def` bin
 
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
 is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
-make it a cell with `mut` and change it with `:=` ([Memory](../advanced/memory)).
+make it a cell with `mut` and change it with `:=` ([Memory](../language-guide/memory)).
 
 # NYX0002: File not found
 
@@ -164,7 +164,7 @@ To fix it, import one of the modules the message lists. The [standard library](.
 A module of the standard library is broken: it declares a different module name from the one it is imported by, it
 imports something other than the standard library, or the prelude's contexts share a member in a way that leaves an
 operator with no one context to be read through
-([Operators find their context](../advanced/contexts#operators-find-their-context)).
+([Operators find their context](../language-guide/contexts#operators-find-their-context)).
 
 A program cannot cause this error. It is reported when the standard library itself is changed, and it is fixed there.
 
@@ -350,7 +350,7 @@ module ([Modules](../tour/modules)).
 
 A workflow keyword's `@customKeywordType` names a kind the compiler does not know, or names none, or marks a def that is
 attached to no context, or names a kind other than `#delay` before a def attached to one. The kinds are listed in
-[Workflows](../advanced/workflows#keyword-kinds).
+[Workflows](../language-guide/workflows#keyword-kinds).
 
 ```nanyx
 context Lazy = (
@@ -820,7 +820,7 @@ as `host = (package = "nanyx.cli.host", from = #version("..."))`. Run a test pac
 # NYX0046: Keyword member whose type doesn't fit its kind
 
 A `#delay` or `#bindF` keyword passes the expression after it to its member as a function of no parameters (see
-[Keyword kinds](../advanced/workflows#keyword-kinds)), but the member's type doesn't take one: a `#delay` member's type
+[Keyword kinds](../language-guide/workflows#keyword-kinds)), but the member's type doesn't take one: a `#delay` member's type
 must be of the form `(() -> a) -> r`, and a `#bindF` member's `(() -> a, a -> r) -> r`. A `#collect` member is given
 each statement it collects and gives `()` in its place, so its type must be of the form `a -> ()`.
 
@@ -1183,7 +1183,7 @@ To fix it, import all but one of the modules with `as`, and reach their names th
 # NYX0106: Ambiguous attached function
 
 A value is piped to a name that more than one imported module attaches to its type
-([Attached definitions](../advanced/attached-definitions)).
+([Attached definitions](../language-guide/attached-definitions)).
 
 ```nanyx
 -- file: main.nyx
@@ -1202,7 +1202,7 @@ export def string.shout: string -> string = { s -> s ++ "!!" }
 ```
 
 A bare name that two contexts in scope attach a definition by is ambiguous too
-([Attached to a context](../advanced/attached-definitions#attached-to-a-context)):
+([Attached to a context](../language-guide/attached-definitions#attached-to-a-context)):
 
 ```nanyx
 context Greeter = protected ()
@@ -1303,7 +1303,7 @@ To fix it, rename or remove one of the definitions.
 
 A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
 are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. Or a type is
-written by a name it once had: a [sized number](../advanced/sized-numbers) by `I8` to `U64`, `F32` or `F64` rather than
+written by a name it once had: a [sized number](../language-guide/sized-numbers) by `I8` to `U64`, `F32` or `F64` rather than
 `Int8` to `UInt64`, `Float32` or `Float64`, or a map or a set by `map` or `set`, in a type or before a dot, rather than
 `Map` or `Set`. An editor offers to write the right name.
 
@@ -1366,7 +1366,7 @@ To fix it, rename or remove one of the two.
 
 # NYX0118: Capitalised tag that names no pattern
 
-A capitalised tag, such as `#Even`, is a [custom pattern](../advanced/custom-patterns)'s, and no pattern in scope
+A capitalised tag, such as `#Even`, is a [custom pattern](../language-guide/custom-patterns)'s, and no pattern in scope
 returns this one. An ordinary tag is written in lower case.
 
 ```nanyx
@@ -1381,7 +1381,7 @@ error, which names the block and says to write `export pattern` there.
 
 # NYX0119: Tag that more than one pattern returns
 
-Two [custom patterns](../advanced/custom-patterns) in scope return the same tag, so a match on the tag couldn't tell
+Two [custom patterns](../language-guide/custom-patterns) in scope return the same tag, so a match on the tag couldn't tell
 which pattern to run. The error is at the second of two patterns a module declares, or, for two that it imports, where
 the tag is used.
 
@@ -1483,7 +1483,7 @@ def step: State -> State = { s -> s }
 def a = apply((init = (count = 0), step = step))  -- error NYX0201: field 'init' makes 'α' a '(count: int)', but the input of field 'step' makes it a 'State': '(count: int)' has no 'message: string'
 ```
 
-A plain number where a [measured value](../advanced/units-of-measure) is expected is reported at the expression that
+A plain number where a [measured value](../language-guide/units-of-measure) is expected is reported at the expression that
 gives it, saying what the place it is given needs: a field of a record, an argument of a function. A help line says how to
 make the number a value of the dimension, by multiplying it by one of the dimension's units, its default display unit
 first, and a quick fix does it. Where the number is read from a field, a second line says that a field of the dimension
@@ -1507,7 +1507,7 @@ def priced: Product -> Priced = { p -> Priced(name = p.name, cost = p.price * 2)
 The other way round, a measured value where a plain number is expected, the help divides it by a unit, `t / 1ms`, or
 `t // 1ms` for a whole number.
 
-Where the type expected is a protected or private [nominal type](../advanced/nominal-and-protected-types) of another
+Where the type expected is a protected or private [nominal type](../language-guide/nominal-and-protected-types) of another
 module, a second line says that only that module makes values of it, and names the definitions attached to the type that
 make one, up to three, or says that none does. A value of the type's shape is the error NYX0260 instead.
 
@@ -1556,7 +1556,7 @@ def c: Color = #gren  -- error NYX0201: '#gren' is not one of the tags of 'Color
 ```
 
 A lambda with `yield` in it is a lazy sequence, and a builder such as `list.select` or `list.build` takes a function
-that calls `emit` for each value instead ([Building a collection](../advanced/sequences-and-queries#building-a-collection)).
+that calls `emit` for each value instead ([Building a collection](../language-guide/sequences-and-queries#building-a-collection)).
 Giving it a lambda that yields is reported at the first `yield`:
 
 ```nanyx
@@ -1640,7 +1640,7 @@ def less = ["a" => 1] < ["a" => 1]  -- error NYX0205: 'map(string, int)' cannot 
 ```
 
 To fix it, use values whose type has the context, give a nominal type the definition it needs (such as `==`), or add
-the context to the definition's type, as the message says ([Contexts](../advanced/contexts)).
+the context to the definition's type, as the message says ([Contexts](../language-guide/contexts)).
 
 A call also needs a context that nothing in scope supplies. A plain context is supplied by any context with its
 members, but a `protected` or `private` one only by an instance of itself, which only its own module can make. For one
@@ -1679,7 +1679,7 @@ To fix it, run the program under a host that provides the context, or don't call
 
 A builder block, such as `opt { ... }`, is not one its builder can run: the context the builder runs it under lacks a
 member the block needs (a keyword it uses, `zero` for a block that can end without `return`, or `for` for a loop whose
-body uses a keyword), or a keyword is somewhere the rest of the block cannot follow it ([Workflows](../advanced/workflows)).
+body uses a keyword), or a keyword is somewhere the rest of the block cannot follow it ([Workflows](../language-guide/workflows)).
 
 ```nanyx
 context Opt = (
@@ -1763,16 +1763,16 @@ def greet: string -> () = { name -> println("Hello, {name}") }  -- error NYX0211
 ```
 
 To fix it, add the context to the definition's type, as in `[Console] string -> ()`, or load an instance with `use`
-([Contexts](../advanced/contexts)).
+([Contexts](../language-guide/contexts)).
 
 A module-level def that starts a task without naming `start` gets this error too, at the call that starts it: only a
-def whose body names `start` is the scope of its tasks ([Async](../advanced/async#each-def-is-a-scope)). Start the task
+def whose body names `start` is the scope of its tasks ([Async](../language-guide/async#each-def-is-a-scope)). Start the task
 with `start` in the def itself.
 
 # NYX0212: Nominal type constructed outside its module
 
 A nominal type, one declared `protected` or `private`, is constructed, updated with `with`, or a private one taken
-apart (by a pattern, a field read or a spread), outside the module that defines it. Only its own module can make its values ([Nominal types](../advanced/nominal-and-protected-types)).
+apart (by a pattern, a field read or a spread), outside the module that defines it. Only its own module can make its values ([Nominal types](../language-guide/nominal-and-protected-types)).
 
 ```nanyx
 module money =
@@ -1902,7 +1902,7 @@ To fix it, end the block with the expression whose value it gives back, or with 
 # NYX0221: mut outside a memory block
 
 A cell is declared with `mut` outside a `memory { ... }` block. A cell needs the context `Memory`, which only a
-memory block provides ([Memory](../advanced/memory)).
+memory block provides ([Memory](../language-guide/memory)).
 
 ```nanyx
 def count = {
@@ -1972,7 +1972,7 @@ a function that requires `Async`, given for a member whose type doesn't, is this
 calls the member would not wait for it. Write `[Async]` on the member's type.
 
 The same goes for a value of a type generic in contexts (see
-[Types generic in contexts](../advanced/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a
+[Types generic in contexts](../language-guide/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a
 `Thunk(int)` is expected is an error, as its functions require `Console`. So are two such values that must be the
 same type but carry different contexts, as when one's type is still being inferred where the other is passed: the
 message names both types and the contexts only one of them carries.
@@ -1989,7 +1989,7 @@ To fix it, put the recursion inside a tag, as in `type List = #empty | #cons(int
 
 # NYX0229: Literal out of range
 
-A number literal does not fit in its type, such as `300` for a `UInt8` ([Sized numbers](../advanced/sized-numbers)).
+A number literal does not fit in its type, such as `300` for a `UInt8` ([Sized numbers](../language-guide/sized-numbers)).
 
 ```nanyx
 def small: UInt8 = 300  -- error NYX0229: '300' does not fit in UInt8 (0 to 255)
@@ -2067,7 +2067,7 @@ def leak = memory {
 }
 ```
 
-A def is the scope of the tasks it starts ([Async](../advanced/async#each-def-is-a-scope)), so a task, or a lambda
+A def is the scope of the tasks it starts ([Async](../language-guide/async#each-def-is-a-scope)), so a task, or a lambda
 that starts one, can't leave the def either:
 
 ```nanyx
@@ -2249,7 +2249,7 @@ To fix it, declare the import once, with the type the embedder gives it, and cal
 
 A member of a `private` context is called, or read, outside the module that declares the context. Any module can
 require a private context and call the functions that require it, but only its own module can use what an instance
-holds ([Contexts](../advanced/contexts)).
+holds ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 module db =
@@ -2271,7 +2271,7 @@ members any module can call.
 
 A name a lambda gives a context with `context l` is used other than by `use l` or `use l in ...`. It names the
 instance whoever calls the lambda supplies, which is never a value: it can't be passed, returned, stored or compared
-([Contexts](../advanced/contexts)).
+([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2308,7 +2308,7 @@ and what a def that doesn't write its type was inferred to need can't be named, 
 
 A context's name is written where a type goes: a parameter's, a result's or a field's type, an annotation, or a type
 argument. A context is not a type: its name can be written only in a context list, as in `[Log]`, and as the
-constructor in a `use` ([Contexts](../advanced/contexts)).
+constructor in a `use` ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2323,7 +2323,7 @@ handler, a function that runs a lambda under a `use`:
 # NYX0248: Context instance written outside a use
 
 A context's constructor is called anywhere but as the instance a `use` loads. An instance is never a value, so it
-can't be held in a def, passed or returned ([Contexts](../advanced/contexts)).
+can't be held in a def, passed or returned ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2339,7 +2339,7 @@ To fix it, write the instance in the `use` that loads it, `use Log(log = { m -> 
 
 A `use` loads something other than a context's constructor or a name a lambda bound with `context`: a record, a def's
 name, a call's result or a field. A call of a name that is not in scope at all is NYX0108 instead. A `use` loads only a declared context, with its instance written there, so loose
-members are never in scope ([Contexts](../advanced/contexts#loading-a-context)).
+members are never in scope ([Contexts](../language-guide/contexts#loading-a-context)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2358,7 +2358,7 @@ function that runs a lambda under the `use`, as NYX0248 shows.
 A `use` loads an instance of a context for a type that already has its own: one built from its attached definitions,
 derived from its parts, or the compiler's own. A type's own instance always wins, so `1 == 2` is false and a set is
 read with the `Hash` it was built with wherever they are written
-([A type's own instance wins](../advanced/contexts#a-types-own-instance-wins)).
+([A type's own instance wins](../language-guide/contexts#a-types-own-instance-wins)).
 
 ```nanyx
 def n = use Eq(int)(`==` = { x, y -> true }) in 1  -- error NYX0250: 'int' already has `==`, which a `use` can't replace: for a different equality, wrap the value in a protected type with its own `==`, or pass the comparison to a `...By` function
@@ -2373,7 +2373,7 @@ still give an instance to a type that has none of its own, such as `Eq` for a re
 A context list holds contexts and context variables. An operator required by the member it reads, as in
 `` [`+`: a, a -> a] ``, is an error: it was only another way of writing the prelude's context that has the member,
 which the compiler finds for a function's operators anyway (see
-[Operators find their context](../advanced/contexts#operators-find-their-context)).
+[Operators find their context](../language-guide/contexts#operators-find-their-context)).
 
 ```nanyx
 def add: [`+`: a, a -> a] a, a -> a = { x, y -> x + y }  -- error NYX0251: An operator is required by its context, not by its member: write 'Add(a)' for '`+`'
@@ -2386,9 +2386,9 @@ To fix it, write the context, which the error's fix does: `[Add(a)]` for `` `+` 
 
 A type declaration writes a context before its kind, `type Cursor = [Tx] protected (...)`, to say that each value of
 the type belongs to the scope of the `Tx` it was made under (see
-[Types in a scope](../advanced/contexts#types-in-a-scope)). That context must be a scoped context, and there can be
+[Types in a scope](../language-guide/contexts#types-in-a-scope)). That context must be a scoped context, and there can be
 only one. A context variable written there instead, `type Thunk(a) = [k] protected (...)`, makes the type generic in
-contexts ([Types generic in contexts](../advanced/contexts#types-generic-in-contexts)); a type has only one, and not a
+contexts ([Types generic in contexts](../language-guide/contexts#types-generic-in-contexts)); a type has only one, and not a
 scoped context's scope as well.
 
 ```nanyx
@@ -2422,7 +2422,7 @@ To fix it, write the contexts on the function that requires them, or leave them 
 An attached definition has a name the type already has in scope: from an import, or, for a built-in type, from the
 standard library, whether or not its module is imported. An attached definition can extend a type with a new name,
 but never redefine one it has, so `"abc" \length` is always the string's length
-([Extending a type](../advanced/attached-definitions#extending-a-type)).
+([Extending a type](../language-guide/attached-definitions#extending-a-type)).
 
 ```nanyx
 def string.length: string -> int = { s -> 42 }  -- error NYX0254: 'string.length' is already in scope for 'string', from nanyx/string, and an attached definition can extend a type but not redefine what it has: give it another name
@@ -2448,7 +2448,7 @@ To fix it, take two parameters. To pass an operator more values, make one operan
 A protected or private type's representation, as its declaration writes it, holds a value of a type in a scoped
 context's scope, such as an `MRef`, an `MArray` or a user's `[Tx]` type, but the declaration doesn't write that
 context. Like a function type, a type never hides a context: the declaration says which scope its values belong to
-(see [Types in a scope](../advanced/contexts#types-in-a-scope)).
+(see [Types in a scope](../language-guide/contexts#types-in-a-scope)).
 
 ```nanyx
 import nanyx/memory
@@ -2503,7 +2503,7 @@ To fix it, write one rest, and let the unions it is joined from share it: `(#som
 # NYX0260: Value of a nominal type's shape outside its module
 
 A value of a protected or private type's shape is given where the type is expected, outside the module that defines
-the type. Only that module makes values of it ([Nominal types](../advanced/nominal-and-protected-types)), so a record
+the type. Only that module makes values of it ([Nominal types](../language-guide/nominal-and-protected-types)), so a record
 with the same fields is still not one. The message names the definitions attached to the type that make one.
 
 ```nanyx
@@ -2527,7 +2527,7 @@ of another shape is a type mismatch (NYX0201), whose second line says the same o
 
 # NYX0262: Custom pattern that requires a context
 
-The body of a [custom pattern](../advanced/custom-patterns) calls something that requires a context, such as
+The body of a [custom pattern](../language-guide/custom-patterns) calls something that requires a context, such as
 `println`. A pattern is pure, so that it never matters how often a match runs it.
 
 ```nanyx
@@ -2542,7 +2542,7 @@ its result.
 
 # NYX0263: `_` as a value outside a pattern's body
 
-`_` is written where a value goes, outside the body of a [partial pattern](../advanced/custom-patterns#partial-patterns).
+`_` is written where a value goes, outside the body of a [partial pattern](../language-guide/custom-patterns#partial-patterns).
 There, it means "no match", but anywhere else it means nothing.
 
 ```nanyx
@@ -2553,7 +2553,7 @@ To fix it, write the value meant, such as `()` for the unit value or `#none` for
 
 # NYX0264: Custom pattern given arguments wrongly
 
-A [custom pattern](../advanced/custom-patterns#patterns-with-arguments)'s tag is used with arguments the pattern
+A [custom pattern](../language-guide/custom-patterns#patterns-with-arguments)'s tag is used with arguments the pattern
 doesn't take, without the arguments it does take, with a pattern, such as `_`, where an argument goes, or with an
 argument that is no literal, name, or tuple, list or tag of those, such as a call. The message says which.
 
@@ -2574,10 +2574,10 @@ quick fix does.
 
 # NYX0265: Associated type declared wrongly
 
-A context's [associated type](../advanced/contexts#associated-types) is declared with a default, or with a name that
+A context's [associated type](../language-guide/contexts#associated-types) is declared with a default, or with a name that
 can't be one: a built-in type's, such as `list`, or one that isn't lowercase and longer than one letter. Or `type` is
 written as the type of something other than a context's member. The same goes for an
-[associated context](../advanced/contexts#associated-contexts), `effect: context`, which is also fixed with a list of
+[associated context](../language-guide/contexts#associated-contexts), `effect: context`, which is also fixed with a list of
 contexts in brackets, `effect = [Console]`, never with a type.
 
 ```nanyx
@@ -2612,7 +2612,7 @@ names to its list.
 
 # NYX0268: Instance that leaves an associated type unfixed
 
-An instance of a context with an [associated type](../advanced/contexts#associated-types) doesn't say what it is: no
+An instance of a context with an [associated type](../language-guide/contexts#associated-types) doesn't say what it is: no
 member's type mentions it, and nothing else fixes it.
 
 ```nanyx
@@ -2634,7 +2634,7 @@ fix it by name: `use Sized(Bag, elem = int)(...)`.
 
 Two members of an instance fix one of the context's associated types as different types, or a member fixes it as
 another type than the attached alias `type Bag.elem = ...` says. Or an instance requires a context in its
-[associated context](../advanced/contexts#associated-contexts) that the signature, as in `[Walk(c, effect = [])]`, fixes
+[associated context](../language-guide/contexts#associated-contexts) that the signature, as in `[Walk(c, effect = [])]`, fixes
 it without.
 
 ```nanyx
@@ -2656,7 +2656,7 @@ what the instance requires.
 
 # NYX0270: Type parameter declared wrongly
 
-A function's named [type parameter](../advanced/type-arguments) whose type names its own name, `into: Type(into)`,
+A function's named [type parameter](../language-guide/type-arguments) whose type names its own name, `into: Type(into)`,
 has the name of a built-in type, a default, or `mut`. The name is a type variable of the signature, so it can't be
 `list` or `string`, and the caller always passes the type.
 
@@ -2669,7 +2669,7 @@ To fix it, give the type parameter another name, such as `into`, or write its ty
 
 # NYX0271: Type argument left out
 
-A call leaves out a [type argument](../advanced/type-arguments) its function takes. A type argument is never
+A call leaves out a [type argument](../language-guide/type-arguments) its function takes. A type argument is never
 left out, even where the type the call gives back says what it is.
 
 ```nanyx
@@ -2686,7 +2686,7 @@ To fix it, pass the type, as the message says: `deserialise(type int, "abc")`.
 
 # NYX0272: Type value not known at compile time
 
-A [type argument](../advanced/type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
+A [type argument](../language-guide/type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
 different types. A `Type` value is known at compile time, so it can't depend on a value the program has only when it
 runs.
 
@@ -2709,7 +2709,7 @@ def kind: Type(a) -> string = { t ->
 }
 ```
 
-To fix it, use the tags the [type's description](../advanced/type-arguments#inspecting-a-type) has, and bind a payload to a
+To fix it, use the tags the [type's description](../language-guide/type-arguments#inspecting-a-type) has, and bind a payload to a
 name.
 
 # NYX0274: A packaged type leaves the function that opened it
@@ -2811,7 +2811,7 @@ A task is started with a function that uses a `memory` block's cells or referenc
 `race`, or by anything that starts a task with the function it is given, such as a local `def spawn = { f -> start(f) }`
 or `start` under another name. Tasks share only immutable values, so that another task can never change what one holds
 while it waits, and a task can't run on once the block has freed what it holds
-([Async](../advanced/async#tasks-share-only-values)).
+([Async](../language-guide/async#tasks-share-only-values)).
 
 ```nanyx
 def counts = { _ ->
@@ -2843,7 +2843,7 @@ in brackets: `{ (x = a, y = b) -> a + b }`.
 # NYX0281: Cell declared at the top level
 
 A cell is declared with `mut` at the top level. A cell needs the context `Memory`, which only a `memory { ... }` block
-provides, and no block can be around a top-level definition ([Memory](../advanced/memory#no-global-mutable-state)).
+provides, and no block can be around a top-level definition ([Memory](../language-guide/memory#no-global-mutable-state)).
 
 ```nanyx
 mut count = 0  -- error NYX0281: A cell can't be declared at the top level, where no `memory` block can be around it: ...
@@ -2854,10 +2854,10 @@ holding: `def count = memory { mut n = 0 ... n }`.
 
 # NYX0282: Type parameter written the old way
 
-A function's parameter that takes a [type argument](../advanced/type-arguments) is written the old way, `type a`
+A function's parameter that takes a [type argument](../language-guide/type-arguments) is written the old way, `type a`
 for a positional one or `into: type` for a named one, which earlier releases took with a warning. A parameter that takes a
 type is written with its type, `Type(a)`, as any other parameter is, so `name: type` only ever declares a context's
-[associated type](../advanced/contexts#associated-types).
+[associated type](../language-guide/contexts#associated-types).
 
 ```nanyx
 context Decode(a) = (decode: string -> a)
@@ -2899,14 +2899,14 @@ def obj = parse("Ada")  -- error NYX0283: 'parse' requires 'Decode' of a type no
 ```
 
 To fix it, write the type on the def, `def obj: Person = parse("Ada")`, or give the function a
-[type argument](../advanced/type-arguments) and pass the type: `parse(type Person, "Ada")`.
+[type argument](../language-guide/type-arguments) and pass the type: `parse(type Person, "Ada")`.
 
 # NYX0284: Char literal that is not one character
 
 A string literal is written where a `char` is expected, and it is not exactly one Unicode scalar value. A `char` is
 one scalar value, so the literal must be one: not empty, not two characters, not a literal with holes, and not a
 letter written with a combining accent after it, which is two scalar values however it looks
-([Characters](../advanced/types-in-depth#characters)).
+([Characters](../language-guide/types-in-depth#characters)).
 
 ```nanyx
 def initial: char = "Ab"  -- error NYX0284: A char is one Unicode scalar value, ...
@@ -2918,7 +2918,7 @@ To fix it, write one character, or use a `string` where the value is more than o
 
 A dimension's units are defined from one unit of it, the one that is no multiple of another. A dimension has no units,
 two of its units are no multiple of another, or a unit of a dimension declared in another module is no multiple of a
-unit of it ([Units of measure](../advanced/units-of-measure#dimensions-and-units)).
+unit of it ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)).
 
 ```nanyx
 dimension Time  -- error NYX0286: 'Time' has no units: ...
@@ -3008,7 +3008,7 @@ To fix it, correct the unit's name, declare it with `unit`, or import the module
 # NYX0292: Negative power of a type whose fraction is another
 
 `x ** -n` is written on a value of a type whose `/` gives another type, its `fraction`
-([Num(a)](../advanced/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
+([Num(a)](../language-guide/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
 of the type itself, as it does on `float` and `Float32`, whose fraction is themselves.
 
 ```nanyx
@@ -3035,7 +3035,7 @@ not a literal stops the program when it runs.
 
 A signature names a dimension whose storage, the number type that holds its values, is a type variable that no
 parameter's type has, so nothing a call passes says what it is. A dimension written without its storage in a function's
-result is of the storage its body makes it ([Units of measure](../advanced/units-of-measure#dimensions-in-types)), but a
+result is of the storage its body makes it ([Units of measure](../language-guide/units-of-measure#dimensions-in-types)), but a
 foreign function, declared with `@extern`, has no body to say.
 
 ```nanyx
@@ -3133,7 +3133,7 @@ To fix it, define it from a number of units that isn't zero.
 
 A unit is no whole number of its dimension's default storage unit, where it must be one: the dimension marks its
 default storage unit `@storageUnit`, or is declared in another module, so a unit declared here mustn't change what a
-value of it holds ([Units of measure](../advanced/units-of-measure#dimensions-and-units)).
+value of it holds ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)).
 
 ```nanyx
 dimension Clock
@@ -3175,7 +3175,7 @@ To fix it, call a function, or use the value without calling it.
 
 A unit is more of its dimension's default storage unit than the dimension's storage can hold: past a `float`'s largest,
 about 1.8e308, or an `int`'s, 9223372036854775807. Every value of the dimension is held as a number of its default
-storage unit ([Units of measure](../advanced/units-of-measure#dimensions-and-units)), so no value of such a unit could
+storage unit ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)), so no value of such a unit could
 be. A unit much smaller than the others makes them so, since it is then the default storage unit.
 
 ```nanyx
@@ -3189,7 +3189,7 @@ To fix it, define the dimension's units closer in size, or, for a dimension stor
 
 # NYX0307: Format spec its value's type doesn't take
 
-A spec written in a string's hole, after a `:`, is one the type of the value it writes, or a [string pattern](../advanced/string-patterns)'s hole reads, doesn't take: a precision for an
+A spec written in a string's hole, after a `:`, is one the type of the value it writes, or a [string pattern](../language-guide/string-patterns)'s hole reads, doesn't take: a precision for an
 integer, a sign for text, a type letter the value has no form for, a unit, or a composite of units, that a unit quantity's dimension doesn't have in
 the module. The compiler reads the spec as the value's
 [`tryFormat`](../stdlib/prelude-format) would, and reports where in it the spec goes wrong and what could come there.
@@ -3201,7 +3201,7 @@ def s = "{count:.2d}"  -- error NYX0307: '.2d' is no format spec for a 'int': at
 
 To fix it, write a spec the type takes: `{count:05d}` pads the integer with zeros, and `{count:.2f}` writes it as a
 float with two decimals. A spec for a value of a type variable, or of a type with a `tryFormat` of its own, is checked
-as the program runs, by `format`. `t` writes a `Time` as a clock ([Clocks](../advanced/units-of-measure#clocks)): on
+as the program runs, by `format`. `t` writes a `Time` as a clock ([Clocks](../language-guide/units-of-measure#clocks)): on
 any other value the message says so, and a clock's spec takes only `0`, a width and a precision before it.
 
 # NYX0310: Test that isn't a test's type
@@ -3347,7 +3347,7 @@ It is also reported for a name that isn't a context, a name that isn't one of th
 more or fewer types than it takes.
 
 To fix it, apply each context to the type's parameters, as in `type [Num(a)] Length(a)`, or leave the bound out
-([Bounded types](../advanced/contexts#bounded-types)).
+([Bounded types](../language-guide/contexts#bounded-types)).
 
 # NYX0327: Type argument outside its type's bound
 
@@ -3360,11 +3360,11 @@ def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This ty
 ```
 
 To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it
-([Bounded types](../advanced/contexts#bounded-types)).
+([Bounded types](../language-guide/contexts#bounded-types)).
 
 # NYX0328: String pattern that can't be read
 
-A [string pattern](../advanced/string-patterns) has two holes with nothing between them, and the first has no width, so
+A [string pattern](../language-guide/string-patterns) has two holes with nothing between them, and the first has no width, so
 nothing says where it ends and the next starts:
 
 ```nanyx
@@ -3498,7 +3498,7 @@ To fix it, make the recursion go through a function, as a function that makes th
 # NYX0340: Statement whose type isn't known where a block collects it
 
 A lambda given a context with a `#collect` member, as `list.build`'s block is given `Emit`, collects each statement
-whose value isn't `()` (see [Collecting statements](../advanced/workflows#collecting-statements)). Whether a statement
+whose value isn't `()` (see [Collecting statements](../language-guide/workflows#collecting-statements)). Whether a statement
 is `()` isn't known while its type is still a variable that nothing has settled, so the block can't tell whether to
 collect it, and it doesn't guess:
 

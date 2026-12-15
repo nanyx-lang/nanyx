@@ -99,7 +99,7 @@ A pipe after the arms, indented as the `\match` is, applies to the result of the
 
 # Qualified piping
 
-If the function is [attached](../advanced/attached-definitions) to the type on the left-hand side of the `\`, the function does not need to be qualified with the type name: `x \f` resolves `f` by the type of `x`. This is the only way to call an attached definition without its type name. Dot access, `x.f`, only reads a field or a built-in property of `x` (see [Dot access](../advanced/attached-definitions#dot-access)).
+If the function is [attached](../language-guide/attached-definitions) to the type on the left-hand side of the `\`, the function does not need to be qualified with the type name: `x \f` resolves `f` by the type of `x`. This is the only way to call an attached definition without its type name. Dot access, `x.f`, only reads a field or a built-in property of `x` (see [Dot access](../language-guide/attached-definitions#dot-access)).
 
 ```nanyx
 -- In regular function syntax we must qualify the function with the type name

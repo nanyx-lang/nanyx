@@ -4,7 +4,7 @@ description: "How the compiler reads and checks dimensions, units and numbers wi
 order: 22
 ---
 
-[Units of measure](../advanced/units-of-measure) describes the language, and [Units and
+[Units of measure](../language-guide/units-of-measure) describes the language, and [Units and
 dimensions](../work-in-progress/units-and-dimensions) in Work in progress what is still open. This page says what
 the compiler does with it today: it reads all of it, checks the declarations of dimensions and units, reads dimensions
 in types, types numbers with units, types arithmetic on measured values, writes them as text, and reads derived
@@ -123,7 +123,7 @@ An operator attached to the left operand's type, a type of its own that is no nu
 are, as any attached operator is (see `OperatorCalls`): `` Stamp.`+`: Stamp, Time(int) -> Stamp `` is what `s + 3s` calls,
 and `Infer` asks for it before the units rule. Otherwise, `MeasuredArithmetic.read` types an arithmetic operator with a
 measured operand as the operator on the storages, which is
-what it is at run time, and gives the result its dimension as the table in [Arithmetic](../advanced/units-of-measure#arithmetic) says: `Infer`
+what it is at run time, and gives the result its dimension as the table in [Arithmetic](../language-guide/units-of-measure#arithmetic) says: `Infer`
 types the operator on operands of the storages' types, through the storage's own `+` (built in for a number type, the
 instance's member for a generic storage), and wraps the result. So `t / 2` on a `Time(a)` is a `Time` of what `/`
 gives on an `a`, its `fraction`, and `t / u` that `fraction` itself; the backend compiles the storage's operator on the

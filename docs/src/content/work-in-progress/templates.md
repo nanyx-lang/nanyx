@@ -27,7 +27,7 @@ A template makes a package that builds, runs, passes its tests and is formatted,
   dependencies at the newest version the index has, the official linter, and a lockfile written by resolving them, as
   `nanyx install` would.
 - **A request handler**, `src/main.nyx`: an `@entry` that routes over `Request.segments` with string patterns
-  ([String patterns](../advanced/string-patterns)), answering `GET /` with a JSON greeting and anything else with a
+  ([String patterns](../language-guide/string-patterns)), answering `GET /` with a JSON greeting and anything else with a
   404, written as the todo API example writes its routes: each route a `proc` block whose failures become error
   responses in one place.
 - **A test**, `@test`, that sends the handler a request and checks the response, so `nanyx test` has something to run

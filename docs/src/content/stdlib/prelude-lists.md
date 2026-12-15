@@ -4,7 +4,7 @@ description: Functions on lists
 order: 7
 ---
 
-Functions on `list(a)`. They are [attached definitions](../advanced/attached-definitions) on `list`, so `xs \map(f)` resolves to `list.map` without qualification when `xs` is a list, and are in the [prelude](prelude), so no import is needed. `list.groupBy`, which gives a map, is on the [maps and sets](prelude-maps#listgroupby) page.
+Functions on `list(a)`. They are [attached definitions](../language-guide/attached-definitions) on `list`, so `xs \map(f)` resolves to `list.map` without qualification when `xs` is a list, and are in the [prelude](prelude), so no import is needed. `list.groupBy`, which gives a map, is on the [maps and sets](prelude-maps#listgroupby) page.
 
 Since lists are immutable, every function that transforms a list gives back a new one. When nothing else refers to the list you transform, the new list may be built in the old one's memory: `list.map` rewrites its cells in place (see [Reference counting](../deep-dives/reference-counting#reuse-in-place)).
 

@@ -362,7 +362,7 @@ def (x, y) = getCoordinates()
 def #Hsl(h, s, l) = getColor()
 ```
 
-Bear in mind that patterns used in this way must be _total_, meaning they must match all possible values of the type being destructured. For example, if `getCoordinates()` returns a tuple of two integers, then the pattern `(x, y)` is total and will always match. However, if `#Hsl` is a _partial_ [custom pattern](../advanced/custom-patterns) over the return type of `getColor()` then the pattern `#Hsl(h, s, l)` is not total and will cause a compile-time error.
+Bear in mind that patterns used in this way must be _total_, meaning they must match all possible values of the type being destructured. For example, if `getCoordinates()` returns a tuple of two integers, then the pattern `(x, y)` is total and will always match. However, if `#Hsl` is a _partial_ [custom pattern](../language-guide/custom-patterns) over the return type of `getColor()` then the pattern `#Hsl(h, s, l)` is not total and will cause a compile-time error.
 
 # If-matching
 
@@ -427,4 +427,4 @@ Brackets only group, so they don't end a chain: `(o is #some(v)) and v > 3` is t
 
 # Custom patterns
 
-Custom patterns are covered in detail in [Advanced: Custom patterns](../advanced/custom-patterns).
+Custom patterns are covered in detail in [Custom patterns](../language-guide/custom-patterns).

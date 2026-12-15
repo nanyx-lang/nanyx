@@ -127,7 +127,7 @@ Postgres follows, once the approach is proven:
   query's columns and parameters against the project's schema.
 - **Transactions as a scoped context**: `transaction { ... }` supplies a `[Tx]` that commits when the block returns and
   rolls back when it fails, and a cursor in the transaction's scope can't leave it (NYX0233), as on
-  [Contexts](../advanced/contexts#types-in-a-scope).
+  [Contexts](../language-guide/contexts#types-in-a-scope).
 
 ## Host extensions, for what needs native code
 

@@ -41,7 +41,7 @@ To do several things at once, start a [`Task`](#task) for each with `start!`, an
 runs at the same time as the code that started it, in the same instance, and can't outlive the def
 that started it, which waits for its tasks before it returns. `start` and `await` are attached to
 `Async`, so they are in scope wherever it is. How to use them is on the
-[Async](../advanced/async) page.
+[Async](../language-guide/async) page.
 
 ## `Async`
 

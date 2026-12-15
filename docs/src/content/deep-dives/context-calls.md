@@ -5,7 +5,7 @@ order: 5
 ---
 
 This page says what a call to a function that requires contexts compiles to. What a user sees, that a function's
-contexts are part of its type and passed where it's called, is in [Contexts](../advanced/contexts).
+contexts are part of its type and passed where it's called, is in [Contexts](../language-guide/contexts).
 
 # Summary
 
@@ -315,7 +315,7 @@ type class dictionaries.
 
 ## Associated types
 
-A context's [associated types](../advanced/contexts#associated-types) are its last parameters, which a signature
+A context's [associated types](../language-guide/contexts#associated-types) are its last parameters, which a signature
 doesn't write. `AssociatedTypes.fs` writes the module that way before inference: `context Iterable(c) = (elem: type, ...)`
 declares `Iterable(c, elem)` (`TypeDefModifier.AssociatedTypes`, `TypeDefInfo.AssociatedTypes`), `[Iterable(c)]` in a
 signature is `[Iterable(c, elem)]` over a type variable of the signature named `elem` (or `Iterable(c).elem` where another
@@ -377,7 +377,7 @@ numbers by its own module, as the caller numbers its variables ([#2695](https://
 
 ### Associated contexts
 
-An [associated context](../advanced/contexts#associated-contexts), a member of kind `context`, is one of those last
+An [associated context](../language-guide/contexts#associated-contexts), a member of kind `context`, is one of those last
 parameters too (`TypeDefModifier.AssociatedContexts`, `TypeDefInfo.AssociatedContexts`), a context variable where the
 members write it. `AssociatedTypes.fs` reads `effect` in a context list as that variable, and a function type that requires
 the context and names the variable nowhere else, in its list, its inner type or by fixing it, has it added to its own
@@ -403,7 +403,7 @@ function value; it is not called as a known member, which would pass none (`Core
 
 ## Type arguments
 
-A [type argument](../advanced/type-arguments) chooses an instance as any argument whose type mentions a type
+A [type argument](../language-guide/type-arguments) chooses an instance as any argument whose type mentions a type
 variable does. A parameter that takes one is written with the built-in type `Type(a)` (`TypeValues.fs`), and the
 expression `type Point` is a `TypeValue`, of type `Type(Point)` (`TypeArguments.infer`). `TypeArguments.rewrite` runs
 before `AssociatedTypes`: for each named parameter `into: Type(into)` of a def's signature, whose type names the

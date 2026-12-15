@@ -18,7 +18,7 @@ In practice this means:
 
 Tail calls are the exception: a call in tail position never uses up stack. That is a guarantee of the language, not an optimisation, and every compiler version keeps it. See [Tail recursion](../tour/functions#tail-recursion).
 
-It is a guarantee because recursion is how Nanyx loops: `for` needs a collection that already exists, and `while` needs `Memory`, so any other loop is a recursive function, and a loop that may run out of stack depending on its input is no use. It holds for every kind of call, not only a function calling itself: functions calling each other (a state machine, a parser), a closure, a context member, and the continuations a [workflow](../advanced/workflows) passes. And a rule you can check ("a call in tail position uses no stack") is predictable where an optimisation that applies to some shapes of code is not. The cost is that every backend needs real tail calls. WebAssembly has them; a backend that had to fake them would be slow.
+It is a guarantee because recursion is how Nanyx loops: `for` needs a collection that already exists, and `while` needs `Memory`, so any other loop is a recursive function, and a loop that may run out of stack depending on its input is no use. It holds for every kind of call, not only a function calling itself: functions calling each other (a state machine, a parser), a closure, a context member, and the continuations a [workflow](../language-guide/workflows) passes. And a rule you can check ("a call in tail position uses no stack") is predictable where an optimisation that applies to some shapes of code is not. The cost is that every backend needs real tail calls. WebAssembly has them; a backend that had to fake them would be slow.
 
 Freeing memory is not an optimisation either: a value is freed as soon as nothing refers to it, by [reference counting](../deep-dives/reference-counting), not left for a garbage collector.
 
@@ -33,13 +33,13 @@ Depending on code shape and target backend, the compiler may perform optimisatio
 - reuse in place: a value a `match` takes apart and holds the only reference to is rewritten into a new value of the same size, so mapping over a list nothing else refers to allocates nothing (see [Reference counting](../deep-dives/reference-counting#reuse-in-place)),
 - improved passing strategy for values (for example by-value vs by-reference decisions).
 
-For allocation-specific behavior, see [Stack vs heap allocation](../advanced/stack-vs-heap-allocation).
+For allocation-specific behavior, see [Stack vs heap allocation](../language-guide/stack-vs-heap-allocation).
 
 # Inlining
 
 The compiler replaces a call with the body of the function it calls when that makes the program smaller or lets it simplify what is left: a lambda written where it is called and called once, a small function, and a handler, a function that runs a lambda it is given under a `use`. A function that calls itself, or calls a function that calls it back, is never inlined into that cycle, though its callers may be.
 
-Inlining is what makes a [workflow](../advanced/workflows) cost nothing. This `proc` block:
+Inlining is what makes a [workflow](../language-guide/workflows) cost nothing. This `proc` block:
 
 ```nanyx fragment
 proc {

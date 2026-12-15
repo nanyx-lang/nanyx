@@ -30,7 +30,7 @@ for Interval.of(1, 3) | n -> println(n)
 
 An interval of a type whose values come one after another, an `Enumerable` one such as `int` or `char`, is
 [`Iterable`](prelude-sequences), so a `for` loop counts through it. One of any type a difference moves, an
-[`Offset`](../advanced/contexts#offseta) one such as `float` or `Instant`, is counted through in steps with
+[`Offset`](../language-guide/contexts#offseta) one such as `float` or `Instant`, is counted through in steps with
 [`Interval.by`](#intervalby).
 
 # Reference

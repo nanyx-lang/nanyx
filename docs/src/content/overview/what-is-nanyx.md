@@ -15,7 +15,7 @@ It compiles to WASM, making it ideal for web development but also great for gene
 - **Pipelines**: Keep data flow obvious with the `\` operator for readable transformations.
 - **Type inference**: Rarely write types, but get strong static guarantees, and no null values.
 - **Pattern matching**: Exhaustive matching on records, tag unions, and more.
-- **Immutable values**: Predictable code that's easy to reason about, with [mutation kept to a scope](/docs/advanced/memory) when you need it.
+- **Immutable values**: Predictable code that's easy to reason about, with [mutation kept to a scope](/docs/language-guide/memory) when you need it.
 - **No garbage collector**: Memory is freed by [reference counting](/docs/deep-dives/reference-counting) as soon as nothing refers to it, and reused in place where it can be.
 - **Friendly errors**: Helpful compiler messages that guide you to a fix. An error doesn't stop a debug build from running, so you can try the parts of a program that do check while you fix the parts that don't ([Deferred errors](/docs/tour/error-handling#deferred-errors)).
 

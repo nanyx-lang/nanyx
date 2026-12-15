@@ -4,7 +4,7 @@ description: Equality, ordering, hashing, joining, and converting to and from te
 order: 3
 ---
 
-The contexts the operators are read through, and the `toString` and `fromString` of the built-in types. They are in the [prelude](prelude), so no import is needed. How a context is found, and synthesized from the definitions attached to a type, is described in [Contexts](../advanced/contexts).
+The contexts the operators are read through, and the `toString` and `fromString` of the built-in types. They are in the [prelude](prelude), so no import is needed. How a context is found, and synthesized from the definitions attached to a type, is described in [Contexts](../language-guide/contexts).
 
 # Converting to text
 
@@ -37,7 +37,7 @@ A float is written as the shortest decimal that reads back as the same float, as
 "{0.0 * -1.0}"       -- "-0.0"
 ```
 
-`ToString` is [synthesized](../advanced/contexts#context-synthesis) for these types from their `toString`, as it is for any other type with one attached, so nothing in the compiler treats them specially:
+`ToString` is [synthesized](../language-guide/contexts#context-synthesis) for these types from their `toString`, as it is for any other type with one attached, so nothing in the compiler treats them specially:
 
 ```nanyx fragment
 def label: [ToString(a)] a -> string = { x -> "<" ++ toString(x) ++ ">" }
@@ -48,9 +48,9 @@ label(true)  -- "<true>"
 
 # Reading from text
 
-`int`, `float` and `bool` each have an attached `fromString`, on the [numbers](prelude-numbers) and [prelude](prelude) pages. Each gives back an [option-like](../tour/error-handling#option-like-types) union, with its own tag for text it cannot read: `int.fromString("42")` is `#some(42)`, and `bool.fromString("yes")` is `#invalidBool`. The [sized number types](../advanced/sized-numbers#reading-from-text) have one each too, `Int8.fromString` to `UInt64.fromString` and `Float32.fromString`, each with its own tag: `UInt8.fromString("300")` is `#invalidUInt8`.
+`int`, `float` and `bool` each have an attached `fromString`, on the [numbers](prelude-numbers) and [prelude](prelude) pages. Each gives back an [option-like](../tour/error-handling#option-like-types) union, with its own tag for text it cannot read: `int.fromString("42")` is `#some(42)`, and `bool.fromString("yes")` is `#invalidBool`. The [sized number types](../language-guide/sized-numbers#reading-from-text) have one each too, `Int8.fromString` to `UInt64.fromString` and `Float32.fromString`, each with its own tag: `UInt8.fromString("300")` is `#invalidUInt8`.
 
-Each is the mirror of the type's `toString`, and, as `toString` gives a type a `ToString`, an attached `fromString` gives it the [`FromString`](#fromstring) context. Its [associated type](../advanced/contexts#associated-types) `failure` is what `fromString` gives back when the text holds no value, so that each type keeps its own tag. A function that reads a value of any type from text requires it, and a call finds the instance as it finds any other: synthesized from the attached `fromString` of the type it is called at, whose type also fixes `failure`. At `int` that is `#invalidInt`, and a constraint can say so, `[FromString(a, failure = #invalidInt)]`:
+Each is the mirror of the type's `toString`, and, as `toString` gives a type a `ToString`, an attached `fromString` gives it the [`FromString`](#fromstring) context. Its [associated type](../language-guide/contexts#associated-types) `failure` is what `fromString` gives back when the text holds no value, so that each type keeps its own tag. A function that reads a value of any type from text requires it, and a call finds the instance as it finds any other: synthesized from the attached `fromString` of the type it is called at, whose type also fixes `failure`. At `int` that is `#invalidInt`, and a constraint can say so, `[FromString(a, failure = #invalidInt)]`:
 
 ```nanyx fragment
 def readAll: [FromString(a)] list(string) -> list(#some(a) | failure) = { xs -> xs \list.map(fromString) }

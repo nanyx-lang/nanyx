@@ -4,7 +4,7 @@ description: Converting between int, float and the sized number types
 order: 6
 ---
 
-Conversions between `int`, `float` and the [sized number types](../advanced/sized-numbers), and reading the sized number types from text. They are in the [prelude](prelude), so no import is needed. A conversion that cannot hold every value gives back `#outOfRange` for one it cannot.
+Conversions between `int`, `float` and the [sized number types](../language-guide/sized-numbers), and reading the sized number types from text. They are in the [prelude](prelude), so no import is needed. A conversion that cannot hold every value gives back `#outOfRange` for one it cannot.
 
 # Reference
 

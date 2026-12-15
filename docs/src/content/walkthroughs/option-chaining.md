@@ -63,4 +63,4 @@ maybe {
 
 `maybe { ... }` is the call `maybe({ ... })`. If `someComputation1()` returns `#none`, the `try` keyword never calls its continuation, so `someComputation2()` is never run and the whole block evaluates to `#none`. Otherwise both values are bound and `return` produces `#some(a + b)`.
 
-For the general model behind this, see [Workflows](../advanced/workflows).
+For the general model behind this, see [Workflows](../language-guide/workflows).

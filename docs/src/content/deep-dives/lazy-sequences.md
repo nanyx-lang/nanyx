@@ -4,8 +4,8 @@ description: "How seq(a) is represented, why there is one sequence type, how Ite
 order: 19
 ---
 
-What sequences do is described in [Sequences and queries](../advanced/sequences-and-queries),
-[Ranges](../tour/ranges), [Workflows](../advanced/workflows#yield-and-sequences) and
+What sequences do is described in [Sequences and queries](../language-guide/sequences-and-queries),
+[Ranges](../tour/ranges), [Workflows](../language-guide/workflows#yield-and-sequences) and
 [prelude: sequences](../stdlib/prelude-sequences). This page gives the design behind them and says how the compiler
 builds them. What is still open is in issues: inferring `Iterable` for a def that loops over its parameter in a
 sequence's block ([#3093](https://github.com/nanyx-lang/nanyx/issues/3093)), a shorter way to write such a parameter
@@ -41,7 +41,7 @@ export type Sequence(a) = [k] protected (next: [k] () -> #next(a, Sequence(a)) |
 attach to, the recursion goes through a name, and since the library keeps the representation to itself it can change
 it later (chunking, fusion) without breaking anyone. It is protected, so a sequence is made with the library's
 functions, and read with `s.next()`. It is generic in contexts ([Types generic in
-contexts](../advanced/contexts#types-generic-in-contexts)), and its tail, `Sequence(a)` in its own body, is a `[k] seq(a)`
+contexts](../language-guide/contexts#types-generic-in-contexts)), and its tail, `Sequence(a)` in its own body, is a `[k] seq(a)`
 too, since a protected type can name itself.
 
 It is a singly linked list whose tails are functions rather than cells. The closest prior art is OCaml's `Seq`
@@ -98,7 +98,7 @@ value, can make a `[Console] seq(int)` with `seq.map`, and whatever pulls it nee
 `[Console] seq(int)` is expected, either of `[c, d]` may be the one that requires `Console`.
 
 A sequence whose steps read a `mut` cell requires `Memory`, so it can't leave its `memory` block
-([Memory](../advanced/memory#values-cannot-escape-memory-scope)).
+([Memory](../language-guide/memory#values-cannot-escape-memory-scope)).
 
 # Taking anything that can be iterated
 
@@ -134,16 +134,16 @@ list's is the rest of the list and an array's an index.
 
 - **A type gets the context by attaching `begin` and `step`.** The compiler builds an instance from a type's attached
   definitions by member name, as it builds `ToString(a)` from an attached `toString`
-  ([Context synthesis](../advanced/contexts#context-synthesis)). It matches each definition against the member's type
+  ([Context synthesis](../language-guide/contexts#context-synthesis)). It matches each definition against the member's type
   with the context's parameters made fresh, since the context was declared in another module whose variable ids can be
   ones this module has settled (`ContextInstances.contextMemberTypesFresh`). A definition that requires an instance of
   its own, as `PriorityQueue.step` requires `Ord(p)` and `Interval.step` `Enumerable(a)`, is passed the one a call to
   it would find (`InstanceDerived`).
-- **The element and cursor types are [associated types](../advanced/contexts#associated-types),** `elem` and
+- **The element and cursor types are [associated types](../language-guide/contexts#associated-types),** `elem` and
   `cursor`. An instance's definitions fix them by unification: `list.step: list(a), list(a) -> #next(a, list(a)) | #done`
   makes `Iterable(list(int)).elem` an `int`. A signature constrains only the container, and fixes the element type where
   it needs to, as in `[Iterable(c, elem = string)]`.
-- **What the walk requires is an [associated context](../advanced/contexts#associated-contexts),** `effect`: what
+- **What the walk requires is an [associated context](../language-guide/contexts#associated-contexts),** `effect`: what
   `begin` and `step` require together. A function that steps a collection without naming it requires it where it is
   called, so `loop(marr, f)` needs `Memory` there and a walk of a `[Console] seq(int)` needs `Console`.
 - **`loop` is a prelude function over them.** `loop(xs, f)` calls `f` on each element in order: `f` gives `#continue`
@@ -314,7 +314,7 @@ an `emit` stays a loop, and a value costs what the handler makes for it, here on
 `MList.build`, whose handler adds to the `MList` itself, and `string.build`, whose handler copies each piece it is
 given into one buffer that doubles when it is full, and makes the string of the bytes written at the end
 ([#2597](https://github.com/nanyx-lang/nanyx/issues/2597)). The handler's cells are captured inside the builder's own
-`memory` block, which is allowed, and can't leave it ([Memory](../advanced/memory#values-cannot-escape-memory-scope)).
+`memory` block, which is allowed, and can't leave it ([Memory](../language-guide/memory#values-cannot-escape-memory-scope)).
 
 `Emit` is the pushing counterpart of `Yield`. Where `yield` makes the lambda it is in a sequence, and the code after it
 waits to be pulled, `emit` hands the value over and runs on. `seq { ... }` and the `selectOne` functions, which stop
@@ -327,7 +327,7 @@ called from `InferCalls` before the lambda is inferred against its parameter, #2
 ## Collected statements
 
 `emit` is a `#collect` keyword (#4081), so a builder's block can write `x` for `emit(x)`
-([Collecting statements](../advanced/workflows#collecting-statements)). The checker does it, in `CollectStatements`,
+([Collecting statements](../language-guide/workflows#collecting-statements)). The checker does it, in `CollectStatements`,
 because whether a statement is collected depends on its type. `Contexts.extendEnvForLambdaArgument`, which gives a
 lambda the contexts its expected type requires, marks the lambda's statements when one of those contexts has a member
 its declaration marks `#collect` (`TypeDefInfo.FieldAttributes`) and the lambda gives back `()`, and

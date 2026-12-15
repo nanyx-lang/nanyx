@@ -113,7 +113,7 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   instead, on the page itself with no worker, where a browser supports it.
 - **Typed styles.** A view styles an element with `class(...)` and stylesheets, or `style(name, value)`, whose names and
   values are strings. Typed style properties, `color(red)` or a record of them, could check them, at the cost of
-  writing CSS's properties out in `nanyx.html`. Measured lengths, `2rem`, would want [units](../advanced/units-of-measure).
+  writing CSS's properties out in `nanyx.html`. Measured lengths, `2rem`, would want [units](../language-guide/units-of-measure).
 - **A template's stylesheet.** `nanyx new --host nanyx.browser.host` makes an unstyled counter; the template could give it
   a `static/` stylesheet as `examples/counter` has.
 - **Several entry points**, for a host whose platform calls a program in more than one way, is

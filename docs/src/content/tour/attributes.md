@@ -61,7 +61,7 @@ context Async = (
 )
 ```
 
-See [Workflows](../advanced/workflows).
+See [Workflows](../language-guide/workflows).
 
 ## `@extern(...)`
 
@@ -145,7 +145,7 @@ Marks a unit declaration as the default storage unit of its dimension: the unit 
 @storageUnit unit ns: Time
 ```
 
-See [Units of measure](../advanced/units-of-measure#dimensions-and-units).
+See [Units of measure](../language-guide/units-of-measure#dimensions-and-units).
 
 ## `@keepsDimension`
 
@@ -168,11 +168,11 @@ println(1500ms \twiceAsFloat)
 
 It takes no argument, and on a def that isn't a conversion of a number to a number type, written with its type, it is
 an error ([NYX0008](../standard-tools/errors#nyx0008)). See
-[Changing the storage](../advanced/units-of-measure#changing-the-storage).
+[Changing the storage](../language-guide/units-of-measure#changing-the-storage).
 
 # Attributes on fields
 
-A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](../advanced/type-arguments#inspecting-a-type), as a JSON encoder reads the name to write a field under:
+A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](../language-guide/type-arguments#inspecting-a-type), as a JSON encoder reads the name to write a field under:
 
 ```nanyx fragment
 type Account = (

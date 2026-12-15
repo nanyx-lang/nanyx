@@ -5,7 +5,7 @@ order: 36
 ---
 
 This page considers queries in the style of C#'s LINQ query syntax and F#'s query expressions, written as a
-[workflow](../advanced/workflows): a `query { ... }` block that walks collections with `from!`, filters with `where!`
+[workflow](../language-guide/workflows): a `query { ... }` block that walks collections with `from!`, filters with `where!`
 and gives back what its `return` says. Most of it works today, with keywords the language already has. What doesn't
 is the set of operators that act on every row at once, such as sorting and grouping, and running a query anywhere but
 in memory. Nothing here is decided.
@@ -111,7 +111,7 @@ the end of most queries.
 A query against a database needs its filter as data it can translate, such as SQL's `WHERE age > 18`. A builder never
 sees that: `where!` gets a `bool`, and even `#bindF` would give it a closure, which it can only call. C# solves this with
 expression trees and F# with quotations: code the compiler hands over as a syntax tree. Nanyx has no such feature
-yet; [`Typed(a)`](../advanced/type-arguments) describes types, not code. Quotations would be a large feature of
+yet; [`Typed(a)`](../language-guide/type-arguments) describes types, not code. Quotations would be a large feature of
 their own, and are only worth it if remote queries are wanted. In-memory queries don't need them.
 
 ## Should the standard library have a `query` builder

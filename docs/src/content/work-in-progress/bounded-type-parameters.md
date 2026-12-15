@@ -6,7 +6,7 @@ order: 2
 
 > **Status: mostly built.** A type can write a bound, `type [Num(a)] Length(a) = (base: a)`; an argument outside it is
 > an error; a function's signature that names the type requires the bound without writing it; and a type that holds
-> one has its bound ([Bounded types](../advanced/contexts#bounded-types), and how the compiler does it in
+> one has its bound ([Bounded types](../language-guide/contexts#bounded-types), and how the compiler does it in
 > [Bounded types](../deep-dives/bounded-types)). This page is what is still to come.
 
 # Why
