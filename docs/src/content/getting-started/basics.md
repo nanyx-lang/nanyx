@@ -272,7 +272,7 @@ def inc = { n -> n + 1 }
 ```
 
 A code block in a doc comment fenced ```` ```nanyx test ```` is a test, which `nanyx test` runs, so the example stays
-true ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)); one fenced ```` ```nanyx fragment ```` is shown
+true ([Tests in doc comments](../tour/testing#tests-in-doc-comments)); one fenced ```` ```nanyx fragment ```` is shown
 and not run. A block fenced ```` ```nanyx ```` alone is neither, and the
 [official linter](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment) says so.
 
@@ -281,8 +281,8 @@ context, a field of a record type, a tag of a union type, and a [dimension or a 
 
 ```nanyx
 --| A shape on the screen:
-   A circle, by its radius.
-   A square, by the length of its side.
+  A circle, by its radius.
+  A square, by the length of its side.
 type Shape = #circle(float) | #square(float)
 
 type Point = (
