@@ -4,13 +4,13 @@ description: "Defining and calling functions"
 order: 4
 ---
 
-Functions are first-class values in Nanyx, meaning they can be passed as arguments, returned from other functions, and stored in data structures.
+Functions (along with types) are the foundational building blocks of Nanyx programs; they are first-class values, meaning they can be passed as arguments, returned from other functions, and stored in data structures.
 
 Functions are written with braces, `{ ... }`, and optionally define parameters: `{ x -> ... }`. The parameter list is a comma-separated list of names, and the body is an expression that computes the result.
 
 # Function basics
 
-A function that takes no parameters (or, more specifically, take `()` as input) is simply `{ ... }`:
+A function that takes no parameters is simply `{ ... }`:
 
 ```nanyx
 def main = {
@@ -18,7 +18,7 @@ def main = {
 }
 ```
 
-You could also write it as 
+The above could also be written as:
 
 ```nanyx
 def main = { () ->
@@ -26,10 +26,9 @@ def main = { () ->
 }
 ```
 
-But this is almost never preferred, since the unit parameter list is implied when no parameters are specified.
+...but this is almost never preferred, since the unit parameter list is implied when no parameters are specified.
 
-The two differ in one way. A lambda written without parameters, `{ ... }`, that is checked against a function type
-taking something other than unit, takes that argument and ignores it:
+A lambda written without parameters, `{ ... }` can also be used for a function that does actually take a parameter but ignores it.
 
 ```nanyx
 def apply: (int -> string) -> string = { f ->
@@ -56,9 +55,9 @@ def double: int -> int = { x ->
 def result = double(21) -- 42
 ```
 
-# Multi-parameter functions
+# Function parameters
 
-Since all functions take one argument, multi-parameter functions actually take a record (or tuple, see [Records and tuples](./records)) as their argument:
+A rather distinctive feature of Nanyx is the fact that all functions have the same signature; all functions take exactly one input and return exactly one output. This means that a function that would be described in other languages as having "no inputs" in Nanyx instead "takes `unit` as a parameter". Multi-parameter functions actually take a record (or tuple, see [Records and tuples](./records)) as their argument:
 
 ```nanyx
 def add: int, int -> int = { x, y ->
@@ -69,6 +68,32 @@ def add: int, int -> int = { x, y ->
 
 -- Calling with multiple arguments
 def sum = add(5, 10) -- 15
+```
+
+You'll notice that the syntax for a "parameter list" in a function is a perfect match for that used in a record definition. In fact, this form:
+
+```nanyx
+def add: (int, int) -> int = { x, y -> x + y }
+```
+
+...is exactly the same as:
+
+```nanyx
+type IntPair = (int, int)
+
+def add2: InPair -> int = { x, y -> x + y }
+```
+
+We've just give the record input a type alias in the second example.
+
+There's a corresponding symmetry on the value side, where the parameter list `x, y` in `{ x, y -> x + y }` is actually a tuple destructuring syntax. We can illustrate the equivalence by introducing some more steps:
+
+```nanyx
+def add: (int, int) -> int = { args ->
+  def x, y = args
+
+  x + y
+}
 ```
 
 # Unit type
@@ -88,9 +113,11 @@ def getMessage: () -> string = {
 }
 ```
 
+You can think of `unit` as an empty tuple or record.
+
 # Lambda expressions
 
-Lambda expressions (also called anonymous functions) are created with braces:
+Nanyx doesn't have two different syntaxes for creating functions depending on whether you're creating a top-level function or a lambda; Lambda expressions (also called anonymous functions) are written with braces in exactly the same way we've seen already:
 
 ```nanyx fragment
 -- Explicit lambda
