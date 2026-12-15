@@ -370,13 +370,15 @@ definition may require a context its module keeps to itself, which no import bri
 contexts of the modules it imports that it doesn't name, and the backend types such a context's members from them
 (`TypedModule.InlinedTypeDefs`).
 
-Lambda lifting runs on the syntax tree first (`LambdaLifting.fs`): a lambda becomes a top-level function that
+Lambda lifting runs on the syntax tree first (`LambdaLifting.fs`): a lambda becomes a top-level function, named
+for the definition it is written in and numbered within it (`__lambda_main_0`), so that an edit to one definition
+renames nothing in another, that
 takes a closure block as its environment, and the lambda is replaced by a closure over it, a call to the markers
 `ClosureSyntax.fs` names. What a lambda captures is `LambdaCaptures.capturedFrom`, which the editor's hover reads too
 (`LambdaCaptureHover`), so what hover says a lambda captures is what its closure holds. The IR lowers a lifted
 function where a closure over it is made, since only there are the
 types of what it captures known. A lambda written in a generic definition is specialised along with it
-(`__lambda_0__int`), and the wrapper that lets a top-level function be passed as a value is lowered for each type it
+(`__lambda_compose_0__int`), and the wrapper that lets a top-level function be passed as a value is lowered for each type it
 is passed at. So a lifted function is always lowered at concrete types, and lifting stays on the syntax tree: moving it
 into the IR was considered and set aside in [#425](https://github.com/nanyx-lang/nanyx/issues/425). A lifted lambda
 captures only the context members it may call ([#934](https://github.com/nanyx-lang/nanyx/issues/934); see
@@ -514,7 +516,7 @@ keeps them all, since what embeds it may give up the values its functions return
   built whole first.
 - **Closures have two entries** ([#1298](https://github.com/nanyx-lang/nanyx/issues/1298), `CoreIrClosureEntries.fs`).
   Each function a closure is over is in the closure's table slot, borrowing its environment, and a copy of it that
-  owns its environment, its owning entry (`__lambda_9__owning`), is in the slot after it. A tail call of a closure
+  owns its environment, its owning entry (`__lambda_main_0__owning`), is in the slot after it. A tail call of a closure
   that dies there calls the owning entry (`CallClosure` with `Owning`, which reads the slot and adds 1), since the
   caller could not drop the closure after the call; so does a call by name in tail position that passes such a
   closure as the environment, as the simplifier makes of a call of a closure it knows. Every other call of a closure

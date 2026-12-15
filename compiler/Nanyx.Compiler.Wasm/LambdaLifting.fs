@@ -1,5 +1,5 @@
 /// Lambda lifting. A lambda that appears as a value, with parameters or none, (a call or pipe argument, the right-hand
-/// side of a local `def`, ...) becomes a top-level function `__lambda_N`, and the expression becomes a reference
+/// side of a local `def`, ...) becomes a top-level function `__lambda_<owner>_N`, numbered within the definition it is written in, and the expression becomes a reference
 /// to that name, so the rest of the backend only ever meets lambdas as definitions. A lambda that captures
 /// variables of its enclosing function is lifted too: what it captures travels in its closure block (see `lift`).
 module internal Transpiler.Wasm.LambdaLifting
@@ -105,7 +105,23 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
     // The context members the `use`s in scope load: each local a binding is evaluated into, with the keys the
     // member is in scope by (its own, and its name), oldest first.
     let mutable useMembers: (string * ContextMemberKey list) list = []
-    let mutable counter = 0
+    // How many names each owner has made so far: what lifting names (`__lambda_<owner>_0`, `__rec_go_0__<owner>`) and
+    // the locals it binds are numbered within the definition they come from, so that a name doesn't depend on the rest of
+    // the program and an edit elsewhere renames nothing here (see `EmitCache`).
+    let counters = System.Collections.Generic.Dictionary<string, int>()
+    let next () =
+        let number =
+            match counters.TryGetValue owner with
+            | true, number -> number
+            | false, _ -> 0
+        counters[owner] <- number + 1
+        number
+    // A top-level name made with the owner's next number. Two owners' names could still spell the same (`__lambda_a_b_0` is
+    // owner `a_b`'s and, by sanitizing, owner `a.b`'s), so a name already made takes the number after.
+    let made = System.Collections.Generic.HashSet<string>()
+    let rec fresh (name: int -> string) =
+        let candidate = name (next ())
+        if made.Add candidate then candidate else fresh name
     // Whether some lambda is passed the members of contexts where it is called, which may be the ambient instance's.
     let mutable passesMembers = false
 
@@ -321,8 +337,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                 // name with its self-references redirected there (a self-call passes the environment on),
                 // and the local is bound to its closure.
                 | DefStatement(isExport, name, _, Kind (RecSyntax.Call (Kind (Lambda(args, body, _)) as lambda))) when not args.IsEmpty ->
-                    let liftedName = $"__rec_{sanitizeIdentifier name}_{counter}"
-                    counter <- counter + 1
+                    let liftedName = fresh (fun number -> $"__rec_{sanitizeIdentifier name}_{number}__{sanitizeIdentifier owner}")
                     let parameterNames = args |> List.map fst |> Set.ofList
                     let innerScope = Set.union parameterNames (LambdaCaptures.boundNames body |> Set.ofList) |> Set.add name
                     let liftedBody = liftExpr (Set.union scope innerScope) body |> redirectSelfReferences name liftedName
@@ -387,8 +402,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                         | IdentifierExpr _ -> [], instance, membersOf value
                         // Any other instance is evaluated once, into a local its members are read from.
                         | _ when instance.IsSome ->
-                            let local = $"__use_instance_{counter}"
-                            counter <- counter + 1
+                            let local = $"__use_instance_{next ()}"
                             [ Statement.from value (DefStatement(false, local, None, recur value)) ], instance, membersOf (Expression.from value (IdentifierExpr local))
                         | _ -> [], None, []
                     // An instance with no members, such as the prelude's `use Memory()` or a capability's `use Tx(())`,
@@ -407,8 +421,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                             bindings
                             |> List.map (fun (memberName, value) ->
                                 let key = contextMemberKey contextType memberName
-                                let local = $"__use_{sanitizeIdentifier (ContextMemberKey.text key)}_{counter}"
-                                counter <- counter + 1
+                                let local = $"__use_{sanitizeIdentifier (ContextMemberKey.text key)}_{next ()}"
                                 match contextType with
                                 | Some (Kind (TypeName contextName)) -> bindingContexts.[local] <- contextName
                                 | _ -> ()
@@ -420,8 +433,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                                 match contextType with
                                 | Some (Kind (TypeName contextName)) when waitingMembers |> Map.tryFind contextName |> Option.exists (Set.contains memberName) ->
                                     let waitingKey = ContextMemberKey.waiting key |> Option.defaultValue (WaitingMember(contextName, memberName))
-                                    let waitingLocal = $"__use_{sanitizeIdentifier (ContextMemberKey.text waitingKey)}_{counter}"
-                                    counter <- counter + 1
+                                    let waitingLocal = $"__use_{sanitizeIdentifier (ContextMemberKey.text waitingKey)}_{next ()}"
                                     bindingContexts.[waitingLocal] <- contextName
                                     [ memberName, key, local, value; memberName, waitingKey, waitingLocal, ClosureSyntax.waitingOf value ]
                                 | _ -> [ memberName, key, local, value ])
@@ -504,8 +516,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
         let captured =
             LambdaCaptures.capturedFrom scope parameterNames innerScope liftedBody
             |> withMembers (passedMembers local lambda) body liftedBody
-        let name = $"__lambda_{counter}"
-        counter <- counter + 1
+        let name = fresh (fun number -> $"__lambda_{sanitizeIdentifier owner}_{number}")
         if not (passedMembers local lambda).IsEmpty then passesMembers <- true
         lifted.Add(TopLevelItem.synthetic (Def (ValueDef(false, name, None, liftedLambda local lambda args captured liftedBody))))
         origins.[name] <- { Owner = owner; LocalName = None; Captured = captured; Source = Some lambda; Lambda = lambda; Local = local }

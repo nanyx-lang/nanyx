@@ -19,10 +19,10 @@ type Frame =
 /// The names a stack shows for the functions the backend names.
 module FunctionNames =
     /// The name a function has in the source, from the name the backend gave it: `count`; `list_fold` for a library
-    /// module's `fold`; `go` for a local `rec go` (`__rec_go_16`, see `LambdaLifting`); without the type arguments of a
+    /// module's `fold`; `go` for a local `rec go` (`__rec_go_0__count`, numbered within `count`, see `LambdaLifting`); without the type arguments of a
     /// specialisation (`map__int`) or the suffix of a closure's owning entry (`__owning`, see `CoreIrClosureEntries`).
     /// A def a test build's root imports is named as its module names it (`__test0_perimeter` is `perimeter`, see
-    /// `TestRootSyntax`). None for a lambda (`__lambda_3`), a runtime helper (`__nanyx_alloc`) and the other functions the
+    /// `TestRootSyntax`). None for a lambda (`__lambda_count_0`), a runtime helper (`__nanyx_alloc`) and the other functions the
     /// backend makes, whose names all start with `__`.
     let rec source (name: string) =
         // The name without what follows its first `__`, the type arguments of a specialisation or `__owning`.
