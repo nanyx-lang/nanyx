@@ -216,7 +216,7 @@ let internal coreIrContextParameters
                             let apart = own |> Seq.map (fun id -> id, TyVar(TyVar.ordinary (System.Int32.MinValue / 2 - id) None)) |> Map.ofSeq
                             Unifier.apply apart memberTy
                         match Unifier.unalias info.Underlying with
-                        | TyRecord(members, _) -> members |> Map.tryFind memberName |> Option.map (ownApart >> bind >> laidOut)
+                        | TyRecord(members, _) -> members |> Map.tryFind memberName |> Option.map (calledType info memberName >> ownApart >> bind >> laidOut)
                         | _ -> None
                     else None
                 | _ -> None

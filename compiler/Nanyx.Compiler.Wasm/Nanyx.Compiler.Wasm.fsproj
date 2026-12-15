@@ -88,6 +88,7 @@
     <Compile Include="CoreIrSplitPoints.fs" />
     <Compile Include="TaskLowering.fs" />
     <Compile Include="WasmScheduler.fs" />
+    <Compile Include="WasmHandlers.fs" />
     <Compile Include="ComponentCallback.fs" />
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />

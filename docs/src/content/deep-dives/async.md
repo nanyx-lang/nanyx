@@ -97,16 +97,19 @@ flowchart TD
   the functions that stop somewhere new, not in each one it is in, but it still returns through each of them and
   calls back into each, which a wait at the top doesn't
   ([#2561](https://github.com/nanyx-lang/nanyx/issues/2561)).
-- **Dropping a frame.** A stopped frame can be freed without being resumed, as a handler that never resumes, or a
-  sequence abandoned partway, will need ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426)). With
+- **Dropping a frame.** A stopped frame can be freed without being resumed, as a handler that never resumes needs,
+  and a sequence abandoned partway will ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426)). With
   `WasmOptions.FrameDrops`, each state machine has a drop entry, `<name>__drop`, beside its resume entry, and the module
   has `__nanyx_frame_drop`, which takes a frame, finds its drop entry by the resume entry's table slot in its header,
   and calls it. The drop entry drops the frame of the call it stopped in, then what the frame keeps at the state it
   stopped in, then frees it. It drops each variable on the heap by its type's drop function, frees the block a reuse
   token holds, and leaves alone what the function borrows (`CoreIrCounting.borrowedIn`), which the frame of the
   function that owns it drops. A frame of the runtime's own, a yield's or a wait's, keeps only numbers, and is freed.
-  Nothing in the language drops a frame yet, so the option is off, and a program compiles as before; the tests in
-  `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory checks.
+  A module that handles a capturing member turns the option on, since a continuation that is never resumed drops its
+  frames ([Resuming handlers](./resuming-handlers#how-its-compiled)); in any other it is off, and a program compiles
+  as before. The tests in `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory
+  checks. A frame stopped in a loop's body keeps, of what the body binds, only what the rest of the turn reads, and
+  what the next turn reads of what is bound outside the loop.
 - **Temporaries.** A value the emitter would compute where it is used, on the stack (see `CoreIrEmit`), can't be there
   when the function stops: a temporary whose value holds a split point, those waiting to be used while it is
   computed, and any a split point keeps because the code after it reads them, such as the list a `for` loop over an

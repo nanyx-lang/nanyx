@@ -379,4 +379,14 @@ if x > 0 then emit(x) }` keeps the positive ones. A handler of your own is a `us
 emitted without writing `emit`, so `list.build { 1; 2 }` is `[1, 2]`, and `xs \list.select { x ->
 if x > 0 then x }` keeps the positive ones.
 
+## `Resuming`
+
+```nanyx fragment
+context Resuming = protected ()
+```
+
+What a block that can be captured requires: a `use` of an instance with a `@resumes` member runs
+its block with it, so that the block can stop at a call of the member and carry on when its
+continuation is resumed. Only that `use` provides it, so no program names it.
+
 <!-- End of the generated reference. -->

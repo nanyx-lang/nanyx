@@ -99,8 +99,12 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
     // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
     let typeDefs = typed.InlinedTypeDefs |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
     match CodeGenContexts.capturingMemberNamed typeDefs typed.References module' with
-    | Some (expr, memberName) ->
-        raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet $"a call of '{memberName}', a member that captures its continuation,") (Some expr.Span)))
+    | Some (expr, what) -> raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet what) (Some expr.Span)))
+    | None -> ()
+    match CodeGenContexts.capturingFunctionNamed typeDefs typed.Symbols typed.References allExprTypes module' with
+    | Some (expr, name) ->
+        let what = $"'{name}' given as a function value, which requires a context with a member that captures its continuation: write a function that calls it, as in `{{ x -> {name}(x) }}`,"
+        raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet what) (Some expr.Span)))
     | None -> ()
     // The members of each context, as a function value that requires the context takes them.
     let contextLayouts = contextLayoutsOf typeDefs typeLayouts (membersCalledWaiting typed module')

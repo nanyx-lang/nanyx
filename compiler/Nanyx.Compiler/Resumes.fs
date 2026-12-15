@@ -25,7 +25,7 @@ module Resumes =
                         |> List.tryPick (fun (tag, resumption) -> if attribute.Arguments = [ "0", "#" + tag ] then Some resumption else None)))
 
     /// The parameters of a function whose input is `input`: a tuple's items, none for `()`, or the one value.
-    let private parameters (input: Ty) : Ty list =
+    let parameters (input: Ty) : Ty list =
         match Unifier.unalias input with
         | TyRecord(fields, _) when fields.Count >= 2 && WellKnownContexts.isTuple fields -> WellKnownContexts.tupleItems fields
         | TyPrimitive "unit" -> []
@@ -69,15 +69,3 @@ module Resumes =
         let ofAnswers = answers |> List.map (InferState.resolveSoFar state >> TypeEnv.freeTyVars) |> Set.unionMany
         WrittenContexts.associatedArguments state ctxName argTys
         |> List.exists (fun (associated, ty) -> associated = name && Set.isSubset (TypeEnv.freeTyVars (InferState.resolveSoFar state ty)) ofAnswers)
-
-    /// The capturing members of the contexts among `typeDefs`, each by its symbol, with its context's name and its own.
-    let capturingMembers (typeDefs: Map<string, TypeDefInfo>) : Map<SymbolId, string * Identifier> =
-        typeDefs
-        |> Map.values
-        |> Seq.filter (fun info -> info.IsContext)
-        |> Seq.collect (fun info ->
-            info.Members
-            |> Map.toSeq
-            |> Seq.filter (fun (memberName, _) -> (resumption info memberName).IsSome)
-            |> Seq.map (fun (memberName, symbol) -> symbol, (info.Name, memberName)))
-        |> Map.ofSeq

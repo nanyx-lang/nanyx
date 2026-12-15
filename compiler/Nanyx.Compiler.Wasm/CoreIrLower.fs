@@ -434,6 +434,11 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 // The scheduler calls a task's function with nothing but itself, so it holds the members it requires.
                 elif name = Intrinsics.taskStart then CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrUnit, IrUnit, [], true)) (fun task -> call [ task ])
                 // The scheduler calls the host's wait with its timeout and nothing else, as it calls a task's function.
+                // A handled block's runner calls its function, and the one a capture gives, in the same way, and a
+                // capturing member is called with its arguments alone, as its type there says: it is its argument.
+                elif name = Intrinsics.handle || name = Intrinsics.capture || name = Intrinsics.resuming then
+                    CoreIrLowerMembers.coerce this.MemberTools scope (List.last atoms) (CoreIrLowerMembers.calledByRuntime (atomType (List.last atoms))) (fun given ->
+                        if name = Intrinsics.resuming then k (Expr.make (Atom given) ty) else call (List.take (atoms.Length - 1) atoms @ [ given ]))
                 elif name = Intrinsics.hostWait then
                     CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrSized SizedInteger.Int32, IrUnit, [], false)) (fun wait -> call (wait :: atoms.Tail))
                 else call atoms)
@@ -1151,6 +1156,11 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                     hole
                 | (key, local) :: others ->
                     match bindingMemberType key local with
+                    // A capturing member's value is the member as it is called already (see `__nanyx_resuming`).
+                    | declared when vars.[local] = scope.Vars.[local] && (capturingMemberLayout input.ContextLayouts toIrType key declared vars.[local].Type).IsSome ->
+                        let var = newVar (uniqueName local) Local (capturingMemberLayout input.ContextLayouts toIrType key declared vars.[local].Type).Value
+                        let body = adapt others (vars |> Map.add local var)
+                        Expr.make (Let(var, Expr.make (Atom (AVar vars.[local])) var.Type, body)) body.Type
                     | Some memberTy when vars.[local] = scope.Vars.[local] ->
                         CoreIrLowerMembers.coerce this.MemberTools scope (AVar vars.[local]) (toIrType memberTy) (function
                             | AVar var when var = vars.[local] -> adapt others vars

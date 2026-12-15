@@ -450,6 +450,34 @@ let valueVariables (ty: Ty) : int list =
 let boxOwnVariables (memberTy: Ty) : Ty =
     substitute (valueVariables memberTy |> List.map (fun id -> id, boxedTy) |> Map.ofList) memberTy
 
+/// Whether `memberTy`, the type a context's member is laid out at, is a capturing member's: the type it is called at,
+/// which requires `Resuming` (see `CodeGenContexts.contextLayoutsOf`).
+let isCapturingMember (memberTy: Ty) : bool =
+    match memberTy with
+    | TyFunc(_, _, contexts) -> contexts |> List.contains (TyApply(Parser.Program.ResumesSyntax.resuming, []))
+    | _ -> false
+
+/// The type the local a `use` binds the capturing member `key` by is laid out at, the member as it is called, where
+/// `declared` is the member's type in its context's layout and `given` the type of the function the instance was
+/// checked with, which declares the continuation: none for any other member. An instance of a parameterised context
+/// has no layout of its own, so its member's is `given` without its last parameter, whose own parameter is the
+/// result.
+let capturingMemberLayout (layouts: ContextLayouts) (toIrType: Ty -> IrType) (key: ContextMemberKey) (declared: Ty option) (given: IrType) : IrType option =
+    match declared, key, given with
+    | Some memberTy, _, _ -> if isCapturingMember memberTy then Some (toIrType memberTy) else None
+    | None, InstanceMember(TypeKey(context, _), memberName), IrFunction(IrRecord parameters, _, _, _) when
+        layouts.Parameterised |> Map.tryFind context |> Option.exists (snd >> List.exists (fun (name, ty) -> name = memberName && isCapturingMember ty)) ->
+        match List.rev parameters with
+        | (_, IrFunction(resumedWith, _, _, _)) :: others ->
+            let input =
+                match List.rev others with
+                | [] -> IrUnit
+                | [ _, only ] -> only
+                | several -> IrRecord several
+            Some (IrFunction(input, resumedWith, [], true))
+        | _ -> None
+    | _ -> None
+
 /// Where `fnTy` is generic in context variables (`[c] ... ([c] a -> b) -> ...`), each of them holding `Async`, by a
 /// name of it among `waiting`: what the version of a member of that type that waits is lowered at (see `WaitingMember`).
 let waitingBindings (waiting: Set<string>) (fnTy: Ty) : Map<int, Ty> option =
@@ -604,7 +632,7 @@ and private toIrTypeExpanding (layouts: ContextLayouts) (expanding: Set<string>)
                 declared
                 |> List.map (fun (memberName, memberTy) ->
                     InstanceMember(key, memberName), toIrTypeExpanding layouts (expanding.Add name) recursing (boxOwnVariables (substitute bound memberTy))))
-        let waits = concreteContexts contexts |> List.exists (function TyApply(name, []) | TyAlias(name, [], _) -> layouts.Waiting.Contains name | _ -> false)
+        let waits = concreteContexts contexts |> List.exists (ContextLayouts.canStop layouts)
         IrFunction(toIrType input, toIrType output, members @ instances, waits)
     | TyOpenRecord _ -> cannot "a record whose other fields are not known here"
     | TyApply(name, _) -> cannot $"a value of type {name}"

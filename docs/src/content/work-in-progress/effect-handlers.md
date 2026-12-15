@@ -65,8 +65,8 @@ builders that take a function requiring it and run it under a handler that appen
 
 # Capturing: members that take the rest of the block
 
-Designed with the maintainer on 2026-11-24. The checker's half is built ([below](#what-is-built)), and nothing of
-the backend's. `yield` is its first user; the language's other
+Designed with the maintainer on 2026-11-24. Members that resume at most once are built
+([below](#what-is-built)); those that resume more than once are not. `yield` is its first user; the language's other
 capturing operations, `Async`'s waits, are hard-wired today and become its second. It is built beside
 [workflows](../advanced/workflows), not in their place: a workflow's keyword costs a closure and needs nothing of the
 backend, and a capture costs a frame for each function it stops in. The prelude's contexts use it first, and a
@@ -237,20 +237,12 @@ keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
 
 ## What is built
 
-The checker's half ([#4128](https://github.com/nanyx-lang/nanyx/issues/4128)), in `Resumes.fs`:
-
-- **The attribute and the declaration's shape** are checked with the other attributes of a context's members
-  (`Attributes.fs`), and a context's definition keeps the attribute with its member, as it keeps `#collect`'s, so an
-  imported context's member is capturing where it is imported.
-- **A member in scope by its name has the type it is called at** (`Resumes.inScopeAs`), wherever a context's members
-  are bound: in a def or a lambda that requires the context, after a `use`, and as `C(T).member`.
-- **A `use` gives its handler's answer** (`Contexts.answersOfUse`): the handled code's value is checked against the
-  result each capturing member declares, at what the instance makes it, and that is the type of the `use ... in` or of
-  the block. So the handled code fixes `answer`, and an instance isn't reported for leaving it unfixed before the
-  code is inferred.
-- **The backend refuses a call of a capturing member** as something it can't compile yet
-  ([NYX0301](../standard-tools/errors#nyx0301)), at the call (`CodeGenContexts.capturingMemberNamed`). A program that
-  loads a handler and never calls the member compiles and runs.
+Members marked `#once` and `#never` are checked, compiled and run
+([#4128](https://github.com/nanyx-lang/nanyx/issues/4128), [#4129](https://github.com/nanyx-lang/nanyx/issues/4129)):
+a `use` runs its block under a prompt, a call of the member stops each function up to it as a wait does, and the
+handler is called with the frames as its continuation. [Resuming handlers](../deep-dives/resuming-handlers) in Deep
+dives says how, and what isn't compiled yet. A `#many` member is checked as the others are, and a call of one is
+refused by the backend ([NYX0301](../standard-tools/errors#nyx0301)) until a frame can be copied.
 
 Hover shows a capturing member at the type it is called at where it is called, and its declaration as written. The
 generated reference has no capturing member to show until the prelude declares one.
@@ -432,9 +424,9 @@ hand, where `list.select` with `yield` made 3,150,015.
 | A `use` whose instance's type is settled after it finds its members | [#2550](https://github.com/nanyx-lang/nanyx/issues/2550) | done |
 | `Emit(a)`, and the builders pushing through it | [#2566](https://github.com/nanyx-lang/nanyx/issues/2566) | done |
 | A builder inside a `use` of `Emit` at another type finds its own handler | [#2570](https://github.com/nanyx-lang/nanyx/issues/2570) | done |
-| A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | Done, behind `WasmOptions.FrameDrops` until something drops a frame ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
-| `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | done ([What is built](#what-is-built)) |
-| `#once` and `#never` in the backend: split points for capturing members, a delimiter at each `use`, `k` given to the handler, and each stop marked with the handler it is for | [#4129](https://github.com/nanyx-lang/nanyx/issues/4129) | proposed |
+| A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | done; `WasmOptions.FrameDrops` is on in a module that handles a capturing member ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
+| `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | done ([Resuming handlers](../deep-dives/resuming-handlers#how-its-checked)) |
+| `#once` and `#never` in the backend: split points for capturing members, a delimiter at each `use`, `k` given to the handler, and each stop marked with the handler it is for | [#4129](https://github.com/nanyx-lang/nanyx/issues/4129) | done ([Resuming handlers](../deep-dives/resuming-handlers)) |
 | A frame can be copied, for `#many`: a copy function for each state, a resume that copies only when the frames are shared, and the scoped-context rule | [#4130](https://github.com/nanyx-lang/nanyx/issues/4130) | proposed |
 | `seq` as a handler of `Yield`, and the `#yield` rewrite deleted | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426), [#2427](https://github.com/nanyx-lang/nanyx/issues/2427) | Planning |
 | A frame that stops again as soon as it is resumed keeps its block | | proposed |
@@ -460,7 +452,12 @@ The drop functions come first: without them a sequence abandoned partway leaks t
 - **Named functions as handlers' callers.** A def that requires `Emit(int)`, passed as a value where
   `[Emit(int), c] a -> ()` is expected, is `NYX0205` at the call: a function named as a value requires its contexts
   where it is named. A visitor written as a named def would need `{ x -> visit(x) }`. Should a parameter whose type
-  supplies a context accept it?
+  supplies a context accept it? A def that requires a context with a capturing member has the same shape and a
+  harder answer: named as a value, `list.map(checked)`, its type no longer says that a call of it can stop, so the
+  backend refuses it ([Resuming handlers](../deep-dives/resuming-handlers#what-it-doesnt-compile-yet)).
+- **A handler that resumes at once nests a call for each capture.** `{ x, k -> k(x) }` runs the rest of the handled
+  code inside the handler's call. A handler whose last act is to resume could run it in the runner's loop instead,
+  with no change to what is written.
 - **Code size.** Every function generic in contexts gets a state-machine copy where it is specialised for a capturing
   context, as `list.map` over `http.get` does today.
 - **Users' own capturing handlers of `Async`.** Whether a library may write a scheduler. `#once` allows it; nothing

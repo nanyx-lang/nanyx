@@ -384,6 +384,21 @@ let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<st
             | _ -> None)
         |> Set.ofList
 
+/// The capturing members of `info`, a context, that the backend compiles (see `ResumingUses.isCompiled` and
+/// `WasmHandlers`).
+let resumingMembers (info: TypeDefInfo) : Identifier list =
+    if not info.IsContext then [] else info.FieldAttributes |> Map.keys |> Seq.filter (ResumingUses.isCompiled info) |> List.ofSeq
+
+/// The type the member `memberName` of `info`, declared at `ty`, is laid out at: a capturing member's is the type it is
+/// called at (see `Resumes.calledAs`), a function that requires `Resuming`, so that a call of it is one that can stop.
+/// An instance is given such a member by the prelude's `__resuming` functions.
+let calledType (info: TypeDefInfo) (memberName: Identifier) (ty: Ty) : Ty =
+    if not (List.contains memberName (resumingMembers info)) then ty
+    else
+        match Resumes.calledAs ty with
+        | Some (TyFunc(input, output, contexts)) -> TyFunc(input, output, contexts @ [ TyApply(ResumesSyntax.resuming, []) ])
+        | _ -> ty
+
 let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<string, string list>) (calledWaiting: Set<string> -> Set<string>) : ContextLayouts =
     let declared (parameterised: bool) =
         typeDefs
@@ -391,13 +406,20 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
         |> Map.toList
         |> List.choose (fun (name, info) ->
             match Unifier.unalias info.Underlying, layoutOf typeLayouts name with
-            | TyRecord(members, _), Some layout -> Some (name, info, layout |> List.choose (fun memberName -> members |> Map.tryFind memberName |> Option.map (fun ty -> memberName, ty)))
+            | TyRecord(members, _), Some layout ->
+                Some (name, info, layout |> List.choose (fun memberName -> members |> Map.tryFind memberName |> Option.map (fun ty -> memberName, calledType info memberName ty)))
             | _ -> None)
+    let capturing = typeDefs |> Map.filter (fun _ info -> not (resumingMembers info).IsEmpty) |> Map.keys |> Set.ofSeq
+    // `Resuming` marks a capturing member's function, so it is a context that waits wherever there is one.
     let waiting =
         typeDefs
-        |> Map.filter (fun _ info -> info.IsContext && info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
+        |> Map.filter (fun _ info ->
+            info.IsContext
+            && ((info.Name = "Async" && info.Home = StandardLibraryModule ModuleOrigin.asyncName)
+                || (not capturing.IsEmpty && info.Name = ResumesSyntax.resuming && info.Home = StandardLibraryModule ModuleOrigin.preludeName)))
         |> Map.keys
         |> Set.ofSeq
+        |> Set.union (if capturing.IsEmpty then Set.empty else Set.singleton ResumesSyntax.resuming)
     // A member generic in a context variable of its own is followed by its version that waits (see `WaitingMember`),
     // where something calls it with a function that can wait (`calledWaiting`, see `membersCalledWaiting`).
     let calledWaiting = calledWaiting waiting
@@ -409,7 +431,8 @@ let contextLayoutsOf (typeDefs: Map<string, TypeDefInfo>) (typeLayouts: Map<stri
         (key, laidOut) :: (waitingVersion |> Option.map (fun waits -> (ContextMemberKey.waiting key).Value, waits) |> Option.toList)
     { Plain = declared false |> List.map (fun (name, _, members) -> name, members |> List.collect (withWaiting name)) |> Map.ofList
       Parameterised = declared true |> List.map (fun (name, info, members) -> name, (info.Parameters, members)) |> Map.ofList
-      Waiting = waiting }
+      Waiting = waiting
+      Capturing = capturing }
 
 
 /// The members of each context without parameters in `layouts` that have a version that waits (see `WaitingMember`),
@@ -460,20 +483,68 @@ let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeI
         |> Map.ofSeq
     references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq
 
-/// The first name in `module'` the type checker resolved to a capturing member of a context among `typeDefs`, with the
-/// member's name: a call of one needs its continuation made, which the backend doesn't do yet (see `Resumes`).
+/// The first name in `module'` the type checker resolved to a capturing member of a context among `typeDefs` that the
+/// backend doesn't compile yet, with the member's name and what it is: one that may resume its continuation more
+/// than once, whose frames would be copied, or one of more arguments than the prelude's functions take (see `Resumes`,
+/// `ResumingUses.isCompiled` and `WasmHandlers`).
 let capturingMemberNamed (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeId, SymbolId>) (module': TopLevelItem list) : (Expression * string) option =
-    let capturing = Resumes.capturingMembers typeDefs
-    if capturing.IsEmpty then None
+    let notCompiled =
+        typeDefs
+        |> Map.values
+        |> Seq.filter _.IsContext
+        |> Seq.collect (fun info ->
+            info.Members
+            |> Map.toSeq
+            |> Seq.choose (fun (memberName, symbol) ->
+                match Resumes.resumption info memberName with
+                | Some _ when ResumingUses.isCompiled info memberName -> None
+                | Some Resumption.Many -> Some (symbol, $"a call of '{memberName}', a member that resumes its continuation more than once,")
+                | Some _ -> Some (symbol, $"a call of '{memberName}', a member that captures its continuation and takes more than three arguments,")
+                | None -> None))
+        |> Map.ofSeq
+    if notCompiled.IsEmpty then None
+    else
+        module'
+        |> Seq.collect SyntaxTree.ofItem
+        |> Seq.collect SyntaxTree.expressionsWithin
+        |> Seq.tryPick (fun expr -> references |> Map.tryFind expr.Id |> Option.bind (fun symbol -> notCompiled |> Map.tryFind symbol) |> Option.map (fun what -> expr, what))
+
+/// The first name in `module'` that gives, as a function value, a top-level def that requires a context with a
+/// capturing member, where the value's type among `exprTypes` doesn't require the context: the instance is found where
+/// the def is named, so nothing in the value's type says that a call of it can stop, and what it is given to would
+/// carry on past a call that stopped. With the def's name. A lambda that calls the def requires the context, and is
+/// compiled.
+let capturingFunctionNamed (typeDefs: Map<string, TypeDefInfo>) (symbols: Map<SymbolId, Symbol>) (references: Map<NodeId, SymbolId>) (exprTypes: Map<NodeId, Ty>) (module': TopLevelItem list) : (Expression * string) option =
+    let capturing =
+        typeDefs
+        |> Map.filter (fun _ info -> info.IsContext && info.Members |> Map.exists (fun memberName _ -> (Resumes.resumption info memberName).IsSome))
+    let isCapturing (context: TypeExpr) =
+        match context.Kind with
+        | TypeName name
+        | TypeApply(name, _) -> capturing.ContainsKey name
+        | _ -> false
+    let requiring =
+        module'
+        |> List.choose (function
+            | Kind (Def (ValueDef(_, name, typeOpt, value))) when extractContextTypes typeOpt value |> List.exists isCapturing -> Some name
+            | _ -> None)
+        |> Set.ofList
+    let requiresOne (ty: Ty) =
+        match Unifier.unalias ty with
+        | TyFunc(_, _, contexts) ->
+            contexts |> List.exists (fun context -> match Unifier.unalias context with TyApply(name, _) | TyAlias(name, _, _) -> capturing.ContainsKey name | _ -> false)
+        | _ -> false
+    if capturing.IsEmpty || requiring.IsEmpty then None
     else
         module'
         |> Seq.collect SyntaxTree.ofItem
         |> Seq.collect SyntaxTree.expressionsWithin
         |> Seq.tryPick (fun expr ->
-            references
-            |> Map.tryFind expr.Id
-            |> Option.bind (fun symbol -> capturing |> Map.tryFind symbol)
-            |> Option.map (fun (_, memberName) -> expr, memberName))
+            match expr.Kind with
+            | IdentifierExpr name when requiring.Contains name ->
+                let isTopLevel = references |> Map.tryFind expr.Id |> Option.bind (fun symbol -> symbols |> Map.tryFind symbol) |> Option.exists (fun symbol -> symbol.Kind = TopLevelValue)
+                if isTopLevel && not (exprTypes |> Map.tryFind expr.Id |> Option.exists requiresOne) then Some (expr, name) else None
+            | _ -> None)
 
 /// The names `contexts`, the contexts a definition's signature requires, give the associated contexts of each, `effect`
 /// in `[Walk(c, effect), effect]` (see `LowerInput.AssociatedContextVariables`).

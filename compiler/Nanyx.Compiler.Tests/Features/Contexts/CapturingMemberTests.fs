@@ -186,3 +186,62 @@ def f: int -> int = { x -> x }
 """
     let code, _, _ = onlyDiagnostic source
     Assert.Equal(DiagnosticCodes.UnknownAttribute.Code, code)
+
+// A `use` of an instance whose capturing member resumes at most once is read as a block run under a prompt (#4129,
+// see `ResumingUses`), which ties the continuation's contexts to those of the code handled.
+
+let private coroutine =
+    """context Coroutine = (
+  answer: type
+  @resumes(#once)
+  pause: [c] (string, ([c] () -> answer)) -> answer
+)
+
+def work: [Coroutine, Console] () -> int = {
+  println("working")
+  pause("one")
+  5
+}
+"""
+
+[<Fact>]
+let ``A continuation a handler keeps is of a type that requires what the handled code does`` () =
+    let source =
+        normalized coroutine
+        + normalized """
+type Step = #paused(string, ([Console] () -> Step)) | #done(int)
+
+def begin: [Console] () -> Step = {
+  use Coroutine(pause = { why, k -> #paused(why, { k(()) }) }) in #done(work())
+}
+"""
+    Assert.Equal("() -> Step", asciiTypeIn (compileClean source) "begin")
+
+[<Fact>]
+let ``A continuation kept at a type that requires less than the handled code is NYX0227 at its handler`` () =
+    let source =
+        normalized coroutine
+        + normalized """
+type Step = #paused(string, (() -> Step)) | #done(int)
+
+def begin: [Console] () -> Step = {
+  use Coroutine(pause = { why, k -> #paused(why, { k(()) }) }) in #done(work())
+}
+"""
+    let code, message, text = onlyDiagnostic source
+    Assert.Equal(DiagnosticCodes.ContextsNotAllowed.Code, code)
+    Assert.Equal("{ why, k -> #paused(why, { k(()) }) }", text)
+    Assert.Contains("'[Console] () -> Step' is given where '() -> Step' is expected", message)
+
+[<Fact>]
+let ``A use statement of a capturing instance handles the rest of its block, whose value is the handler's answer`` () =
+    let source =
+        normalized coroutine
+        + normalized """
+def begin: [Console] () -> string = {
+  println("before")
+  use Coroutine(pause = { why, k -> "{why}, then {k(())}" })
+  "{work()}"
+}
+"""
+    Assert.Equal("() -> string", asciiTypeIn (compileClean source) "begin")

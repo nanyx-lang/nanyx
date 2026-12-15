@@ -34,7 +34,9 @@ type SplitPlan =
 
 /// The intrinsics that can stop the task running (see `WasmScheduler`): a wait for a task, and the end of a scope.
 let private waitingIntrinsics =
-    set [ NyxCompiler.Intrinsics.taskWait; NyxCompiler.Intrinsics.scopeExit; NyxCompiler.Intrinsics.hostWait; NyxCompiler.Intrinsics.scopeWaitAny ]
+    set
+        [ NyxCompiler.Intrinsics.taskWait; NyxCompiler.Intrinsics.scopeExit; NyxCompiler.Intrinsics.hostWait; NyxCompiler.Intrinsics.scopeWaitAny
+          NyxCompiler.Intrinsics.handle; NyxCompiler.Intrinsics.capture; NyxCompiler.Intrinsics.resume ]
 
 /// Whether `expr` is a split point, given the functions that are state machines.
 let isSplit (machines: Set<string>) (expr: Expr) : bool =
@@ -278,13 +280,16 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
                     let bound = arm.Patterns |> List.collect Pattern.binds
                     walk (bound |> List.fold (fun acc var -> acc |> Map.add var.Id var) scope) after arm.Body
             | ForEach loop ->
-                let looping = Set.union after (readsOf expr)
+                // What the next turn of the loop reads of what is bound outside it. What the body binds is bound again
+                // each turn, so a split point keeps it only for what follows in the same turn: a value the body made
+                // and gave away is not the frame's to drop.
+                let looping = Set.union after (readsOf expr |> Set.filter scope.ContainsKey)
                 let inLoop = streamVars loop |> List.fold (fun acc var -> acc |> Map.add var.Id var) scope
                 walk inLoop (Set.unionMany [ looping; streamVars loop |> List.map _.Id |> Set.ofList ]) loop.Body
             | While loop ->
                 if holdsSplit machines loop.Condition then
                     CoreIrLowerTypes.cannot "a call that can wait in a while loop's condition"
-                walk scope (Set.union after (readsOf expr)) loop.Body
+                walk scope (Set.union after (readsOf expr |> Set.filter scope.ContainsKey)) loop.Body
             | Release(released, body) -> walk (withToken released scope) after body
             | Dup(_, body)
             | Drop(_, body)
