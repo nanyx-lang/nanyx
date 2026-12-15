@@ -206,7 +206,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
 
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
     // need. Each function is emitted once here only to find out whether it can be (tags, strings and layouts get
-    // numbers of no consequence), and again below, in order, for real.
+    // numbers of no consequence, and the text, which is thrown away, isn't tidied), and again below, in order, for real.
     let probeContext: CoreIrEmit.EmitContext =
         { TagId = (fun _ -> 0)
           StringOffset = (fun _ -> 0)
@@ -225,7 +225,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
           StateMachines = Set.empty
           YieldAtEveryWait = false
           FrameDrops = false
-          BorrowedIn = fun _ -> Set.empty }
+          BorrowedIn = fun _ -> Set.empty
+          Tidy = false }
     let lowered =
         let input: CoreIrLowerInput.LowerInput =
             { Definitions = defs |> List.map (fun (name, _, expr) -> name, expr)

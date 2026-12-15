@@ -69,7 +69,10 @@ type EmitContext =
       /// `WasmOptions.FrameDrops`).
       FrameDrops: bool
       /// The variables a function borrows, by id, which hold no reference of their own (see `CoreIrCounting.borrowedIn`).
-      BorrowedIn: Function -> Set<int> }
+      BorrowedIn: Function -> Set<int>
+      /// Tidy each function's text (see `withoutRepeatedMarkers` and `WatPeephole`): off only for an emit whose text is
+      /// thrown away, which the lowering runs to find out whether a function can be emitted at all.
+      Tidy: bool }
 
 /// The marker that says the code after it, up to the next one, was made from source at `place`: a line comment,
 /// `;;@ main.nyx:12:5`, its file, line and column, that `WasmBinary` writes into the module's table of places (see
@@ -1535,8 +1538,7 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
     let bodyCode =
         defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
         |> String.concat "\n    "
-        |> withoutRepeatedMarkers
-        |> WatPeephole.tidy
+        |> fun code -> if context.Tidy then code |> withoutRepeatedMarkers |> WatPeephole.tidy else code
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "
           $"(result {CoreIrLayout.valueType func.Result})"
@@ -1569,7 +1571,10 @@ let emitStart (context: EmitContext) (func: Function) (before: string list) (aft
     let emitter = FunctionEmitter(context)
     emitter.Declared <- declaredLocals func.Body |> List.map fst |> Set.ofList
     let body = emitter.Expand $"{emitter.Sequence false func.Body}\n    {dropValue func.Body.Type}"
-    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers |> WatPeephole.tidy
+    let bodyCode =
+        before @ emitter.ProbingCopy @ body :: after
+        |> String.concat "\n    "
+        |> fun code -> if context.Tidy then code |> withoutRepeatedMarkers |> WatPeephole.tidy else code
     let header =
         match localDeclarations (declaredLocals func.Body @ emitter.ExtraLocals) with
         | "" -> ""

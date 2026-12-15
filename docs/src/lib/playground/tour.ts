@@ -62,7 +62,7 @@ function wire(bar: HTMLElement) {
   });
   if (bar.dataset.noOutput !== undefined || bar.dataset.readsInput !== undefined) return;
 
-  const run = button("Run", "tour-run-button");
+  const run = button("Run", "tour-run-button brand-fill");
   const reset = button("Reset", "tour-run-reset");
   reset.hidden = true;
   bar.prepend(run, reset);

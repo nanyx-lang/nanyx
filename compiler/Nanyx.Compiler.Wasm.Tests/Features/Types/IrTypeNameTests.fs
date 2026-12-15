@@ -41,3 +41,17 @@ let ``A type's name is the same kept as built`` () =
     // A copy is another instance, whose name is built afresh.
     Assert.Equal(IrType.mangle group, IrType.mangle (makeGroup ()))
     Assert.Equal(IrType.show group, IrType.show (makeGroup ()))
+
+[<Fact>]
+let ``A type whose name would be long is named by a hash of it, and a short one is written out`` () =
+    // Every name that holds a type's, and every call to it, is written out in the module's text, which each pass after
+    // emitting reads again: a handler's state, its union of tags and its contexts made names of hundreds of characters.
+    let tags (names: string list) = IrTags (names |> List.map (fun name -> name, Some IrString))
+    let long = tags [ "alreadyExists"; "cancelled"; "isDirectory"; "notDirectory"; "notFound"; "permissionDenied" ]
+    let other = tags [ "alreadyExists"; "cancelled"; "isDirectory"; "notDirectory"; "notFound"; "permissionDeniedd" ]
+    Assert.Equal("list_string", IrType.mangle (IrList IrString))
+    Assert.True(IrType.mangle long |> String.length <= IrType.mangledLimit)
+    Assert.StartsWith("h_", IrType.mangle long)
+    Assert.NotEqual<string>(IrType.mangle long, IrType.mangle other)
+    // A type around a long one names it by its hash too.
+    Assert.Equal($"list_{IrType.mangle long}", IrType.mangle (IrList long))

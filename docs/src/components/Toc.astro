@@ -145,6 +145,19 @@ const items = headings.map((heading, index) => {
       for (const link of links) {
         link.classList.toggle("toc-active", active.has(link.dataset.tocId!));
       }
+
+      // The marker spans the active links of each list.
+      for (const list of document.querySelectorAll<HTMLElement>(".toc-items")) {
+        const current = list.querySelectorAll<HTMLElement>(".toc-active");
+        const height = list.scrollHeight;
+        const first = current[0];
+        const last = current[current.length - 1];
+        const top = first ? first.offsetTop : height;
+        const bottom = last ? height - (last.offsetTop + last.offsetHeight) : 0;
+        list.style.setProperty("--toc-list-height", `${height}px`);
+        list.style.setProperty("--toc-bar-top", `${top}px`);
+        list.style.setProperty("--toc-bar-bottom", `${bottom}px`);
+      }
     };
 
     const onScroll = () => {
