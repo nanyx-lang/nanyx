@@ -231,7 +231,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           StartDirective = startDirective
           LibraryFiles = libraryFiles
           NameMarkers = nameMarkers }
-    assemble text, report
+    // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
+    assemble text |> DataAddresses.resolve (addressIn layout), report
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =

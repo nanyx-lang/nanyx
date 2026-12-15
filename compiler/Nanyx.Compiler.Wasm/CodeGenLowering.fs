@@ -209,9 +209,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
     // numbers of no consequence, and the text, which is thrown away, isn't tidied), and again below, in order, for real.
     let probeContext: CoreIrEmit.EmitContext =
         { TagId = (fun _ -> 0)
-          StringOffset = (fun _ -> 0)
-          ArrayDataOffset = (fun _ -> 0)
-          StaticClosure = (fun _ _ -> 0)
+          StringAddress = (fun _ -> "0")
+          ArrayDataAddress = (fun _ -> "0")
+          StaticClosure = (fun _ _ -> "0")
           RecordLayoutId = (fun _ -> 0)
           FunctionSlot = (fun _ _ -> 0)
           IndirectCall = ignore

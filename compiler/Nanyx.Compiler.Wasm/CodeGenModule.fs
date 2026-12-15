@@ -94,6 +94,23 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
       HeapBase = heapBase
       MemoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})" }
 
+
+/// The address in `layout` of the static data a token names (see `DataAddresses`).
+let internal addressIn (layout: MemoryLayout) (address: DataAddresses.DataAddress) : int =
+    match address with
+    | DataAddresses.StringLiteral value ->
+        match layout.StringOffsets |> Map.tryFind value with
+        | Some offset -> offset
+        | None -> CoreIr.internalError $"missing string literal offset for {value}"
+    | DataAddresses.ArrayData data ->
+        match layout.ArrayDataOffsets |> Map.tryFind data with
+        | Some offset -> offset
+        | None -> CoreIr.internalError "missing the data of an array literal"
+    | DataAddresses.StaticClosure name ->
+        match layout.StaticClosures |> Map.tryFind name with
+        | Some offset -> offset
+        | None -> CoreIr.internalError $"missing static closure offset for {name}"
+
 /// The owning entry of each function a closure is over that something can call, which has the table slot after the
 /// function's: its copy if it was kept, or the function itself if its closures capture nothing.
 let internal calledOwningEntries (all: CoreIr.Function list) =
@@ -143,22 +160,12 @@ let internal emitContext
             match tagIdMap |> Map.tryFind name with
             | Some id -> id
             | None -> CoreIr.internalError $"missing tag discriminant for `#{name}`"
-      StringOffset =
-        fun value ->
-            match layout.StringOffsets |> Map.tryFind value with
-            | Some offset -> offset
-            | None -> CoreIr.internalError $"missing string literal offset for {value}"
-      ArrayDataOffset =
-        fun data ->
-            match layout.ArrayDataOffsets |> Map.tryFind data with
-            | Some offset -> offset
-            | None -> CoreIr.internalError "missing the data of an array literal"
+      StringAddress = DataAddresses.StringLiteral >> DataAddresses.token
+      ArrayDataAddress = DataAddresses.ArrayData >> DataAddresses.token
       StaticClosure =
         fun name arity ->
             functionValueSlot functionTable withOwningEntry name arity |> ignore
-            match layout.StaticClosures |> Map.tryFind name with
-            | Some offset -> offset
-            | None -> CoreIr.internalError $"missing static closure offset for {name}"
+            DataAddresses.token (DataAddresses.StaticClosure name)
       RecordLayoutId = recordLayoutId recordTable
       FunctionSlot = functionValueSlot functionTable withOwningEntry
       IndirectCall = functionTable.IndirectSignatures.Add >> ignore
