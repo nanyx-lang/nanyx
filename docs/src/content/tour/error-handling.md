@@ -1,7 +1,7 @@
 ---
 title: "Error handling"
 description: "Failures as tags, and option-like types"
-order: 6.5
+order: 12
 ---
 
 In Nanyx, errors are values: a function that can fail says so in its return type, using tag unions, so callers must handle the failure cases. There is no catchable exception mechanism. A program can still _crash_ on an unrecoverable failure (such as running out of memory), but a crash is not something code is expected to catch or recover from.

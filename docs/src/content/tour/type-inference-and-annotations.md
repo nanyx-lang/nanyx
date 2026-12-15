@@ -1,7 +1,7 @@
 ---
 title: "Type inference and annotations"
 description: "How Nanyx infers types and when to annotate"
-order: 7
+order: 14
 ---
 
 Type inference is foundational in Nanyx; type annotations very rarely _need_ to be written as the compiler infers types from values and usage. Annotations are, however, recommended for definitions exported from a module and _strongly_ recommended for definitions exported from a package.

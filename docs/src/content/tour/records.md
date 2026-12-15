@@ -1,7 +1,7 @@
 ---
 title: "Records and tuples"
 description: "Structural records, tuples, and field rules"
-order: 2.5
+order: 8
 ---
 
 Records and tuples are a core way to model data in Nanyx; they allow you to group related values together with fields on a single object. 

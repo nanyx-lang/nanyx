@@ -1,7 +1,7 @@
 ---
 title: "Contexts"
 description: "What a function needs from its surroundings: printing, mutation, and capabilities of your own"
-order: 5.5
+order: 7
 ---
 
 A context is something a function needs from wherever it is called: a way to print, to change memory, to read a file, to log. A function's type lists the contexts it requires in square brackets, and the members of those contexts are then in scope in its body.

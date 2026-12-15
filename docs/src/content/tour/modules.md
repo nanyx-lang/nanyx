@@ -1,7 +1,7 @@
 ---
 title: "Modules and imports"
 description: "Organizing code with modules and import patterns"
-order: 12
+order: 19
 ---
 
 Modules in Nanyx help organize code into logical units. They provide namespaces for definitions and are the primary unit of encapsulation, controlling visibility.

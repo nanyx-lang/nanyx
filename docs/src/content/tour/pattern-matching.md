@@ -1,7 +1,7 @@
 ---
 title: Pattern matching
 description: Powerful control flow with match expressions
-order: 6
+order: 10
 ---
 
 While most languages have some kind of multi-way branching construct like `switch` statements, not all have pattern matching like Nanyx's `match`, which is far more powerful. Pattern matching allows you to extract nested values, check conditions, and handle different data shapes all in a single expression, making code more concise and safer by ensuring all possible cases are handled.

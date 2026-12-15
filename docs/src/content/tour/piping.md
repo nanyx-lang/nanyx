@@ -1,7 +1,7 @@
 ---
 title: "Piping"
 description: "Readable left-to-right composition"
-order: 9
+order: 11
 ---
 
 Nanyx supports a pipe operator that sends the value on the left into the first argument of a function: `x \f(...)`.
