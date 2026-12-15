@@ -638,7 +638,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         let parameters = parameterNames name
         // A function value given for a parameter whose type requires other contexts is adapted to it (see `CoreIrLowerMembers.coerce`).
         let parameterTys =
-            try parameterTypes parameters (callees.CalledType subst name instanceTy) true |> fst |> List.map toIrType
+            try parameterTypes parameters (substitute subst instanceTy) true |> fst |> List.map toIrType
             with CannotLower _ -> []
         let crashing = CoreIrProbes.beforeCrash (input.Probes && CoreIrProbes.endsTheProgram input.DefinitionTypes name) (fun () -> probeLocals (probedInScope scope)) (Place.ofSpan expr.Span)
         // The context members the callee requires follow its arguments.

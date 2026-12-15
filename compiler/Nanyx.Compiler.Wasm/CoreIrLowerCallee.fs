@@ -86,56 +86,14 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
         | Some (TyFunc(_, result, own)) -> Set.difference (ofContexts (returned result)) (ofContexts own)
         | _ -> Set.empty
 
-    /// The context variables of the definition `name`'s type whose members it is never passed (`[c]` in
-    /// `[c, FileSystem] ([c, FileSystem] () -> a) -> a`): the definition can't call a member of one, as it doesn't know
-    /// what the variable holds, only pass them on to a function value or another definition that requires the variable,
-    /// and those stand for the same members wherever the definition passes them, the ones where it is called. So each
-    /// function value its caller gives it is adapted to take none of them, capturing them where it is given (see
-    /// `CoreIrLowerMembers.coerce`), and the definition is lowered once whatever they stand for, but for whether they can
-    /// wait (see `erased`). Not those only the function it returns requires (see `returnedVariables`), whose members are
-    /// passed where that function is called, nor those of the associated contexts of the contexts it requires, which an
-    /// instance fixes.
-    let erasedVariables (name: string) =
-        let returned = returnedVariables name
-        input.DefinitionTypes
-        |> Map.tryFind name
-        |> Option.map (FunctionContexts.variablesIn >> Map.keys >> List.ofSeq)
-        |> Option.defaultValue []
-        |> List.filter (returned.Contains >> not)
-        |> Set.ofList
-
-    /// `bindings`, the type and context variables of the definition `name` at a call, with each of its erased context
-    /// variables (see `erasedVariables`) standing only for the contexts among those it stands for that make a function
-    /// wait, `Async`: a function that waits is lowered as a state machine, so the definition is lowered once for a
-    /// variable that can wait, and once for one that can't.
-    let erased (name: string) (bindings: Map<int, Ty>) =
-        let erasing = erasedVariables name
-        if erasing.IsEmpty then bindings
-        else
-            let waiting (context: Ty) =
-                match context with
-                | TyApply(contextName, [])
-                | TyAlias(contextName, [], _) -> input.ContextLayouts.Waiting.Contains contextName
-                | _ -> false
-            bindings
-            |> Map.map (fun id ty ->
-                if not (erasing.Contains id) then ty
-                else
-                    match FunctionContexts.flatten [ ty ] |> List.filter waiting with
-                    | [] -> TyUnion []
-                    | [ single ] -> single
-                    | several -> TyUnion several)
-
     /// The members of the contexts the context variables of the definition `name` stand for where `bindings` binds them,
-    /// which the definition takes after those of the contexts it declares, as each call passes them: none of those it
-    /// isn't passed (see `erasedVariables`).
+    /// which the definition takes after those of the contexts it declares, as each call passes them.
     let variableMembers (name: string) (bindings: Map<int, Ty>) =
         let declared =
             input.ContextParameters |> Map.tryFind name |> Option.map (fst >> List.map _.Key) |> Option.defaultValue [] |> Set.ofList
         let returned = returnedVariables name
-        let erasing = erasedVariables name
         contextVariables name
-        |> List.filter (fun id -> not (returned.Contains id) && not (erasing.Contains id))
+        |> List.filter (returned.Contains >> not)
         |> List.collect (fun id -> bindings |> Map.tryFind id |> Option.map List.singleton |> Option.defaultValue [])
         // A variable an associated context binds is the list of contexts the instance fixes it as (see
         // `AssociatedContexts`).
@@ -212,7 +170,7 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
             else sanitizeIdentifier name
         if typeVars.IsEmpty && contextVars.IsEmpty && knownMembers.IsEmpty then own ()
         else
-            let bindings = bindingsAt subst name instanceTy |> withAssociatedArguments subst call name |> erased name
+            let bindings = bindingsAt subst name instanceTy |> withAssociatedArguments subst call name
             let typeArguments =
                 typeVars
                 |> List.map (fun id ->
@@ -251,18 +209,5 @@ type internal Callees(input: LowerInput, definitions: Map<string, Expression>, m
         withAssociatedArguments subst call name bindings
 
     /// The name to call `name` by at the instance type `instanceTy`, given the members known where it is called.
-    /// `bindings` with the erased context variables of the definition `name` standing only for what makes a function
-    /// wait (see `erasedVariables`).
-    member _.Erased (name: string) (bindings: Map<int, Ty>) = erased name bindings
-
-    /// The type of the definition `name` as a call to it at `instanceTy` passes its arguments: with its erased context
-    /// variables standing only for what makes a function wait (see `erasedVariables`), so that a function value given
-    /// for a parameter that requires one is adapted to take none of its members.
-    member _.CalledType (subst: Map<int, Ty>) (name: string) (instanceTy: Ty) =
-        match input.DefinitionTypes |> Map.tryFind name with
-        | Some scheme when not (erasedVariables name).IsEmpty ->
-            substitute (bindingsAt subst name instanceTy |> erased name) scheme
-        | _ -> substitute subst instanceTy
-
     member _.Knowing (subst: Map<int, Ty>) (call: NodeId option) (name: string) (instanceTy: Ty) (knownMembers: (ContextMemberKey * KnownMember) list) =
         knowing subst call name instanceTy knownMembers
