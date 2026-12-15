@@ -277,20 +277,40 @@ let ``The checked library has the library's exports, as its sources give them`` 
 [<Fact>]
 let ``The checked library has the module each file of the console host's packages declares`` () =
     let files = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value.Files
-    Assert.Equal(Some (Some ("console", true)), files |> List.tryFind (fun file -> file.Path = consoleFile) |> Option.map _.Declares)
+    Assert.Equal(Some(Some("console", true)), files |> List.tryFind (fun file -> file.Path = consoleFile) |> Option.map _.Declares.Module)
     for file in files do
         Assert.Equal(File.ReadAllText file.Path, file.Text)
         Assert.Equal(Some file.Declares, PackageModules.declaration file.Path)
+
+/// What a file declares, as a module `name` it doesn't export, with no `@entry`.
+let private declaring (name: string) : FileDeclaration = { FileDeclaration.Module = Some(name, false); DeclaresEntry = false }
 
 [<Fact>]
 let ``A file's declaration is taken from elsewhere only while the file reads the same`` () =
     withTempDir (fun dir ->
         let path = Path.Combine(dir, "shapes.nyx")
         File.WriteAllText(path, "module shapes\n")
-        PackageModules.knowDeclaration path "module other\n" (Some ("other", false))
-        Assert.Equal(Some (Some ("shapes", false)), PackageModules.declaration path)
+        PackageModules.knowDeclaration path "module other\n" (declaring "other")
+        Assert.Equal(Some(declaring "shapes"), PackageModules.declaration path)
         let known = Path.Combine(dir, "known.nyx")
         File.WriteAllText(known, "module shapes\n")
         // The text is the file's, so the declaration given is taken, and the file is not parsed for it.
-        PackageModules.knowDeclaration known "module shapes\n" (Some ("taken", true))
-        Assert.Equal(Some (Some ("taken", true)), PackageModules.declaration known))
+        PackageModules.knowDeclaration known "module shapes\n" { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }
+        Assert.Equal(Some { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }, PackageModules.declaration known)
+        // Whether it declares an `@entry` is taken with its module, so that isn't parsed for either (#2308).
+        Assert.True(PackageModules.declaresEntry known))
+
+[<Fact>]
+let ``A file's @entry is read with its module`` () =
+    withTempDir (fun dir ->
+        let main = Path.Combine(dir, "main.nyx")
+        File.WriteAllText(main, "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n")
+        let shapes = Path.Combine(dir, "shapes.nyx")
+        File.WriteAllText(shapes, "module shapes\n\nexport def area = { side -> side * side }\n")
+        let broken = Path.Combine(dir, "broken.nyx")
+        File.WriteAllText(broken, "module broken\n\n@entry\ndef main = {\n")
+        Assert.Equal(Some { FileDeclaration.Module = Some("main", false); DeclaresEntry = true }, PackageModules.declaration main)
+        Assert.True(PackageModules.declaresEntry main)
+        Assert.False(PackageModules.declaresEntry shapes)
+        // A file that doesn't parse declares nothing; building it reports why.
+        Assert.False(PackageModules.declaresEntry broken))
