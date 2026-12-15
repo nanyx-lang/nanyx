@@ -9,7 +9,7 @@ order: 44
 > Code in plain blocks is proposed syntax, which the compiler does not read.
 
 A [`string`](../stdlib/string) is UTF-8 bytes, and most of its functions count bytes: `length`, `substring`, `indexOf`.
-A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../tour/types#characters), one Unicode
+A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../advanced/types-in-depth#characters), one Unicode
 scalar value, and `padStart` and `padEnd` pad to a width in chars. What a reader takes for one character is neither: it
 is a [`Grapheme`](../stdlib/string-graphemes), which may be several chars, as "👍🏽" and "🇬🇧" are. So one type answers
 "how long is this?" in three units, and the unit a person means, graphemes, is the one it doesn't use.
@@ -144,7 +144,7 @@ knowledge of either in the compiler.
   turned into one type by it.
 - **When is a refused literal reported?** At compile time needs the compiler to run `fromLiteral`, which is Nanyx
   code, on a constant. Until it can, a refused literal could fail when the module is first loaded, which is a weaker
-  promise.
+  promise. [Compile-time evaluation](./compile-time-evaluation) proposes how the compiler runs it.
 - **Do `println` and the rest of `Console` take a `Text`?** Through `ToString` they can take either, at the cost of a
   context on every call.
 - **Is a grapheme the right unit for padding?** A CJK grapheme takes two columns in a terminal. Lining up columns

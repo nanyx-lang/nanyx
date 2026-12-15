@@ -2656,7 +2656,7 @@ what the instance requires.
 
 # NYX0270: Type parameter declared wrongly
 
-A function's named [type parameter](../tour/functions#type-arguments) whose type names its own name, `into: Type(into)`,
+A function's named [type parameter](../advanced/type-arguments) whose type names its own name, `into: Type(into)`,
 has the name of a built-in type, a default, or `mut`. The name is a type variable of the signature, so it can't be
 `list` or `string`, and the caller always passes the type.
 
@@ -2669,7 +2669,7 @@ To fix it, give the type parameter another name, such as `into`, or write its ty
 
 # NYX0271: Type argument left out
 
-A call leaves out a [type argument](../tour/functions#type-arguments) its function takes. A type argument is never
+A call leaves out a [type argument](../advanced/type-arguments) its function takes. A type argument is never
 left out, even where the type the call gives back says what it is.
 
 ```nanyx
@@ -2686,7 +2686,7 @@ To fix it, pass the type, as the message says: `deserialise(type int, "abc")`.
 
 # NYX0272: Type value not known at compile time
 
-A [type argument](../tour/functions#type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
+A [type argument](../advanced/type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
 different types. A `Type` value is known at compile time, so it can't depend on a value the program has only when it
 runs.
 
@@ -2709,7 +2709,7 @@ def kind: Type(a) -> string = { t ->
 }
 ```
 
-To fix it, use the tags the [type's description](../tour/functions#inspecting-a-type) has, and bind a payload to a
+To fix it, use the tags the [type's description](../advanced/type-arguments#inspecting-a-type) has, and bind a payload to a
 name.
 
 # NYX0274: A packaged type leaves the function that opened it
@@ -2854,7 +2854,7 @@ holding: `def count = memory { mut n = 0 ... n }`.
 
 # NYX0282: Type parameter written the old way
 
-A function's parameter that takes a [type argument](../tour/functions#type-arguments) is written the old way, `type a`
+A function's parameter that takes a [type argument](../advanced/type-arguments) is written the old way, `type a`
 for a positional one or `into: type` for a named one, which earlier releases took with a warning. A parameter that takes a
 type is written with its type, `Type(a)`, as any other parameter is, so `name: type` only ever declares a context's
 [associated type](../advanced/contexts#associated-types).
@@ -2899,14 +2899,14 @@ def obj = parse("Ada")  -- error NYX0283: 'parse' requires 'Decode' of a type no
 ```
 
 To fix it, write the type on the def, `def obj: Person = parse("Ada")`, or give the function a
-[type argument](../tour/functions#type-arguments) and pass the type: `parse(type Person, "Ada")`.
+[type argument](../advanced/type-arguments) and pass the type: `parse(type Person, "Ada")`.
 
 # NYX0284: Char literal that is not one character
 
 A string literal is written where a `char` is expected, and it is not exactly one Unicode scalar value. A `char` is
 one scalar value, so the literal must be one: not empty, not two characters, not a literal with holes, and not a
 letter written with a combining accent after it, which is two scalar values however it looks
-([Characters](../tour/types#characters)).
+([Characters](../advanced/types-in-depth#characters)).
 
 ```nanyx
 def initial: char = "Ab"  -- error NYX0284: A char is one Unicode scalar value, ...

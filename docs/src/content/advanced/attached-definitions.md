@@ -89,7 +89,7 @@ println([Point(x = 1, y = 2), Point(x = 3, y = 4)] \list.sum)
 
 # Attaching to a built-in type
 
-The name before the dot must be a type. A built-in type can be named by its alias as well as by its name (see [Built-in type names](../tour/types#built-in-type-names)), and the two mean the same type here too, so a definition attached to strings can be written and called with `string` or `Utf8String`:
+The name before the dot must be a type. A built-in type can be named by its alias as well as by its name (see [Built-in type names](./types-in-depth#built-in-type-names)), and the two mean the same type here too, so a definition attached to strings can be written and called with `string` or `Utf8String`:
 
 ```nanyx
 def string.shout = { (s: string) -> s ++ "!" }

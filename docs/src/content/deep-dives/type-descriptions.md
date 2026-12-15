@@ -4,7 +4,7 @@ description: "Why types are passed and inspected as they are, how a match on a T
 order: 16
 ---
 
-A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../tour/functions#inspecting-a-type)
+A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../advanced/type-arguments#inspecting-a-type)
 describes. This page gives the design behind type arguments and descriptions, and says how the compiler checks a match
 on one and what it compiles to. What is still planned is in issues: a nominal type of
 the caller's own module through `Typed` ([#2382](https://github.com/nanyx-lang/nanyx/issues/2382)), a type's own
