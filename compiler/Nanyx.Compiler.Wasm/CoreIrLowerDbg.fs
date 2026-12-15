@@ -55,7 +55,7 @@ type PrinterTools =
       /// value of its own, and so none of the prelude's functions that write one (see `LowerInput.Units`).
       Units: UnitInfo list option
       /// The `toString` attached to each dimension that has one (see `LowerInput.DimensionPrinters`).
-      DimensionPrinters: Map<NominalId, string> }
+      DimensionPrinters: LowerReads.Table<NominalId, string> }
 
 /// The text of a value of `ty` that holds nothing to read, if `ty` is such a type: unit, a function, an error.
 let private constantText (ty: Ty) : string option =

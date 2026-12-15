@@ -7,6 +7,7 @@ open Parser.Program
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
@@ -51,7 +52,7 @@ let wrapperClosure (tools: MemberTools) (wrapper: string) (memberTy: Ty option) 
 /// member of type `memberTy`: `memberTy`, or, where the context's annotation does not give it (`ToString(#x(a) | r)`),
 /// the definition's own.
 let private derivedMemberTy (tools: MemberTools) (wrapped: string) (memberTy: Ty option) : Ty =
-    match memberTy, tools.Input.DefinitionTypes |> Map.tryFind wrapped with
+    match memberTy, tools.Input.DefinitionTypes |> Table.tryFind wrapped with
     | Some memberTy, _ -> unconstrainedAsUnit memberTy
     | None, Some (TyFunc(input, output, _)) -> unconstrainedAsUnit (TyFunc(input, output, []))
     | None, _ -> internalError $"the derived definition '{wrapped}' has no function type"
@@ -93,7 +94,7 @@ let private capturedByMember (tools: MemberTools) (node: NodeId) (wrapper: strin
         match ty with
         | TyFunc(_, _, contexts) when contexts |> List.exists (function TyVar _ -> true | _ -> false) -> true
         | _ -> Ty.exists hasContextVariable ty
-    let ofVariables = tools.Input.DefinitionTypes |> Map.tryFind (tools.WrappedOf wrapper) |> Option.exists hasContextVariable
+    let ofVariables = tools.Input.DefinitionTypes |> Table.tryFind (tools.WrappedOf wrapper) |> Option.exists hasContextVariable
     match memberTy with
     | Some memberTy when ofVariables ->
         let wrapped = tools.WrappedOf wrapper
@@ -110,7 +111,7 @@ let private capturedByMember (tools: MemberTools) (node: NodeId) (wrapper: strin
 /// The members of the contexts `name` declares, and the type of each where the call at `node` calls it at `instanceTy`,
 /// where the function's type gives it.
 let private memberTypes (tools: MemberTools) (name: string) (node: NodeId) (instanceTy: Ty) : ContextParameter list * Ty option list =
-    let contextParameters = tools.Input.ContextParameters |> Map.tryFind name |> Option.map fst |> Option.defaultValue []
+    let contextParameters = tools.Input.ContextParameters |> Table.tryFind name |> Option.map fst |> Option.defaultValue []
     let bindings = tools.BindingsAt node name instanceTy
     contextParameters, contextParameters |> List.map (fun parameter -> parameter.Type |> Option.map (substitute bindings >> substitute (tools.Subst ())))
 
@@ -146,7 +147,7 @@ let rec knownMembers (tools: MemberTools) (scope: Scope) (name: string) (node: N
 and private knownDerived (tools: MemberTools) (scope: Scope) (wrapper: string) (at: NodeId) (memberTy: Ty option) : KnownMember option =
     let wrapped = tools.WrappedOf wrapper
     let memberTy = derivedMemberTy tools wrapped memberTy
-    let required = tools.Input.ContextParameters |> Map.tryFind wrapped |> Option.map fst |> Option.defaultValue []
+    let required = tools.Input.ContextParameters |> Table.tryFind wrapped |> Option.map fst |> Option.defaultValue []
     let inner = knownMembers tools scope wrapped at memberTy
     let variables = tools.VariableMembers wrapped (tools.BindingsAt at wrapped memberTy)
     if variables.IsEmpty && inner.Length = required.Length && inner |> List.forall (snd >> KnownMember.isPassed >> not) then
@@ -324,7 +325,7 @@ and memberAtoms (tools: MemberTools) (scope: Scope) (node: NodeId option) (membe
             let byKey (found: ContextMemberKey option) = found |> Option.map (fun key -> scope.Members.[key])
             let inScope =
                 scope.Members |> Map.tryFind key |> Option.orElseWith compatible |> Option.orElseWith (fun () -> byKey (ContextMemberKey.recordNamed scope.Members.Keys key))
-            match foundAtCall, inScope, tools.Input.AmbientMembers |> Map.tryFind key with
+            match foundAtCall, inScope, tools.Input.AmbientMembers |> Table.tryFind key with
             | Some (node, (argument, memberTy)), _, _ -> argumentAtom tools scope node argument memberTy found
             | None, Some var, _ -> found (AVar var)
             | None, None, Some wrapper -> found (wrapperClosure tools wrapper None)
@@ -352,7 +353,7 @@ and private argumentAtom (tools: MemberTools) (scope: Scope) (node: NodeId) (arg
     | PassedByCaller -> internalError "a member its callers pass, found where it is called"
     // The type checker found every context a call requires, so one missing here is the backend's bug.
     | Unfound key ->
-        let available = (scope.Members |> Map.keys |> List.ofSeq) @ (tools.Input.AmbientMembers |> Map.keys |> List.ofSeq) |> List.distinct |> List.map ContextMemberKey.text |> String.concat ", "
+        let available = (scope.Members |> Map.keys |> List.ofSeq) @ (tools.Input.AmbientMembers.UnrecordedKeys |> List.ofSeq) |> List.distinct |> List.map ContextMemberKey.text |> String.concat ", "
         internalError $"the context member '{ContextMemberKey.text key}' is not in scope; those in scope are [{available}]"
 
 /// A closure over the wrapper `wrapper` of a definition derived from the parts of a type (see `DerivedClosure`), at
@@ -405,7 +406,7 @@ and contextMembers (tools: MemberTools) (scope: Scope) (name: string) (node: Nod
 /// attached definitions has no key in scope, and two in scope may share one at the call's types, as `ToString(k)` and
 /// `ToString(v)` at `int` do (#4007).
 and private variableAtoms (tools: MemberTools) (scope: Scope) (node: NodeId) (members: (ContextMemberKey * IrType) list) (k: Atom list -> Expr) : Expr =
-    let found = tools.Input.VariableArguments node (substitute (tools.Subst ())) (scope.Members |> Map.keys |> Set.ofSeq)
+    let found = tools.Input.VariableArguments node (tools.Subst ()) (scope.Members |> Map.keys |> Set.ofSeq)
     let rec go (remaining: (ContextMemberKey * IrType) list) (acc: Atom list) =
         match remaining with
         | [] -> k (List.rev acc)

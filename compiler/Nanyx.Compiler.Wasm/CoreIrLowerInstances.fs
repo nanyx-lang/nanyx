@@ -8,6 +8,7 @@ open Transpiler.Wasm.Identifiers
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 
 /// The type of the member `memberName` of `context`, a parameterised context applied to types, as its declaration
 /// writes it at those types. None for a context with no such member.
@@ -31,7 +32,7 @@ let private memberTypeOf (layouts: ContextLayouts) (context: Ty) (memberName: st
 /// the member of a context without parameters, or of one the type checker found nothing for there, or found in scope
 /// by a key not in scope.
 let foundAt (input: LowerInput) (subst: Map<int, Ty>) (node: NodeId) (scopeKeys: Set<ContextMemberKey>) (key: ContextMemberKey) : (ContextArgument * Ty option) option =
-    match key, input.LocalCallees |> Map.tryFind node, input.CalleeTypes |> Map.tryFind node with
+    match key, input.LocalCallees |> Table.tryFind node, input.CalleeTypes |> Table.tryFind node with
     | InstanceMember(instance, memberName), Some (contexts, lambdaTy), Some calleeTy ->
         let bindings = try bindScheme Map.empty lambdaTy (substitute subst calleeTy) with CannotLower _ -> Map.empty
         contexts

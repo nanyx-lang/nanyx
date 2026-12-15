@@ -16,11 +16,13 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
 - **`nanyx run`.** A program's standard input has to be forwarded from the client, as a stream of frames the other
   way, and its Ctrl+C handling (`RunProgram.cs` uses `Console.CancelKeyPress`) moved to the shell's `Stop`. `format`
   and `lint` could follow; they are quick already.
-- **Caching more of the backend.** Inlining and emitting are kept per function between compiles. Lowering, and the
-  passes after inlining (reference counting above all), are still done afresh, about 0.35 s and 0.3 s of a warm build
-  of examples/tidy. Lowering reads the type checker's tables, keyed by node ids and type variables that an edit
-  elsewhere renumbers, so caching it needs those read through something a cache can compare. Reference counting
-  infers ownership over the whole module at once.
+- **Caching more of the backend.** Lowering, inlining and emitting are kept per function between compiles. What is still
+  done afresh in a warm build of examples/tidy is mostly building what lowering reads (lambda lifting, the type
+  checker's tables), the probe emit of each function (#3328), and reference counting, which infers ownership over the
+  whole module at once.
+- **Checking only what changed.** A warm `nanyx test` after an edit to one file of examples/tidy checks all four of its
+  source files again, about 0.4 s, though three didn't change, and gives their nodes new ids, so their lowering isn't
+  cached either.
 - **The first command in a new server is cold.** The server could check the prelude and the standard library's
   modules once it has started, before its first request comes.
 - **Stopping a command without stopping the server.** Ctrl+C in the client ends the server, since a command can't be

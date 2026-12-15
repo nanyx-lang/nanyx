@@ -106,10 +106,9 @@ type internal Scope =
 /// context without parameters the type checker found it to name (see `LowerInput.MemberContexts`), or else the one in
 /// scope by the name, a `use` of a record's or a parameterised context's member's own name, or else the one member of a
 /// context without parameters of that name.
-let memberNamed (memberContexts: Map<Parser.Program.NodeId, string>) (scope: Scope) (node: Parser.Program.NodeId) (name: string) : (ContextMemberKey * Var) option =
+let memberNamed (memberContexts: LowerReads.Table<Parser.Program.NodeId, string>) (scope: Scope) (node: Parser.Program.NodeId) (name: string) : (ContextMemberKey * Var) option =
     let inScope (key: ContextMemberKey) = scope.Members |> Map.tryFind key |> Option.map (fun var -> key, var)
-    memberContexts
-    |> Map.tryFind node
+    memberContexts.TryFind node
     |> Option.bind (fun context -> inScope (ContextMemberKey.plain context name))
     |> Option.orElseWith (fun () -> inScope (NamedMember name))
     |> Option.orElseWith (fun () ->

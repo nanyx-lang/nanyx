@@ -17,6 +17,7 @@ open Parser.Program
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 
 /// A context member known where a function is called.
 type KnownMember =
@@ -96,7 +97,7 @@ let private plainContextsOf (memberTy: Ty option) : Ty list =
 /// Whether the definition `wrapped` requires contexts: it declares some, or its type has context variables.
 let private requiresContexts (input: LowerInput) (wrapped: string) =
     input.ContextParameters.ContainsKey wrapped
-    || input.DefinitionTypes |> Map.tryFind wrapped |> Option.exists (FunctionContexts.variablesIn >> Map.isEmpty >> not)
+    || input.DefinitionTypes |> Table.tryFind wrapped |> Option.exists (FunctionContexts.variablesIn >> Map.isEmpty >> not)
 
 /// Whether a closure over `wrapper` as a context member of type `memberTy` passes its callers' members on to the
 /// definition it wraps: the definition requires contexts that the member's type requires too, so a direct call, which
@@ -112,7 +113,7 @@ let wrappedAt (input: LowerInput) (wrapper: string) (memberTy: Ty option) : stri
     let wrapped = wrappedOf input wrapper
     let passed = plainContextsOf memberTy
     let passedNames = passed |> List.choose (function FunctionContexts.PlainContext name -> Some name | _ -> None) |> Set.ofList
-    match input.ContextParameters |> Map.tryFind wrapped with
+    match input.ContextParameters |> Table.tryFind wrapped with
     | Some (parameters, _) when not (parameters |> List.forall (fun parameter -> match parameter.Key with PlainMember(context, _) -> passedNames.Contains context | _ -> false)) ->
         cannot $"a context member '{wrapped}', which requires contexts"
     | _ -> ()
@@ -120,7 +121,7 @@ let wrappedAt (input: LowerInput) (wrapper: string) (memberTy: Ty option) : stri
         match Unifier.unalias ty with
         | TyFunc(input', output, own) when requiresContexts input wrapped && not passed.IsEmpty -> TyFunc(input', output, own @ passed |> List.distinct)
         | _ -> ty
-    match input.DefinitionTypes |> Map.tryFind wrapped, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
+    match input.DefinitionTypes |> Table.tryFind wrapped, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
     | Some ty, _ when (freeVars ty).IsEmpty -> wrapped, carrying ty
     | Some _, Some ty -> wrapped, carrying ty
     | _ -> cannot $"passing the generic function '{wrapped}' as a context member"
@@ -128,14 +129,14 @@ let wrappedAt (input: LowerInput) (wrapper: string) (memberTy: Ty option) : stri
 /// The type arguments of the wrapper a closure over the known function `wrapped` at `at` calls: none when `wrapped` is
 /// not generic, and `at` when it is.
 let wrapperTypeArguments (input: LowerInput) (toIrType: Ty -> IrType) (wrapped: string) (at: Ty) =
-    match input.DefinitionTypes |> Map.tryFind wrapped with
+    match input.DefinitionTypes |> Table.tryFind wrapped with
     | Some ty when (freeVars ty).IsEmpty -> []
     | _ -> [ toIrType at ]
 
 /// The member that is the value of the top-level definition `definition` (`Point.`0``), as a context member of type
 /// `memberTy`: the value at its own type, or, for a generic value (`list.default: list(a)`), at `memberTy`.
 let knownValue (input: LowerInput) (definition: string) (memberTy: Ty option) : KnownMember =
-    match input.DefinitionTypes |> Map.tryFind definition, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
+    match input.DefinitionTypes |> Table.tryFind definition, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
     | Some ty, _ when (freeVars ty).IsEmpty -> KnownValue(definition, ty)
     | Some _, Some ty -> KnownValue(definition, ty)
     | _ -> cannot $"passing the generic value '{definition}' as a context member where the type it is needed at is not known"
@@ -234,10 +235,10 @@ let usedOf (ids: Set<int>) (body: Expr) : Set<int> =
 /// is one: a captured member, which the lambda is specialised on by the parameter's key when the function knows it
 /// (#2311).
 let ownerParameter (input: LowerInput) (lambda: string) (name: string) : ContextParameter option =
-    match input.Lifted |> Map.tryFind lambda with
+    match input.Lifted |> Table.tryFind lambda with
     | Some (LiftedLambda(_, _, owner, _)) ->
         input.ContextParameters
-        |> Map.tryFind owner
+        |> Table.tryFind owner
         |> Option.bind (fun (parameters, _) -> parameters |> List.tryFind (fun parameter -> parameter.Name = name))
     | _ -> None
 

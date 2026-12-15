@@ -32,9 +32,9 @@ type TypeMatchTools =
       ToIrType: Ty -> IrType
       TypeIds: CoreIrTypeIds.TypeIds
       /// The type definitions in scope, by name (see `LowerInput.TypeDefinitions`).
-      TypeDefinitions: Map<string, TypeDefInfo>
+      TypeDefinitions: LowerReads.Table<string, TypeDefInfo>
       /// The types of the nodes, as the type checker has them: an arm's pattern has the type the arm narrows `a` to.
-      ExprTypes: Map<NodeId, Ty>
+      ExprTypes: LowerReads.Table<NodeId, Ty>
       /// Makes a type the checker never learns, by its number, the type a match found it is, from here on.
       BindPackaged: int -> Ty -> unit
       /// The type of an expression, at the function's type arguments.
@@ -102,7 +102,7 @@ let private armFinds (tools: TypeMatchTools) (standsFor: Ty) (pattern: Parser.Pr
     | ElsePattern
     | IdentifierPattern _ -> Some Map.empty
     | TagPattern(tag, _) ->
-        match tools.ExprTypes |> Map.tryFind pattern.Id with
+        match tools.ExprTypes.TryFind pattern.Id with
         | Some narrowed -> packagedIn narrowed standsFor Map.empty
         | None -> if tagOf standsFor = tag then Some Map.empty else None
     | _ -> cannot "this pattern in a match on a type"
@@ -204,8 +204,8 @@ let private text (text: string) = Expr.make (Atom(AString text)) IrString
 /// The definition of the alias or nominal type `ty` is, if it has one in scope.
 let private definitionOf (tools: TypeMatchTools) (ty: Ty) : TypeDefInfo option =
     match ty with
-    | TyAlias(name, _, _) -> tools.TypeDefinitions |> Map.tryFind name
-    | TyNominal(id, _, _, _) -> tools.TypeDefinitions |> Map.tryFind id.Name |> Option.filter (fun info -> info.Home = id.Home)
+    | TyAlias(name, _, _) -> tools.TypeDefinitions.TryFind name
+    | TyNominal(id, _, _, _) -> tools.TypeDefinitions.TryFind id.Name |> Option.filter (fun info -> info.Home = id.Home)
     | _ -> None
 
 /// The module `home` as a type's description names it: a standard-library module by its import path, a file by its name.

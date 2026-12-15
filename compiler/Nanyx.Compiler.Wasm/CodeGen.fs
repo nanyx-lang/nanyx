@@ -236,10 +236,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
     assemble text |> DataAddresses.resolve (addressIn layout), report
 
-/// Keeps what inlining makes of each function and each function's emitted text from one compile to the next in this
-/// process (see `InlineCache` and `EmitCache`): for a process that compiles the same program again and again, as the
-/// compile server and `--watch` do.
+/// Keeps each function's lowering, what inlining makes of it and its emitted text from one compile to the next in this
+/// process (see `LowerCache`, `InlineCache` and `EmitCache`): for a process that compiles the same program again and
+/// again, as the compile server and `--watch` do.
 let cacheBetweenBuilds () =
+    LowerCache.Enabled <- true
     InlineCache.Enabled <- true
     EmitCache.Enabled <- true
 

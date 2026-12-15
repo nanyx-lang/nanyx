@@ -2,6 +2,7 @@ module TranspilerWasmTests.Features.Core.CoreIr
 
 open System.Text.RegularExpressions
 open Xunit
+open Transpiler.Wasm.LowerReads
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm
@@ -392,38 +393,38 @@ def main = {
 let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
     { Definitions =
         typed.Module |> List.choose (function Kind (Def (ValueDef(_, name, _, expr))) -> Some (name, expr) | _ -> None)
-      Externs = Map.empty
-      ExprTypes = typed.ExprTypes
-      CalleeTypes = typed.CalleeTypes
-      AssociatedArguments = Map.empty
-      AssociatedContextVariables = Map.empty
-      DefinitionTypes = typed.Types
-      ContextParameters = Map.empty
+      Externs = Table.ofMap "Externs" Map.empty
+      ExprTypes = Table.ofMap "ExprTypes" typed.ExprTypes
+      CalleeTypes = Table.ofMap "CalleeTypes" typed.CalleeTypes
+      AssociatedArguments = Table.ofMap "AssociatedArguments" Map.empty
+      AssociatedContextVariables = Table.ofMap "AssociatedContextVariables" Map.empty
+      DefinitionTypes = Table.ofMap "DefinitionTypes" typed.Types
+      ContextParameters = Table.ofMap "ContextParameters" Map.empty
       ContextArguments = fun _ _ _ _ -> Ok []
       VariableArguments = fun _ _ _ -> Map.empty
       FoundMember = fun _ _ _ _ -> None
-      LocalCallees = Map.empty
+      LocalCallees = Table.ofMap "LocalCallees" Map.empty
       ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty; Capturing = Set.empty }
-      AmbientMembers = Map.empty
-      UseKeys = Map.empty
-      UseBindingContexts = Map.empty
-      MemberContexts = Map.empty
-      BuiltInHoles = Set.empty
-      TopLevelReferences = Map.empty
-      DefinitionSpans = Map.empty
-      RecordConstructors = Set.empty
-      ShapeWrappers = Set.empty
-      Lifted = Map.empty
-      UnreadMembers = Set.empty
+      AmbientMembers = Table.ofMap "AmbientMembers" Map.empty
+      UseKeys = Table.ofMap "UseKeys" Map.empty
+      UseBindingContexts = Table.ofMap "UseBindingContexts" Map.empty
+      MemberContexts = Table.ofMap "MemberContexts" Map.empty
+      BuiltInHoles = TableSet.ofSet "BuiltInHoles" Set.empty
+      TopLevelReferences = Table.ofMap "TopLevelReferences" Map.empty
+      DefinitionSpans = Table.ofMap "DefinitionSpans" Map.empty
+      RecordConstructors = TableSet.ofSet "RecordConstructors" Set.empty
+      ShapeWrappers = TableSet.ofSet "ShapeWrappers" Set.empty
+      Lifted = Table.ofMap "Lifted" Map.empty
+      UnreadMembers = TableSet.ofSet "UnreadMembers" Set.empty
       TopLevel = []
       Exported = []
-      NamedTypes = Map.empty
+      NamedTypes = Table.ofMap "NamedTypes" Map.empty
       Dbg = CoreIrLowerInput.PrintedFrom None
       Probes = false
       Units = None
-      DimensionPrinters = Map.empty
+      DimensionPrinters = Table.ofMap "DimensionPrinters" Map.empty
       TypeIds = CoreIrTypeIds.TypeIds()
-      TypeDefinitions = Map.empty }
+      TypeDefinitions = Table.ofMap "TypeDefinitions" Map.empty }
 
 [<Fact>]
 let ``Every intermediate value in the core IR is named`` () =

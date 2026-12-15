@@ -10,6 +10,7 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// What lowering these functions needs from the function being lowered.
@@ -86,11 +87,11 @@ let liftedCapturing (tools: LiftedTools) (name: string) (parameterNames: string 
     // The environment first: the function's table slot, then what it captures. The rest are the lambda's
     // parameters, typed as the lambda was where it was written.
     let lambda, owner, written =
-        match input.Lifted |> Map.tryFind name with
+        match input.Lifted |> Table.tryFind name with
         | Some (LiftedLambda(lambda, _, owner, written)) -> lambda, owner, written
         | _ -> cannot $"'{name}' is not a lifted lambda"
     let lambdaTy =
-        match input.ExprTypes |> Map.tryFind lambda.Id with
+        match input.ExprTypes |> Table.tryFind lambda.Id with
         | Some ty -> tools.Substitute ty
         | None -> cannot "a lambda without a type"
     let environment = IrRecord(("0", IrWord) :: (capturedTys |> List.mapi (fun index ty -> string (index + 1), ty)))
@@ -99,7 +100,7 @@ let liftedCapturing (tools: LiftedTools) (name: string) (parameterNames: string 
     let valueParameters, bind, named = valueParameters tools parameterNames.Tail (List.map tools.ToIrType parameterTys) (tools.ToIrType lambdaTy)
     // The owner's context members are bound from the environment with what else it captures.
     let capturedMembers =
-        let contextParameters, aliases = input.ContextParameters |> Map.tryFind owner |> Option.defaultValue ([], Map.empty)
+        let contextParameters, aliases = input.ContextParameters |> Table.tryFind owner |> Option.defaultValue ([], Map.empty)
         contextParameters
         |> List.map (fun parameter ->
             let otherNames = aliases |> Map.filter (fun _ key -> key = parameter.Key) |> Map.keys |> Seq.map NamedMember |> List.ofSeq
@@ -118,7 +119,7 @@ let liftedCapturing (tools: LiftedTools) (name: string) (parameterNames: string 
     // for a lambda whose type writes none, by the key of the context at the type variables of its owner's it is written
     // at, which a lambda inside it captures them by (see `CodeGen.passedMembers`).
     let written =
-        match written, input.ExprTypes |> Map.tryFind lambda.Id with
+        match written, input.ExprTypes |> Table.tryFind lambda.Id with
         | [], Some writtenTy ->
             CoreIrLowerInstances.byNamedKeys input.ContextLayouts (requiredContexts lambdaTy) (requiredContexts writtenTy) members
             |> List.filter (fun (key, _) -> not (members |> List.exists (fst >> (=) key)))
@@ -161,10 +162,10 @@ let wrapperCalling (tools: LiftedTools) (wrapped: string) (instanceTy: Ty) (capt
         match tools.ToIrType instanceTy with
         | IrFunction(_, _, members, _) -> members |> List.map (fun (key, ty) -> key, tools.NewVar (contextMemberParameter key) Param ty)
         | _ -> []
-    let declared = tools.Input.ContextParameters |> Map.tryFind wrapped |> Option.map (fst >> List.map _.Key) |> Option.defaultValue []
+    let declared = tools.Input.ContextParameters |> Table.tryFind wrapped |> Option.map (fst >> List.map _.Key) |> Option.defaultValue []
     let order = declared @ (tools.VariableMembers wrapped (tools.BindingsAt wrapped instanceTy) |> List.map fst)
     let rec call (remaining: ContextMemberKey list) (members: Atom list) =
-        match remaining, tools.Input.Externs |> Map.tryFind wrapped with
+        match remaining, tools.Input.Externs |> Table.tryFind wrapped with
         // A foreign function takes no context members: the call is to the module's import of it.
         | [], Some declared -> Expr.make (CallImport(declared, named |> List.map AVar)) (tools.ToIrType resultTy)
         | [], None -> Expr.make (Call(tools.Callee wrapped instanceTy, (named |> List.map AVar) @ List.rev members)) (tools.ToIrType resultTy)
@@ -316,8 +317,8 @@ let boxedCalling (tools: LiftedTools) (functionName: string) (boxed: string) (bo
 /// type it then has, which keys it apart from the version that doesn't (see `WaitingMember`). Any other value is lowered
 /// as it is, and the `use` adapts it to the member's type.
 let waitingLambda (input: LowerInput) (substitute: Ty -> Ty) (value: Expression) =
-    match value.Kind, input.ExprTypes |> Map.tryFind value.Id |> Option.map substitute with
-    | ClosureSyntax.Closure(target, captured), Some lambdaTy when (match input.Lifted |> Map.tryFind target with Some (LiftedLambda _) -> true | _ -> false) ->
+    match value.Kind, input.ExprTypes |> Table.tryFind value.Id |> Option.map substitute with
+    | ClosureSyntax.Closure(target, captured), Some lambdaTy when (match input.Lifted |> Table.tryFind target with Some (LiftedLambda _) -> true | _ -> false) ->
         waitingBindings input.ContextLayouts.Waiting lambdaTy
         |> Option.map (fun bindings -> target, captured, bindings, CoreIrLowerTypes.substitute bindings lambdaTy)
     | _ -> None

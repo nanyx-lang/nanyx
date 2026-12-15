@@ -21,7 +21,7 @@ open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// Lowers each function, asking for the specialisations its calls need through `request`.
-type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expression>, moduleLowering: CoreIrLowerCallee.ModuleLowering, subst: Map<int, Ty>, self: SpecKey, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
+type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<string, Expression>, moduleLowering: CoreIrLowerCallee.ModuleLowering, subst: Map<int, Ty>, self: SpecKey, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
     // The type arguments of the specialisation, and the variables of the generic locals lowered at the one use they have
     // (see `Block`).
     let mutable subst = subst
@@ -64,7 +64,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     /// The type the member of the key `key` that a `use` binds to the local `local` has: the one in the layout of the
     /// context the `use` names, or else the one context that has a member of the key declares.
     let bindingMemberType (key: ContextMemberKey) (local: string) =
-        match input.UseBindingContexts |> Map.tryFind local |> Option.bind (fun context -> input.ContextLayouts.Plain |> Map.tryFind context) with
+        match input.UseBindingContexts.TryFind local |> Option.bind (fun context -> input.ContextLayouts.Plain |> Map.tryFind context) with
         | Some layout -> layout |> List.tryFind (fst >> (=) key) |> Option.map snd
         | None -> declaredMemberTypes |> Map.tryFind key
 
@@ -118,18 +118,18 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     let wrappedOf = wrappedOf input
 
     let tyOf (expr: Expression) : IrType =
-        match input.ExprTypes |> Map.tryFind expr.Id with
+        match input.ExprTypes.TryFind expr.Id with
         | Some ty -> toIrType (substitute subst ty)
         | None -> cannot "an expression without a type"
 
     /// The type of `expr` as the type checker has it, at the function's type arguments, unaliased.
     let sourceTypeOf (expr: Expression) : Ty option =
-        input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> Unifier.unalias)
+        input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst >> Unifier.unalias)
 
     /// The type of `rhs`, a closure over the lifted lambda `target`, when it is a local function generic in type
     /// variables of its own.
     let genericLocalType (target: string) (rhs: Expression) =
-        match input.Lifted |> Map.tryFind target, input.ExprTypes |> Map.tryFind rhs.Id |> Option.map (substitute subst) with
+        match input.Lifted.TryFind target, input.ExprTypes.TryFind rhs.Id |> Option.map (substitute subst) with
         | Some (LiftedLambda _), Some ty when CoreIrLowerLocals.isGeneric ty -> Some ty
         | _ -> None
 
@@ -139,7 +139,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | _ -> false
 
     let parameterNames (name: string) =
-        match definitions |> Map.tryFind name |> Option.map _.Kind with
+        match definitions.TryFind name |> Option.map _.Kind with
         | Some (Lambda(parameters, _, _)) -> parameters |> List.map fst
         | _ -> []
 
@@ -175,7 +175,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     let mutable selfName = ""
     // Where the definition `name` is written: its `def`'s line for a top-level def, its lambda's for a lifted one.
     let definitionPlace (name: string) =
-        Place.ofSpan (input.DefinitionSpans |> Map.tryFind name |> Option.defaultValue definitions.[name].Span)
+        Place.ofSpan (input.DefinitionSpans.TryFind name |> Option.defaultValue definitions.[name].Span)
 
     /// The members the function being lowered takes after its other parameters, when it is a lifted lambda, which a
     /// `rec` local function passes on when it calls itself.
@@ -220,7 +220,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | UnitExpr -> k (Expr.make (Atom AUnit) IrUnit)
         // A `Type` value is the number of the type it stands for (see `CoreIrTypeIds`).
         | TypeValue _ ->
-            match input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst) with
+            match input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst) with
             | Some (TypeValues.TypeValueType standsFor) when (freeVars standsFor).IsEmpty && not (holdsBoxed standsFor) ->
                 k (Expr.make (Atom(AInt(input.TypeIds.Of(standsFor, expr.Span.File)))) IrInt)
             | _ -> cannot "a `type` of a type that is only known when the program runs"
@@ -373,7 +373,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             // A context member in scope: a function value like any other.
             let ty = tyOf expr
             let key, _ = (memberNamed input.MemberContexts scope expr.Id name).Value
-            let key = CoreIrLowerMembers.memberKeyAt scope key (input.CalleeTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType))
+            let key = CoreIrLowerMembers.memberKeyAt scope key (input.CalleeTypes.TryFind expr.Id |> Option.map (substitute subst >> toIrType))
             this.CallValue scope expr.Id scope.Members.[key] args ty k
         | FunctionCall(name, _, [ value ]) when Intrinsics.reinterpretations.Contains name && not (scope.Vars.ContainsKey name) ->
             // A map and the list of its entries are held the same way: the value is its argument.
@@ -449,7 +449,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             this.Atoms scope (SyntaxTree.flattenCallArgs args) (fun atoms -> k (Expr.make (CallImport(input.Externs.[name], atoms)) ty))
         | ClosureSyntax.Closure(target, captured) ->
             // A function value: the closure block of a lifted function over what it captures.
-            match input.Lifted |> Map.tryFind target with
+            match input.Lifted.TryFind target with
             | Some (LiftedLambda _) -> this.Closure scope expr target captured Map.empty [] k
             | Some (FunctionWrapper wrapped) -> this.WrapperClosure scope expr target wrapped k
             | None -> cannot $"a closure over '{target}', which lambda lifting did not make"
@@ -461,7 +461,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | FunctionCall(name, _, args) when scope.Vars.ContainsKey name ->
             // A call through a function value in a parameter or local.
             let ty = tyOf expr
-            match CoreIrLowerLocals.localAt this.LocalTools scope scope.Vars.[name] (input.CalleeTypes |> Map.tryFind expr.Id) with
+            match CoreIrLowerLocals.localAt this.LocalTools scope scope.Vars.[name] (input.CalleeTypes.TryFind expr.Id) with
             | { Type = IrFunction _ } as var -> this.CallValue scope expr.Id var args ty k
             | var -> cannot $"a call to '{name}', a value of type '{IrType.show var.Type}'"
         | FunctionCall(name, _, args) when definitions.ContainsKey name && not (isFunction name) && not (SyntaxTree.flattenCallArgs args).IsEmpty ->
@@ -469,7 +469,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             // the call reads twice: as the environment, and for the table slot.
             let ty = tyOf expr
             let instanceTy =
-                match input.CalleeTypes |> Map.tryFind expr.Id with
+                match input.CalleeTypes.TryFind expr.Id with
                 | Some ty -> ty
                 | None -> cannot $"a call to '{name}' whose type is not known"
             let value = Expr.make (Call(callee name instanceTy, [])) (toIrType instanceTy)
@@ -499,7 +499,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             this.Complex scope { expr with Kind = IdentifierExpr $"{qualifier}.{fieldName}" } k
         // A record description's `build` (see `CoreIrLowerBuild`).
         | MemberAccess(record, "build", _) when
-            (match input.ExprTypes |> Map.tryFind record.Id with Some (TyApply(name, _)) -> name = TypeValues.recordInfo | _ -> false) ->
+            (match input.ExprTypes.TryFind record.Id with Some (TyApply(name, _)) -> name = TypeValues.recordInfo | _ -> false) ->
             CoreIrLowerBuild.building this.TypeMatchTools scope record (tyOf expr) k
         | MemberAccess(record, fieldName, _) ->
             // The field's type is the record's for it: a lifted function reads what it captures from its environment
@@ -545,7 +545,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     /// nothing of this instance (see `CoreIrLowerLifted.memberCalling`): it is the member's type the value wants, and no
     /// member need be in scope. Any other member is the one in scope.
     member private this.MemberValue (expr: Expression) (key: ContextMemberKey) (memberVar: Var option) (k: Expr -> Expr) : Expr =
-        match input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType), memberVar with
+        match input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst >> toIrType), memberVar with
         | Some (IrFunction(_, _, wanted, _) as expected), _ when wanted |> List.exists (fst >> (=) key) ->
             let functionName =
                 this.MemberTools.Request (SpecKey.plain $"__member_{sanitizeIdentifier (ContextMemberKey.text key)}_{IrType.mangle expected}" []) (this.MemberTools.Subst ()) (MemberCalling(key, expected))
@@ -559,11 +559,11 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     member private this.Identifier (scope: Scope) (expr: Expression) (name: string) (k: Expr -> Expr) : Expr =
         match scope.Vars |> Map.tryFind name with
         | Some var ->
-            let var = CoreIrLowerLocals.localAt this.LocalTools scope var (input.ExprTypes |> Map.tryFind expr.Id)
+            let var = CoreIrLowerLocals.localAt this.LocalTools scope var (input.ExprTypes.TryFind expr.Id)
             // A value of a type only known when the program runs, used in an arm of a `Type` match that says what its
             // type is, is unboxed there (see `CoreIrLowerTypeMatch`).
             // A map's or a set's store is a recursive type, which a box in it is converted in by the type it is of.
-            let narrowed = input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst)
+            let narrowed = input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst)
             match narrowed |> Option.bind (fun ty -> CoreIrLowerBuild.decanonicalStore this.TypeMatchTools ty (AVar var) (fun atom -> k (Expr.make (Atom atom) (atomType atom)))) with
             | Some converted -> converted
             | None ->
@@ -574,7 +574,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         // A context member in scope, named as a value (`` `0` ``, or a function member passed on).
         | None when (memberNamed input.MemberContexts scope expr.Id name).IsSome && not (namesOwnDefinition input expr) ->
             let key, _ = (memberNamed input.MemberContexts scope expr.Id name).Value
-            let key = CoreIrLowerMembers.memberKeyAt scope key (input.ExprTypes |> Map.tryFind expr.Id |> Option.map (substitute subst >> toIrType))
+            let key = CoreIrLowerMembers.memberKeyAt scope key (input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst >> toIrType))
             this.MemberValue expr key (Some scope.Members.[key]) k
         | None when definitions.ContainsKey name && not (isFunction name) ->
             // A top-level value is compiled to a function of no parameters: evaluate it. One of a type generic in
@@ -583,7 +583,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             let ty = tyOf expr
             let own =
                 input.DefinitionTypes
-                |> Map.tryFind name
+                |> LowerReads.Table.tryFind name
                 |> Option.filter (freeVars >> List.isEmpty)
                 |> Option.map toIrType
             match own with
@@ -607,7 +607,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             | IrFunction(_, _, members, _) -> members |> List.map fst |> Set.ofList
             | _ -> Set.empty
         let specialised =
-            input.DefinitionTypes |> Map.tryFind wrapped |> Option.exists (freeVars >> List.isEmpty >> not)
+            input.DefinitionTypes.TryFind wrapped |> Option.exists (freeVars >> List.isEmpty >> not)
             || not (contextVariables wrapped).IsEmpty
         let key = SpecKey.plain target (if specialised then [ toIrType instanceTy ] else [])
         CoreIrLowerMembers.contextMembers this.MemberTools scope wrapped expr.Id instanceTy passed [] (fun captured ->
@@ -619,7 +619,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         if not (definitions.ContainsKey name) then cannot $"a call to '{name}'"
         if not (isFunction name) then cannot $"a call to the value '{name}'"
         let instanceTy =
-            match input.CalleeTypes |> Map.tryFind expr.Id with
+            match input.CalleeTypes.TryFind expr.Id with
             | Some ty -> ty
             | None ->
                 // A call the type checker did not record as one (a built-in property, such as `xs.length`, is
@@ -627,14 +627,14 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 let argumentTys =
                     SyntaxTree.flattenCallArgs args
                     |> List.map (fun arg ->
-                        match input.ExprTypes |> Map.tryFind arg.Id with
+                        match input.ExprTypes.TryFind arg.Id with
                         | Some ty -> ty
                         | None -> cannot $"a call to '{name}' whose type is not known")
                 let input' =
                     match argumentTys with
                     | [ single ] -> single
                     | several -> TyRecord(several |> List.mapi (fun index ty -> string index, ty) |> Map.ofList, FieldOrder.none)
-                match input.ExprTypes |> Map.tryFind expr.Id with
+                match input.ExprTypes.TryFind expr.Id with
                 | Some output -> TyFunc(input', output, [])
                 | None -> cannot $"a call to '{name}' whose type is not known"
         let knownMembers = CoreIrLowerMembers.knownMembers this.MemberTools scope name expr.Id instanceTy
@@ -751,7 +751,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
     member private this.Closure (scope: Scope) (expr: Expression) (target: string) (captured: Expression list) (bindings: Map<int, Ty>) (typeArguments: IrType list) (k: Expr -> Expr) : Expr =
         let subst = bindings |> Map.fold (fun acc id ty -> acc |> Map.add id ty) subst
         let ty =
-            match input.ExprTypes |> Map.tryFind expr.Id with
+            match input.ExprTypes.TryFind expr.Id with
             | Some lambdaTy ->
                 let parameterTys, resultTy = this.LiftedParameterTypes target (substitute subst lambdaTy)
                 let inputTy =
@@ -1067,7 +1067,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         // variables boxed, as the member's are (see `CoreIrLowerBoxes`), and the rests of its unions without tags.
         match statements with
         | DefStatement(_, name, _, rhs) :: rest when this.BindsBoxingMember name rest ->
-            match input.ExprTypes |> Map.tryFind rhs.Id |> Option.map (substitute subst) with
+            match input.ExprTypes.TryFind rhs.Id |> Option.map (substitute subst) with
             | Some ty ->
                 let values = valueVariables ty |> Set.ofList
                 subst <- freeVars ty |> List.fold (fun acc id -> acc |> Map.add id (if values.Contains id then boxedTy else TyUnion [])) subst
@@ -1096,7 +1096,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             // (`def m = proc.try`, then `m(args)`), is lowered once. Where it has one use, it is lowered at that use's
             // type arguments, so that what it reads is specialised as it is used rather than with its variables unit.
             // The contexts its function types require stay as they are: a member is passed them where it is called.
-            match input.ExprTypes |> Map.tryFind rhs.Id |> Option.map (substitute subst) with
+            match input.ExprTypes.TryFind rhs.Id |> Option.map (substitute subst) with
             | Some localTy when not (freeVars localTy).IsEmpty ->
                 match CoreIrLowerLocals.localUses this.LocalTools Map.empty localTy name (Expression.synthetic (Block(rest |> List.map Statement.synthetic))) with
                 | [ (_, bindings) ] ->
@@ -1127,7 +1127,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                     let local = newVar localName Local value.Type
                     knownCapture |> Option.iter (fun (_, knownMember) -> known.[local.Id] <- (local, knownMember))
                     this.NoteDefinedKnown local rhs value
-                    input.ExprTypes |> Map.tryFind rhs.Id |> Option.iter (fun ty -> noteProbed name local (substitute subst ty))
+                    input.ExprTypes.TryFind rhs.Id |> Option.iter (fun ty -> noteProbed name local (substitute subst ty))
                     let members =
                         match scope.CapturedMembers |> Map.tryFind name with
                         | Some keys -> keys |> List.fold (fun acc key -> acc |> Map.add key local) scope.Members
@@ -1145,7 +1145,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 fields
                 |> List.map (function
                     | NamedField(name, Kind (IdentifierExpr local)) when scope.Vars.ContainsKey local ->
-                        input.UseKeys |> Map.tryFind name |> Option.defaultValue (NamedMember name), local
+                        input.UseKeys.TryFind name |> Option.defaultValue (NamedMember name), local
                     | NamedField(name, _) -> cannot $"the `use` binding of '{name}'"
                     | PositionalField _ -> cannot "a `use` binding without a name")
             let rec adapt (remaining: (ContextMemberKey * string) list) (vars: Map<string, Var>) =
@@ -1190,12 +1190,12 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             definedKnown.[local.Id] <- KnownConstant(constant, value.Type)
         | IdentifierExpr _, Atom(AVar var) -> knownOf var |> Option.iter (fun knownMember -> definedKnown.[local.Id] <- knownMember)
         | ClosureSyntax.Closure(target, captured), _ ->
-            match input.Lifted |> Map.tryFind target, value.Kind with
+            match input.Lifted.TryFind target, value.Kind with
             | Some (FunctionWrapper wrapped), _ when
                 captured.IsEmpty
                 && not (input.ContextParameters.ContainsKey wrapped)
                 && (contextVariables wrapped).IsEmpty
-                && input.DefinitionTypes |> Map.tryFind wrapped |> Option.exists (freeVars >> List.isEmpty)
+                && input.DefinitionTypes.TryFind wrapped |> Option.exists (freeVars >> List.isEmpty)
                 ->
                 let _, at = wrappedAt input target None
                 definedKnown.[local.Id] <- KnownFunction(target, wrapped, at)
@@ -1212,14 +1212,14 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
                 fields
                 |> List.exists (function
                     | NamedField(memberName, Kind (IdentifierExpr local)) when local = name ->
-                        let key = input.UseKeys |> Map.tryFind memberName |> Option.defaultValue (NamedMember memberName)
+                        let key = input.UseKeys.TryFind memberName |> Option.defaultValue (NamedMember memberName)
                         bindingMemberType key local |> Option.exists (toIrType >> CoreIrLowerBoxes.holdsBox)
                     | _ -> false)
             | _ -> false)
 
     /// Lowers a `match` (see `CoreIrLowerMatch`).
     member this.Match (scope: Scope) (expr: Expression) (values: Expression list) (arms: (Parser.Program.Pattern list * Expression) list) (k: Expr -> Expr) : Expr =
-        match values |> List.map (fun value -> input.ExprTypes |> Map.tryFind value.Id |> Option.map (substitute subst)) with
+        match values |> List.map (fun value -> input.ExprTypes.TryFind value.Id |> Option.map (substitute subst)) with
         // A match on a type's description (see `CoreIrLowerTypeMatch`).
         | [ Some (TypeValues.TypeValueType standsFor) ] -> CoreIrLowerTypeMatch.lower this.TypeMatchTools scope expr values.Head standsFor arms k
         | _ -> CoreIrLowerMatch.lowerMatch this.MatchTools scope expr values arms k
@@ -1297,7 +1297,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         | Some func -> func
         | None ->
         let parameterNames, _ = parametersAndBody definitions.[name]
-        let contextParameters = input.ContextParameters |> Map.tryFind name |> Option.map fst |> Option.defaultValue []
+        let contextParameters = input.ContextParameters.TryFind name |> Option.map fst |> Option.defaultValue []
         let parameters =
             (parameterNames |> List.map (fun parameterName -> newVar (uniqueName parameterName) Param IrError))
             @ (contextParameters
@@ -1385,7 +1385,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
         match lowering with
         | AsDefined ->
             let defTy =
-                match input.ExprTypes |> Map.tryFind expr.Id with
+                match input.ExprTypes.TryFind expr.Id with
                 | Some ty -> substitute subst ty
                 | None -> cannot "a definition without a type"
             let parameterTys, resultTy = parameterTypes parameterNames defTy isLambda
@@ -1393,7 +1393,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             List.iter2 (fun parameterName (parameter, ty) -> noteProbed parameterName parameter ty) parameterNames (List.zip parameters parameterTys)
             // The members of the contexts it requires follow, each a closure in a parameter of its own, but those it is
             // specialised on, each in a local that has the member's value only if the body uses it as one.
-            let contextParameters, aliases = input.ContextParameters |> Map.tryFind name |> Option.defaultValue ([], Map.empty)
+            let contextParameters, aliases = input.ContextParameters.TryFind name |> Option.defaultValue ([], Map.empty)
             let members =
                 contextParameters
                 |> List.map (fun parameter ->
@@ -1427,7 +1427,7 @@ type internal FunctionLowering(input: LowerInput, definitions: Map<string, Expre
             // result is read as a plain one's once its type arguments are in, though its parameters may still have a
             // variable, as a list's element type does in `list(a) -> [Console] Thunk(int)` called with `[]` (#1872).
             let resultTy =
-                match input.DefinitionTypes |> Map.tryFind name |> Option.map (substitute subst) with
+                match input.DefinitionTypes.TryFind name |> Option.map (substitute subst) with
                 | Some declared ->
                     match snd (parameterTypes parameterNames declared isLambda) with
                     | declaredResult when (freeVars declaredResult).IsEmpty -> declaredResult
