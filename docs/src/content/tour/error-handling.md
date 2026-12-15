@@ -224,6 +224,27 @@ def doubled: string -> int = { input ->
 
 `int.fromString` gives `#some(int) | #invalidInt`, so the option helpers apply: they work on any union with a `#some` case, and keep its other tags as they are. See [results and options](../stdlib/prelude-results).
 
+# Unimplemented code
+
+Use `???` as a placeholder to keep code compiling while you iterate:
+
+```nanyx
+def myFunction = { () -> ??? } -- error NYX0111: Not implemented
+```
+
+`???` fits wherever a value is expected, whatever its type: it has the type [`undefined`](./types), as a call to `crash` has, since it never gives a value. `myFunction` is a `() -> undefined`, and nothing that uses `???` is another error. The compiler reports it as an error (`Not implemented`), but like a type error it does not stop a debug build ([Deferred errors](#deferred-errors)): `nanyx run` runs the program, and if it reaches the `???`, the program stops there and says so. A release build (`--release`) refuses it, so unfinished code is not shipped by accident.
+
+The error says what goes in the hole's place, when the code around it says: the type of the parameter it is passed for, the type its def writes, the type of the other branch of an `if`, or of the other elements of a list. It names up to five names in scope that would fit, nearest first, and calls of your functions that give that type, with a `???` for each argument:
+
+```nanyx
+def describe: int -> string = { n -> "{n} items" }
+
+def report: string, int -> string = { name, count -> ??? }
+-- error NYX0111: `???` stands for code not written yet: a `string` goes here, such as `name` or `describe(???)`
+```
+
+In the editor, hovering over the `???` shows the same, and each name is a quick fix that writes it in.
+
 # Deferred errors
 
 A type error or an unknown name doesn't stop you running a program. `nanyx run` reports every error, and then runs the program all the same: the code that checked runs as normal, and the program stops only if it reaches code that didn't, with that code's error. So you can try the part of a program you're working on while another part is still broken.
@@ -265,7 +286,7 @@ The error stays where it was found, so the program fails no sooner than it has t
 - **A call that fails** but whose function's type is known, because it's missing a context, given an argument of the wrong type or the wrong number of them, passed by position what it takes by name, or calling a definition a module block doesn't export, still has the type that function gives back, so its uses are checked as usual. Only what a failed argument would have decided is unknown: `list.map(xs, 5)` is a `list(???)`.
 - **A match that doesn't handle every case** runs the cases it handles, and stops the program on a case it doesn't.
 - **A definition whose type is wrong**, such as one whose body doesn't fit its annotation, is reported once. Calling it stops the program with its error, and the functions that call it are not errors themselves.
-- **`???`**, the [placeholder for unwritten code](../getting-started/basics#unimplemented-code), stops the program when it is reached.
+- **`???`**, the [placeholder for unwritten code](#unimplemented-code), stops the program when it is reached.
 
 An error in a module the program imports is deferred too. The module's other definitions work as usual, and the program stops when it reaches the error, which names the file and line in that module. It is reported once, however many modules import the one that has it.
 

@@ -1000,7 +1000,7 @@ is [`NYX0003`](#nyx0003), whose message gives the import by the new name.
 
 # NYX0055: Triple-quoted string never closed
 
-A [triple-quoted string](../getting-started/basics#triple-quoted-strings) ends with as many quotes as it opens with,
+A [triple-quoted string](../tour/numbers-and-strings#triple-quoted-strings) ends with as many quotes as it opens with,
 and one across lines ends with them at the start of a line of their own. One that reaches the end of the file without
 them is an error at its opening quotes:
 
@@ -1279,7 +1279,7 @@ The program has `???`, which stands for code not written yet. It has the type `u
 of any type is expected, so the rest of the program can be checked, and nothing that uses it is another error. It cannot
 be run in a release build. When the code around it says what type goes there, the error says so, and names what in
 scope would fit, each a quick fix in the editor
-([Unimplemented code](../getting-started/basics#unimplemented-code)).
+([Unimplemented code](../tour/error-handling#unimplemented-code)).
 
 ```nanyx
 def total: int -> int = { x -> ??? }  -- error NYX0111: `???` stands for code not written yet: an `int` goes here, such as `x`

@@ -4,7 +4,7 @@ description: "Reading values out of a string with a pattern that has holes, and 
 order: 13.5
 ---
 
-A hole writes a value into a string (see [Strings](../getting-started/basics#strings)). A string with holes written as a
+A hole writes a value into a string (see [Strings](../tour/numbers-and-strings#strings)). A string with holes written as a
 pattern does the opposite: it matches a string that its text and holes could have written, and binds what each hole
 reads.
 

@@ -188,4 +188,38 @@ println(Array[0, ...1..3, ...Array.slice(Array[7, 8, 9], 1..<3)])
 
 This prints `[1, 2, 3]` and `[0, 1, 2, 3, 8, 9]`. Spreading something that can't be iterated, such as a record, is an error (NYX0258).
 
+# Table literals
+
+Table literals are a shorthand for lists of records with the same shape. In `[` and `]`, the first row names the fields, and each row after it is one record:
+
+```nanyx
+def namesAndAges = [
+  | name     | age |
+  | "Alex"   | 22  |
+  | "Taylor" | 30  |
+  | "Sam"    | 28  |
+  | "Morgan" | 45  |
+]
+```
+
+This is the list `[(name = "Alex", age = 22), (name = "Taylor", age = 30), ...]`, a `list(name: string, age: int)`. Each row has a cell for each field, written one row per line; a cell can be any expression. A list whose first item starts with `|` is a table, so the header may also follow the `[` on its line, `[| name | age |`, with the `]` after the last row's `|`; the formatter writes it as above. Where a def's type asks for another collection, such as an `Array`, the table builds that instead, as any [collection literal](#syntax) does. The formatter lines up each column's `|`.
+
+A blank cell leaves its field out of that row's record, so the field takes its [default](./records), or none if it is optional, as it does in a record literal that leaves it out:
+
+```nanyx
+type Contact = (name: string, phone?: string, country: string = "UK")
+
+def contacts: list(Contact) = [
+  | name     | phone      | country |
+  | "Alex"   | "555-0100" |         |
+  | "Taylor" |            | "FR"    |
+]
+```
+
+A blank cell for a field that has no default and isn't optional is a missing field, an error at its row.
+
+# Commas and newlines
+
+The items of a list and the fields of a record are separated by commas, or by newlines when each is on a line of its own.
+
 For iteration constructs, see [Loops](./loops). For query-style collection programming, see [Sequences and queries](../advanced/sequences-and-queries).

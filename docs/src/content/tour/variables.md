@@ -8,7 +8,7 @@ The tour's examples that are whole programs can be run where they are: press **R
 and click its code to change it and run it again. **Open in the playground** opens it in the
 [playground](../standard-tools/playground), with more room.
 
-In Nanyx, variables are immutable. You declare them using the `def` keyword.
+In Nanyx, variables are immutable. You declare them using the `def` keyword, which binds a name to a value. Everything is an expression that produces a value, and a def's value can be any expression, a function included: `def getMessage = { name -> "Hello, {name}!" }`.
 
 # Def bindings
 
@@ -39,6 +39,23 @@ def active: bool = true
 ```
 
 # Blocks
+
+Blocks use indentation. A more-indented line belongs to the previous line. If a line ends with `->`, the next indented block is part of the expression.
+
+```nanyx
+def message =
+  def preamble = "Hello"
+  def audience = "World"
+
+  "{preamble} {audience}"
+```
+
+You can also continue an expression on the next line when the previous line is incomplete:
+
+```nanyx
+def message = "Hello, and welcome to Nanyx. This sentence is long enough that the formatter " ++
+  "won't fit it on one line."
+```
 
 A block expression returns the value of its last expression:
 

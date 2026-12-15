@@ -99,7 +99,7 @@ running past the time a test has.
 # Tests from a table
 
 `@test(#cases(rows))` runs a test once for each row of a list of records, such as a
-[table literal](../getting-started/basics#table-literals). The test takes one argument, the row, and takes it apart by
+[table literal](./collections#table-literals). The test takes one argument, the row, and takes it apart by
 field name:
 
 ```nanyx
@@ -135,7 +135,7 @@ contexts, or expects the crash.
 
 # Tests in doc comments
 
-A code block in a [doc comment](../getting-started/basics#doc-comments) fenced ```` ```nanyx test ```` is a test too:
+A code block in a [doc comment](./comments#doc-comments) fenced ```` ```nanyx test ```` is a test too:
 its code is what a `@test` def's block would be, `assert`s and all, so an example in the documentation is checked
 whenever the tests run.
 
