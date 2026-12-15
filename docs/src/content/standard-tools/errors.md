@@ -939,6 +939,22 @@ error NYX0309: Shipped packages that can't be seeded 'nanyx.cli.host'
 To fix it, make the cache, `.nanyx/packages` in your home directory or the directory `NANYX_PACKAGES` names, one you can
 write to.
 
+# NYX0313: Checked library of another build of the compiler
+
+A warning, not an error: the command goes on. The compiler finds the standard library already checked in
+`checked-library.bin` beside it, which the build that makes it writes, and reads it only if that very build of the
+compiler wrote it. This one was written by another, so every compile checks the standard library from its source, which
+takes seconds:
+
+```text
+warning NYX0313: Checked library of another build of the compiler 'checked-library.bin'
+  = The checked standard library beside the compiler, '…/checked-library.bin', was written by another build of it, so it isn't read and every compile checks the standard library from its source, which takes seconds. …
+```
+
+A compiler published with its own assembly trimmed has one, since trimming rewrites the assembly after the library is
+written. Publish it as a release is, with `-p:TrimMode=partial`, which trims only the framework (see the publish step in
+`.github/workflows/compiler.yml`).
+
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,

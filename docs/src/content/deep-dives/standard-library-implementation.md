@@ -68,7 +68,11 @@ of the program while restoring, so that building or publishing one project alone
 is reported as reused, `nanyx/prelude (cached)` under `--timings`. The file is used only where it is what checking
 would give: by the build of the compiler that wrote it (`CheckedLibrary.build`, the id of the compiler's assembly, which
 changes with its code and with the library files it embeds), and for a module only with the source it was checked
-from. Anything else, as the editor's unsaved prelude, is checked from its source.
+from. Anything else, as the editor's unsaved prelude, is checked from its source. A file another build wrote is not
+read at all, and every compile then checks the whole library itself, seconds more on a cold run: a compiler published
+with its own assembly trimmed has one, since trimming rewrites the assembly, and its id, after the file is written. So a
+command that compiles warns of it first (`NYX0313`, `Compiler.checkedLibraryWarnings`), reading only the start of the
+file (`CheckedLibrary.isOfAnotherBuild`).
 
 The file is read on demand ([#1852](https://github.com/nanyx-lang/nanyx/issues/1852)). It holds a list of the modules,
 each with the hash of its source and the keys of what it imports, and then each module checked, once, in a part of its

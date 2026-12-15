@@ -131,6 +131,7 @@ internal static partial class CliCommands
             return TryUpdateLockfile(shell, manifest, frozen: false, out _);
         }
 
+        WarnOfCheckedLibrary(shell);
         var source = SharedFiles.readText(path);
         var pulled = listPulled ? Script.pull(store, path, source) : Script.pullForRun(store, path, source);
         if (pulled.IsError)
