@@ -177,7 +177,10 @@ let internal emitContext
       DbgToRuntime = options.Probes || options.DbgToEmbedder
       StateMachines = machines
       YieldAtEveryWait = options.YieldAtEveryWait
-      FrameDrops = options.FrameDrops
+      Frames =
+        if options.FrameCopies then FrameEntries.DroppedAndCopied
+        elif options.FrameDrops then FrameEntries.Dropped
+        else FrameEntries.ResumeOnly
       BorrowedIn = CoreIrCounting.borrowedIn ownership
       Tidy = true }
 
@@ -187,7 +190,7 @@ type internal Emission =
       UsedHelpers: HashSet<string>
       /// Whether a function emitted reads or writes linear memory in its own code.
       mutable TouchesMemory: bool
-      /// The table slot of each state machine's resume entry and the name of its drop entry (see
+      /// The table slot of the resume entry of each state machine that has a drop entry, and its name (see
       /// `WasmOptions.FrameDrops`).
       FrameDrops: ResizeArray<int * string> }
 
@@ -272,7 +275,8 @@ let internal renderTasks (options: WasmOptions) (context: CoreIrEmit.EmitContext
                 TaskLowering.yieldHelpers (context.FunctionSlot TaskLowering.Names.yieldResume 1)
             else []
         // The runtime's part of resuming handlers (see `WasmHandlers`), in a module that calls it, whose frames it drops.
-        let handlers, handlerDrops =
+        let copying = context.Frames = FrameEntries.DroppedAndCopied
+        let handlers, handlerDrops, handlerCopies =
             if usedHelpers |> Seq.exists WasmHandlers.intrinsics.Contains then
                 for helper in WasmHandlers.dependencies do
                     usedHelpers.Add helper |> ignore
@@ -280,6 +284,7 @@ let internal renderTasks (options: WasmOptions) (context: CoreIrEmit.EmitContext
                 let handleResume = context.FunctionSlot WasmHandlers.Names.handleResume 1
                 let handlerResume = context.FunctionSlot WasmHandlers.Names.handlerResume 1
                 WasmHandlers.helpers
+                    copying
                     handleResume
                     handlerResume
                     (context.FunctionSlot WasmHandlers.Names.captureResume 1)
@@ -287,13 +292,20 @@ let internal renderTasks (options: WasmOptions) (context: CoreIrEmit.EmitContext
                     (TaskLowering.resumeTypeName "i32")
                     (indirectTypeName [ "i32"; "i32" ] "i32")
                     (indirectTypeName [ "i32"; "i64" ] "i32"),
-                WasmHandlers.frameDrops handleResume handlerResume
-            else [], []
+                WasmHandlers.frameDrops handleResume handlerResume,
+                WasmHandlers.frameCopies handleResume handlerResume
+            else [], [], []
+        let entries (nameOf: string -> string) = emission.FrameDrops |> List.ofSeq |> List.map (fun (slot, machine) -> slot, nameOf machine)
         let dropping =
-            if context.FrameDrops then
+            if context.Frames <> FrameEntries.ResumeOnly then
                 usedHelpers.Add Helpers.free |> ignore
-                [ TaskLowering.frameDrop (List.ofSeq emission.FrameDrops @ handlerDrops) ]
+                [ TaskLowering.frameDrop (entries TaskLowering.Names.dropEntry @ handlerDrops) ]
             else []
+        let dropping =
+            if copying then
+                usedHelpers.Add Helpers.alloc |> ignore
+                dropping @ [ TaskLowering.frameCopy (entries TaskLowering.Names.copyEntry @ handlerCopies) ]
+            else dropping
         for helper in WasmScheduler.dependencies do
             usedHelpers.Add helper |> ignore
         context.IndirectCall(TaskLowering.resumeTypeOf "i32")

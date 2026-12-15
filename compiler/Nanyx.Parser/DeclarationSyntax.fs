@@ -125,6 +125,13 @@ module ResumesSyntax =
     /// The prelude's function that closes the handler of a member called with `arity` arguments over the members it
     /// requires, where its `use` is written, where there is one.
     let handlerOf (arity: int) = if arity >= 0 && arity <= 3 then Some $"__handler{arity}" else None
+    /// The prelude's function that makes the continuation the runtime gives into the function a handler is given: one
+    /// that may be resumed again for a member marked `#many`, and one that is resumed once at most for any other.
+    let continuationOf (resumption: Resumption) =
+        match resumption with
+        | Resumption.Many -> "__continuationAgain"
+        | Resumption.Once
+        | Resumption.Never -> "__continuation"
     /// The prelude's function that gives a `use` the tie of its handled code's contexts to its continuations'.
     let tying = "__tying"
     /// The prelude's function a continuation typed as its member declares it is passed through to the member made.

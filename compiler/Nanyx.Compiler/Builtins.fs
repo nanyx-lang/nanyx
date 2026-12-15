@@ -276,6 +276,10 @@ module Intrinsics =
     /// Resumes a continuation with a value, which it takes over, and gives back the answer of the block it was captured
     /// in: a call that can stop, as `handle` can.
     let resume = prefix + "resume"
+    /// Resumes a continuation that may be resumed again, of a member marked `#many`, with a value: as `resume`, but
+    /// the continuation's frames are run in place only when nothing else holds the continuation, and a copy of them
+    /// otherwise. It takes the continuation over as well as the value.
+    let resumeAgain = prefix + "resume_again"
     /// Whether a continuation can still be resumed: it was captured by a member that resumes, and hasn't been.
     let resumable = prefix + "resumable"
     /// A capturing member's function of its arguments alone, as the value of the member's declared type that an
@@ -284,7 +288,7 @@ module Intrinsics =
 
     /// The intrinsics that take over their operand at an index, among those of resuming handlers.
     let handlerTakesOver (name: string) (index: int) =
-        name = handle || (name = capture && index = 2) || (name = resume && index = 1)
+        name = handle || (name = capture && index = 2) || (name = resume && index = 1) || name = resumeAgain
 
     /// The contexts a task's function requires, whatever they are.
     let private contextsVar = TyVar.ordinary (-4) (Some "k")
@@ -411,6 +415,11 @@ module Intrinsics =
             Symbol = None
             ProvidedBy = None }
           resume,
+          { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]
+            Type = TyFunc(tuple [ continuation; given element ], given (TyVar answerVar), [])
+            Symbol = None
+            ProvidedBy = None }
+          resumeAgain,
           { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]
             Type = TyFunc(tuple [ continuation; given element ], given (TyVar answerVar), [])
             Symbol = None

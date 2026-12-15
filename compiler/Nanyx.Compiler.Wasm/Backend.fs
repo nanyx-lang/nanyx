@@ -85,8 +85,12 @@ type WasmOptions =
       /// Give each state machine a drop entry beside its resume entry, and the module the helper
       /// `TaskLowering.Names.frameDrop`, which frees a stopped frame and every frame it stopped in, with what each keeps,
       /// without resuming them (#2426).
-      /// Nothing in the language drops a frame yet, so a program has none; a test turns it on.
+      /// A module that handles a capturing member has them (see `WasmHandlers`); a test turns it on for any other.
       FrameDrops: bool
+      /// Give each state machine a copy entry too, and the module the helper `TaskLowering.Names.frameCopy`, which
+      /// copies a stopped frame and every frame it stopped in (#4130). A module that resumes a continuation that may
+      /// be resumed again has them.
+      FrameCopies: bool
       /// The files, full paths, whose values a debug build shows as it runs, each where it is bound or given, as a `dbg`
       /// of it would be (see `ShownValues`): what `nanyx run --show-values` gives, the program's own files. None for any
       /// other build, which has nothing of it.
@@ -109,6 +113,7 @@ type WasmOptions =
           ComponentExports = []
           YieldAtEveryWait = false
           FrameDrops = false
+          FrameCopies = false
           ShowValuesIn = []
           CoverageIn = [] }
 

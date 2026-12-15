@@ -65,13 +65,12 @@ builders that take a function requiring it and run it under a handler that appen
 
 # Capturing: members that take the rest of the block
 
-Designed with the maintainer on 2026-11-24. Members that resume at most once are built
-([below](#what-is-built)); those that resume more than once are not. `yield` is its first user; the language's other
+Designed with the maintainer on 2026-11-24. The members themselves are built ([below](#what-is-built)), with a gap
+for lambdas ([#4146](https://github.com/nanyx-lang/nanyx/issues/4146)). `yield` is its first user; the language's other
 capturing operations, `Async`'s waits, are hard-wired today and become its second. It is built beside
 [workflows](../advanced/workflows), not in their place: a workflow's keyword costs a closure and needs nothing of the
-backend, and a capture costs a frame for each function it stops in. The prelude's contexts use it first, and a
-user's own once the questions about `#many` [below](#open-questions) are settled; the prelude uses nothing a user's
-context couldn't, so that opening it is lifting a restriction.
+backend, and a capture costs a frame for each function it stops in. The prelude's contexts use it first; the prelude
+uses nothing a user's context couldn't, so that opening it is lifting a restriction.
 
 ## Declaring one
 
@@ -119,7 +118,7 @@ context Stop(a) = (
   crash, with its stack.
 - **`@resumes(#once)`:** the handler is given `k`, and may resume it once or not at all. Resuming it a second time is a
   crash, with its stack.
-- **`@resumes(#many)`:** `k` may be resumed any number of times, within the rule [below](#many-and-scoped-contexts).
+- **`@resumes(#many)`:** `k` may be resumed any number of times, within the rule [below](#once-and-many).
 
 It is per member, not per context, so a context can mix them: a `Choose` with a capturing `choose` and a plain one.
 The attribute is a union case, as `@customKeywordType` is, so it needs no grammar, and could become a keyword before the
@@ -175,11 +174,9 @@ export def seq: ([Yield(a), c] () -> ()) -> [c] seq(a) = { body ->
 ## Once and many
 
 A continuation resumed more than once runs the rest of the code twice from the same point, so the frames saved at the
-capture must outlive the first run. On the state machines, resuming `k` runs its frames in place when the reference
-count says nothing else holds it, and copies them first when something does. So a sequence pulled once never copies,
-with nothing to prove, and a step pulled twice costs one copy of a few frames. Each state of a state machine compiled
-for a `#many` member gets a copy function beside its drop function; one compiled only for `#once` members needs only
-the drop function.
+capture must outlive the first run: a resume runs them in place when nothing else holds the continuation, and copies
+them first when something does ([Resuming handlers](../deep-dives/resuming-handlers#how-its-compiled)). So a sequence
+pulled once never copies, with nothing to prove, and a step pulled twice costs one copy of a few frames.
 
 Why both, and not one:
 
@@ -196,35 +193,11 @@ Why both, and not one:
 - **The type says which.** A reader who sees `[Choose]` in a function's type can find that its code may run more than
   once.
 
-## `#many` and scoped contexts
-
-What starts once and ends once can't be resumed twice: a `memory` block would end its region twice, and a scope would
-await its tasks twice. Those are the scoped contexts, `Memory` and `TaskScope`. So a `#many` member can't capture
-across one: where the block of a function that supplies a scoped context (`memory`, `Async.concurrent`) would require
-a context with a `#many` member, it is an error at the call, naming the block. It is the check `ScopedCalls` already
-makes, from the other side.
-
-```nanyx fragment
-def bad: [Yield(int)] () -> () = {
-  memory {
-    mut n = 0
-    yield(n)  -- error: yield's continuation may be resumed more than once, so it can't cross this block's end
-    n := 1
-  }
-}
-
-def fine: [Yield(int)] () -> () = {
-  def total = memory {
-    mut n = 0
-    n := 5
-    n
-  }
-  yield(total)
-}
-```
-
-A `#once` member may capture across them; its continuation then keeps the regions of the blocks it is in, as a task
-keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
+What starts once and ends once can't be resumed twice, so a `#many` member can't capture across a call that supplies
+a scoped context, a `memory` block or `Async.concurrent`
+([Resuming more than once](../deep-dives/resuming-handlers#resuming-more-than-once)). A `#once` member may; its
+continuation then keeps the regions of the blocks it is in, as a task keeps those of its own today
+([Async](../deep-dives/async#tasks-and-scopes)).
 
 ## What `yield` becomes
 
@@ -237,12 +210,13 @@ keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
 
 ## What is built
 
-Members marked `#once` and `#never` are checked, compiled and run
-([#4128](https://github.com/nanyx-lang/nanyx/issues/4128), [#4129](https://github.com/nanyx-lang/nanyx/issues/4129)):
-a `use` runs its block under a prompt, a call of the member stops each function up to it as a wait does, and the
-handler is called with the frames as its continuation. [Resuming handlers](../deep-dives/resuming-handlers) in Deep
-dives says how, and what isn't compiled yet. A `#many` member is checked as the others are, and a call of one is
-refused by the backend ([NYX0301](../standard-tools/errors#nyx0301)) until a frame can be copied.
+Capturing members of every resumption are checked, compiled and run
+([#4128](https://github.com/nanyx-lang/nanyx/issues/4128), [#4129](https://github.com/nanyx-lang/nanyx/issues/4129),
+[#4130](https://github.com/nanyx-lang/nanyx/issues/4130)): a `use` runs its block under a prompt, a call of the member
+stops each function up to it as a wait does, and the handler is called with the frames as its continuation, which a
+`#many` member's handler may resume again. [Resuming handlers](../deep-dives/resuming-handlers) in Deep dives says
+how, and what isn't compiled yet: most lambdas that call a capturing member
+([#4146](https://github.com/nanyx-lang/nanyx/issues/4146)), which `seq` as a handler of `Yield` needs.
 
 Hover shows a capturing member at the type it is called at where it is called, and its declaration as written. The
 generated reference has no capturing member to show until the prelude declares one.
@@ -250,7 +224,8 @@ generated reference has no capturing member to show until the prelude declares o
 ## Diagnostics
 
 - A `#once` continuation resumed twice, or a `#never` one resumed: a crash at run time, with its stack.
-- A `#many` capture across a scoped context: a compile error at the call.
+- A `#many` capture across a scoped context: a compile error at the call
+  ([NYX0341](../standard-tools/errors#nyx0341)).
 - A capturing member whose type doesn't end with its continuation, or whose result isn't the continuation's: a
   compile error at the attribute.
 - A call of a capturing member that passes its continuation: one argument too many
@@ -427,7 +402,8 @@ hand, where `list.select` with `yield` made 3,150,015.
 | A frame can be dropped: a drop function for each state, beside its resume entry, from the types the emitter knows where it saves the variables | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | done; `WasmOptions.FrameDrops` is on in a module that handles a capturing member ([Dropping a frame](../deep-dives/async#how-tasks-are-compiled)) |
 | `@resumes(#never \| #once \| #many)` in the checker: the attribute, the declaration's shape, and a call that leaves the continuation out | [#4128](https://github.com/nanyx-lang/nanyx/issues/4128) | done ([Resuming handlers](../deep-dives/resuming-handlers#how-its-checked)) |
 | `#once` and `#never` in the backend: split points for capturing members, a delimiter at each `use`, `k` given to the handler, and each stop marked with the handler it is for | [#4129](https://github.com/nanyx-lang/nanyx/issues/4129) | done ([Resuming handlers](../deep-dives/resuming-handlers)) |
-| A frame can be copied, for `#many`: a copy function for each state, a resume that copies only when the frames are shared, and the scoped-context rule | [#4130](https://github.com/nanyx-lang/nanyx/issues/4130) | proposed |
+| A frame can be copied, for `#many`: a copy function for each state, a resume that copies only when the frames are shared, and the scoped-context rule | [#4130](https://github.com/nanyx-lang/nanyx/issues/4130) | done ([Resuming more than once](../deep-dives/resuming-handlers#resuming-more-than-once)) |
+| A lambda that calls a capturing member, wherever it is written | [#4146](https://github.com/nanyx-lang/nanyx/issues/4146) | proposed |
 | `seq` as a handler of `Yield`, and the `#yield` rewrite deleted | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426), [#2427](https://github.com/nanyx-lang/nanyx/issues/2427) | Planning |
 | A frame that stops again as soon as it is resumed keeps its block | | proposed |
 | `#once` captures, tasks first, on stack switching, behind `TaskLowering` | [#2164](https://github.com/nanyx-lang/nanyx/issues/2164) | Planning |
@@ -437,15 +413,16 @@ The drop functions come first: without them a sequence abandoned partway leaks t
 
 # Open questions
 
-- **Reuse tokens and `#many`.** A frame can hold a reuse token, which its drop function frees; a copied frame needs a
-  rule for it.
 - **A keyword for a plain call.** Whether `emit! x` becomes a keyword, with a keyword kind for a member that is called
   and returns. The same kind would keep `yield x` written without brackets once it is a member.
-- **`defer` and `#many`.** `defer` is a `#bindF` keyword, not a scoped context, so the rule above doesn't reach it, but
-  a continuation resumed twice would run its cleanup twice.
-- **Mutable cells and `#many`.** A cell kept in a WebAssembly local is copied with its frame, and a captured cell's box
-  is shared, so two resumptions would see them differently. Today a cell can't outlive its `memory` block, which the
-  rule above keeps a `#many` capture inside; check there is no other way to hold one across a capture.
+- **A handler's last use of its continuation that isn't its last call.** A `#many` continuation runs in place only
+  when the handler's resume is a tail call, since only a closure that dies in a tail call is given to the function it
+  calls. `{ options, k -> k(7) + 1 }` resumes once and still copies. Giving a closure away at any last use would close
+  that, for every closure in the language; it changes what every such call compiles to.
+- **A `#many` capture through a function generic in its block's contexts.** `{ f -> memory { f() } }` is generic in what
+  `f` requires, so the rule for scoped contexts doesn't see a `#many` context it is later called with. Nothing compiles
+  such a call today ([#4146](https://github.com/nanyx-lang/nanyx/issues/4146)); the rule has to follow the context
+  variable before that is fixed.
 - **Which handler a lambda's operations reach.** A lambda requires its contexts where it is called. If a higher-order
   function loaded its own handler of a context and called a lambda that requires it, the lambda's operations must
   reach the caller's handler, not the function's (Koka's "accidental handling"). Check how specialisation decides it.

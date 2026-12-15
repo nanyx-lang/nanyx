@@ -135,7 +135,7 @@ internal static partial class CliCommands
         }
 
         var program = packageRoot ?? Path.Combine(root, replayed.Header.Function.Module + ".nyx");
-        var options = new Backend.WasmOptions(false, true, false, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(built is null ? [] : OwnFiles(built, program)), coverageIn: FSharpList<string>.Empty);
+        var options = new Backend.WasmOptions(false, true, false, SourceRoot(packageRoot), true, false, crashToRuntime: true, dbgToEmbedder: true, exportStart: true, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, frameCopies: false, showValuesIn: ListModule.OfSeq(built is null ? [] : OwnFiles(built, program)), coverageIn: FSharpList<string>.Empty);
         if (built is null || !TryEmitWat(shell, built, shell.Error, out var wat, options, ErrorsDeferred(built)) || !TryAssemble(shell.Error, wat, out var wasm))
         {
             shell.Error.WriteLine("error: the program can't be built, so the request can't be replayed");

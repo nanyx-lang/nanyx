@@ -80,6 +80,7 @@
     <Compile Include="Features\Contexts\InstanceMemberContextTests.fs" />
     <Compile Include="Features\Contexts\AssociatedContextTests.fs" />
     <Compile Include="Features\Contexts\CapturingMemberTests.fs" />
+    <Compile Include="Features\Contexts\ManyCaptureScopeTests.fs" />
     <Compile Include="Features\Contexts\IterableTests.fs" />
     <Compile Include="Features\Contexts\AddContextFixTests.fs" />
     <Compile Include="Features\Contexts\ContextTests.fs" />

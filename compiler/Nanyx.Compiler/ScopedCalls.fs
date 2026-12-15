@@ -308,6 +308,36 @@ let private escape (call: Expression) (found: (Expression * string) option) (mes
         |> Diagnostics.withRelated call.Span "the call that supplies it"
     | None -> Diagnostics.at DiagnosticCodes.ScopedContextEscapes call.Span (message "")
 
+/// The errors for the call `call` to `callee`, which supplies a scoped context, where a function it is given, its
+/// block, requires a context with a member whose continuation may be resumed more than once (`@resumes(#many)`, see
+/// `Resumes`): the member's handler is outside the call, so a call of the member stops the call too, and each resume
+/// after the first would end it again, a `memory` block's region or a scope's tasks.
+let private manyCaptures (state: InferState) (resolve: Ty -> Ty) (call: Expression) (callee: Identifier) : Diagnostic list =
+    let manyMember (context: Ty) =
+        match context with
+        | TyApply(name, _) ->
+            state.TypeDefs
+            |> Map.tryFind name
+            |> Option.bind (fun info ->
+                info.FieldAttributes.Keys
+                |> Seq.tryFind (fun memberName -> Resumes.resumption info memberName = Some Resumption.Many)
+                |> Option.map (fun memberName -> name, memberName))
+        | _ -> None
+    let arguments =
+        match call.Kind with
+        | FunctionCall(_, _, args) -> args
+        | _ -> []
+    arguments
+    |> List.choose (fun argument ->
+        match state.ExprTypes |> Map.tryFind argument.Id |> Option.map (resolve >> Unifier.unalias) with
+        | Some (TyFunc(_, _, contexts)) -> contexts |> List.tryPick manyMember
+        | _ -> None)
+    |> List.distinct
+    |> List.map (fun (context, memberName) ->
+        Diagnostics.at DiagnosticCodes.CaptureAcrossScopedCall call.Span
+            $"The block of this '{callee}' call requires '{context}', whose member '{memberName}' may resume its continuation more than once, and a call of '{callee}' can't end more than once: call '{memberName}' outside the '{callee}' call, or handle '{context}' with a `use` inside it"
+        |> Diagnostics.about context)
+
 /// `state` once the call `call` is checked, with the scopes it opened closed (see `enter`), and with the errors, if one
 /// of them leaves the call: it became a scope around the call or one a signature writes, or the call's result mentions
 /// it. The call keeps its type, so that nothing around it fails for it.
@@ -356,6 +386,7 @@ let leave (call: Expression) (state: InferState) : InferState =
                         Some (escape call found (tasks (fun through ->
                             $"'{context}' of this '{callee}' call would reach outside it{through}, which is bound outside the call and outlives it: only what is made inside the call can hold what requires it")))
                     | None -> None)
+        let errors = errors @ manyCaptures state resolve call callee
         if errors.IsEmpty then state
         else
             { state with

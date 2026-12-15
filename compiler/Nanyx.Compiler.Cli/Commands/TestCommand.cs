@@ -284,7 +284,7 @@ internal static partial class CliCommands
         // A build that records coverage points runs each test from its exported start function, so that the runner reads
         // what a test ran from its instance however the test ended (see `WasmTester`).
         var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
-        var options = new Backend.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
+        var options = new Backend.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, frameCopies: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
         FSharpResult<byte[], Diagnostic> assembled;
         using (var generating = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, doing: "Generating WebAssembly for", done: "Generated WebAssembly for"))
         {

@@ -9,6 +9,10 @@
 /// its own, which carries on when it is resumed. Resuming a continuation resumes its frames, outermost first, and
 /// then runs the block on as its runner did, so a handler is in force until its block ends.
 ///
+/// A continuation of a member marked `#many` may be resumed again. Resuming it runs its frames in place when the
+/// call holds the only reference to it, and otherwise a copy of them, made by each frame's copy entry (see
+/// `TaskLowering.copyEntry`), under a block of its own with the same prompt.
+///
 /// The runtime holds every value the same way: a value crosses it as a function of nothing that gives it.
 module internal Transpiler.Wasm.WasmHandlers
 
@@ -19,6 +23,7 @@ module Names =
     let handle = NyxCompiler.Intrinsics.handle
     let capture = NyxCompiler.Intrinsics.capture
     let resume = NyxCompiler.Intrinsics.resume
+    let resumeAgain = NyxCompiler.Intrinsics.resumeAgain
     let resumable = NyxCompiler.Intrinsics.resumable
     /// Carries a block on from where a call or a resume left it: it ends, is captured, or stops for something else.
     let step = "__nanyx_handle_step"
@@ -29,6 +34,9 @@ module Names =
     /// The drop entries of the first two (see `TaskLowering.frameDrop`); a capture's frame holds nothing.
     let handleDrop = "__nanyx_handle_drop"
     let handlerDrop = "__nanyx_handler_drop"
+    /// Their copy entries (see `TaskLowering.frameCopy`), in a module that resumes a continuation again.
+    let handleCopy = "__nanyx_handle_copy"
+    let handlerCopy = "__nanyx_handler_copy"
     /// What a continuation gives up when it is dropped: the frames it holds, if it was never resumed.
     let continuationDrop = "__nanyx_continuation_drop"
     /// How many prompts have been given out, and what the capture that just stopped asks for: its prompt, whether its
@@ -41,20 +49,26 @@ module Names =
     let resumedWith = "__nanyx_resumed_with"
 
 /// The intrinsics, which the backend lowers onto the helpers.
-let intrinsics = set [ Names.handle; Names.capture; Names.resume; Names.resumable ]
+let intrinsics = set [ Names.handle; Names.capture; Names.resume; Names.resumeAgain; Names.resumable ]
 
 /// The intrinsics that can stop the function that calls them: split points (see `CoreIrSplitPoints`).
-let waits = set [ Names.handle; Names.capture; Names.resume ]
+let waits = set [ Names.handle; Names.capture; Names.resume; Names.resumeAgain ]
 
-/// Whether a function among `functions` calls one of the intrinsics.
-let calledIn (functions: CoreIr.Function list) : bool =
+/// Whether a function among `functions` calls one of the intrinsics `names`.
+let private calls (names: Set<string>) (functions: CoreIr.Function list) : bool =
     functions
     |> List.exists (fun func ->
         func.Body
         |> CoreIrRewrite.existsExpr (fun expr ->
             match expr.Kind with
-            | CoreIr.CallRuntime(name, _, _) -> intrinsics.Contains name
+            | CoreIr.CallRuntime(name, _, _) -> names.Contains name
             | _ -> false))
+
+/// Whether a function among `functions` calls one of the intrinsics.
+let calledIn (functions: CoreIr.Function list) : bool = calls intrinsics functions
+
+/// Whether a function among `functions` resumes a continuation that may be resumed again, whose frames are copied.
+let copiedIn (functions: CoreIr.Function list) : bool = calls (set [ Names.resumeAgain ]) functions
 
 /// A running block's fields: its prompt, its function, kept until the block ends, and the frame it stopped in while a
 /// continuation holds it.
@@ -77,17 +91,22 @@ let private frameFunction = 4
 let private frameSize = 16
 
 /// The helpers the runtime's part calls.
-let dependencies = [ Helpers.alloc; Helpers.free; Helpers.release; Helpers.newObject ]
+let dependencies = [ Helpers.alloc; Helpers.free; Helpers.release; Helpers.retain; Helpers.newObject ]
 
 /// The drop entries of the runtime's own frames, each by the table slot of its resume entry.
 let frameDrops (handleResumeSlot: int) (handlerResumeSlot: int) : (int * string) list =
     [ handleResumeSlot, Names.handleDrop; handlerResumeSlot, Names.handlerDrop ]
 
-/// The helpers' code, given the table slots of the three resume entries and of `Names.continuationDrop`, the indirect
+/// The copy entries of the runtime's own frames, each by the table slot of its resume entry.
+let frameCopies (handleResumeSlot: int) (handlerResumeSlot: int) : (int * string) list =
+    [ handleResumeSlot, Names.handleCopy; handlerResumeSlot, Names.handlerCopy ]
+
+/// The helpers' code, given whether the module copies frames (see `copiedIn`), the table slots of the three resume entries and of `Names.continuationDrop`, the indirect
 /// type of a function of one `i32` that gives one, as a resume entry is, that of a function of two, as the function a
 /// capture gives is, called with its closure and the continuation, and that of a block's function, called with its
 /// closure and its prompt, an `int`.
 let helpers
+    (copying: bool)
     (handleResumeSlot: int)
     (handlerResumeSlot: int)
     (captureResumeSlot: int)
@@ -101,6 +120,8 @@ let helpers
     let dropObject = WasmScheduler.Names.dropObject
     let suspending = TaskLowering.Names.suspending
     let suspended = TaskLowering.Names.suspended
+    // Takes one more reference to the counted object `value` leaves.
+    let retain (value: string list) = [ yield! value; $"i32.const {Header.withInfo}"; "i32.sub"; $"call ${Helpers.retain}" ]
     // Resumes the frame in the local `frame`, leaving what its function gives.
     let resumeFrame (frame: string) = [ $"local.get {frame}"; $"local.get {frame}"; "i32.load"; $"call_indirect (type ${oneToOne})" ]
     // Gives up a block that has ended, or that nothing will resume: its function, and the block.
@@ -320,6 +341,102 @@ let helpers
         yield! resumeFrame "$frame"
         $"call ${Names.step}"
         ")" ]
+      if copying then
+          // A block like `block`, to run a copy of its frames under: its prompt, and its function once more.
+          let blockLike (block: string) (copy: string) =
+              [ $"i32.const {blockSize}"
+                $"call ${alloc}"
+                $"local.tee {copy}"
+                $"local.get {block}"
+                $"i32.load offset={blockPrompt}"
+                $"i32.store offset={blockPrompt}"
+                $"local.get {copy}"
+                $"local.get {block}"
+                $"i32.load offset={blockFunction}"
+                $"i32.store offset={blockFunction}"
+                $"local.get {copy}"
+                "i32.const 0"
+                $"i32.store offset={blockFrame}"
+                yield! retain [ $"local.get {block}"; $"i32.load offset={blockFunction}" ] ]
+          // Resumes the continuation `k`, which may be resumed again, with `value`: in place when this call holds the
+          // only reference to it, since nothing can resume it after, and otherwise a copy of its frames.
+          [ $"(func ${Names.resumeAgain} (param $k i32) (param $value i32) (result i32) (local $block i32) (local $frame i32) (local $copy i32)"
+            "local.get $k"
+            $"i32.load offset={continuationBlock}"
+            "local.set $block"
+            "local.get $k"
+            $"i32.const {Header.withInfo}"
+            "i32.sub"
+            "i32.load"
+            "i32.const 1"
+            "i32.eq"
+            "if"
+            "local.get $k"
+            "i32.const 0"
+            $"i32.store offset={continuationBlock}"
+            "local.get $block"
+            $"i32.load offset={blockFrame}"
+            "local.set $frame"
+            "local.get $block"
+            "i32.const 0"
+            $"i32.store offset={blockFrame}"
+            "else"
+            "local.get $block"
+            $"i32.load offset={blockFrame}"
+            $"call ${TaskLowering.Names.frameCopy}"
+            "local.set $frame"
+            yield! blockLike "$block" "$copy"
+            "local.get $copy"
+            "local.set $block"
+            "end"
+            "local.get $k"
+            $"call ${dropObject}"
+            "local.get $value"
+            $"global.set ${Names.resumedWith}"
+            "local.get $block"
+            yield! resumeFrame "$frame"
+            $"call ${Names.step}"
+            ")" ]
+          [ $"(func ${Names.handleCopy} (param $frame i32) (result i32) (local $copy i32) (local $block i32) (local $new i32)"
+            $"i32.const {frameSize}"
+            $"call ${alloc}"
+            "local.tee $copy"
+            "local.get $frame"
+            "i32.load"
+            "i32.store"
+            "local.get $frame"
+            $"i32.load offset={frameBlock}"
+            "local.set $block"
+            yield! blockLike "$block" "$new"
+            "local.get $copy"
+            "local.get $new"
+            $"i32.store offset={frameBlock}"
+            "local.get $copy"
+            "local.get $frame"
+            $"i32.load offset={frameChild}"
+            $"call ${TaskLowering.Names.frameCopy}"
+            $"i32.store offset={frameChild}"
+            "local.get $copy"
+            ")" ]
+          [ $"(func ${Names.handlerCopy} (param $frame i32) (result i32) (local $copy i32)"
+            $"i32.const {frameSize}"
+            $"call ${alloc}"
+            "local.tee $copy"
+            "local.get $frame"
+            "i32.load"
+            "i32.store"
+            "local.get $copy"
+            "local.get $frame"
+            $"i32.load offset={frameFunction}"
+            $"i32.store offset={frameFunction}"
+            yield! retain [ "local.get $frame"; $"i32.load offset={frameFunction}" ]
+            "local.get $copy"
+            "local.get $frame"
+            $"i32.load offset={frameChild}"
+            $"call ${TaskLowering.Names.frameCopy}"
+            $"i32.store offset={frameChild}"
+            "local.get $copy"
+            ")" ]
       [ $"(func ${Names.resumable} (param $k i32) (result i32)"
         "local.get $k"
         $"i32.load offset={continuationBlock}"

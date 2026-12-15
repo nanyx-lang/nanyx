@@ -484,9 +484,8 @@ let memberContextsOf (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeI
     references |> Map.toSeq |> Seq.choose (fun (node, symbol) -> contextOf |> Map.tryFind symbol |> Option.map (fun context -> node, context)) |> Map.ofSeq
 
 /// The first name in `module'` the type checker resolved to a capturing member of a context among `typeDefs` that the
-/// backend doesn't compile yet, with the member's name and what it is: one that may resume its continuation more
-/// than once, whose frames would be copied, or one of more arguments than the prelude's functions take (see `Resumes`,
-/// `ResumingUses.isCompiled` and `WasmHandlers`).
+/// backend doesn't compile yet, with what it is: one of more arguments than the prelude's functions take (see
+/// `Resumes`, `ResumingUses.isCompiled` and `WasmHandlers`).
 let capturingMemberNamed (typeDefs: Map<string, TypeDefInfo>) (references: Map<NodeId, SymbolId>) (module': TopLevelItem list) : (Expression * string) option =
     let notCompiled =
         typeDefs
@@ -498,7 +497,6 @@ let capturingMemberNamed (typeDefs: Map<string, TypeDefInfo>) (references: Map<N
             |> Seq.choose (fun (memberName, symbol) ->
                 match Resumes.resumption info memberName with
                 | Some _ when ResumingUses.isCompiled info memberName -> None
-                | Some Resumption.Many -> Some (symbol, $"a call of '{memberName}', a member that resumes its continuation more than once,")
                 | Some _ -> Some (symbol, $"a call of '{memberName}', a member that captures its continuation and takes more than three arguments,")
                 | None -> None))
         |> Map.ofSeq

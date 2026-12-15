@@ -8,7 +8,7 @@ open Parser.Program
 /// body` is
 ///
 ///     __tying({ __tied ->
-///       def __handler_roll = __handler1(__tied, h)
+///       def __handler_roll = __handler1(__tied, __continuation, h)
 ///       __handle(__tied, { __prompt -> __handled({ def __member_roll = __resuming1(__prompt, 1, __handler_roll)
 ///                                                  use Dice(roll = __member_roll) in body }) }) })
 ///
@@ -38,19 +38,18 @@ module ResumingUses =
         | _ -> None
 
     /// The prelude's functions that make the member `memberName` of `info` of its handler and that close the handler,
-    /// and whether the member resumes: none for a member that isn't a capturing one, or that the backend doesn't
-    /// compile yet.
-    let private memberOfHandler (info: TypeDefInfo) (memberName: Identifier) : (Identifier * Identifier * bool) option =
+    /// and how the member resumes: none for a member that isn't a capturing one, or that takes more arguments than
+    /// the prelude has functions for.
+    let private memberOfHandler (info: TypeDefInfo) (memberName: Identifier) : (Identifier * Identifier * Resumption) option =
         match Resumes.resumption info memberName with
-        | Some (Resumption.Once | Resumption.Never as resumption) ->
+        | Some resumption ->
             match arity info memberName |> Option.bind ResumesSyntax.memberOfHandler, arity info memberName |> Option.bind ResumesSyntax.handlerOf with
-            | Some made, Some closed -> Some (made, closed, (resumption = Resumption.Once))
+            | Some made, Some closed -> Some (made, closed, resumption)
             | _ -> None
-        | Some Resumption.Many
         | None -> None
 
     /// Whether the backend compiles calls of the capturing member `memberName` of `info`, and a `use` that handles
-    /// them: it resumes at most once, and takes no more arguments than the prelude has functions for.
+    /// them: it takes no more arguments than the prelude has functions for.
     let isCompiled (info: TypeDefInfo) (memberName: Identifier) : bool = (memberOfHandler info memberName).IsSome
 
     /// The names of the locals that hold the handler of the member `memberName`, closed, and the member made of it.
@@ -74,7 +73,7 @@ module ResumingUses =
         | several -> node (FunctionCall(callee, None, [ node (TupleExpr several) ]))
 
     /// `value`, an instance written out, `Dice(roll = h)`, as the type checker reads it where it has a capturing
-    /// member: the statements that close each such member's handler, `def __handler_roll = __handler1(__tied, h)`, those that
+    /// member: the statements that close each such member's handler, `def __handler_roll = __handler1(__tied, __continuation, h)`, those that
     /// make the member of it under the prompt, `def __member_roll = __resuming1(__prompt, 1, __handler_roll)`, and the
     /// instance with a function that calls it for the member, `{ __a0, __k -> __member_roll(__a0, __retied(__k)) }`. None for
     /// anything else, for an instance with no capturing member, for one read so already, and for one with a capturing
@@ -95,10 +94,10 @@ module ResumingUses =
                 else
                     let through (name: Identifier) (given: Expression) =
                         match memberOfHandler info name, arity info name with
-                        | Some (helper, closing, resumes), Some arity ->
+                        | Some (helper, closing, resumption), Some arity ->
                             let node = Expression.from given
-                            let closed = callOf given closing [ node (IdentifierExpr tied); given ]
-                            let flag = node (LiteralExpr(IntLit(if resumes then 1I else 0I)))
+                            let closed = callOf given closing [ node (IdentifierExpr tied); node (IdentifierExpr(ResumesSyntax.continuationOf resumption)); given ]
+                            let flag = node (LiteralExpr(IntLit(if resumption = Resumption.Never then 0I else 1I)))
                             let call = callOf given helper [ node (IdentifierExpr prompt); flag; node (IdentifierExpr(handlerOf name)) ]
                             let parameters = List.init arity (fun index -> $"__a{index}") @ [ "__k" ]
                             let passed = (List.init arity (fun index -> node (IdentifierExpr $"__a{index}"))) @ [ node (FunctionCall(ResumesSyntax.retied, None, [ node (IdentifierExpr "__k") ])) ]
@@ -159,13 +158,16 @@ module ResumingUses =
             let call = tying expr (handlers @ [ handle expr members (Expression.from expr (UseIn(value, rest))) ])
             { expr with Kind = Block(before @ [ Statement.from call (ExprStatement call) ]) })
 
+    /// Whether `expr` is the call of `__tying` that `ofUseIn` and `ofBlock` make, which has a handler and the code it
+    /// handles within it.
+    let isTying (expr: Expression) : bool =
+        match expr.Kind with
+        | FunctionCall(name, _, [ { Kind = Lambda _ } ]) -> name = ResumesSyntax.tying
+        | _ -> false
+
     /// Whether `read`, what an expression was read as, is what `ofUseIn` or `ofBlock` gives: a call of `__tying`, or
     /// a block that ends in one.
     let isHandled (read: Expression) : bool =
-        let isTying (expr: Expression) =
-            match expr.Kind with
-            | FunctionCall(name, _, [ { Kind = Lambda _ } ]) -> name = ResumesSyntax.tying
-            | _ -> false
         match read.Kind with
         | Block statements when not statements.IsEmpty ->
             match (List.last statements).Kind with

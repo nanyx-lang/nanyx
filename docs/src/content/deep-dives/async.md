@@ -110,6 +110,18 @@ flowchart TD
   as before. The tests in `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory
   checks. A frame stopped in a loop's body keeps, of what the body binds, only what the rest of the turn reads, and
   what the next turn reads of what is bound outside the loop.
+- **Copying a frame.** A continuation that may be resumed more than once resumes a copy of its frames when something
+  else holds it ([Resuming handlers](./resuming-handlers#how-its-compiled),
+  [#4130](https://github.com/nanyx-lang/nanyx/issues/4130)). With `WasmOptions.FrameCopies`, which a module that
+  calls `__nanyx_resume_again` turns on, each state machine has a copy entry too, `<name>__copy`
+  (`TaskLowering.copyEntry`), and the module has `__nanyx_frame_copy`, which finds a frame's copy entry as
+  `__nanyx_frame_drop` finds its drop entry. The copy entry allocates a frame of the same size and copies the frame's
+  bytes; takes a reference to each variable on the heap the frame keeps at the state it stopped in, by its type's dup
+  function; clears each reuse token in the copy, so that the copy allocates where the frame would reuse; and copies
+  the frame of the call it stopped in. What the function borrows is left alone, as a drop leaves it. The runtime's own
+  frames that hold a handled block or a handler have copy entries in `WasmHandlers.fs`, and a frame that keeps only
+  numbers is copied as its header. The tests in `RunManyResumptionTests.fs` resume continuations more than once with
+  memory checks.
 - **Temporaries.** A value the emitter would compute where it is used, on the stack (see `CoreIrEmit`), can't be there
   when the function stops: a temporary whose value holds a split point, those waiting to be used while it is
   computed, and any a split point keeps because the code after it reads them, such as the list a `for` loop over an

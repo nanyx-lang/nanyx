@@ -85,8 +85,11 @@ def wrong: () -> int = {
   use Dice(roll = { sides, k -> "no" }) in attack()
 }
 """
-    let code, _, _ = onlyDiagnostic source
-    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
+    // The instance is checked against the declaration, and the handler again where the `use` is read as calls of the
+    // prelude (see `ResumingUses`), so the mismatch is reported at each.
+    let diagnostics = (Compiler.compile source).Diagnostics
+    Assert.Equal<string list>([ "Dice(roll = { sides, k -> \"no\" })"; "{ sides, k -> \"no\" }" ], diagnostics |> List.map (spanOf >> textAt source))
+    Assert.All(diagnostics, fun diagnostic -> Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code))
 
 [<Fact>]
 let ``A call that passes the continuation gives one argument too many`` () =

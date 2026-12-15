@@ -65,9 +65,9 @@ type EmitContext =
       StateMachines: Set<string>
       /// Whether each call of a function value that can wait stops once first (see `WasmOptions.YieldAtEveryWait`).
       YieldAtEveryWait: bool
-      /// Whether each state machine has a drop entry, which frees a frame of it without resuming it (see
-      /// `WasmOptions.FrameDrops`).
-      FrameDrops: bool
+      /// The entries each state machine has beside its resume entry: one that frees a frame of it without resuming it,
+      /// and one that copies it (see `WasmOptions.FrameDrops` and `FrameEntries`).
+      Frames: FrameEntries
       /// The variables a function borrows, by id, which hold no reference of their own (see `CoreIrCounting.borrowedIn`).
       BorrowedIn: Function -> Set<int>
       /// Tidy each function's text (see `withoutRepeatedMarkers` and `WatPeephole`): off only for an emit whose text is
@@ -110,8 +110,8 @@ type Emitted =
     { Text: string
       Helpers: Set<string>
       UsesMemory: bool
-      /// The table slot of the resume entry and the name of the drop entry of a state machine that has one (see
-      /// `EmitContext.FrameDrops`).
+      /// The table slot of the resume entry of a state machine that has a drop entry, and the machine's name (see
+      /// `EmitContext.Frames`).
       FrameDrop: (int * string) option }
 
 let private join (separator: string) (parts: string seq) =
@@ -230,21 +230,22 @@ type private FunctionEmitter(context: EmitContext) =
             [ TaskLowering.prologue resumeLocal.Value childLocal.Value frameLocal.Value saved ]
         | None -> []
 
-    /// What each state of the state machine keeps that holds something, by its index among the variables the state
-    /// keeps (see `TaskLowering.dropEntry`): each variable on the heap but those in `borrowed`, and each of the reuse
+    /// How many variables each state of the state machine keeps, and which of them hold something, by its index among
+    /// them (see `TaskLowering.dropEntry`): each variable on the heap but those in `borrowed`, and each of the reuse
     /// tokens `tokens`.
-    member _.Held (borrowed: Set<int>) (tokens: Set<int>) : Map<int, (int * TaskLowering.Held) list> =
+    member _.Held (borrowed: Set<int>) (tokens: Set<int>) : Map<int, int * (int * TaskLowering.Held) list> =
         match plan with
         | Some plan ->
             helper Helpers.free |> ignore
             let held (var: Var) =
                 if tokens.Contains var.Id then Some TaskLowering.Token
                 elif CoreIrDrop.isHeapType var.Type && not (borrowed.Contains var.Id) then
-                    Some(TaskLowering.Reference(CoreIrDrop.dropName var.Type))
+                    Some(TaskLowering.Reference(CoreIrDrop.dropName var.Type, CoreIrDrop.dupName var.Type))
                 else None
             plan.Saved
             |> Map.map (fun _ vars ->
-                vars |> List.distinctBy localOf |> List.indexed |> List.choose (fun (index, var) -> held var |> Option.map (fun value -> index, value)))
+                let kept = vars |> List.distinctBy localOf |> List.indexed
+                kept.Length, kept |> List.choose (fun (index, var) -> held var |> Option.map (fun value -> index, value)))
         | None -> Map.empty
 
     member _.UsesMemory = usesMemory
@@ -1553,16 +1554,13 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
         match found with
         | Some _ -> [ TaskLowering.resumeEntry func.Name (func.Params |> List.map (_.Type >> CoreIrLayout.valueType)) (CoreIrLayout.valueType func.Result) ]
         | None -> []
-    // A state machine's drop entry frees a frame of it without resuming it.
-    let drop =
-        match found with
-        | Some _ when context.FrameDrops ->
-            Some(TaskLowering.dropEntry func.Name (emitter.Held (context.BorrowedIn func) (CoreIrCounting.reuseTokens func)))
-        | _ -> None
+    // A state machine's drop entry frees a frame of it without resuming it, and its copy entry copies one.
+    let held () = emitter.Held (context.BorrowedIn func) (CoreIrCounting.reuseTokens func)
+    let drop = if found.IsSome && context.Frames <> FrameEntries.ResumeOnly then TaskLowering.frameEntries context.Frames func.Name (held ()) else None
     { Text = String.concat "\n" (text :: resume @ Option.toList drop)
       Helpers = emitter.Helpers
       UsesMemory = emitter.UsesMemory
-      FrameDrop = drop |> Option.map (fun _ -> context.FunctionSlot (TaskLowering.Names.resumeEntry func.Name) 1, TaskLowering.Names.dropEntry func.Name) }
+      FrameDrop = drop |> Option.map (fun _ -> context.FunctionSlot (TaskLowering.Names.resumeEntry func.Name) 1, func.Name) }
 
 /// The start function, `func` (see `CoreIrLower.StartFunction`): the code `before`, then the top-level expressions, with
 /// what was inlined into them, each value dropped, then the code `after`. It takes nothing and returns nothing, and

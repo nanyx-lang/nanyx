@@ -36,7 +36,8 @@ type SplitPlan =
 let private waitingIntrinsics =
     set
         [ NyxCompiler.Intrinsics.taskWait; NyxCompiler.Intrinsics.scopeExit; NyxCompiler.Intrinsics.hostWait; NyxCompiler.Intrinsics.scopeWaitAny
-          NyxCompiler.Intrinsics.handle; NyxCompiler.Intrinsics.capture; NyxCompiler.Intrinsics.resume ]
+          NyxCompiler.Intrinsics.handle; NyxCompiler.Intrinsics.capture; NyxCompiler.Intrinsics.resume
+          NyxCompiler.Intrinsics.resumeAgain ]
 
 /// Whether `expr` is a split point, given the functions that are state machines.
 let isSplit (machines: Set<string>) (expr: Expr) : bool =

@@ -625,46 +625,64 @@ export def __continuation: [c] ((() -> r) -> () -> w) -> [c] r -> w = { k ->
   }
 }
 
+--| A continuation that may be resumed again, of a member marked `#many`, as the function a handler
+  is given: each call runs the block on from where it was captured with `x`, and gives back the
+  block's answer. A call that holds the only reference to the continuation runs its frames, and
+  any other a copy of them.
+export def __continuationAgain: [c] ((() -> r) -> () -> w) -> [c] r -> w = { k ->
+  { x ->
+    def __callee = __nanyx_resume_again(k, { x })
+    __callee()
+  }
+}
+
 --| The handler of a `@resumes` member of no arguments as the runner of the handled code calls it:
-  with the continuation the runtime made, which it gives the handler as a function (see
-  [`__continuation`]), and nothing else, since it holds the members of the contexts the handler
-  requires. Those are the contexts of the code around the `use`, where this is called, and `tie`
-  is that `use`'s, so that the continuation requires what the handled code does.
+  with the continuation the runtime made, which it gives the handler as the function `made`
+  makes of it ([`__continuation`], or [`__continuationAgain`] for a member marked `#many`), and
+  nothing else, since it holds the members of the contexts the handler requires. Those are the
+  contexts of the code around the `use`, where this is called, and `tie` is that `use`'s, so that
+  the continuation requires what the handled code does.
 export def __handler0
   : [h, c]
-    ([c] () -> ()), ([Resuming, h] ([c] r -> w) -> w) -> [Resuming] ((() -> r) -> () -> w) -> w
-  = { tie, handler ->
-    __nanyx_resuming(__stopping({ k -> handler(__continuation(k)) }))
+    ([c] () -> ()),
+    (((() -> r) -> () -> w) -> [c] r -> w),
+    ([Resuming, h] ([c] r -> w) -> w)
+    -> [Resuming] ((() -> r) -> () -> w) -> w
+  = { tie, made, handler ->
+    __nanyx_resuming(__stopping({ k -> handler(made(k)) }))
   }
 
 --| As [`__handler0`], for a member of one argument.
 export def __handler1
   : [h, c]
     ([c] () -> ()),
+    (((() -> r) -> () -> w) -> [c] r -> w),
     ([Resuming, h] a, ([c] r -> w) -> w)
     -> [Resuming] (a, ((() -> r) -> () -> w)) -> w
-  = { tie, handler ->
-    __nanyx_resuming(__stopping({ a, k -> handler(a, __continuation(k)) }))
+  = { tie, made, handler ->
+    __nanyx_resuming(__stopping({ a, k -> handler(a, made(k)) }))
   }
 
 --| As [`__handler0`], for a member of two arguments.
 export def __handler2
   : [h, c]
     ([c] () -> ()),
+    (((() -> r) -> () -> w) -> [c] r -> w),
     ([Resuming, h] a, b, ([c] r -> w) -> w)
     -> [Resuming] (a, b, ((() -> r) -> () -> w)) -> w
-  = { tie, handler ->
-    __nanyx_resuming(__stopping({ a, b, k -> handler(a, b, __continuation(k)) }))
+  = { tie, made, handler ->
+    __nanyx_resuming(__stopping({ a, b, k -> handler(a, b, made(k)) }))
   }
 
 --| As [`__handler0`], for a member of three arguments.
 export def __handler3
   : [h, c]
     ([c] () -> ()),
+    (((() -> r) -> () -> w) -> [c] r -> w),
     ([Resuming, h] a, b, d, ([c] r -> w) -> w)
     -> [Resuming] (a, b, d, ((() -> r) -> () -> w)) -> w
-  = { tie, handler ->
-    __nanyx_resuming(__stopping({ a, b, d, k -> handler(a, b, d, __continuation(k)) }))
+  = { tie, made, handler ->
+    __nanyx_resuming(__stopping({ a, b, d, k -> handler(a, b, d, made(k)) }))
   }
 
 --| The `@resumes` member of no arguments an instance is given, in a `use` whose block runs under

@@ -224,7 +224,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
           DbgToRuntime = false
           StateMachines = Set.empty
           YieldAtEveryWait = false
-          FrameDrops = false
+          Frames = FrameEntries.ResumeOnly
           BorrowedIn = fun _ -> Set.empty
           Tidy = false }
     let lowered =

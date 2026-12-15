@@ -3515,6 +3515,34 @@ To fix it, write the member's call to collect the value, as `emit(f())`, or give
 that says what `f` gives back does: `def results: (() -> int) -> list(int)`. A value of a type variable a signature
 writes, such as the `a` of `(() -> a) -> list(a)`, is collected.
 
+# NYX0341: Continuation resumed more than once across a call that supplies a scoped context
+
+A member marked `@resumes(#many)` gives its handler the rest of the handled code, which the handler may resume more
+than once (see [Resuming handlers](../deep-dives/resuming-handlers)). A call that supplies a scoped context, a `memory`
+block or `Async.concurrent`, ends once: a `memory` block frees its region, and a scope waits for its tasks. So the
+block of such a call can't require a context with such a member, since the member's handler is outside the call and
+each resume after the first would end the call again:
+
+```nanyx
+context Choose = (
+  answer: type
+  @resumes(#many)
+  choose: [c] (list(int), ([c] int -> answer)) -> answer
+)
+
+def total: [Choose] () -> int = {
+  memory {  -- error NYX0341: The block of this 'memory' call requires 'Choose', whose member 'choose' may resume its continuation more than once, ...
+    mut n = 0
+    n := choose([1, 2])
+    n
+  }
+}
+```
+
+To fix it, call the member outside the block and use its value inside, or load the handler with a `use` inside the
+block, so that every resumption runs within the one call. A member that resumes at most once, `@resumes(#once)` or
+`@resumes(#never)`, may be called in the block.
+
 # NYX0301: Not supported by the WebAssembly backend
 
 The program type-checks, but uses something the WebAssembly backend cannot compile yet. The message names what it

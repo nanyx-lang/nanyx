@@ -318,6 +318,10 @@ module DiagnosticCodes =
     /// A statement a builder's block would collect, through a `#collect` member, whose type nothing has settled where it
     /// is checked, so whether it is `()`, which is not collected, is not known (see `CollectStatements`).
     let UncollectableStatement = code 340 "Statement whose type isn't known where a block collects it" Severity.Error
+    /// A call that supplies a scoped context, a `memory` block or `Async.concurrent`, whose block requires a context
+    /// with a member that may resume its continuation more than once: the block would end once for each resume (see
+    /// `ScopedCalls`).
+    let CaptureAcrossScopedCall = code 341 "Continuation resumed more than once across a call that supplies a scoped context" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -358,7 +362,7 @@ module DiagnosticCodes =
           ValueNotEvaluable; EvaluationWithEffects
           InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
           FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
-          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement; CaptureAcrossScopedCall
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as

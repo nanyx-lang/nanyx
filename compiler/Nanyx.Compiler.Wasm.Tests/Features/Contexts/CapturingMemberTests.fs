@@ -1,7 +1,6 @@
-/// What the backend doesn't compile yet of a context's members marked `@resumes` (see `Resumes`): a call of one
-/// marked `#many`, whose continuation's frames it doesn't copy (#4130), though a program that only loads its handler
-/// runs; and a def that requires a context with a capturing member given by its name as a function value. Members
-/// that resume at most once are compiled (see `RunResumingHandlers`).
+/// What the backend doesn't compile yet of a context's members marked `@resumes` (see `Resumes`): a def that requires
+/// a context with a capturing member given by its name as a function value. A program that loads a handler and never
+/// calls its member runs. The members themselves are compiled (see `RunResumingHandlers` and `RunManyResumptions`).
 module TranspilerWasmTests.Features.Contexts.CapturingMembers
 
 open Xunit
@@ -15,24 +14,6 @@ let private dice =
   sides: int
 )
 """
-
-[<Fact>]
-let ``A call of a member that resumes more than once is not supported yet, at the call`` () =
-    let source =
-        dice
-        + """
-def attack: [Dice] () -> int = {
-  roll(20) + roll(6)
-}
-"""
-    let result = NyxCompiler.Compiler.compile (source.ReplaceLineEndings "\n")
-    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
-    match Transpiler.Wasm.CodeGen.tryTranspileTypedModuleToWat result.Typed.Value with
-    | Ok _ -> failwith "Expected the backend to fail"
-    | Error diagnostic ->
-        Assert.Equal(NyxCompiler.DiagnosticCodes.UnsupportedByBackend.Code, diagnostic.Code)
-        Assert.Equal("It can't compile a call of 'roll', a member that resumes its continuation more than once, yet", diagnostic.Message)
-        Assert.Equal(8, diagnostic.Span.Value.StartLine)
 
 [<Fact>]
 let ``A program that loads a capturing member's handler and doesn't call the member runs`` () =

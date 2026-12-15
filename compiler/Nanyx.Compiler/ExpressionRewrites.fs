@@ -192,7 +192,7 @@ module internal ExpressionRewrites =
 
     /// `expr` with its cells written as the backend reads them (see `CellSyntax`), by what inference found: `state`'s
     /// cells, the names that resolved to them, and the def each `mut` makes. A cell is captured when a lambda other than
-    /// a `for` loop's body names it and does not declare it.
+    /// a `for` loop's body names it and does not declare it, or the code a `use` of a capturing member handles names it.
     let private writeCellsIn (state: InferState.InferState) (expr: Expression) : Expression =
         let within = SyntaxTree.expressionsWithin expr
         let cellOf (node: Expression) = state.References |> Map.tryFind node.Id |> Option.filter state.Cells.ContainsKey
@@ -204,11 +204,17 @@ module internal ExpressionRewrites =
             within |> List.choose (fun node -> match node.Kind with CellPassingSyntax.Argument cell -> cellOf cell | _ -> None)
         let parameters =
             within |> List.choose cellOf |> List.filter (fun cell -> state.Symbols.[cell].Kind = Parameter)
+        // The code a `use` of a capturing member handles is in a function the compiler made (see `ResumingUses`), which
+        // may be resumed more than once: a cell it names is a box wherever it is declared, so that each resumption
+        // changes the one cell, as it would a reference.
+        let handled =
+            within |> List.filter ResumingUses.isTying |> List.collect SyntaxTree.expressionsWithin |> List.map _.Id |> Set.ofList
         let captured =
             within
             |> List.choose (fun node -> cellOf node |> Option.map (fun cell -> node, state.Symbols.[cell].Declaration, cell))
             |> List.filter (fun (node, declared, _) ->
-                lambdas |> List.exists (fun lambda -> SourceSpan.contains lambda.Span node.Span && not (SourceSpan.contains lambda.Span declared)))
+                lambdas |> List.exists (fun lambda -> SourceSpan.contains lambda.Span node.Span && not (SourceSpan.contains lambda.Span declared))
+                || handled.Contains node.Id)
             |> List.map (fun (_, _, cell) -> cell)
             |> List.append (passed @ parameters)
             |> Set.ofList

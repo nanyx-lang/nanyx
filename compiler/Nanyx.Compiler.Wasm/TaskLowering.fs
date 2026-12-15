@@ -40,6 +40,10 @@ module Names =
     let dropEntry (name: string) = $"{name}__drop"
     /// The helper that frees a stopped frame and the frames of the calls it stopped in (see `frameDrop`).
     let frameDrop = "__nanyx_frame_drop"
+    /// The copy entry of the state machine `name`, which copies a frame of it (see `copyEntry`).
+    let copyEntry (name: string) = $"{name}__copy"
+    /// The helper that copies a stopped frame and the frames of the calls it stopped in (see `frameCopy`).
+    let frameCopy = "__nanyx_frame_copy"
     /// The scheduler's helpers that `blockOn` calls (see `WasmScheduler`): the task running, made the main task if there
     /// is none, the one that runs the other tasks until the running one's turn comes again, and the one that frees the
     /// main task when it holds no scope, as when it was made only to wait in.
@@ -99,18 +103,19 @@ let resumeEntry (name: string) (parameters: string list) (result: string) : stri
 /// A value a frame keeps that holds something: a reference, given up by the drop function named, or the block a reuse
 /// token holds, if it holds one, which is freed.
 type Held =
-    | Reference of dropFunction: string
+    | Reference of dropFunction: string * dupFunction: string
     | Token
 
 /// The drop entry of the state machine `name`, given what each of its states keeps that holds something, by its index
 /// among the variables the state keeps (see `stopAfter`): it frees the frame of the call the function stopped in, what
 /// the function's own frame holds at the state it stopped in, and the frame, without resuming it. A frame dropped is
 /// never resumed, nor a resumed one dropped: resuming frees the frame too (see `prologue`).
-let dropEntry (name: string) (held: Map<int, (int * Held) list>) : string =
+let dropEntry (name: string) (held: Map<int, int * (int * Held) list>) : string =
+    let held = held |> Map.map (fun _ (_, values) -> values)
     let give (index: int, value: Held) =
         let load = $"local.get $frame\n    i32.load offset={slotOffset index}"
         match value with
-        | Reference dropFunction -> lines [ load; $"call ${dropFunction}" ]
+        | Reference(dropFunction, _) -> lines [ load; $"call ${dropFunction}" ]
         | Token -> lines [ load; "local.tee $block"; "if"; "local.get $block"; $"call ${Helpers.free}"; "end" ]
     let atState (state: int, values: (int * Held) list) =
         lines [ "local.get $state"; $"i32.const {state}"; "i32.eq"; "if"; yield! values |> List.map give; "end" ]
@@ -146,6 +151,78 @@ let frameDrop (entries: (int * string) list) : string =
           yield! entries |> List.map byEntry
           "local.get $frame"
           $"call ${Helpers.free}\n  )" ]
+
+/// The copy entry of the state machine `name`, given how many variables each of its states keeps and which of them
+/// hold something (see `dropEntry`): it gives a frame that is the one it is passed over again, for a continuation that
+/// may be resumed more than once, which resumes a copy and keeps its own. The frame of the call the function stopped in
+/// is copied too, each reference the frame holds is taken once more, and a reuse token is left empty in the copy: the
+/// block it holds is the first frame's to allocate into, and the copy allocates afresh.
+let copyEntry (name: string) (held: Map<int, int * (int * Held) list>) : string =
+    let take (index: int, value: Held) =
+        match value with
+        | Reference(_, dupFunction) -> lines [ "local.get $frame"; $"i32.load offset={slotOffset index}"; $"call ${dupFunction}"; "drop" ]
+        | Token -> lines [ "local.get $copy"; "i32.const 0"; $"i32.store offset={slotOffset index}" ]
+    let atState (state: int, (kept: int, values: (int * Held) list)) =
+        lines
+            [ "local.get $state"
+              $"i32.const {state}"
+              "i32.eq"
+              "if"
+              $"i32.const {slotOffset kept}"
+              $"call ${Helpers.alloc}"
+              "local.tee $copy"
+              "local.get $frame"
+              $"i32.const {slotOffset kept}"
+              "memory.copy"
+              yield! values |> List.map take
+              "end" ]
+    lines
+        [ $"  (func ${Names.copyEntry name} (param $frame i32) (result i32) (local $state i32) (local $copy i32)"
+          "local.get $frame"
+          "i32.load offset=4"
+          "local.set $state"
+          yield! held |> Map.toList |> List.map atState
+          "local.get $copy"
+          "local.get $frame"
+          "i32.load offset=8"
+          $"call ${Names.frameCopy}"
+          "i32.store offset=8"
+          "local.get $copy\n  )" ]
+
+/// The entries of the state machine `name` beside its resume entry that `entries` asks for, given what its states
+/// keep (see `dropEntry` and `copyEntry`).
+let frameEntries (entries: FrameEntries) (name: string) (held: Map<int, int * (int * Held) list>) : string option =
+    match entries with
+    | FrameEntries.ResumeOnly -> None
+    | FrameEntries.Dropped -> Some(dropEntry name held)
+    | FrameEntries.DroppedAndCopied -> Some(dropEntry name held + "\n" + copyEntry name held)
+
+/// The helper that copies the stopped frame it is given, if any, and the frames of the calls it stopped in: a state
+/// machine's frame by its copy entry, found by the table slot of its resume entry among `entries` (each a resume
+/// entry's slot and the copy entry's name), and any other, a capture's, which is a header alone, by copying that. A
+/// frame a wait or a yield stopped in is never among them: a continuation's frames stopped for its capture.
+let frameCopy (entries: (int * string) list) : string =
+    let byEntry (slot: int, copyEntry: string) =
+        lines [ "local.get $slot"; $"i32.const {slot}"; "i32.eq"; "if"; "local.get $frame"; $"call ${copyEntry}"; "return"; "end" ]
+    lines
+        [ $"  (func ${Names.frameCopy} (param $frame i32) (result i32) (local $slot i32) (local $copy i32)"
+          "local.get $frame"
+          "i32.eqz"
+          "if"
+          "i32.const 0"
+          "return"
+          "end"
+          "local.get $frame"
+          "i32.load"
+          "local.set $slot"
+          yield! entries |> List.map byEntry
+          $"i32.const {headerSize}"
+          $"call ${Helpers.alloc}"
+          "local.tee $copy"
+          "local.get $frame"
+          $"i32.const {headerSize}"
+          "memory.copy"
+          "local.get $copy\n  )" ]
 
 /// The code a state machine starts with: when a resume entry passed it a frame, it takes the state and the frame of the
 /// call it stopped in into `resume` and `child`, and restores the variables `saved` says each state keeps (each by its
