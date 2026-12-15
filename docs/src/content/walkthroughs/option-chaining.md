@@ -1,7 +1,7 @@
 ---
 title: Option chaining
 description: Implement a short-circuiting workflow for option-like values
-order: 4
+order: 5
 ---
 
 Let's build our understanding of workflows by implementing a simple option-chaining workflow. We want a workflow that allows us to chain together computations that may return `#some(a) | #none`, short-circuiting if any step returns `#none`.

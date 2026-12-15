@@ -1,7 +1,7 @@
 ---
 title: "Overloading"
 description: "Why Nanyx avoids overloaded function names"
-order: 3
+order: 5
 ---
 
 Many languages let multiple functions share the same name as long as their type signatures differ, a feature called _overloading_. Nanyx intentionally does not support it.

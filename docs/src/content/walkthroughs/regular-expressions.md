@@ -1,7 +1,7 @@
 ---
 title: Regular Expressions
 description: Finding, extracting and replacing text with nanyx.regex
-order: 3
+order: 4
 ---
 
 Regular expressions are a package from the index, `nanyx.regex`, published from

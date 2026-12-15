@@ -239,7 +239,9 @@ println(connect("example.com", timeout = 5, retries = 1)) -- example.com, 5s, 1 
 ```
 
 A def with a signature writes them there, never in its lambda ([NYX0334](../standard-tools/errors#nyx0334)), and a
-lambda that isn't a def's value has none, since nothing names it at a call ([NYX0335](../standard-tools/errors#nyx0335)).## Annotating lambda parameters
+lambda that isn't a def's value has none, since nothing names it at a call ([NYX0335](../standard-tools/errors#nyx0335)).
+
+## Annotating lambda parameters
 
 A lambda's parameters and result can be annotated inline when inference needs a nudge or when the types document intent:
 

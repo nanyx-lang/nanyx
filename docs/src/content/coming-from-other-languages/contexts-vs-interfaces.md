@@ -1,7 +1,7 @@
 ---
 title: "Contexts vs interfaces"
 description: "A practical guide for interface-first developers"
-order: 3
+order: 4
 ---
 
 If you are coming from C#, Java, or TypeScript, Nanyx contexts can feel unfamiliar at first.
