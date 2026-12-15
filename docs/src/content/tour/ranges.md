@@ -1,7 +1,7 @@
 ---
 title: "Ranges"
 description: "Intervals of values, and counting through them"
-order: 11
+order: 17
 ---
 
 A range is an [`Interval`](../stdlib/prelude-intervals): the values between a start and an end. `1..10` is the numbers

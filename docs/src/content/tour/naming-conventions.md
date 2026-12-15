@@ -1,7 +1,7 @@
 ---
 title: "Naming conventions"
 description: "Recommended casing and identifiers"
-order: 15
+order: 23
 ---
 
 Nanyx uses camel case for values, functions, modules and tags, and Pascal case for types.

@@ -1,7 +1,7 @@
 ---
 title: "Packages and projects"
 description: "Organizing modules for distribution and reuse"
-order: 12.1
+order: 20
 ---
 
 Packages group related modules into units that can be built, distributed, and referenced by other packages. Projects group packages that are developed together.

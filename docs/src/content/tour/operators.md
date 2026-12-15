@@ -1,7 +1,7 @@
 ---
 title: "Operators"
 description: "Operators as functions, and the list of them"
-order: 14
+order: 18
 ---
 
 Operators are ordinary functions with special names. Nanyx has a fixed list of them, each with its own precedence ([The operators](#the-operators)): you can give your own types any operator on the list, but you can't make up new ones.

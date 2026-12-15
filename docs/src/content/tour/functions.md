@@ -1,7 +1,7 @@
 ---
 title: "Functions"
 description: "Defining and calling functions"
-order: 4
+order: 5
 ---
 
 Functions (along with types) are the foundational building blocks of Nanyx programs; they are first-class values, meaning they can be passed as arguments, returned from other functions, and stored in data structures.

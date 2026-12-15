@@ -1,7 +1,7 @@
 ---
 title: "Attributes"
 description: "Metadata annotations such as @entry and @partial"
-order: 13
+order: 22
 ---
 
 Attributes are annotations that start with `@` and modify how the compiler treats the declaration that follows.
