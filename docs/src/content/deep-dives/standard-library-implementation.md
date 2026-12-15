@@ -277,6 +277,7 @@ grapheme twice. It takes ASCII but CR and LF without decoding it too, unless a P
 to. Each grapheme it gives is a [`Grapheme`](../stdlib/string-graphemes#grapheme), a private type over the string of its
 bytes, so it compares, hashes and orders as that string does and `Grapheme.toString` gives the string back without a
 copy. `RunGraphemeBreakTests.fs` checks the walk against every case of `GraphemeBreakTest.txt` too, and guards its work.
+[Text and graphemes](./text) describes `Text`, which indexes a string's graphemes with the same walk.
 
 Format what you write before committing it: CI fails if any file under `stdlib/` is not formatted (see
 [AGENTS.md](https://github.com/nanyx-lang/nanyx/blob/main/AGENTS.md#nanyx-code)).
