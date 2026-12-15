@@ -278,7 +278,7 @@ The block above never calls `return`, so its value is the context's `zero`. A bu
 A block that uses no keyword is still the call of its builder: `proc { #some(1) }` is `proc({ #some(1) })`, and its value is what the block's lambda returns.
 # Error and option chaining
 
-A workflow can provide a `try` keyword to short-circuit on errors. This is useful for chaining [option-like](option-like-types) steps.
+A workflow can provide a `try` keyword to short-circuit on errors. This is useful for chaining [option-like](../tour/error-handling#option-like-types) steps.
 
 ```nanyx fragment
 def getCustomer: int -> #some(Customer) | #customerNotFound = ...

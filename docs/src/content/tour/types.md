@@ -300,14 +300,7 @@ The WebAssembly backend does not compile a nested type yet: one that holds itsel
 
 # Option types
 
-Nanyx has no null values. Use tag unions to represent optional values instead:
-
-```nanyx fragment
-def findUser: UserId -> #some(User) | #notFound = { id ->
-  def found = ... -- lookup logic
-  if found then #some(user) else #notFound
-}
-```
+Nanyx has no null values, and no `Option` type. A value that might not exist is a tag union with a `#some`, such as `#some(User) | #none` or `#some(User) | #notFound`; see [Option-like types](./error-handling#option-like-types).
 
 # Generic types
 

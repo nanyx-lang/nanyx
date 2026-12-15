@@ -18,7 +18,7 @@ Overloading looks convenient, but it adds costs that show up in everyday use:
 
 Nanyx prefers a single, explicit meaning for each function name. That keeps call sites readable and makes the language easier to reason about.
 
-We find that Nanyx's optional/named parameters, tag unions, and pattern matching provide enough flexibility to express different behaviors without needing overloading. If you need different behavior based on types, you can use pattern matching or tag unions to achieve that without overloading. See [Option-like types](../advanced/option-like-types) for an example of how to abstract across different unions with a shared convention.
+We find that Nanyx's optional/named parameters, tag unions, and pattern matching provide enough flexibility to express different behaviors without needing overloading. If you need different behavior based on types, you can use pattern matching or tag unions to achieve that without overloading. See [Option-like types](../tour/error-handling#option-like-types) for an example of how to abstract across different unions with a shared convention.
 
 # Alternatives
 
