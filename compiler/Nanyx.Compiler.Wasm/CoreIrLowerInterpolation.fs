@@ -9,6 +9,7 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// What lowering an interpolated string needs from the function being lowered.
@@ -47,7 +48,7 @@ let holeType (tools: InterpolationTools) (scope: Scope) (hole: Expression) : Hol
             | TyVar _ -> []
             | _ -> cannot "interpolating a union with tags not known here"
         let ordered =
-            match tools.Input.ExprTypes |> Map.tryFind hole.Id |> Option.map (substitute (tools.Subst ())) with
+            match tools.Input.ExprTypes |> Table.tryFind hole.Id |> Option.map (substitute (tools.Subst ())) with
             | Some ty when (match Unifier.unalias ty with TyTag _ | TyUnion _ -> true | _ -> false) -> cases ty
             | _ -> tags
         ordered

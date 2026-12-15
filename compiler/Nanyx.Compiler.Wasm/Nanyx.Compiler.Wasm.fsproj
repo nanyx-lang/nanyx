@@ -37,6 +37,7 @@
     <Compile Include="CoreIrFacts.fs" />
     <Compile Include="TypeIdentity.fs" />
     <Compile Include="CoreIrLowerTypes.fs" />
+    <Compile Include="LowerReads.fs" />
     <Compile Include="CoreIrLowerSyntax.fs" />
     <Compile Include="CoreIrTypeIds.fs" />
     <Compile Include="CoreIrLowerInput.fs" />
@@ -63,6 +64,7 @@
     <Compile Include="CoreIrLowerDivision.fs" />
     <Compile Include="CoreIrLowerOperators.fs" />
     <Compile Include="CoreIrLower.fs" />
+    <Compile Include="LowerCache.fs" />
     <Compile Include="CoreIrLowerModule.fs" />
     <Compile Include="CoreIrDrop.fs" />
     <Compile Include="CoreIrPromotion.fs" />

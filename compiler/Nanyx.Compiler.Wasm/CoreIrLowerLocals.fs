@@ -8,13 +8,14 @@ open Parser.Program
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// What lowering a generic local function needs from the function being lowered.
 type LocalTools =
     { Input: LowerInput
       /// The definitions being lowered, lifted lambdas among them, by name.
-      Definitions: Map<string, Expression>
+      Definitions: LowerReads.Table<string, Expression>
       /// A variable of this name, kind and type, named as it is.
       NewVar: string -> VarKind -> IrType -> Var
       /// A parameter's or local's name: as written, made unique within the function.
@@ -86,7 +87,7 @@ let private genericLocalsIn (tools: LocalTools) (bindings: Map<int, Ty>) (expr: 
                 match statement.Kind with
                 | DefStatement(_, local, _, (Kind (ClosureSyntax.Closure(target, _)) as value)) ->
                     tools.Input.ExprTypes
-                    |> Map.tryFind value.Id
+                    |> Table.tryFind value.Id
                     |> Option.map (substitute bindings >> tools.Substitute)
                     |> Option.filter isGeneric
                     |> Option.map (fun localTy -> target, (local, localTy))
@@ -116,7 +117,7 @@ let rec private usesWithBindings (tools: LocalTools) (visited: Set<string>) (bin
         |> List.map (fun (_, node) -> node, bindings)
     let genericLocals = lazy (genericLocalsIn tools bindings expr)
     let inLambda (target: string) =
-        match tools.Definitions |> Map.tryFind target with
+        match tools.Definitions.TryFind target with
         | None -> []
         | Some definition ->
             let visited = visited.Add target
@@ -136,8 +137,8 @@ and private localUsesFrom (tools: LocalTools) (visited: Set<string>) (bindings: 
     |> List.map (fun (reference, bindings) ->
         let instanceTy =
             match reference.Kind with
-            | IdentifierExpr _ -> tools.Input.ExprTypes |> Map.tryFind reference.Id
-            | _ -> tools.Input.CalleeTypes |> Map.tryFind reference.Id
+            | IdentifierExpr _ -> tools.Input.ExprTypes |> Table.tryFind reference.Id
+            | _ -> tools.Input.CalleeTypes |> Table.tryFind reference.Id
         localTypeArguments tools localTy (instanceTy |> Option.map (substitute bindings)) |> Option.defaultValue ([], Map.empty))
     |> List.distinctBy fst
 

@@ -25,8 +25,8 @@ let covered (point: int) (rest: Expr) : Expr =
 
 /// Whether a call of the function `callee`, whose type `definitionTypes` gives, never returns: its result is `undefined`,
 /// as `crash`'s is.
-let endsTheProgram (definitionTypes: Map<string, NyxCompiler.Ty>) (callee: string) =
-    match definitionTypes |> Map.tryFind callee |> Option.map NyxCompiler.Unifier.unalias with
+let endsTheProgram (definitionTypes: LowerReads.Table<string, NyxCompiler.Ty>) (callee: string) =
+    match definitionTypes.TryFind callee |> Option.map NyxCompiler.Unifier.unalias with
     | Some (NyxCompiler.TyFunc(_, result, _)) -> NyxCompiler.Unifier.unalias result = NyxCompiler.Unifier.bottomType
     | _ -> false
 

@@ -9,6 +9,7 @@ open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerSyntax
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 open Transpiler.Wasm.CoreIrLower
@@ -28,12 +29,12 @@ let private maxSpecialisations = 64
 /// specialisation on known members, described types or context variables, or of a definition that isn't a function,
 /// takes a tuple where the boxed specialisation takes one value, or declares a context member whose type isn't known.
 let private boxedInstead (input: LowerInput) (key: SpecKey) (bindings: Map<int, Ty>) (lowering: Lowering) =
-    match lowering, input.DefinitionTypes |> Map.tryFind key.Definition with
+    match lowering, input.DefinitionTypes |> Table.tryFind key.Definition with
     | AsDefined, Some scheme when key.Known.IsEmpty && key.Described.IsEmpty ->
         let typeVars = freeVars scheme |> List.distinct |> List.sort
         let boxedBindings = typeVars |> List.fold (fun acc id -> acc |> Map.add id boxedTy) bindings
         let toIrType = toIrTypeIn input.ContextLayouts
-        let declared = input.ContextParameters |> Map.tryFind key.Definition |> Option.map fst |> Option.defaultValue []
+        let declared = input.ContextParameters |> Table.tryFind key.Definition |> Option.map fst |> Option.defaultValue []
         let membersAt (bindings: Map<int, Ty>) =
             declared |> List.map (fun parameter -> parameter.Type |> Option.map (fun ty -> parameter.Key, toIrType (substitute bindings ty)))
         let withMembers (members: (ContextMemberKey * IrType) option list) (ty: IrType) =
@@ -65,7 +66,15 @@ let private specialisationName (key: SpecKey) =
 /// where it is written as far as is known.
 let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Function -> 'T) : Lowered<'T> =
     let definitions = input.Definitions |> Map.ofList
-    let moduleLowering = CoreIrLowerCallee.ModuleLowering(input, definitions)
+    // What lowering a function reads of the definitions (see `LowerReads`).
+    let definitionsRead = Table.ofMap "Definitions" definitions
+    let moduleLowering = CoreIrLowerCallee.ModuleLowering(input, definitionsRead)
+    // What a lowering kept in the cache read, read again (see `LowerCache`).
+    let tables =
+        rereads input
+        |> Map.add definitionsRead.Name definitionsRead.Reread
+        |> Map.add "NamedVariables" (fun name -> box (moduleLowering.NamedVariables(unbox<string> name)))
+        |> Map.add "TypeId" (fun read -> let ty, view = unbox<Ty * string> read in box (input.TypeIds.Of(ty, view)))
     let names = System.Collections.Generic.Dictionary<SpecKey, string>()
     let usedNames = System.Collections.Generic.HashSet<string>(input.Definitions |> Seq.map (fst >> sanitizeIdentifier))
     let specialisationNames = NameSupply(usedNames)
@@ -86,8 +95,9 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
     let lowerOne (key: SpecKey) (subst: Map<int, Ty>) (how: Lowering) (functionName: string) =
         // Where the expression being lowered is, once the lowering is made.
         let currentSpan = ref (fun () -> None)
-        // A request past the cap goes through the boxed specialisation, which is asked for with no cap.
-        let rec requestWith (capped: bool) (specKey: SpecKey) (bindings: Map<int, Ty>) (lowering: Lowering) =
+        // A request past the cap goes through the boxed specialisation, which is asked for with no cap. `span` is where
+        // the request was made, if known.
+        let rec requestWith (capped: bool) (span: SourceSpan option) (specKey: SpecKey) (bindings: Map<int, Ty>) (lowering: Lowering) =
             match names.TryGetValue specKey with
             | true, existing -> existing
             | _ ->
@@ -96,11 +106,11 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
                 if capped && count >= maxSpecialisations then
                     match boxedInstead input specKey bindings lowering with
                     // The boxed specialisation itself, which the body of another one can ask for, is lowered as it is.
-                    | Some(boxedKey, boxedBindings, _, _) when boxedKey = specKey -> requestWith false boxedKey boxedBindings AsDefined
+                    | Some(boxedKey, boxedBindings, _, _) when boxedKey = specKey -> requestWith false span boxedKey boxedBindings AsDefined
                     | Some(boxedKey, boxedBindings, boxedTy, expectedTy) ->
-                        let boxed = requestWith false boxedKey boxedBindings AsDefined
+                        let boxed = requestWith false span boxedKey boxedBindings AsDefined
                         let through = SpecKey.plain $"__boxed_{boxed}_{IrType.mangle expectedTy}" []
-                        requestWith false through Map.empty (BoxedCalling(boxed, boxedTy, expectedTy))
+                        requestWith false span through Map.empty (BoxedCalling(boxed, boxedTy, expectedTy))
                     | None -> cannot $"more than {maxSpecialisations} specialisations of '{defName}'"
                 else
                     counts.[defName] <- count + 1
@@ -110,16 +120,36 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
                         else
                             specialisationNames.Fresh(specialisationName specKey)
                     names.[specKey] <- candidate
-                    requestedAt.[specKey] <- currentSpan.Value () |> Option.orElse (requestSpan key)
+                    requestedAt.[specKey] <- span |> Option.orElse (requestSpan key)
                     pending.Enqueue((specKey, bindings, lowering))
                     candidate
-        let request = requestWith true
+        // A cache of the lowering asks for the same functions again when it replays it (see `LowerCache`).
+        let request (specKey: SpecKey) (bindings: Map<int, Ty>) (lowering: Lowering) =
+            let span = currentSpan.Value ()
+            let name = requestWith true span specKey bindings lowering
+            Recording.NoteEach("Request", box (specKey, bindings, lowering, span), box name)
+            name
+        let rereads =
+            tables
+            |> Map.add "Request" (fun read ->
+                let specKey, bindings, lowering, span = unbox<SpecKey * Map<int, Ty> * Lowering * SourceSpan option> read
+                box (requestWith true span specKey bindings lowering))
         order.Add key
-        let lowering = FunctionLowering(input, definitions, moduleLowering, subst, key, request)
+        let lowering = FunctionLowering(input, definitionsRead, moduleLowering, subst, key, request)
         currentSpan.Value <- fun () -> lowering.CurrentSpan
+        // The start function and `__describe` read what no table writes down, the module's top-level expressions and
+        // every type numbered so far, so they are lowered afresh each time.
+        let cacheKey = if LowerCache.Enabled && how <> AsStart && how <> Describing then Some(key, subst, how, functionName) else None
+        let lowered () =
+            match cacheKey with
+            | Some cacheKey ->
+                match LowerCache.tryReplay cacheKey (sameAnswers rereads) with
+                | Some func -> func
+                | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
+            | None -> lowering.Function how key.Definition functionName key.TypeArguments
         let attempt () =
             try
-                let func = lowering.Function how key.Definition functionName key.TypeArguments
+                let func = lowered ()
                 Ok (func, finish func)
             with
             | CannotLower reason -> Error (NotYet reason, lowering.CurrentSpan)
@@ -133,7 +163,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
             | Some expr when how <> AsStart -> deferredMessages expr
             | _ -> []
         let trapped (messages: string list) (deferred: bool) =
-            let trap = FunctionLowering(input, definitions, moduleLowering, subst, key, request)
+            let trap = FunctionLowering(input, definitionsRead, moduleLowering, subst, key, request)
             try
                 let func = trap.Trap how key.Definition functionName key.TypeArguments messages deferred
                 Ok (func, finish func)
@@ -158,7 +188,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
             lowerOne key bindings how names.[key]
 
     let isGeneric (name: string) =
-        match input.DefinitionTypes |> Map.tryFind name with
+        match input.DefinitionTypes |> Table.tryFind name with
         | Some ty -> not (freeVars ty).IsEmpty
         | None -> false
 

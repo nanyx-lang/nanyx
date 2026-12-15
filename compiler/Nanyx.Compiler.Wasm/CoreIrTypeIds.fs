@@ -17,13 +17,17 @@ type TypeIds() =
     /// The number of `ty`, a type with nothing left to settle, seen from the file `view`, which it is given if it has
     /// none yet.
     member _.Of(ty: Ty, view: string) : int64 =
-        match ids.TryGetValue((ty, view)) with
-        | true, id -> id
-        | _ ->
-            let id = int64 types.Count
-            ids.[(ty, view)] <- id
-            types.Add((ty, view))
-            id
+        let id =
+            match ids.TryGetValue((ty, view)) with
+            | true, id -> id
+            | _ ->
+                let id = int64 types.Count
+                ids.[(ty, view)] <- id
+                types.Add((ty, view))
+                id
+        // A cache of the lowering numbers the type again when it replays the lowering (see `LowerReads`).
+        LowerReads.Recording.NoteEach("TypeId", box (ty, view), box id)
+        id
 
     /// How many types are numbered so far.
     member _.Count = types.Count

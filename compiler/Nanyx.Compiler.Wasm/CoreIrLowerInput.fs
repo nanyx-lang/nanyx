@@ -4,6 +4,7 @@ module Transpiler.Wasm.CoreIrLowerInput
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm.CoreIr
+open Transpiler.Wasm.LowerReads
 
 /// A function lambda lifting made (see `LambdaLifting.fs`), which the IR lowers where a closure over it is made.
 type LiftedFunction =
@@ -68,34 +69,34 @@ type LowerInput =
       Definitions: (string * Expression) list
       /// Where each top-level definition is written, its `def` and all, by name: a profile gives a function the line its
       /// `def` starts on (see `CoreIr.Function.Place`), which its lambda may start after.
-      DefinitionSpans: Map<string, SourceSpan>
+      DefinitionSpans: Table<string, SourceSpan>
       /// The foreign functions (see `ExternSyntax`), by name: a call to one is a call to the module's import of it, and they
       /// are not among `Definitions`.
-      Externs: Map<string, NyxCompiler.Extern>
+      Externs: Table<string, NyxCompiler.Extern>
       /// The type of each expression, and of the function at each call, by node (`TypedModule.ExprTypes` and
       /// `CalleeTypes`). Type variables in them are the generalised variables of the definition they are in.
-      ExprTypes: Map<NodeId, Ty>
-      CalleeTypes: Map<NodeId, Ty>
+      ExprTypes: Table<NodeId, Ty>
+      CalleeTypes: Table<NodeId, Ty>
       /// What the associated types of the contexts each call's callee requires are at the call, by the names the callee's
       /// signature gives them (`TypedModule.AssociatedArguments`): its type need not write them, so they are bound apart.
-      AssociatedArguments: Map<NodeId, Map<string, Ty>>
+      AssociatedArguments: Table<NodeId, Map<string, Ty>>
       /// The names each definition's signature gives the associated contexts of the contexts it requires, `effect` in
       /// `[Walk(c)] c -> int`: context variables of its own, which its type need not write, bound at each call by
       /// `AssociatedArguments` (see `NyxCompiler.AssociatedContexts`).
-      AssociatedContextVariables: Map<string, string list>
+      AssociatedContextVariables: Table<string, string list>
       /// Each definition's type, generalised (`TypedModule.Types`).
-      DefinitionTypes: Map<string, Ty>
+      DefinitionTypes: Table<string, Ty>
       /// The context members each definition that requires contexts takes, in order, and the other names it can call
       /// them by (a member of a parameterised context, by its own name, when no other context it requires has one of
       /// that name).
-      ContextParameters: Map<string, ContextParameter list * Map<string, ContextMemberKey>>
+      ContextParameters: Table<string, ContextParameter list * Map<string, ContextMemberKey>>
       /// Where a call to the definition of this name, at this node, finds each context member it requires, given the
       /// keys of the members in scope there and of those its callers pass instead (`PassedByCaller`); or why it cannot.
       ContextArguments: string -> NodeId -> Set<ContextMemberKey> -> Set<ContextMemberKey> -> Result<ContextArgument list, string>
       /// Where the call at this node finds each member of the parameterised contexts its callee's context variables
       /// stand for there, where the type checker found an instance of one (see `InstanceForVariable`), by the member's key
       /// at the call's types as this substitution makes them, given the keys of the members in scope there (#4007).
-      VariableArguments: NodeId -> (Ty -> Ty) -> Set<ContextMemberKey> -> Map<ContextMemberKey, ContextArgument>
+      VariableArguments: NodeId -> Map<int, Ty> -> Set<ContextMemberKey> -> Map<ContextMemberKey, ContextArgument>
       /// Where a call through a function value, at this node, finds the member of this name of the context at this place
       /// among those the value's type writes (see `LocalCallees`), given the keys of the members in scope there:
       /// the key of a member in scope, or else where else it is, where the type checker found the context at the call.
@@ -103,46 +104,46 @@ type LowerInput =
       /// Each name that refers to a local function written with a type that requires parameterised contexts, by its
       /// node: the contexts the type writes, in order, and the type of the function's lambda, both in the lambda's own
       /// type variables. The lambda's type in `ExprTypes` requires the parameterised ones.
-      LocalCallees: Map<NodeId, Ty list * Ty>
+      LocalCallees: Table<NodeId, Ty list * Ty>
       /// The members of each context (see `ContextLayouts`).
       ContextLayouts: ContextLayouts
       /// The wrapper of the ambient instance's member of each key (the runtime's `Console`), which stands in for it where
       /// nothing in scope supplies it.
-      AmbientMembers: Map<ContextMemberKey, string>
+      AmbientMembers: Table<ContextMemberKey, string>
       /// The key of each name a `use` lambda lifting left behind binds a member of a context by (see
       /// `LambdaLifting.lift`). Any other name a `use` binds is a named member's, as a `use` of a record binds it.
-      UseKeys: Map<string, ContextMemberKey>
+      UseKeys: Table<string, ContextMemberKey>
       /// The plain context each local a `use` binding is evaluated into binds a member of, where the `use` names it
       /// (`use Proc(...)`), by the local's name (see `LambdaLifting.lift`).
-      UseBindingContexts: Map<string, string>
+      UseBindingContexts: Table<string, string>
       /// The context without parameters whose member each name the type checker found to be one names, by the name's
       /// node: `Sock` for `write` in `write(1, "x")` where `Sock`'s `write` is in scope, though `Console`'s is too (#3480).
-      MemberContexts: Map<NodeId, string>
+      MemberContexts: Table<NodeId, string>
       /// The calls of interpolation holes that use the compiler's own `ToString` (see `InterpolationHoles`), by node: the
       /// value is written into the string as it is.
-      BuiltInHoles: Set<NodeId>
+      BuiltInHoles: TableSet<NodeId>
       /// The names written in the module that refer to a top-level def other than through an import, by node, with where
       /// the def is declared. One declared in the file the name is written in is the module's own, which wins over a
       /// context member of the same name in scope, as `def write = ...` in a script that runs in `Console` does.
-      TopLevelReferences: Map<NodeId, SourceSpan>
+      TopLevelReferences: Table<NodeId, SourceSpan>
       /// The record types the module defines, whose names construct a record: `Person(name = "Ada", age = 36)`.
-      RecordConstructors: Set<string>
+      RecordConstructors: TableSet<string>
       /// The types the module defines whose shape is not a record: nominal (`type Money = private int`) or not
       /// (`type Pair = (int, int)`). A value of one is its shape's value, so its constructor is a no-op, and so is the
       /// pattern that takes a nominal one apart.
-      ShapeWrappers: Set<string>
+      ShapeWrappers: TableSet<string>
       /// The functions lambda lifting made, by name.
-      Lifted: Map<string, LiftedFunction>
+      Lifted: Table<string, LiftedFunction>
       /// The functions lambda lifting made of the lambdas of context members that nothing in the module reads (see
       /// `UnreadMembers`), by name: each is lowered as a trap, so that nothing it would call is lowered.
-      UnreadMembers: Set<string>
+      UnreadMembers: TableSet<string>
       /// The module's top-level expressions, which its start function evaluates in order when the module is loaded.
       TopLevel: Expression list
       /// The definitions a component exports, which the program needn't call (see `ComponentExports`).
       Exported: string list
       /// The types the module defines (records and nominal types, not contexts), by name: what an annotation that
       /// names one means.
-      NamedTypes: Map<string, Ty>
+      NamedTypes: Table<string, Ty>
       /// What a call to `dbg` compiles to.
       Dbg: DbgBuild
       /// Whether the module has debug probes (see `CoreIrProbes`).
@@ -153,23 +154,66 @@ type LowerInput =
       Units: UnitInfo list option
       /// The `toString` attached to each dimension that has one, which requires no context, by the dimension: `dbg` writes
       /// a value of it with that, as its `ToString` is (see `MeasuredText.attachedPrinter`).
-      DimensionPrinters: Map<NominalId, string>
+      DimensionPrinters: Table<NominalId, string>
       /// The numbers the types `Type` values stand for are at run time (see `CoreIrTypeIds`).
       TypeIds: CoreIrTypeIds.TypeIds
       /// The type definitions in scope, by name: what a type's description says of it besides its structure, its doc
       /// comment and the attributes on its fields (see `CoreIrLowerTypeMatch`).
-      TypeDefinitions: Map<string, TypeDefInfo> }
+      TypeDefinitions: Table<string, TypeDefInfo> }
+
+/// Each of `input`'s tables and functions, by its name, read again for a cache of the lowering (see `LowerReads`).
+let rereads (input: LowerInput) : Tables =
+    let table (table: Table<'K, 'V>) = table.Name, table.Reread
+    let set (set: TableSet<'K>) = set.Name, set.Reread
+    Map.ofList
+        [ table input.DefinitionSpans
+          table input.Externs
+          table input.ExprTypes
+          table input.CalleeTypes
+          table input.AssociatedArguments
+          table input.AssociatedContextVariables
+          table input.DefinitionTypes
+          table input.ContextParameters
+          "ContextArguments",
+          (fun key ->
+              let name, node, scope, passed = unbox<string * NodeId * Set<ContextMemberKey> * Set<ContextMemberKey>> key
+              box (input.ContextArguments name node scope passed))
+          "VariableArguments",
+          (fun key ->
+              let node, subst, scope = unbox<NodeId * Map<int, Ty> * Set<ContextMemberKey>> key
+              box (input.VariableArguments node subst scope))
+          "FoundMember",
+          (fun key ->
+              let node, index, memberName, scope = unbox<NodeId * int * string * Set<ContextMemberKey>> key
+              box (input.FoundMember node index memberName scope))
+          table input.LocalCallees
+          table input.AmbientMembers
+          table input.UseKeys
+          table input.UseBindingContexts
+          table input.MemberContexts
+          set input.BuiltInHoles
+          table input.TopLevelReferences
+          set input.RecordConstructors
+          set input.ShapeWrappers
+          table input.Lifted
+          set input.UnreadMembers
+          table input.NamedTypes
+          table input.DimensionPrinters
+          table input.TypeDefinitions ]
+
+/// What lowering any function reads of `input` as a whole, which a cache of the lowering keeps nothing past a change to.
+let settings (input: LowerInput) = input.ContextLayouts, input.Dbg, input.Probes, input.Units
 
 /// The top-level function `wrapper`, a wrapper lambda lifting made, wraps.
 let wrappedOf (input: LowerInput) (wrapper: string) =
-    match input.Lifted |> Map.tryFind wrapper with
+    match input.Lifted |> Table.tryFind wrapper with
     | Some (FunctionWrapper wrapped) -> wrapped
     | _ -> internalError $"'{wrapper}' is not a function's wrapper"
 
 /// Whether `expr`, a name, refers to a top-level def of the module it is written in, which wins over a context member of
 /// that name in scope (see `LowerInput.TopLevelReferences`).
 let namesOwnDefinition (input: LowerInput) (expr: Expression) =
-    input.TopLevelReferences |> Map.tryFind expr.Id |> Option.exists (fun declared -> declared.File = expr.Span.File)
+    input.TopLevelReferences |> Table.tryFind expr.Id |> Option.exists (fun declared -> declared.File = expr.Span.File)
 
 /// The name of the start function, which evaluates the module's top-level expressions.
 let startFunctionName = "__nanyx_start"

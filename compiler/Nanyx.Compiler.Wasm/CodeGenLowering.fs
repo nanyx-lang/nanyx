@@ -12,7 +12,9 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.Wat
 open Transpiler.Wasm.CodeGenContexts
 open Transpiler.Wasm.DataSegments
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.Backend
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.FunctionTable
 open Transpiler.Wasm.CodeGenContextParameters
 
@@ -246,57 +248,67 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     |> Option.orElse (declared |> Map.tryFind (writtenOf name, expr.Span.File))
                     |> Option.map (fun span -> name, span))
                 |> Map.ofList
-              Externs = externs
+                |> Table.ofMap "DefinitionSpans"
+              Externs = externs |> Table.ofMap "Externs"
               ExprTypes =
                 allExprTypes
                 |> carryPlainContexts typeDefs functionContextTypes (functionWrappers |> Map.toList |> List.map (fun (function', wrapper) -> wrapper, function') |> Map.ofList) module'
                 |> withLocalContexts
-              CalleeTypes = typed.InlinedCalleeTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
-              AssociatedArguments = typed.AssociatedArguments
-              AssociatedContextVariables = functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts)
-              DefinitionTypes = typed.Types
+                |> Table.ofMap "ExprTypes"
+              CalleeTypes = typed.InlinedCalleeTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes |> Table.ofMap "CalleeTypes"
+              AssociatedArguments = typed.AssociatedArguments |> Table.ofMap "AssociatedArguments"
+              AssociatedContextVariables = functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts) |> Table.ofMap "AssociatedContextVariables"
+              DefinitionTypes = typed.Types |> Table.ofMap "DefinitionTypes"
               ContextParameters =
                 functionContextRequirements
                 |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes typed.AssociatedArguments (LambdaLifting.liftedFrom liftedOrigins) name)
+                |> Table.ofMap "ContextParameters"
               ContextArguments =
-                fun name callId scopeKeys passed ->
-                    try
-                        Ok (contextArguments
-                                functionContextRequirements functionContextTypes contextLayouts typeLayouts contextInstances functionWrappers
-                                ambientContextMembers scopeKeys passed name callId)
-                    with Failure message -> Error message
+                let read =
+                    recorded "ContextArguments" (fun (name, callId, scopeKeys, passed) ->
+                        try
+                            Ok (contextArguments
+                                    functionContextRequirements functionContextTypes contextLayouts typeLayouts contextInstances functionWrappers
+                                    ambientContextMembers scopeKeys passed name callId)
+                        with Failure message -> Error message)
+                fun name callId scopeKeys passed -> read (name, callId, scopeKeys, passed)
               VariableArguments =
-                fun callId substitute scopeKeys ->
-                    contextInstances
-                    |> Map.tryFind callId
-                    |> Option.defaultValue []
-                    |> List.choose (function Some (InstanceForVariable(context, instance)) -> Some (context, instance) | _ -> None)
-                    |> List.collect (fun (context, instance) ->
-                        CoreIrLowerTypes.contextMembersOf contextLayouts [ substitute context ]
-                        |> List.choose (fun (key, _) ->
-                            match key with
-                            | InstanceMember(_, memberName) ->
-                                match foundMember functionWrappers scopeKeys memberName instance with
-                                | Some (Choice1Of2 inScope) when scopeKeys.Contains inScope -> Some (key, CoreIrLowerInput.MemberInScope inScope)
-                                | Some (Choice2Of2 argument) -> Some (key, argument)
-                                | _ -> None
-                            | _ -> None))
-                    |> List.distinctBy fst
-                    |> Map.ofList
+                let read =
+                    recorded "VariableArguments" (fun (callId, subst, scopeKeys: Set<ContextMemberKey>) ->
+                        contextInstances
+                        |> Map.tryFind callId
+                        |> Option.defaultValue []
+                        |> List.choose (function Some (InstanceForVariable(context, instance)) -> Some (context, instance) | _ -> None)
+                        |> List.collect (fun (context, instance) ->
+                            CoreIrLowerTypes.contextMembersOf contextLayouts [ CoreIrLowerTypes.substitute subst context ]
+                            |> List.choose (fun (key, _) ->
+                                match key with
+                                | InstanceMember(_, memberName) ->
+                                    match foundMember functionWrappers scopeKeys memberName instance with
+                                    | Some (Choice1Of2 inScope) when scopeKeys.Contains inScope -> Some (key, CoreIrLowerInput.MemberInScope inScope)
+                                    | Some (Choice2Of2 argument) -> Some (key, argument)
+                                    | _ -> None
+                                | _ -> None))
+                        |> List.distinctBy fst
+                        |> Map.ofList)
+                fun callId subst scopeKeys -> read (callId, subst, scopeKeys)
               FoundMember =
-                fun callId index memberName scopeKeys ->
-                    contextInstances
-                    |> Map.tryFind callId
-                    |> Option.bind (List.tryItem index >> Option.flatten)
-                    |> Option.bind (foundMember functionWrappers scopeKeys memberName)
-              LocalCallees = localCallees
+                let read =
+                    recorded "FoundMember" (fun (callId, index, memberName, scopeKeys) ->
+                        contextInstances
+                        |> Map.tryFind callId
+                        |> Option.bind (List.tryItem index >> Option.flatten)
+                        |> Option.bind (foundMember functionWrappers scopeKeys memberName))
+                fun callId index memberName scopeKeys -> read (callId, index, memberName, scopeKeys)
+              LocalCallees = localCallees |> Table.ofMap "LocalCallees"
               ContextLayouts = contextLayouts
-              AmbientMembers = ambientContextMembers
-              UseKeys = useKeys
-              UseBindingContexts = useBindingContexts
-              MemberContexts = memberContextsOf typeDefs typed.References
+              AmbientMembers = ambientContextMembers |> Table.ofMap "AmbientMembers"
+              UseKeys = useKeys |> Table.ofMap "UseKeys"
+              UseBindingContexts = useBindingContexts |> Table.ofMap "UseBindingContexts"
+              MemberContexts = memberContextsOf typeDefs typed.References |> Table.ofMap "MemberContexts"
               BuiltInHoles =
                 contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq
+                |> TableSet.ofSet "BuiltInHoles"
               TopLevelReferences =
                 typed.References
                 |> Map.filter (fun node _ -> not (typed.ImportReferences.ContainsKey node))
@@ -307,22 +319,26 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     |> Option.filter (fun declared -> declared.Kind = TopLevelValue)
                     |> Option.map (fun declared -> node, declared.Declaration))
                 |> Map.ofSeq
-              RecordConstructors = typeLayouts.Keys |> Set.ofSeq
-              ShapeWrappers = shapeWrappers
+                |> Table.ofMap "TopLevelReferences"
+              RecordConstructors = typeLayouts.Keys |> Set.ofSeq |> TableSet.ofSet "RecordConstructors"
+              ShapeWrappers = shapeWrappers |> TableSet.ofSet "ShapeWrappers"
               Lifted =
                 [ yield! liftedOrigins |> Map.toList |> List.map (fun (name, origin) ->
                     let written = localContexts |> Map.tryFind origin.Lambda.Id |> Option.map (fun (_, written, _, _) -> written) |> Option.defaultValue []
                     name, CoreIrLowerInput.LiftedLambda(origin.Lambda, origin.Captured, origin.Owner, written))
                   yield! functionWrappers |> Map.toList |> List.map (fun (wrapped, wrapper) -> wrapper, CoreIrLowerInput.FunctionWrapper wrapped) ]
                 |> Map.ofList
+                |> Table.ofMap "Lifted"
               UnreadMembers =
                 liftedOrigins |> Map.filter (fun _ origin -> unreadMembers.Contains origin.Lambda.Id) |> Map.keys |> Set.ofSeq
+                |> TableSet.ofSet "UnreadMembers"
               TopLevel = topLevelExprs
               Exported = options.ComponentExports |> List.map (fun (_, func) -> func.Export.Definition)
               NamedTypes =
                 typed.TypeDefs
                 |> Map.filter (fun _ info -> not info.IsContext)
                 |> Map.map (fun _ info -> TyNominal(TypeDefInfo.nominalId info, info.Parameters |> List.map TyVar, info.Underlying, TypeDefInfo.facts info))
+                |> Table.ofMap "NamedTypes"
               Dbg = if options.Release then CoreIrLowerInput.Stripped else CoreIrLowerInput.PrintedFrom options.SourceRoot
               Probes = options.Probes
               Units =
@@ -332,8 +348,10 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 MeasuredText.attachedPrinters typed.Types
                 |> List.filter (fun (_, printer) -> defs |> List.exists (fun (name, _, _) -> name = printer))
                 |> Map.ofList
+                |> Table.ofMap "DimensionPrinters"
               TypeIds = CoreIrTypeIds.TypeIds()
-              TypeDefinitions = typeDefs }
+              TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions" }
+        LowerCache.startBuild (box (CoreIrLowerInput.settings input))
         try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
