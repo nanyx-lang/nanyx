@@ -206,7 +206,7 @@ fake.serve {
 ```
 
 The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger
-example. Its routes require a `TodoStore`, a [context](../advanced/contexts) of its own with members such as
+example. Its routes require a `TodoStore`, a [context](../language-guide/contexts) of its own with members such as
 `allTodos`, `addTodo` and `deleteTodo`, and know nothing of how the todos are kept: its `@entry` alone requires
 `Tcp`, connects to Redis on `127.0.0.1:6379` with nanyx.redis, and runs them
 under an instance that keeps each todo there as its JSON, numbered with Redis's `INCR`, with a set of the numbers of
@@ -226,5 +226,5 @@ doesn't take.
   shared between requests, and one whose handler crashes is answered with a 500 while the others carry on. What
   outlasts a request is in `KeyValue`, or in a database such as Redis.
 - **Pattern matching on routes**, with list patterns over the path's segments, and [string
-  patterns](../advanced/string-patterns) that read a segment as a value, `["todos", "{id:d}"]`: readable routing without a
+  patterns](../language-guide/string-patterns) that read a segment as a value, `["todos", "{id:d}"]`: readable routing without a
   framework.

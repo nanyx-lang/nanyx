@@ -35,7 +35,7 @@ def name = "Alex"
 def greeting = "Hello, {name}!"
 ```
 
-A hole can hold any value whose type has a [`ToString`](../advanced/contexts#tostringa): numbers, booleans, strings and tags have one already, so do tuples, records and lists of values that have one, and a type of your own gets one by attaching a `toString`:
+A hole can hold any value whose type has a [`ToString`](../language-guide/contexts#tostringa): numbers, booleans, strings and tags have one already, so do tuples, records and lists of values that have one, and a type of your own gets one by attaching a `toString`:
 
 ```nanyx
 type Point = (x: int, y: int)
@@ -58,7 +58,7 @@ println("Total: {price:.2f}, {count:,} sold, [{name:<8}]") -- "Total: 2.50, 1,23
 
 A spec the value's type doesn't take, `{price:.2d}`, is an error as the program compiles ([NYX0307](../standard-tools/errors#nyx0307)). A `:` inside brackets in the hole, as in a lambda's annotation, is part of the value, and a hole with no spec writes its value with its `ToString`. To write a value some other way, call a function in the hole.
 
-A string with holes is also a pattern, which reads values back out of a string: `match line | "{name}: {age:d}" -> ...` binds `name` and `age`. See [String patterns](../advanced/string-patterns).
+A string with holes is also a pattern, which reads values back out of a string: `match line | "{name}: {age:d}" -> ...` binds `name` and `age`. See [String patterns](../language-guide/string-patterns).
 
 Double-quoted strings have backslash escapes:
 

@@ -314,7 +314,7 @@ list in memory, and the Redis-backed store against `fake.serve`.
 The playground host, `nanyx.playground.host`, runs a console program in a web page, as the [playground](./playground)
 does. It stands in for the console host: it provides the same `Console`, from `nanyx.cli`, whose output goes
 to the page, `Random`, drawn from a generator the page seeds, `Clock`, the browser's time, and `Async`, so that a
-program can start [tasks](../advanced/async) and sleep, so a program that needs only those compiles under it unchanged. It
+program can start [tasks](../language-guide/async) and sleep, so a program that needs only those compiles under it unchanged. It
 provides nothing else, no `Env`, `FileSystem` or `Http`, so a program that needs one of them is an error naming the
 host:
 
@@ -361,7 +361,7 @@ def main = (init = 0, update = update, view = view)
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
 attributes, and its [`Key`](../stdlib/key), into every module. An element takes its attributes, then a block whose
 statements are its children, in loops and branches too ([`html`](../stdlib/html),
-[Collecting statements](../advanced/workflows#collecting-statements)). It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+[Collecting statements](../language-guide/workflows#collecting-statements)). It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
@@ -784,7 +784,7 @@ These are the only unchecked operations a host performs. A read or a write outsi
 
 ## Waiting on the host
 
-A call that waits, such as a request, shouldn't hold up the program's other [tasks](../advanced/async). A host's code that waits
+A call that waits, such as a request, shouldn't hold up the program's other [tasks](../language-guide/async). A host's code that waits
 starts what it waits for, then looks whether it has finished, and between looks calls
 [`host.async`](../stdlib/host-async)'s `waitOnHost`, from `nanyx/host`. That stops the task, and the scheduler runs the others. Once
 every task is waiting, the scheduler calls the host's wait, the function `waitOnHost` was given, which blocks until

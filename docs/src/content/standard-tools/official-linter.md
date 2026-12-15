@@ -71,7 +71,7 @@ def parse: [Decode(a)] string -> a = { json ->
 }
 ```
 
-The rule (`resultOnlyTypeVariable`) reports a top-level function whose result has a type variable that a context it requires names, but that no parameter fixes. Nothing at a call then says which type the variable is but a type written on the result, `def p: Person = parse(s)`, and a value whose type only a later use would fix is an error. A [type argument](../advanced/type-arguments) says it at the call: `def parse: [Decode(a)] (Type(a), string) -> a`, called as `parse(type Person, s)`, or a named one, `into: Type(into)`. A type argument written the old way, `type a` or `into: type`, fixes its variable too. A parameter fixes a variable its type has, and so does a context that also names one a parameter fixes, as `[Iterable(c, elem = a)] c -> a` fixes `a` through `c`. A def that requires `Typed` is not reported. It has no fix, since taking a type argument changes every call.
+The rule (`resultOnlyTypeVariable`) reports a top-level function whose result has a type variable that a context it requires names, but that no parameter fixes. Nothing at a call then says which type the variable is but a type written on the result, `def p: Person = parse(s)`, and a value whose type only a later use would fix is an error. A [type argument](../language-guide/type-arguments) says it at the call: `def parse: [Decode(a)] (Type(a), string) -> a`, called as `parse(type Person, s)`, or a named one, `into: Type(into)`. A type argument written the old way, `type a` or `into: type`, fixes its variable too. A parameter fixes a variable its type has, and so does a context that also names one a parameter fixes, as `[Iterable(c, elem = a)] c -> a` fixes `a` through `c`. A def that requires `Typed` is not reported. It has no fix, since taking a type argument changes every call.
 
 ## Unused local value
 
@@ -184,7 +184,7 @@ The rule (`noTagInCommon`) reports `==` or `!=` on two values whose types are cl
 def total = use Counter(next = { n -> n - 1 }) in { counted(3) } -- Linter warning: The braces make this a function of no arguments, not a block run with the context loaded
 ```
 
-The rule (`useInBraces`) reports `use ... in` whose body is a lambda of no arguments written as `{ ... }`. Braces make a function, not a block, so the statements in them are not run: `total` is a function. Put the statements on the lines after `in`, indented, to run them with the context loaded (see [Contexts](../advanced/contexts#loading-a-context)). A lambda written with its argument, `{ () -> ... }` or `{ n -> ... }`, says it means a function, and is not reported.
+The rule (`useInBraces`) reports `use ... in` whose body is a lambda of no arguments written as `{ ... }`. Braces make a function, not a block, so the statements in them are not run: `total` is a function. Put the statements on the lines after `in`, indented, to run them with the context loaded (see [Contexts](../language-guide/contexts#loading-a-context)). A lambda written with its argument, `{ () -> ... }` or `{ n -> ... }`, says it means a function, and is not reported.
 
 ## Doc comment that documents nothing
 
@@ -215,7 +215,7 @@ def f: int -> int = { x ->
 }
 ```
 
-The rule (`unreachableCode`) reports the statements of a block that come after one that never gives a value: a statement whose type is [`undefined`](../tour/types#top-and-bottom-types), such as a call to `crash`, a call to a function you have annotated to return `undefined`, or an `if` whose every branch is one of those, and those after a [`return`](../advanced/workflows), which ends the whole block. A `return` in a branch of an `if` or `match` ends the block only on that branch, so it makes nothing after the branch unreachable. It reports the first statement that never runs, through the end of the block, and points at the statement that stops the block. Its fix removes the statements that never run, unless the statement before them is a def, since a block can't end with a def.
+The rule (`unreachableCode`) reports the statements of a block that come after one that never gives a value: a statement whose type is [`undefined`](../tour/types#top-and-bottom-types), such as a call to `crash`, a call to a function you have annotated to return `undefined`, or an `if` whose every branch is one of those, and those after a [`return`](../language-guide/workflows), which ends the whole block. A `return` in a branch of an `if` or `match` ends the block only on that branch, so it makes nothing after the branch unreachable. It reports the first statement that never runs, through the end of the block, and points at the statement that stops the block. Its fix removes the statements that never run, unless the statement before them is a def, since a block can't end with a def.
 
 Arguments are evaluated left to right, so in `f(crash("a"), g())` neither `g()` nor the call to `f` ever runs. The rule reports the arguments of a call that come after one whose type is `undefined`, once per call, and points at the argument that stops it; in a pipe, `crash("a") \f(g())`, the piped value is the first argument. It has no fix, since leaving the arguments out would change the call.
 
@@ -229,7 +229,7 @@ def people: list(Person) = [Person(name = "Ada")]
 def names = people \list.map { p -> p.name } -- Linter hint: `map` is found from the piped value's type, which is a `list`: `list.` can be left out
 ```
 
-The rule (`redundantTypeName`) reports the type's name in a pipe to a definition [attached](../advanced/attached-definitions) to that type, where the piped value's type already finds it: `people \map { ... }` calls the same `list.map`. It is a hint, so the editor draws `list.` faint and shows no warning, and its fix removes it. It reports only where leaving the name out calls the same definition: not where the piped value's type is a type variable or a union, not where the value's type has a definition of that name of its own, not for a name written through a module's alias, as in `t.string.trim`, and not where a definition of the bare name, such as a local `map`, is in scope, where the type's name tells a reader which one is meant.
+The rule (`redundantTypeName`) reports the type's name in a pipe to a definition [attached](../language-guide/attached-definitions) to that type, where the piped value's type already finds it: `people \map { ... }` calls the same `list.map`. It is a hint, so the editor draws `list.` faint and shows no warning, and its fix removes it. It reports only where leaving the name out calls the same definition: not where the piped value's type is a type variable or a union, not where the value's type has a definition of that name of its own, not for a name written through a module's alias, as in `t.string.trim`, and not where a definition of the bare name, such as a local `map`, is in scope, where the type's name tells a reader which one is meant.
 
 ## Recursion not in tail position
 
@@ -259,7 +259,7 @@ def compute: [Console] int -> int = { n ->
 
 The rule (`unusedResults`) reports a statement of a block, other than its last, whose value is thrown away though it is not `()`: a call made for its effects, whose result nobody reads. A `for` loop is `()` and throws away what its body gives, so it also reports the value a loop's body ends with, `for names | name -> printGreeting(name)`, and in each arm of an `if` or a `match` the body ends with. It is an error by default. Bind the value to a name, or pass it to [`ignore`](../stdlib/prelude#ignore) to say you don't need it, which is what its fix does: `ignore(readLine())`.
 
-It leaves alone a statement whose type is `()`, such as a call to `println`; the last statement of a block, which is the block's value; a workflow keyword's statement, such as `try check(args)` in a `proc` block, whose value the workflow takes; a call of the built-in `dbg`, `dbg(xs)` or `xs \dbg`, written on a line of its own to print a value; a statement whose type is [`undefined`](../tour/types#top-and-bottom-types), which `unreachableCode` is about; a pure statement, which `uselessExpressions` reports; and a [task](../advanced/async), which `unawaitedTask` is about.
+It leaves alone a statement whose type is `()`, such as a call to `println`; the last statement of a block, which is the block's value; a workflow keyword's statement, such as `try check(args)` in a `proc` block, whose value the workflow takes; a call of the built-in `dbg`, `dbg(xs)` or `xs \dbg`, written on a line of its own to print a value; a statement whose type is [`undefined`](../tour/types#top-and-bottom-types), which `unreachableCode` is about; a pure statement, which `uselessExpressions` reports; and a [task](../language-guide/async), which `unawaitedTask` is about.
 
 ## Task that is never awaited
 
@@ -270,7 +270,7 @@ def main: [Async, Console] () -> () = {
 }
 ```
 
-The rule (`unawaitedTask`) reports a [task](../advanced/async) that is started and then dropped though what it gives back is not `()`: a `start!` written as a statement of its own, or a call that gives back a `Task` whose value is thrown away. The task still runs, since the def that started it waits for it before it returns, but nothing reads what it gives back, which usually means an `await` left out. It is a warning by default. Await the task, bind it to a name and await it later, or, if it is started for what it does, have it give back `()`. `unusedResults` leaves such a statement alone, so it is reported once.
+The rule (`unawaitedTask`) reports a [task](../language-guide/async) that is started and then dropped though what it gives back is not `()`: a `start!` written as a statement of its own, or a call that gives back a `Task` whose value is thrown away. The task still runs, since the def that started it waits for it before it returns, but nothing reads what it gives back, which usually means an `await` left out. It is a warning by default. Await the task, bind it to a name and await it later, or, if it is started for what it does, have it give back `()`. `unusedResults` leaves such a statement alone, so it is reported once.
 
 ## Expression that does nothing
 
@@ -281,7 +281,7 @@ def next: int -> int = { n ->
 }
 ```
 
-The rule (`uselessExpressions`) reports a statement that `unusedResults` would, but which is pure: neither its type nor any call in it requires a [context](../advanced/contexts), so it can do nothing but give its value, and that is thrown away. Usually it is a mistake: a `def` left out, an `==` meant as a binding, or an operand split from the line above. It is an error by default, and its fix removes the statement. A value a `for` loop's body ends with is reported too, but gets a fix only where it is one of several statements of the body's block. A call of a function that requires no context is pure too. One of a function whose contexts are a variable, such as `list.map`'s `[c]`, is not, since the variable may stand for any context.
+The rule (`uselessExpressions`) reports a statement that `unusedResults` would, but which is pure: neither its type nor any call in it requires a [context](../language-guide/contexts), so it can do nothing but give its value, and that is thrown away. Usually it is a mistake: a `def` left out, an `==` meant as a binding, or an operand split from the line above. It is an error by default, and its fix removes the statement. A value a `for` loop's body ends with is reported too, but gets a fix only where it is one of several statements of the body's block. A call of a function that requires no context is pure too. One of a function whose contexts are a variable, such as `list.map`'s `[c]`, is not, since the variable may stand for any context.
 
 ## Name that hides a prelude member
 
@@ -322,7 +322,7 @@ module noms =
   export def UserId.toString: UserId -> string = { id -> "user" }
 ```
 
-Only its home module can make a value of a [nominal type](../advanced/nominal-and-protected-types). When nothing that module exports gives one out, every other module can name the type but never get a value of it, which is almost always an oversight: the author meant to export a `UserId.parse` or a `UserId.of` and forgot. The rule (`unconstructibleType`) reports an exported `protected` or `private` type like this, at its name. It is an error by default.
+Only its home module can make a value of a [nominal type](../language-guide/nominal-and-protected-types). When nothing that module exports gives one out, every other module can name the type but never get a value of it, which is almost always an oversight: the author meant to export a `UserId.parse` or a `UserId.of` and forgot. The rule (`unconstructibleType`) reports an exported `protected` or `private` type like this, at its name. It is an error by default.
 
 An exported def gives the type out when the type is in an output position of the def's type: a function's result, however deep in it (`string -> #some(UserId) | #invalid`, `() -> list(UserId)`); a value of the type, or of one that holds it; an argument of a callback the caller passes (`withUser: (UserId -> a) -> a`); or a field of a protected type the module gives out, since anyone can read that. A def that only takes the type, as `UserId.toString` does, doesn't count. A type the module doesn't export, an ordinary structural type and a context are never reported.
 

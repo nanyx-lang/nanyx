@@ -24,7 +24,7 @@ the official linter's [`duplicateItems`](../standard-tools/official-linter#item-
   `__map` with the list of the entries as tuples, `__map([(k, v), ...])` (`MapSyntax` in
   `Nanyx.Parser/ExpressionSyntax.fs`), so the type checker and the backend see an ordinary call. A set literal, or a map
   literal of an expected type, goes through `fromArray` ([Syntax](../tour/collections#syntax)).
-- **Keys need `Eq` and `Hash`**, as [Hash(a)](../advanced/contexts#hasha) describes: the hash finds a key's place in
+- **Keys need `Eq` and `Hash`**, as [Hash(a)](../language-guide/contexts#hasha) describes: the hash finds a key's place in
   the trie, and `==` tells apart keys whose hashes are the same.
 - **Calling a map is a lookup.** The type checker types `m(k)` as the call to `Map.at` (`inferLookup` in
   `Infer.fs`, which reads a call of an array as `array.at` the same way) and records it in `ReadAs`, and `ExpressionRewrites.writeAsRead` writes it as that call for the backend.

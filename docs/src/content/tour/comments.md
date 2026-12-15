@@ -53,7 +53,7 @@ and not run. A block fenced ```` ```nanyx ```` alone is neither, and the
 [official linter](../standard-tools/official-linter#example-in-a-doc-comment-neither-a-test-nor-a-fragment) says so.
 
 A doc comment can document a `def` (at the top level or inside a function), a `type` or `context`, a member of a
-context, a field of a record type, a tag of a union type, and a [dimension or a unit](../advanced/units-of-measure):
+context, a field of a record type, a tag of a union type, and a [dimension or a unit](../language-guide/units-of-measure):
 
 ```nanyx
 --| A shape on the screen:

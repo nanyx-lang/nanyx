@@ -129,7 +129,7 @@ println("red, green ;blue;  yellow" \Regex.split(separators))
 
 # Matching in a `match`
 
-`#Matches` is a [custom pattern](../advanced/custom-patterns) that matches a string against a pattern written in the
+`#Matches` is a [custom pattern](../language-guide/custom-patterns) that matches a string against a pattern written in the
 arm, with the `Match` as its payload if you want it. `#MatchesRegex` does the same with a `Regex` already made, such as
 one built at run time:
 

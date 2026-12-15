@@ -45,15 +45,15 @@ def name: string = "Alice"
 def active: bool = true
 ```
 
-There is no separate `number` type. Generic code over numbers requires a [context](../advanced/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
+There is no separate `number` type. Generic code over numbers requires a [context](../language-guide/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
 
-`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`. A literal takes the type the code around it expects, `def small: UInt8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `Int32.toInt` or `int.toUInt8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
+`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`. A literal takes the type the code around it expects, `def small: UInt8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `Int32.toInt` or `int.toUInt8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../language-guide/sized-numbers).
 
 # Characters and other names
 
-`char` is one Unicode scalar value. It has no literal of its own: a string literal is a `char` where one is expected, as `200` is a `UInt8` where one is expected ([Characters](../advanced/types-in-depth#characters)).
+`char` is one Unicode scalar value. It has no literal of its own: a string literal is a `char` where one is expected, as `200` is a `UInt8` where one is expected ([Characters](../language-guide/types-in-depth#characters)).
 
-The lowercase names are aliases, keywords that each mean a capitalised type: `string` is `Utf8String`, `int` is `Int64`, `list` is `List` ([Built-in type names](../advanced/types-in-depth#built-in-type-names)).
+The lowercase names are aliases, keywords that each mean a capitalised type: `string` is `Utf8String`, `int` is `Int64`, `list` is `List` ([Built-in type names](../language-guide/types-in-depth#built-in-type-names)).
 
 # Record types
 
@@ -75,7 +75,7 @@ def stop: int -> undefined = { x ->
 def double = { n -> if n > 0 then n * 2 else stop(n) } -- int -> int
 ```
 
-`???`, the placeholder for [code not written yet](./error-handling#unimplemented-code), has this type too. How `undefined` joins with other types inside lists, tags, records and nominal types is under [How `undefined` joins](../advanced/types-in-depth#how-undefined-joins).
+`???`, the placeholder for [code not written yet](./error-handling#unimplemented-code), has this type too. How `undefined` joins with other types inside lists, tags, records and nominal types is under [How `undefined` joins](../language-guide/types-in-depth#how-undefined-joins).
 
 # Tuple types
 
@@ -210,8 +210,8 @@ Type variables are automatically created when used in a function definition.
 The first letter of a name in a type says what kind of name it is:
 
 - **A capital letter starts a type's name**, such as `Shape`, `UserId` or `Lookup(a)`. Every type and context you define must start with one: `type point` is an error ([NYX0116](../standard-tools/errors#nyx0116)).
-- **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../advanced/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
-- **Longer lowercase names** are reserved for [associated types](../advanced/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
+- **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../language-guide/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
+- **Longer lowercase names** are reserved for [associated types](../language-guide/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
 
 The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `any` and `undefined`. The map and set types are written `Map(k, v)` and `Set(a)`: `map` and `set` in a type are an error ([NYX0114](../standard-tools/errors#nyx0114-not-a-built-in-type)), and still reserved. These lowercase names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
 
@@ -247,7 +247,7 @@ type Transformer(a, b) = a -> b
 type Mapper(a, b) = (list(a), (a -> b)) -> list(b)
 ```
 
-In a type, `,` binds tighter than `->`, so `int, int -> int` and `(int, int) -> int` are the same type; the rule and where brackets are needed are under [Function type precedence](../advanced/types-in-depth#function-type-precedence).
+In a type, `,` binds tighter than `->`, so `int, int -> int` and `(int, int) -> int` are the same type; the rule and where brackets are needed are under [Function type precedence](../language-guide/types-in-depth#function-type-precedence).
 
 # typeof
 

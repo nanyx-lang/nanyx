@@ -10,7 +10,7 @@ namespace Nanyx.LanguageServer.Tests;
 /// </summary>
 public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
 {
-    private const string SizedNumbers = "See [Sized numbers](https://nanyx.dev/docs/advanced/sized-numbers).";
+    private const string SizedNumbers = "See [Sized numbers](https://nanyx.dev/docs/language-guide/sized-numbers).";
     private const string Types = "See [Types](https://nanyx.dev/docs/tour/types).";
 
     private const string Int =

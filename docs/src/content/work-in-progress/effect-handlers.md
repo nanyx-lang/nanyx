@@ -68,7 +68,7 @@ builders that take a function requiring it and run it under a handler that appen
 Designed with the maintainer on 2026-11-24. Members that resume at most once are built
 ([below](#what-is-built)); those that resume more than once are not. `yield` is its first user; the language's other
 capturing operations, `Async`'s waits, are hard-wired today and become its second. It is built beside
-[workflows](../advanced/workflows), not in their place: a workflow's keyword costs a closure and needs nothing of the
+[workflows](../language-guide/workflows), not in their place: a workflow's keyword costs a closure and needs nothing of the
 backend, and a capture costs a frame for each function it stops in. The prelude's contexts use it first, and a
 user's own once the questions about `#many` [below](#open-questions) are settled; the prelude uses nothing a user's
 context couldn't, so that opening it is lifting a restriction.
@@ -104,7 +104,7 @@ context Stop(a) = (
 - **A capturing member has the shape of a `#bind` member.** What differs is who makes the continuation: for a `#bind`
   keyword the parser does, from the rest of one block, and for a capturing member the compiler does, from the frames
   saved up to the `use`. So the instance a `use` gives is checked against the declaration as any member's is.
-- **The answer is an [associated type](../advanced/contexts#associated-types),** which each `use` fixes from what its
+- **The answer is an [associated type](../language-guide/contexts#associated-types),** which each `use` fixes from what its
   handler gives back, and which a function that calls the member never writes. As a type variable of the member it
   would be chosen afresh at each call, so a handler could only pass on what `k` gives, as `Proc`'s `try` does; one
   that builds the answer, as a sequence's does, is then a type mismatch ([the spike](#declared-continuations)).

@@ -8,7 +8,7 @@ A context is something a function needs from wherever it is called: a way to pri
 
 Contexts are the only way a function does anything impure: printing, changing memory and reaching the outside world all come through one. So a function that requires no contexts is known to be pure, from its type alone: given the same arguments it gives the same result, and it does nothing else.
 
-This page is the short version; [Contexts](../advanced/contexts) in the Advanced section has every rule.
+This page is the short version; [Contexts](../language-guide/contexts) in the Language guide has every rule.
 
 # Requiring a context
 
@@ -73,7 +73,7 @@ Higher-order functions can accept lambdas that require a context. This lets APIs
 memory: [c] ([Memory, c] () -> a) -> a
 ```
 
-In the type above, the callback runs with a `Memory` context, so it can make and change [`mut` cells](../advanced/memory), and `memory` gives back what it returns. (`c` is a context variable, explained [below](#parametric-contexts): the callback may use the caller's contexts too.)
+In the type above, the callback runs with a `Memory` context, so it can make and change [`mut` cells](../language-guide/memory), and `memory` gives back what it returns. (`c` is a context variable, explained [below](#parametric-contexts): the callback may use the caller's contexts too.)
 
 ```nanyx fragment
 def total: list(int) -> int = { xs ->
@@ -85,9 +85,9 @@ def total: list(int) -> int = { xs ->
 }
 ```
 
-This pattern is called a **contextual lambda**: the higher-order function decides which context to provide, while the lambda body uses that context implicitly. `memory` is a handler, like `withConsoleLog` above, so mutation is a context too: `total` requires nothing, since the mutation can't be seen from outside the block. See [Memory](../advanced/memory).
+This pattern is called a **contextual lambda**: the higher-order function decides which context to provide, while the lambda body uses that context implicitly. `memory` is a handler, like `withConsoleLog` above, so mutation is a context too: `total` requires nothing, since the mutation can't be seen from outside the block. See [Memory](../language-guide/memory).
 
-`list.select` takes a contextual lambda too: it runs the lambda for each element with the prelude's `Emit` context, and gives back every value the lambda emits, none or several for each element. Each of its statements that isn't `()` is emitted, as if written `emit(...)` ([Building a collection](../advanced/sequences-and-queries#building-a-collection)):
+`list.select` takes a contextual lambda too: it runs the lambda for each element with the prelude's `Emit` context, and gives back every value the lambda emits, none or several for each element. Each of its statements that isn't `()` is emitted, as if written `emit(...)` ([Building a collection](../language-guide/sequences-and-queries#building-a-collection)):
 
 ```nanyx
 def names = ["Ann", "", "Bo"] \list.select { name ->
@@ -168,9 +168,9 @@ def sum3: [Add(a)] a, a, a -> a = { x, y, z ->
 }
 ```
 
-The prelude has contexts for equality, ordering, hashing, printing and more, and a type of your own joins one by attaching the functions it needs; see [Contexts as typeclasses](../advanced/contexts#contexts-as-typeclasses).
+The prelude has contexts for equality, ordering, hashing, printing and more, and a type of your own joins one by attaching the functions it needs; see [Contexts as typeclasses](../language-guide/contexts#contexts-as-typeclasses).
 
 # Where to go next
 
-- [Workflows](../advanced/workflows) for contexts whose members are keywords, such as `try` and `yield`.
-- [Async](../advanced/async) and [Hosts](../standard-tools/hosts) for the contexts that wait and that reach the outside world.
+- [Workflows](../language-guide/workflows) for contexts whose members are keywords, such as `try` and `yield`.
+- [Async](../language-guide/async) and [Hosts](../standard-tools/hosts) for the contexts that wait and that reach the outside world.

@@ -74,7 +74,7 @@ How a function such as `mapSome` is typed, to take a union by one of its tags an
 
 # The `try` keyword
 
-`proc` is the standard library's result [workflow](../advanced/workflows). Inside a `proc` block, `try` continues with the value of a `#some` and short-circuits on any other tag, and `return` wraps the final value in `#some`:
+`proc` is the standard library's result [workflow](../language-guide/workflows). Inside a `proc` block, `try` continues with the value of a `#some` and short-circuits on any other tag, and `return` wraps the final value in `#some`:
 
 ```nanyx fragment
 def result = proc {
@@ -172,7 +172,7 @@ def g = {
 }
 ```
 
-In a builder block such as `proc { ... }`, the replacement can end the block instead, with `return` (see [Workflows](../advanced/workflows#keywords-in-branches-loops-and-lambdas)):
+In a builder block such as `proc { ... }`, the replacement can end the block instead, with `return` (see [Workflows](../language-guide/workflows#keywords-in-branches-loops-and-lambdas)):
 
 ```nanyx
 def find: int -> #some(int) | #notFound = { id ->

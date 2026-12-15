@@ -49,7 +49,7 @@ match 3.0 \tryFormat(".2q")
 ```
 
 The prelude has an instance for `int`, `float`, the [sized numbers](prelude-sized-numbers), `string`, `char`, `bool`
-and [`Instant`](prelude-instant), and the compiler makes one for each [unit quantity](../advanced/units-of-measure),
+and [`Instant`](prelude-instant), and the compiler makes one for each [unit quantity](../language-guide/units-of-measure),
 which names the unit to write it in after a space:
 
 ```nanyx

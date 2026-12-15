@@ -16,7 +16,7 @@ about 5.5 MB, when it opens, and says "Loading the compiler…" until it is read
 
 A program is a script, as `nanyx run` runs a single file, but under the playground's host, `nanyx.playground.host`, rather
 than the console's ([Hosts](./hosts)). It has `Console`, `Random`, `Clock` and `Async`, so a program can
-start [tasks](../advanced/async) and sleep, and nothing else, so a program that needs `FileSystem`, HTTP or `Env` is a
+start [tasks](../language-guide/async) and sleep, and nothing else, so a program that needs `FileSystem`, HTTP or `Env` is a
 compile error naming the host. A program can use the standard
 library, and the packages the compiler ships, but no package from the index. `Random` is seeded afresh for each run.
 

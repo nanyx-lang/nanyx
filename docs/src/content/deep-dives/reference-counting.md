@@ -16,8 +16,8 @@ Reference counting on its own cannot free a cycle: two values that refer to each
 above zero. Nanyx values are immutable, and a value can only refer to values that existed before it, so immutable
 values never form a cycle, and counting frees them all.
 
-Mutable objects can. A reference ([`MRef`](../advanced/memory#references)), the box of a captured cell and an
-[`MArray`](../advanced/memory#mutable-collections) can each hold a value that holds it back, and counting never frees
+Mutable objects can. A reference ([`MRef`](../language-guide/memory#references)), the box of a captured cell and an
+[`MArray`](../language-guide/memory#mutable-collections) can each hold a value that holds it back, and counting never frees
 that cycle. Every mutable object belongs to the `memory` block it was made in, and nothing that needs the block's
 `Memory` can leave it, so a block frees its mutable objects when it ends, whatever their counts say
 ([#2232](https://github.com/nanyx-lang/nanyx/issues/2232); see [Regions](./memory-management#regions)). Counting still

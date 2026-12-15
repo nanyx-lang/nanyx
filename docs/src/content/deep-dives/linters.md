@@ -160,7 +160,7 @@ rule's default.
 The tree, each query's answer, and the reports cross the boundary as one small binary format of data (`LintData`):
 ints, floats, text, booleans, lists, records of named fields and tags with a payload. `nanyx.analysis.host` turns data
 into `nanyx.analysis`'s types, and its reports into data, through their type descriptions
-([Inspecting a type](../advanced/type-arguments#inspecting-a-type)), matching fields and tags by name. So the compiler's encoder
+([Inspecting a type](../language-guide/type-arguments#inspecting-a-type)), matching fields and tags by name. So the compiler's encoder
 and the package's types agree on names alone, and nothing hand-writes a decoder for each kind of node.
 
 ## Versioning

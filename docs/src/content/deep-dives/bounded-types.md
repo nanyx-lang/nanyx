@@ -5,7 +5,7 @@ order: 24.2
 ---
 
 A type can say which contexts its parameters must have, its bound: `type [Num(a)] Length(a) = (base: a)` ([Bounded
-types](../advanced/contexts#bounded-types)). This page says how the compiler reads the bound, implies it where the type
+types](../language-guide/contexts#bounded-types)). This page says how the compiler reads the bound, implies it where the type
 is named, and checks the type's arguments against it. What is still to come is on the [Work in
 progress](../work-in-progress/bounded-type-parameters) page.
 

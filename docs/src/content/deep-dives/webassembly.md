@@ -15,7 +15,7 @@ it links to have the detail.
 - **One target.** A command-line program, a web server, a page in a browser and a plugin in someone else's runtime all
   run the same kind of module. The compiler has one backend, and its bugs and optimisations apply everywhere.
 - **Nothing escapes the imports.** A module can only reach the world through the functions it imports. That is the
-  same boundary [contexts](../advanced/contexts) draw in the language: a program can touch only what its host
+  same boundary [contexts](../language-guide/contexts) draw in the language: a program can touch only what its host
   provides. So a function's type says what it can do, and so does the module's list of imports. [Hosts](./hosts)
   provide contexts on imports, and [recording](./recording) records a run at the same boundary.
 - **Runs are reproducible.** A WebAssembly function does the same thing given the same imports, so a recorded run

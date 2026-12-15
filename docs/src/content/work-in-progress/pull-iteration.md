@@ -10,7 +10,7 @@ order: 43
 > stages:
 >
 > 1. Associated contexts, [#4024](https://github.com/nanyx-lang/nanyx/issues/4024): built
->    ([Associated contexts](../advanced/contexts#associated-contexts)).
+>    ([Associated contexts](../language-guide/contexts#associated-contexts)).
 > 2. `Iterable` gives a cursor, `begin` and `step` in place of `loop`, [#4025](https://github.com/nanyx-lang/nanyx/issues/4025):
 >    built ([Lazy sequences](../deep-dives/lazy-sequences#taking-anything-that-can-be-iterated)).
 > 3. A `for` loop steps a cursor for each collection, [#4026](https://github.com/nanyx-lang/nanyx/issues/4026).

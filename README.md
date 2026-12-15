@@ -163,8 +163,8 @@ tests before you merge. A change to `<Version>` in `compiler/Directory.Build.pro
 [install]: https://nanyx.dev/docs/getting-started/installation
 [zed]: https://nanyx.dev/docs/standard-tools/zed
 [cli]: https://nanyx.dev/docs/standard-tools/command-line
-[contexts]: https://nanyx.dev/docs/advanced/contexts
-[memory]: https://nanyx.dev/docs/advanced/memory
+[contexts]: https://nanyx.dev/docs/language-guide/contexts
+[memory]: https://nanyx.dev/docs/language-guide/memory
 [refcount]: https://nanyx.dev/docs/deep-dives/reference-counting
 [recording]: https://nanyx.dev/docs/standard-tools/recording
 [traces]: https://nanyx.dev/docs/standard-tools/command-line#nanyx-traces

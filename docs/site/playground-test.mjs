@@ -597,12 +597,12 @@ const tests = [
   ["an example that needs another host, and the error reference's, get no playground link", async () => {
     for (const value of ["match args()\n  | [name, ..._] -> println(name)\n  | [] -> ()", "::host acme.server ../server\n\nprintln(1)", "::install nanyx.json 0.2.0\n\nprintln(1)"]) {
       const tree = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value }] };
-      remarkPlaygroundLinks()(tree, { path: "/docs/src/content/advanced/example.md" });
+      remarkPlaygroundLinks()(tree, { path: "/docs/src/content/language-guide/example.md" });
       assert.equal(tree.children.length, 1, value);
     }
     // A program that declares its own `Request` is its own.
     const own = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value: "type Request = (id: int)\n\nprintln(Request(id = 1))" }] };
-    remarkPlaygroundLinks()(own, { path: "/docs/src/content/advanced/example.md" });
+    remarkPlaygroundLinks()(own, { path: "/docs/src/content/language-guide/example.md" });
     assert.equal(own.children.length, 2);
     assert.doesNotMatch(readFileSync(join(dist, "docs", "standard-tools", "errors.html"), "utf8"), /class="tour-run-open"/);
   }],

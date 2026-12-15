@@ -23,7 +23,7 @@ def double = { a -> a * 2 }
 
 The inferred types on this page are written as an editor shows them, in hovers and in the lens above a definition. A function's parameters are written bare, as `int, int -> int`, which is the same type as `(int, int) -> int`.
 
-An operator on parameters that nothing else makes numbers is inferred as generic, with the [context](../advanced/contexts#operators-find-their-context) the operator needs:
+An operator on parameters that nothing else makes numbers is inferred as generic, with the [context](../language-guide/contexts#operators-find-their-context) the operator needs:
 
 ```nanyx
 def add = { a, b -> a + b }
@@ -242,5 +242,5 @@ println(person.name) -- Ada
 
 A later use doesn't fix a value's type. `def obj = parse("Ada")` followed by `def person: Person = obj` is an error
 ([NYX0283](../standard-tools/errors#nyx0283)), since nothing in `obj`'s definition says which `Decode` to use. Write the
-type on the def, as above, or give the function a [type argument](../advanced/type-arguments), `type a`, and pass the
+type on the def, as above, or give the function a [type argument](../language-guide/type-arguments), `type a`, and pass the
 type to it: `parse(type Person, "Ada")`.

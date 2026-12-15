@@ -4,7 +4,7 @@
 module internal NyxCompiler.BuiltInTypeHover
 
 /// The docs page on the sized numbers, and the one on the other built-in types.
-let private sizedNumbers = "[Sized numbers](https://nanyx.dev/docs/advanced/sized-numbers)"
+let private sizedNumbers = "[Sized numbers](https://nanyx.dev/docs/language-guide/sized-numbers)"
 let private types = "[Types](https://nanyx.dev/docs/tour/types)"
 
 /// A sized integer's description: how many bits it has and whether it is signed.

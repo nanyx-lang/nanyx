@@ -271,7 +271,7 @@ println(magnitude(x = 3.0, y = 4.0))
 
 ## Type arguments
 
-A function can take a type as an argument, which is how a caller says which type it wants where nothing else says it: `deserialise(type int, "42")`. The parameter is written `Type(a)`, and generic code can match on it to see what the type is. See [Type arguments](../advanced/type-arguments).
+A function can take a type as an argument, which is how a caller says which type it wants where nothing else says it: `deserialise(type int, "42")`. The parameter is written `Type(a)`, and generic code can match on it to see what the type is. See [Type arguments](../language-guide/type-arguments).
 
 # Callable values
 
@@ -403,12 +403,12 @@ A call is a tail call when it is in _tail position_:
 
 A pipe `x \f(y)` is the call `f(x, y)`, so the same rules apply to it. Nothing else is in tail position: not the arguments of a call, the operands of an operator (`1 + f(n)`), an interpolated value (`"{f(n)}"`), the scrutinee of a `match`, an element of a list or field of a record (`[x, ...f(xs)]`), or the body of a `for` loop.
 
-A [workflow](../advanced/workflows) block is a call to its builder, with the rest of the block passed to each keyword as a closure, and the same rules apply to that code.
+A [workflow](../language-guide/workflows) block is a call to its builder, with the rest of the block passed to each keyword as a closure, and the same rules apply to that code.
 
 A construct that runs code when its scope ends runs it after the last call in its body, so that call is not a tail call. Nanyx has no `defer`, and these are the constructs that do:
 
 - A `memory { ... }` block frees its memory when its body is done, so a call last in it is not a tail call. Recurse outside the block, passing on what the block works out.
-- A def that starts a task waits for its tasks before it returns ([Async](../advanced/async#each-def-is-a-scope)), so a call last in it is not a tail call, unless what it calls is another def that starts tasks: then that def's tasks join the caller's, and the call stays a tail call. Both defs must be in the same module for that.
+- A def that starts a task waits for its tasks before it returns ([Async](../language-guide/async#each-def-is-a-scope)), so a call last in it is not a tail call, unless what it calls is another def that starts tasks: then that def's tasks join the caller's, and the call stays a tail call. Both defs must be in the same module for that.
 
 `use C(...) in body` runs nothing when it ends, so its body is in tail position, as the list above says.
 

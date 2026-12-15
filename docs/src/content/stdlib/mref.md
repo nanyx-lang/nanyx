@@ -19,7 +19,7 @@ def total = memory {
 -- 2
 ```
 
-Each holder of a reference sees what [`MRef.set`](#mrefset) changes. A reference has no `==`, order, hash or `toString`: compare or write what [`MRef.get`](#mrefget) gives instead. See [Memory](../advanced/memory#references) for how references and cells fit together.
+Each holder of a reference sees what [`MRef.set`](#mrefset) changes. A reference has no `==`, order, hash or `toString`: compare or write what [`MRef.get`](#mrefget) gives instead. See [Memory](../language-guide/memory#references) for how references and cells fit together.
 
 # Reference
 

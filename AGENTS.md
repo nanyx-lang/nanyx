@@ -105,7 +105,7 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   ` ```nanyx test skip=#<issue> ` until the issue is fixed, not marked to crash.
 - **Keep the prelude's contexts unambiguous.** An operator on a value of a type variable is read through the
   prelude's context with the fewest members that has the member it reads, so `+` is `Add`'s, though `Num` has
-  one too ([Operators find their context](docs/src/content/advanced/contexts.md#operators-find-their-context)). Before you add a
+  one too ([Operators find their context](docs/src/content/language-guide/contexts.md#operators-find-their-context)). Before you add a
   context to the prelude (`stdlib/nanyx/prelude*.nyx`), or a member to one, check which operators it moves: a context that
   repeats another's member must be larger or smaller than it, never the same size, and a smaller one takes the
   operator over in every function whose type is inferred. The compiler reports a tie as `NYX0006` when it

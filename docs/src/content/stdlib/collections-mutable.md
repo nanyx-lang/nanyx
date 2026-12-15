@@ -5,7 +5,7 @@ order: 10.53
 ---
 
 `nanyx/collections.mutable` is the public module of the collections that change in place. Each lives in a
-[memory block](../advanced/memory), so a function that makes or changes one requires `Memory`:
+[memory block](../language-guide/memory), so a function that makes or changes one requires `Memory`:
 
 ```nanyx
 import nanyx/collections.mutable

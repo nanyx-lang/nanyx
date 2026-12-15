@@ -4,7 +4,7 @@ description: Maps from keys to values, and sets of values each held once
 order: 8
 ---
 
-Functions on `Map(k, v)` and `Set(a)`, and `list.groupBy`, which gives a map. They are [attached definitions](../advanced/attached-definitions) on `Map` and `Set`, so `m \insert(k, v)` resolves to `Map.insert` when `m` is a map, and are in the [prelude](prelude), so no import is needed. Maps and sets are immutable: every function gives back a new one. How they are built is in [Maps and sets](../deep-dives/maps-and-sets) in the Deep dives section.
+Functions on `Map(k, v)` and `Set(a)`, and `list.groupBy`, which gives a map. They are [attached definitions](../language-guide/attached-definitions) on `Map` and `Set`, so `m \insert(k, v)` resolves to `Map.insert` when `m` is a map, and are in the [prelude](prelude), so no import is needed. Maps and sets are immutable: every function gives back a new one. How they are built is in [Maps and sets](../deep-dives/maps-and-sets) in the Deep dives section.
 
 # Maps
 
@@ -21,7 +21,7 @@ println(prices("pie"))
 
 A literal whose items are all `key => value` is a `Map(k, v)`. A key written twice in a literal holds the value written last, and the official linter reports it ([`duplicateItems`](../standard-tools/official-linter#item-written-twice-in-a-set-or-map)). `[]` is the empty list unless a map is expected, as in `def none: Map(string, int) = []`; `Map.empty` is the empty map anywhere. `for prices | name, price -> ...` walks a map's entries.
 
-A map's keys need an [`Eq`](../advanced/contexts#eqa) and a [`Hash`](../advanced/contexts#hasha) of their type, so every function that looks one up requires `[Eq(k), Hash(k)]`. Numbers, strings, tags, records, tuples and lists can all be keys, and so can a nominal type that attaches its own `==` and `hash`; a type that holds a function cannot, and nor can a nominal type that attaches `==` without `hash`. When the keys are tags of different names, write the key type, as in `def lights: Map(#red | #green, string) = ...`: inference does not yet join the tags of separate keys. Two maps are `==` when they hold the same keys, each with an equal value, whatever order the keys were added in; the values are compared by their own `Eq`. Maps cannot be ordered with `<`, or be keys themselves, yet.
+A map's keys need an [`Eq`](../language-guide/contexts#eqa) and a [`Hash`](../language-guide/contexts#hasha) of their type, so every function that looks one up requires `[Eq(k), Hash(k)]`. Numbers, strings, tags, records, tuples and lists can all be keys, and so can a nominal type that attaches its own `==` and `hash`; a type that holds a function cannot, and nor can a nominal type that attaches `==` without `hash`. When the keys are tags of different names, write the key type, as in `def lights: Map(#red | #green, string) = ...`: inference does not yet join the tags of separate keys. Two maps are `==` when they hold the same keys, each with an equal value, whatever order the keys were added in; the values are compared by their own `Eq`. Maps cannot be ordered with `<`, or be keys themselves, yet.
 
 A map can be printed and interpolated when its keys and values can: it is written as its literal is, its entries in the order of their keys' hashes, each key and value by its own [`ToString`](prelude-contexts#tostring). The empty map is written `[=>]`.
 

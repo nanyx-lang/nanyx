@@ -21,7 +21,7 @@ and .NET's `TimeSpan` is a length of time, not a window.
 # The type
 
 Most of what you do with an interval only compares its ends, so it needs only `Ord`. It is a
-[bounded type](../advanced/contexts#bounded-types), and a plain record: it is made and taken apart like any other.
+[bounded type](../language-guide/contexts#bounded-types), and a plain record: it is made and taken apart like any other.
 
 ```nanyx fragment
 type Bound(a) = #including(a) | #excluding(a) | #open
@@ -71,9 +71,9 @@ interval with both ends included, and can't swap an open end.
 # Points and differences
 
 **Built.** `length`, `shift` and `\by` need a point type and a difference type that can differ: an `Instant` less an
-`Instant` is a `Time`. [`Sub`](../advanced/contexts#suba)'s `-` gives the difference, its associated `delta`;
-[`Negate`](../advanced/contexts#negatea) has `-x`, since a point has no opposite; and
-[`Offset`](../advanced/contexts#offseta) moves a point by a difference and scales a difference.
+`Instant` is a `Time`. [`Sub`](../language-guide/contexts#suba)'s `-` gives the difference, its associated `delta`;
+[`Negate`](../language-guide/contexts#negatea) has `-x`, since a point has no opposite; and
+[`Offset`](../language-guide/contexts#offseta) moves a point by a difference and scales a difference.
 
 **Decided 2026-12-02:** `Sub` grows the associated type, rather than a `Diff` context with a second subtraction under
 another name; `negate` moves to `Negate`.
@@ -90,7 +90,7 @@ def Interval.step
   : [Enumerable(a)] Interval(a), #some(a) | #last -> #next(a, #some(a) | #last) | #done
 ```
 
-[Context synthesis](../advanced/contexts#context-synthesis) already lets an attached definition require contexts of its
+[Context synthesis](../language-guide/contexts#context-synthesis) already lets an attached definition require contexts of its
 own, so `Iterable(Interval(int))` and `Iterable(Interval(char))` exist and a `for` over an `Interval(float)` says that
 `Enumerable(float)` is missing. No new language feature is needed. An attached `Interval.toSeq` reads one lazily, which a
 range with an open end needs.
@@ -181,4 +181,4 @@ These are not decided.
 
 - [Ranges](../tour/ranges) today: `x..y` is an `Interval(a)`, and a sequence of an `Enumerable` type where it is walked.
 - [Bounded type parameters](./bounded-type-parameters), which `Interval(a)`'s `Ord` bound is.
-- [Units of measure](../advanced/units-of-measure): `Instant` and `Time`, the points and differences of time.
+- [Units of measure](../language-guide/units-of-measure): `Instant` and `Time`, the points and differences of time.

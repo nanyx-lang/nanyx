@@ -6,7 +6,7 @@ order: 5.95
 
 `Scan` is [`Format`](prelude-format) the other way: `tryScan(text, spec)` gives the value `text` is by `spec`, as the
 type's `tryFormat` writes it, or `#badScan` with where the text stops matching. A spec reads only what it writes. A hole
-with a spec in a [string pattern](../advanced/string-patterns), `"{n:05d}"`, reads its text this way. It is in the
+with a spec in a [string pattern](../language-guide/string-patterns), `"{n:05d}"`, reads its text this way. It is in the
 [prelude](prelude), so no import is needed.
 
 ```nanyx
