@@ -91,8 +91,8 @@ export def Falling.squares: Falling -> list(Cell) = { falling ->
 
 --| Whether a square is in the hold and empty.
 def free: list(Crate), Cell -> bool = { stack, cell ->
-  cell.col >= 0 and cell.col < width and cell.row >= 0 and cell.row < depth and not (stack \any { c -> c.col ==
-        cell.col and c.row == cell.row
+  cell.col >= 0 and cell.col < width and cell.row >= 0 and cell.row < depth and not (stack \any { c ->
+    c.col == cell.col and c.row == cell.row
   })
 }
 

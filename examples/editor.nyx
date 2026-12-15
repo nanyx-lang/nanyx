@@ -96,8 +96,10 @@ export def nextLineOfChangeOfIndentation
     def diff = changeToDiff(change)
     def start = directionToDelta(direction)(currentLine.number)
 
-    iterLines(document, start = start, direction = direction) \filter { l -> l \isSignificant
-    } \find { line -> diff(line.firstNonWhitespace, currentLine.firstNonWhitespace)
+    iterLines(document, start = start, direction = direction) \filter { l ->
+      l \isSignificant
+    } \find { line ->
+      diff(line.firstNonWhitespace, currentLine.firstNonWhitespace)
     } except #notFound -> #none
   }
 

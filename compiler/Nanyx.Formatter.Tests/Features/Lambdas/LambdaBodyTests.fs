@@ -66,3 +66,17 @@ let ``A body of or, and, % or not parses back to the same tree`` () =
     roundTrips "def f: bool -> bool = { x -> not x }\n"
     roundTrips "def f: bool, bool -> bool = { x, y -> not x or y }\n"
     roundTrips (lines [ "def g = { x, y ->"; "  match x"; "    | 0 -> x and y"; "    | _ -> not y"; "}" ])
+
+[<Fact>]
+let ``A lambda too long for one line puts its body on a line of its own, never with the closing brace alone`` () =
+    let source =
+        "def f = moves \\list.map { m -> \"{relative(inbox, m.from)} -> {relative(inbox, m.to)} and some more text to make it long\" }\n"
+    let formatted = format source
+    Assert.Equal(
+        lines
+            [ "def f = moves \\list.map { m ->"
+              "  \"{relative(inbox, m.from)} -> {relative(inbox, m.to)} and some more text to make it long\""
+              "}" ],
+        formatted)
+    roundTrips formatted
+    unchanged "def f = moves \\list.map { m -> m.from }\n"

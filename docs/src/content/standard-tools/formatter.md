@@ -194,8 +194,10 @@ line, and the `}` on a line of its own. A single case that fits stays on the lam
 loop or an `except` with one arm keeps it on the head's line, `for xs | x -> body`; with several arms, each goes on a
 line of its own, indented once.
 
-A lambda whose body starts on the `->`'s line but spans lines indents the body once, and puts its `}` back at the
-indent of the line the lambda starts on, so two closing braces never line up:
+A lambda is one line, `{ x -> body }`, or, when that doesn't fit, three: `{ x ->`, the body on a line of its own,
+indented once, and the `}`. A body that spans lines because it has a block of its own, such as a workflow, starts on the
+`->`'s line instead, and the `}` goes back to the indent of the line the lambda starts on, so two closing braces never
+line up:
 
 ```nanyx fragment
 def checkOrder = { products, lines -> proc {
@@ -382,14 +384,16 @@ A pipeline that doesn't fit puts each stage on its own line, and a record, list,
 
 ```nanyx unformatted
 -- before
-def report = orders \list.filter { o -> o.paid and o.total > 100 } \list.map { o -> Summary(id = o.id, customer = o.customer.name, total = o.total, placed = o.placedAt, items = o.lines.length) } \list.take(10)
+def report = orders \list.filter { o -> o.paid and o.total > 100 } \list.map { o -> Summary(id = o.id, customer = o.customer.name, email = o.customer.email, total = o.total, placed = o.placedAt, items = o.lines.length) } \list.take(10)
 
 -- after
 def report = orders
   \list.filter { o -> o.paid and o.total > 100 }
-  \list.map { o -> Summary(
+  \list.map { o ->
+    Summary(
       id = o.id
       customer = o.customer.name
+      email = o.customer.email
       total = o.total
       placed = o.placedAt
       items = o.lines.length

@@ -181,17 +181,9 @@ def moved: Book, int, int -> Book = { book, across, down ->
 def pointing: string -> bool = { text ->
   def trimmed = string.trimEnd(text)
 
-  string.startsWith(trimmed, "=") and [
-    "="
-    "+"
-    "-"
-    "*"
-    "/"
-    "("
-    ","
-    ":"
-    "^"
-  ] \any { s -> string.endsWith(trimmed, s) }
+  string.startsWith(trimmed, "=") and ["=", "+", "-", "*", "/", "(", ",", ":", "^"] \any { s ->
+    string.endsWith(trimmed, s)
+  }
 }
 
 --| A cell clicked: its name goes into a formula being typed that is waiting for one, and

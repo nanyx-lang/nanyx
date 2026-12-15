@@ -181,7 +181,8 @@ def `the sixth wrong pick jams the lock and tells the word, and no answer before
     def bodies = wrong \take(5) \map { w -> picked(vault, w).body }
 
     assert(
-      bodies \all { body -> not string.contains(body, word) and not string.contains(body, "answer")
+      bodies \all { body ->
+        not string.contains(body, word) and not string.contains(body, "answer")
       }
     )
 

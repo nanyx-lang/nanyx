@@ -153,8 +153,8 @@ export def Level.faces: Level -> list(Face) = { level ->
   def rows = [0..<rowCount]
   def columns = [0..<columnCount]
 
-  def along = { line, first, second -> facesAlong(level, line, first) ++
-      facesAlong(level, line, second)
+  def along = { line, first, second ->
+    facesAlong(level, line, first) ++ facesAlong(level, line, second)
   }
 
   def acrossRows = rows \flatMap { row -> along(rowLine(row), #up, #down) }

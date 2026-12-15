@@ -55,7 +55,8 @@ def `plans a move for each file it knows, and a second copy onto Duplicates` = {
   ) {
     match plan(inbox)
       | #some(moves) ->
-        def planned = moves \list.map { m -> "{relative(inbox, m.from)} -> {relative(inbox, m.to)}"
+        def planned = moves \list.map { m ->
+          "{relative(inbox, m.from)} -> {relative(inbox, m.to)}"
         }
 
         assert(planned == ["a.md -> Notes/a.md", "b.md -> Duplicates/b.md", "c.csv -> Data/c.csv"])

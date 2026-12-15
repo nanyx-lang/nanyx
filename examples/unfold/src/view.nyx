@@ -175,7 +175,8 @@ def queryView: Model, Json -> Html(Msg) = { model, doc ->
     )
 
     div([class("suggestions")]) {
-      for model.suggestions | s -> button([class("chip"), onClick(#ask(s))]) { code([]) { text(s) }
+      for model.suggestions | s -> button([class("chip"), onClick(#ask(s))]) {
+        code([]) { text(s) }
       }
     }
 
@@ -274,10 +275,8 @@ def outputView: Model -> Html(Msg) = { model ->
 
     match model.parsed
       | #invalidJson(_) ->
-        div([class("pane-body empty")]) { p([]) { text(
-              "Fix the mistake on the left to see the document."
-            )
-          }
+        div([class("pane-body empty")]) {
+          p([]) { text("Fix the mistake on the left to see the document.") }
         }
       | #some(value) ->
         match model.tab
@@ -287,10 +286,8 @@ def outputView: Model -> Html(Msg) = { model ->
             lazy(
               key = "text-{model.revision}"
               render = {
-                div([class("pane-body")]) { pre([class("formatted")]) { text(
-                      json.printPretty(value, indent = 2)
-                    )
-                  }
+                div([class("pane-body")]) {
+                  pre([class("formatted")]) { text(json.printPretty(value, indent = 2)) }
                 }
               }
             )

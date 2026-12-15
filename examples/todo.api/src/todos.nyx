@@ -70,7 +70,8 @@ export def keptInRedis: [Async, Tcp, c] Client, ([c, TodoStore] () -> a) -> a = 
       redis.pipeline(client, [["SET", keyOf(t.id), encoded(t)], ["SADD", idsKey, "{t.id}"]]) \ran
     }
     updateTodo = { t -> keep(client, t) }
-    deleteTodo = { id -> redis.pipeline(client, [["DEL", keyOf(id)], ["SREM", idsKey, "{id}"]]) \ran
+    deleteTodo = { id ->
+      redis.pipeline(client, [["DEL", keyOf(id)], ["SREM", idsKey, "{id}"]]) \ran
     }
   ) in block()
 }
