@@ -46,7 +46,8 @@ let ``A code's reference link is its section of this page`` () =
     Assert.Equal(None, DiagnosticCodes.referenceUrl "default/unusedBindings")
 
 /// The codes whose sections have no example, because no program reports them: the file given to `nanyx` is missing, a
-/// standard library module is broken, or the backend has a bug; or because an example can't show them: a package is
+/// standard library module is broken, the compiler's checked library is another build's, or the backend has a bug; or
+/// because an example can't show them: a package is
 /// packed, published or run, a file is fetched from GitHub, versions are chosen from the package index, a script
 /// names a dependency by its version, a run is recorded or replayed, or an expression is evaluated at a breakpoint.
 let private withoutExamples =
@@ -62,6 +63,7 @@ let private withoutExamples =
       DiagnosticCodes.ShippedPackageDiffers
       DiagnosticCodes.ShippedPackageReplaced
       DiagnosticCodes.ShippedPackagesNotSeeded
+      DiagnosticCodes.CheckedLibraryOfAnotherBuild
       DiagnosticCodes.RecordingOfAnotherProgram
       DiagnosticCodes.ReplayDiverged
       DiagnosticCodes.UnreadableRecording

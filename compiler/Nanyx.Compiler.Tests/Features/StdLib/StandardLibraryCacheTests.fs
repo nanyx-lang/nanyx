@@ -96,6 +96,20 @@ let ``A library module whose source has changed is not taken from the checked li
 let ``A checked library checked from another library is not read`` () =
     Assert.True((CheckedLibrary.read CheckedLibrary.path (CheckedLibrary.build + "0")).IsNone)
 
+[<Fact>]
+let ``A checked library another build wrote is told apart without reading it, and gives no warning when it is this build's`` () =
+    Assert.False(CheckedLibrary.isOfAnotherBuild CheckedLibrary.path CheckedLibrary.build)
+    Assert.True(CheckedLibrary.isOfAnotherBuild CheckedLibrary.path (CheckedLibrary.build + "0"))
+    Assert.False(CheckedLibrary.isOfAnotherBuild (CheckedLibrary.path + ".missing") CheckedLibrary.build)
+    Assert.Empty(Compiler.checkedLibraryWarnings ())
+
+[<Fact>]
+let ``A file that isn't a checked library is another build's`` () =
+    withTempDir (fun dir ->
+        let path = Path.Combine(dir, CheckedLibrary.fileName)
+        File.WriteAllBytes(path, [| 3uy; 97uy |])
+        Assert.True(CheckedLibrary.isOfAnotherBuild path CheckedLibrary.build))
+
 // A process reads a module of the checked library only when it imports it (#1852).
 
 [<Fact>]
