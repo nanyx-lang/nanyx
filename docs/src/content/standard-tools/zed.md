@@ -13,8 +13,11 @@ isn't in Zed's extension registry yet, so it is installed from a checkout.
 
 1. Install the compiler, so that `nanyx` is on your `PATH` ([Installation](../getting-started/installation)). The
    extension doesn't download it.
-2. Install Rust with [rustup](https://www.rust-lang.org/tools/install). Zed builds the extension from its source, and
-   needs rustup to add the WebAssembly target it builds for.
+2. Install Rust with [rustup](https://www.rust-lang.org/tools/install), or on Windows with `scoop install rustup`, then
+   `rustup default stable`. Zed builds the extension from its source, and needs rustup to add the WebAssembly target it
+   builds for. On Windows, Rust's default toolchain links with Microsoft's `link.exe`, from Visual Studio's Build Tools
+   with the C++ workload; without them, run `rustup default stable-gnu`, whose toolchain brings its own linker. Quit
+   Zed and start it again after installing Rust, so that it sees the new `PATH`.
 3. Clone the repository: `git clone https://github.com/nanyx-lang/nanyx`.
 4. In Zed, open the command palette, run **zed: install dev extension**, and pick the clone's `editors/zed` directory.
 
