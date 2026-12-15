@@ -54,7 +54,7 @@ it serves, `nanyx-demos.zip`. When that tag
 already exists, it does nothing, and releases are queued, not raced, so a second push of the same version sees the
 first one's tag. Nothing is rebuilt for a release.
 
-The release's notes are the version's section of the [Changelog](../overview/changelog), with its relative links made
+The release's notes are the version's section of the [Changelog](../meta/changelog), with its relative links made
 absolute. The `Version` job reads the section on every run whose version is new, on a branch as on `main`, so a version
 bump without its section fails before it is merged. What a release PR must change is in `AGENTS.md`, under "Releasing the compiler".
 

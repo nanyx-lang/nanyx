@@ -747,7 +747,7 @@ To try a change to the compiler in the editor, set `nanyx.path` to your build, s
 
 The extension is released apart from the compiler: merging a change to the version in `extension/package.json` publishes it to the Visual Studio Marketplace and Open VSX, and tags it `extension/<version>` on GitHub. What changed in each release is listed in the extension's **Changelog** tab, in VS Code and in the Marketplace, and in its GitHub release's notes. Both are written when the extension is built, from the pull requests that changed `extension/` between one `extension/` tag and the next, one line each with a link, so nothing is kept by hand.
 
-Most of what the editor shows, its errors, hovers, completions and formatting, comes from the `nanyx` compiler the extension runs, not from the extension, so each release's notes end with a link to the [compiler's changelog](../overview/changelog).
+Most of what the editor shows, its errors, hovers, completions and formatting, comes from the `nanyx` compiler the extension runs, not from the extension, so each release's notes end with a link to the [compiler's changelog](../meta/changelog).
 
 # Troubleshooting
 

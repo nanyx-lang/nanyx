@@ -154,7 +154,7 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   release ([Releases](docs/src/content/deep-dives/releases.md#the-shipped-packages)). A shipped package whose public
   API changes more than the version allows isn't recorded: below 1.0.0 a patch release may not break one.
 - **The PR that bumps the version writes its changelog section.** Add a `# <version>` section at the top of the
-  [Changelog](docs/src/content/overview/changelog.md), with the date under it in italics. The release job uses that
+  [Changelog](docs/src/content/meta/changelog.md), with the date under it in italics. The release job uses that
   section as the GitHub release's notes, and the Compiler workflow fails if there isn't one.
 - **Write it from the PRs, not from memory.** List what has merged since the last release with
   `git log --format=%s compiler/<last version>..origin/main`, and read the bodies of the PRs that matter with

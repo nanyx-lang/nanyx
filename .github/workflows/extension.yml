@@ -55,7 +55,7 @@ jobs:
       - name: Write the changelog
         run: |
           ../.github/scripts/changelog.sh extension/ extension/ "${{ steps.version.outputs.version }}" notes \
-            "Errors, hovers and formatting come from the \`nanyx\` compiler the extension runs: see the [compiler's changelog](https://nanyx.dev/docs/overview/changelog)."
+            "Errors, hovers and formatting come from the \`nanyx\` compiler the extension runs: see the [compiler's changelog](https://nanyx.dev/docs/meta/changelog)."
           cp notes/CHANGELOG.md CHANGELOG.md
           cat notes/release-notes.md
 

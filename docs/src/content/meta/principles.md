@@ -91,6 +91,12 @@ Add features sparingly and keep syntax small. If a feature is powerful, it shoul
 
 Strive for consistency; operators and symbols should always have a single, clear meaning. For example, braces are always a function definition, not a record or a block of statements. Users will pick the language up quickly if they can effectively predict what a piece of syntax does based on their understanding of another part of the language.
 
+## Familiar, with an identity of its own
+
+Nanyx should be familiar to developers coming from Python or TypeScript, without losing its own identity. Simple is not the same as easy: the language may take longer to learn than one with a special case for everything, but its consistency pays that back.
+
+Prefer explicitness over cleverness. Names are short, types are readable, and a workflow is designed to be traced.
+
 ## One language
 
 Nanyx is one programming language. The Nanyx compiler does not have feature flags or compiler plugins that change or extend the semantics of the language. We want to avoid fragmentation in the ecosystem where programs end up being written in different "dialects" of the language. There is one language, now and forever. Of course that does not imply that the language will not evolve over time.
