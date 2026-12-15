@@ -149,9 +149,12 @@ module Compiler =
     /// it can't use (see `CheckedPackages`).
     let private checkedPackages = System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<CheckedPackage option>>()
 
-    /// Forgets the checked files of packages this process has read, so that the next compilation reads them again, as a
-    /// new process does.
-    let internal forgetCheckedPackages () = checkedPackages.Clear()
+    /// Forgets the checked files of packages this process has read, and the checks it keeps of source files under
+    /// `directory`, so that the next compilation of a package there reads them again, as a new process does.
+    let internal forgetCheckedPackages (directory: string) =
+        checkedPackages.Clear()
+        for key in checkedSourceFiles.Keys do
+            if key.StartsWith(directory, StringComparison.Ordinal) then checkedSourceFiles.TryRemove key |> ignore
 
     /// The build's host: the package's (see `PackageModules.Host`), none for a library, the one a script's `::host`
     /// names, or the console host for a loose script or source; with its package's modules, where the import of the
@@ -1283,7 +1286,9 @@ module Compiler =
                           let offer =
                               lazy
                                   (match checkedSourceFiles.TryGetValue offeredKey, result with
-                                   | (true, kept), Ok checked when kept.Package = checkedModules.Package && obj.ReferenceEquals(kept.Module, checked) ->
+                                   // The same check read the same files, whichever package's build kept it: a shipped
+                                   // module, which every build of a console program offers, is kept by each of them.
+                                   | (true, kept), Ok checked when obj.ReferenceEquals(kept.Module, checked) ->
                                        read.AddRange kept.Read
                                        for importKey, imported in kept.Imports do
                                            own.AddImported(importKey, imported)

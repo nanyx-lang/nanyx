@@ -231,7 +231,7 @@ let private checkedFileOf (package: TempPackage) = CheckedPackages.fileFor (pack
 /// Builds the app in `package` from its cache, as a new process does, with no checked file read yet, and gives what the
 /// build did with the module of the file `file` in the cache: `start` when it checked it, `reused` when it read it.
 let private buildChecking (file: string) (package: TempPackage) =
-    Compiler.forgetCheckedPackages ()
+    Compiler.forgetCheckedPackages (Path.GetFullPath package.Root)
     let recording = Recording()
     let build = Package.buildReporting recording (okOf (Package.ofManifestFrom (storeOf package) (package.Path "app/app.nyxp")))
     Assert.Empty(build.Diagnostics)

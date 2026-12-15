@@ -105,10 +105,17 @@ let ``A second build in the process checks only the files that changed, and thos
     let files =
         [ "app.nyxp", manifest; "src/shared.nyx", shared; "src/a.nyx", user "a"; "src/lone.nyx", "\nmodule lone\n\nexport def one: int = 1\n" ]
     use package = new TempPackage(files |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    // Another package's build, as `lone.nyx`'s first check starts, keeps its own record of the console host's prelude,
+    // which every file is offered: `lone.nyx` is kept all the same, since the record is of the same check.
+    use other = new TempPackage([ "app.nyxp", manifest; "src/other.nyx", "\nmodule other\n\nexport def two: int = 2\n" ])
+    let mutable buildOther = true
     let checks = System.Collections.Concurrent.ConcurrentQueue<string>()
     let listener =
         { new CompileListener with
-            member _.FileStarted _ = ()
+            member _.FileStarted file =
+                if buildOther && file.EndsWith "lone.nyx" then
+                    buildOther <- false
+                    Assert.Empty((Package.build (found other ".")).Diagnostics)
             member _.ModuleStarted key = checks.Enqueue(System.IO.Path.GetFileName key)
             member _.ModuleFinished(_, _) = ()
             member _.ModuleReused _ = () }
