@@ -117,11 +117,11 @@ module DiagnosticCodes =
     let UnlistedVersion = code 51 "Unlisted version" Severity.Warning
     /// A package the compiler ships, at a version the package index records with another SHA-256.
     let ShippedPackageDiffers = code 303 "Shipped package that differs from the index's" Severity.Warning
-    /// A package the compiler ships, whose copy in the package cache at its version wasn't this compiler's, and which
-    /// seeding replaced with its own.
-    let ShippedPackageReplaced = code 308 "Stale copy of a shipped package replaced" Severity.Warning
     /// The packages the compiler ships can't be seeded into the package cache, so no package from the index is read.
     let ShippedPackagesNotSeeded = code 309 "Shipped packages that can't be seeded" Severity.Error
+    /// The checked standard library beside the compiler, which another build of it wrote, so that it isn't read and every
+    /// compile checks the library from its source (see `CheckedLibrary`).
+    let CheckedLibraryOfAnotherBuild = code 313 "Checked library of another build of the compiler" Severity.Warning
     let NeedsOtherCompiler = code 52 "Package that needs another compiler" Severity.Error
     let HostNameConvention = code 53 "Host package not named for a host" Severity.Error
     let RenamedPackage = code 54 "Shipped package named by its old name" Severity.Error
@@ -332,7 +332,7 @@ module DiagnosticCodes =
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
           CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
-          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackageReplaced; ShippedPackagesNotSeeded; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
+          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackagesNotSeeded; CheckedLibraryOfAnotherBuild; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
           DuplicateDefinition; NotABuiltInType; InitialisationCycle; InvalidTypeName; DuplicateField; UnknownPattern; AmbiguousPattern; ReExportClash
           TypeMismatch; AnnotationTooGeneral; NonExhaustiveMatch; MissingCatchAllArm; MissingContextMembers

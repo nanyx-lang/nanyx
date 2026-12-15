@@ -99,6 +99,7 @@ internal static partial class CliCommands
     /// </summary>
     private static bool TryUpdateLockfile(Shell shell, string? path, bool frozen, out int failed)
     {
+        WarnOfCheckedLibrary(shell);
         failed = 0;
         var full = path is null ? shell.Directory : shell.FullPath(path);
         string? manifestPath = null;

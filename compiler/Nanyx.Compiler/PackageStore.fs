@@ -3,22 +3,20 @@ namespace NyxCompiler
 open System
 open System.IO
 
-/// A package the compiler ships, as it seeded it into a store: in the store's cache at `Version`, with the SHA-256 the
-/// seeded index lists it with, and read from `Source`, the compiler's own copy, which seeding checked holds the same
-/// files, so that a build finds the compiler's checked modules of it (see `CheckedLibrary`).
+/// A package the compiler ships, as it seeded it into a store: at `Version`, with the SHA-256 the seeded index lists it
+/// with, and read from `Source`, the compiler's own copy, which is what the index's archive was packed from, so that a
+/// build finds the compiler's checked modules of it (see `CheckedLibrary`).
 type SeededCopy =
     { Name: string
       Version: SemanticVersion
       Sha256: string
       Source: string }
 
-/// What seeding a store gave: the index of the packages the compiler ships it seeded (`PackageStore.shippedIndex`),
-/// each package, and those of them whose copy in the cache, at that version, wasn't this compiler's, and which seeding
-/// replaced with its own.
+/// What seeding a store gave: the index of the packages the compiler ships it seeded (`PackageStore.shippedIndex`), and
+/// each package.
 type Seeded =
     { Index: string
-      Copies: SeededCopy list
-      Replaced: SeededCopy list }
+      Copies: SeededCopy list }
 
 /// Where a build finds what it doesn't have on disk beside it: the per-user cache of downloaded packages, the package
 /// index it downloads them from, how it fetches from GitHub, and how the packages the compiler ships are seeded into it.

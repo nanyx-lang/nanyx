@@ -43,6 +43,13 @@ gains `Text`, a string read as graphemes, and a context's member can take the re
   checker, checking the package, compiling the tests and generating WebAssembly
   ([What the compiler shows while it works](../standard-tools/command-line#what-the-compiler-shows-while-it-works)).
 - A step under a second is timed in milliseconds, `38ms`, rather than shown as `0.0s`.
+- A compiler no longer unpacks the packages it ships into the package cache, where two builds of the same version, such
+  as a release and one built from source, replaced each other's copies. It builds from its own copy, so the warning
+  `NYX0308` is gone, and the copies older compilers left in `~/.nanyx/packages` can be deleted
+  ([Shipped packages](../deep-dives/shipped-packages)).
+- The warning [`NYX0313`](../standard-tools/errors#nyx0313-checked-library-of-another-build-of-the-compiler) says when
+  the checked standard library beside the compiler was written by another build of it, as a fully trimmed publish
+  leaves it, so that every compile would check the library from source.
 - The formatter puts a lambda on one line or on three, `{ x ->`, its body, and `}`, rather than leaving a long body on
   the arrow's line ([Lambdas and matches](../standard-tools/formatter#lambdas-and-matches)).
 - Nanyx works in the Zed editor, with a Tree-sitter grammar for colours, outline and indentation, and `nanyx lsp` for
@@ -51,6 +58,7 @@ gains `Text`, a string read as graphemes, and a context's member can take the re
 **Performance**
 
 - A package's test build reuses the build's checks of its modules rather than checking them again.
+- Loading a package parses each of its files once, and none of the console host's shipped packages' files.
 - A type whose WebAssembly name would be long is named by a hash of it, which cuts a large program's `.wat` by a fifth.
 
 **Fixes**

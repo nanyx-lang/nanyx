@@ -88,11 +88,8 @@ module Package =
     let private selects (manifest: Manifest) (filePath: string) =
         matches manifest manifest.Sources filePath || matches manifest manifest.Tests filePath
 
-    /// Whether the module at `path` declares an `@entry`. A file that does not parse does not; building it reports why.
-    let private declaresEntry (path: string) =
-        match parseModuleFile path (SharedFiles.readText path) with
-        | Result.Ok items -> items |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false)
-        | Result.Error _ -> false
+    /// Whether the module at `path` declares an `@entry`, as `PackageModules` reads it with the module it declares.
+    let private declaresEntry (path: string) = PackageModules.declaresEntry path
 
     /// The packages a build has read so far, by name, each with its manifest's path: a build has one of each.
     type private Reached = Collections.Generic.Dictionary<string, string>
@@ -261,6 +258,8 @@ module Package =
     /// of the packages that led to it, nearest first, each with its package's name, and `reached` every package the
     /// build has read so far.
     let rec private ofManifestIn (lookup: Lookup) (reached: Reached) (chain: (string * string) list) (manifest: Manifest) : Result<Package, Problem list> =
+        // What the files of the packages the compiler ships declare is in the checked library, so they aren't parsed (#2308).
+        CheckedLibrary.knowShippedDeclarations.Force()
         let files = sources manifest
         let tests = testFiles manifest
         let display (file: string) = Path.GetRelativePath(manifest.Root, file)

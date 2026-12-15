@@ -59,13 +59,14 @@ type internal CheckedShippedEntry =
       Read: (string * string) list
       Imports: string list }
 
-/// A source file of a package the compiler ships, as the file has it: its full path, its text, and the module it
-/// declares, if it declares one, with whether it exports it. It is what `PackageModules` reads of the file to know the
-/// package's modules, which a compile of a loose script needs before it imports anything.
+/// A source file of a package the compiler ships, as the file has it: its full path, its text, and what it declares,
+/// the module, if it declares one, with whether it exports it, and whether it has an `@entry`. It is what
+/// `PackageModules` reads of the file to know the package's modules, which a compile of a loose script needs before it
+/// imports anything, and whether the package has an entry, which a build of a package under the host reads (#2308).
 type internal CheckedShippedFile =
     { Path: string
       Text: string
-      Declares: (string * bool) option }
+      Declares: FileDeclaration }
 
 /// The checked library as it is written: its modules and the modules of the packages the compiler ships, each with the
 /// keys of what it imports, and what checking each of them and of their imports gave, by key, each read only when it is
@@ -187,6 +188,32 @@ module internal CheckedLibrary =
                 None
             else
                 Some (BinaryData.read bytes (int reader.BaseStream.Position) absolute typeof<CheckedLibraryFile> :?> CheckedLibraryFile)
+
+    /// Whether the file at `path` is there but isn't a checked library the build of the compiler `writtenBy` wrote, so
+    /// that `read` won't read it. Only the start of the file is read.
+    let isOfAnotherBuild (path: string) (writtenBy: string) : bool =
+        if not (File.Exists path) then
+            false
+        else
+            use reader = new BinaryReader(File.OpenRead path)
+            try
+                reader.ReadString() <> magic || reader.ReadString() <> writtenBy
+            with :? EndOfStreamException ->
+                true
+
+    /// The warning (`NYX0313`) that the checked library beside the compiler is another build's, so that every compile
+    /// checks the standard library from its source; none when it is this build's, when there is none, and in the process
+    /// that writes it. A compiler published with its own assembly trimmed has another build's: trimming rewrites the
+    /// assembly, and with it the id `build` is, after the library was written.
+    let anotherBuildsWarnings : Lazy<Diagnostic list> =
+        lazy
+            (if reading && isOfAnotherBuild path build then
+                 [ Diagnostics.general
+                       DiagnosticCodes.CheckedLibraryOfAnotherBuild
+                       $"The checked standard library beside the compiler, '{path}', was written by another build of it, so it isn't read and every compile checks the standard library from its source, which takes seconds. A compiler published with its own assembly trimmed has one, since trimming rewrites the assembly after the library is written: publish it as a release is, with -p:TrimMode=partial, which trims only the framework"
+                   |> Diagnostics.about fileName ]
+             else
+                 [])
 
     let private file = lazy (if reading then read path build else None)
 

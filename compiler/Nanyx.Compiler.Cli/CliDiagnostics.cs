@@ -17,6 +17,12 @@ internal static partial class CliCommands
     }
 
     /// <summary>
+    /// Reports on stderr, before a command compiles, that the checked library beside the compiler is another build's
+    /// (<c>NYX0313</c>), so that the compile checks the standard library from its source; the command goes on.
+    /// </summary>
+    private static void WarnOfCheckedLibrary(Shell shell) => PrintWarnings(shell, Compiler.checkedLibraryWarnings());
+
+    /// <summary>
     /// Writes <paramref name="diagnostics"/> to <paramref name="writer"/>, one of <paramref name="shell"/>'s, with their
     /// files shown as <see cref="Shell.DisplayPath"/> shows them. None is said in so many words only on stdout.
     /// </summary>
