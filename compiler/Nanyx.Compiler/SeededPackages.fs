@@ -2,7 +2,6 @@ namespace NyxCompiler
 
 open System
 open System.IO
-open System.IO.Compression
 open System.Text.Encodings.Web
 open System.Text.Json
 open System.Text.Json.Nodes
@@ -66,7 +65,7 @@ module SeededPackages =
     /// downloaded, as while they are packed, and in the compiler built for the browser, which would otherwise pack them
     /// on a page (see `inMemory`).
     let private listedUnpacked (store: PackageStore) : Result<Seeded, string list> =
-        ownCopies () |> Result.map (fun copies -> { Index = PackageStore.shippedIndex store; Copies = copies; Replaced = [] })
+        ownCopies () |> Result.map (fun copies -> { Index = PackageStore.shippedIndex store; Copies = copies })
 
     /// Each package the compiler ships, packed, with its manifest; or why one can't be. They depend only on the packages
     /// the compiler ships, which are read from the compiler's own copies (see `ownCopies`), so they pack the same whatever
@@ -124,68 +123,8 @@ module SeededPackages =
                 let indexDirectory = Directory.CreateDirectory(Path.Combine(directory, "index", PackageIndex.namespaceOf manifest.Name))
                 File.WriteAllText(Path.Combine(indexDirectory.FullName, manifest.Name + ".json"), indexFile manifest $"../../archives/{archive}" bytes))
 
-    /// The entries of the packed package `bytes` that the directory `unpacked` doesn't hold as they are: missing, or
-    /// with other bytes.
-    let private differing (bytes: byte array) (unpacked: string) : string list =
-        use zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read)
-        [ for entry in zip.Entries do
-              let path = Path.Combine(unpacked, entry.FullName)
-              use stream = entry.Open()
-              use copy = new MemoryStream()
-              stream.CopyTo copy
-              if not (File.Exists path) || File.ReadAllBytes path <> copy.ToArray() then
-                  entry.FullName ]
-
-    /// Unpacks the packed package `bytes`, `name` at `version`, into the cache of `store`, if the cache doesn't hold it
-    /// yet; and replaces the copy it holds, if that isn't this one. A package in the cache is never changed, but the
-    /// version of a package the compiler ships is the compiler's own, and a compiler built from other sources ships other
-    /// bytes at it: the copy one left is stale. Gives whether it replaced one, or why it couldn't unpack the package.
-    let private unpacked (store: PackageStore) (name: string) (version: SemanticVersion) (bytes: byte array) : Result<bool, string> =
-        let directory = PackageStore.directoryOf store name version
-        let cantUnpack message = $"The copy of '{name}' {version} the compiler ships can't be unpacked into the package cache: {message}"
-        if not (Directory.Exists directory) then
-            // Unpacked beside it and moved into place, so that another process seeding at the same time sees all of it
-            // or none, as the index is (see `seedOnce`). One that appears meanwhile is that process's, and is this copy.
-            let staging = $"{directory}.{Guid.NewGuid():N}"
-            let removeStaging () =
-                try
-                    if Directory.Exists staging then Directory.Delete(staging, true)
-                with :? IOException | :? UnauthorizedAccessException -> ()
-            try
-                PackageArchive.unpack bytes staging
-                |> Result.mapError cantUnpack
-                |> Result.bind (fun () ->
-                    try
-                        Directory.Move(staging, directory)
-                        Result.Ok false
-                    with :? IOException | :? UnauthorizedAccessException as e ->
-                        removeStaging ()
-                        if Directory.Exists directory then Result.Ok false
-                        else Result.Error(cantUnpack $"it can't be moved into '{directory}': {e.Message}"))
-            finally
-                removeStaging ()
-        elif List.isEmpty (differing bytes directory) then
-            Result.Ok false
-        else
-            // Unpacked beside it and swapped in, so that a reader sees one copy or the other, whole.
-            let staging = $"{directory}.{Guid.NewGuid():N}"
-            let stale = $"{directory}.stale.{Guid.NewGuid():N}"
-            PackageArchive.unpack bytes staging
-            |> Result.mapError cantUnpack
-            |> Result.bind (fun () ->
-                try
-                    Directory.Move(directory, stale)
-                    Directory.Move(staging, directory)
-                    Directory.Delete(stale, true)
-                    Result.Ok true
-                with :? IOException | :? UnauthorizedAccessException as e ->
-                    if Directory.Exists staging then Directory.Delete(staging, true)
-                    // Another process seeding at the same time may have put this copy there first.
-                    if Directory.Exists directory && List.isEmpty (differing bytes directory) then Result.Ok true
-                    else Result.Error(cantUnpack $"its stale copy, in '{directory}', can't be replaced: {e.Message}"))
-
-    /// `seed`, done now: the index written, if it isn't, and each package unpacked into the cache, if it isn't. It is
-    /// safe to run in several threads or processes over one cache at once.
+    /// `seed`, done now: the index written, if it isn't. It is safe to run in several threads or processes over one cache
+    /// at once.
     let internal seedOnce (store: PackageStore) : Result<Seeded, string list> =
         let target = PackageStore.shippedIndex store
         let written =
@@ -212,34 +151,27 @@ module SeededPackages =
                 |> List.map (fun indexFile ->
                     let name = Path.GetFileNameWithoutExtension indexFile
                     match PackageIndex.versions target name with
-                    | Result.Ok(file, [ version ]) ->
-                        let archive = Path.GetFullPath(Path.Combine(Path.GetDirectoryName file, version.Url))
-                        unpacked store name version.Version (File.ReadAllBytes archive)
-                        |> Result.map (fun replaced ->
+                    | Result.Ok(_, [ version ]) ->
+                        Result.Ok
                             { Name = name
                               Version = version.Version
                               Sha256 = version.Sha256
-                              Source = ShippedPackages.directoryOf name },
-                            replaced)
+                              Source = ShippedPackages.directoryOf name }
                     | Result.Ok(_, listed) -> Result.Error $"The index of the packages the compiler ships, '{target}', lists {listed.Length} versions of '{name}', not one"
                     | Result.Error message -> Result.Error message)
             match copies |> List.choose (function Result.Error message -> Some message | Result.Ok _ -> None) with
-            | [] ->
-                let copies = copies |> List.choose Result.toOption
-                Result.Ok
-                    { Index = target
-                      Copies = copies |> List.map fst
-                      Replaced = copies |> List.filter snd |> List.map fst }
+            | [] -> Result.Ok { Index = target; Copies = copies |> List.choose Result.toOption }
             | errors -> Result.Error errors)
 
     /// The stores this process has seeded, by the index each was seeded into.
     let private seeded = System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Result<Seeded, string list>>>()
 
     /// Seeds the packages the compiler ships into `store`, if it hasn't yet: packs each into the index of its own in the
-    /// store's cache (`PackageStore.shippedIndex`), which another process seeding at the same time can't see half made,
-    /// and unpacks into the cache each that it doesn't hold. Gives the index's directory and each package, which a build
-    /// reads from the compiler's own copy (see `SeededCopy`), and those whose stale copy in the cache it replaced; or why
-    /// a package can't be seeded: it doesn't pack, or it can't be unpacked. A store is seeded once a process, and
+    /// store's cache (`PackageStore.shippedIndex`), which another process seeding at the same time can't see half made.
+    /// They aren't unpacked into the cache at `<name>/<version>`, which only a download from the package index fills: a
+    /// build reads them from the compiler's own copy (see `SeededCopy`), and compilers of one version built from other
+    /// sources ship other bytes at it, so they would each find the others' copy there. Gives the index's directory and
+    /// each package; or why a package can't be seeded, as that it doesn't pack. A store is seeded once a process, and
     /// one that couldn't be is tried again the next time.
     let seed (store: PackageStore) : Result<Seeded, string list> =
         let key = PackageStore.shippedIndex store
