@@ -1364,6 +1364,10 @@ module Compiler =
         let at = error.Span |> Option.map (fun span -> place span + ": ") |> Option.defaultValue ""
         $"{at}error {error.Code}: {error.Message}{related}"
 
+    /// The warning (`NYX0313`) that the checked library beside the compiler was written by another build of it, for a
+    /// command to give before it compiles; none when the library is this build's (see `CheckedLibrary.anotherBuildsWarnings`).
+    let checkedLibraryWarnings () : Diagnostic list = CheckedLibrary.anotherBuildsWarnings.Value
+
     let parse (source: string) : Result<Module, Diagnostic list> =
         match parseModuleFileWithNames "" source with
         | Result.Ok (ast, _, _) -> Ok ast

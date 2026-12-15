@@ -188,6 +188,32 @@ module internal CheckedLibrary =
             else
                 Some (BinaryData.read bytes (int reader.BaseStream.Position) absolute typeof<CheckedLibraryFile> :?> CheckedLibraryFile)
 
+    /// Whether the file at `path` is there but isn't a checked library the build of the compiler `writtenBy` wrote, so
+    /// that `read` won't read it. Only the start of the file is read.
+    let isOfAnotherBuild (path: string) (writtenBy: string) : bool =
+        if not (File.Exists path) then
+            false
+        else
+            use reader = new BinaryReader(File.OpenRead path)
+            try
+                reader.ReadString() <> magic || reader.ReadString() <> writtenBy
+            with :? EndOfStreamException ->
+                true
+
+    /// The warning (`NYX0313`) that the checked library beside the compiler is another build's, so that every compile
+    /// checks the standard library from its source; none when it is this build's, when there is none, and in the process
+    /// that writes it. A compiler published with its own assembly trimmed has another build's: trimming rewrites the
+    /// assembly, and with it the id `build` is, after the library was written.
+    let anotherBuildsWarnings : Lazy<Diagnostic list> =
+        lazy
+            (if reading && isOfAnotherBuild path build then
+                 [ Diagnostics.general
+                       DiagnosticCodes.CheckedLibraryOfAnotherBuild
+                       $"The checked standard library beside the compiler, '{path}', was written by another build of it, so it isn't read and every compile checks the standard library from its source, which takes seconds. A compiler published with its own assembly trimmed has one, since trimming rewrites the assembly after the library is written: publish it as a release is, with -p:TrimMode=partial, which trims only the framework"
+                   |> Diagnostics.about fileName ]
+             else
+                 [])
+
     let private file = lazy (if reading then read path build else None)
 
     let private modules =
