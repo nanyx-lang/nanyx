@@ -126,7 +126,7 @@ module WorkflowDesugaring =
             diagnostics.Add(
                 Diagnostics.at DiagnosticCodes.InvalidWorkflow expr.Span
                     $"`{keyword}` is {where}, so the rest of the `{builderName}` block cannot follow it: {advice}")
-        // The matches the parser made of a lambda's arms, as in `{ a, b -> | x, y -> ... }`, and of a loop's: each the
+        // The matches the parser made of a lambda's arms, as in `{ | x, y -> ... }`, and of a loop's: each the
         // body of a lambda written where it is. Only a written `match` takes one pattern for all its values.
         let armsOfLambdas =
             module'

@@ -150,8 +150,7 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         | None, None -> text (Names.written n)
 
     /// The shorthand lambdas the parser expands: `{ }`, `{ * }`, a body that leaves out its first operand (`{ * 2 }`,
-    /// `{ .name }`, which the implicit argument is printed as nothing in), `{ | pattern -> ... }` and
-    /// `{ m -> | pattern -> ... }`.
+    /// `{ .name }`, which the implicit argument is printed as nothing in) and `{ | pattern -> ... }`.
     and shorthand (e: Expression) parameters (body: Expression) : Doc option =
         let made (x: Expression) = sourceText.Valid e.Span && x.Span = e.Span
         // A comment before the `}` of one of them stays before it, with the `}` on the next line.
@@ -166,23 +165,19 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         | [ (only, None) ], _ when only = implicitArgument ->
             let bodyDoc = expr full body
             Some(closed (cat [ text "{ "; bodyDoc ]) (closingComments e body.Span.End) (fun () -> Doc.group (cat [ text "{ "; nest bodyDoc; Doc.line; text "}" ])))
-        // `{ | ... }` makes up its parameters and their scrutinees at the lambda; `{ m, f -> | ... }` makes up the
-        // scrutinees of the parameters it names at its arms.
+        // `{ | ... }` makes up its parameters and their scrutinees at the lambda.
         | _, Match(scrutinees, arms) when
             made body
             && not parameters.IsEmpty
             && scrutinees.Length = parameters.Length
+            && List.forall made scrutinees
+            && parameters = List.init parameters.Length (fun i -> $"arg{i + 1}", None)
             && List.forall2 (fun (s: Expression) (n, _) -> s.Kind = IdentifierExpr n) scrutinees parameters
-            && (if List.forall made scrutinees then parameters = List.init parameters.Length (fun i -> $"arg{i + 1}", None)
-                else parameters |> List.indexed |> List.forall (fun (i, (n, _)) -> n <> patternArgument (i + 1)))
             ->
-            let head =
-                if List.forall made scrutinees then text "{"
-                else cat [ text "{ "; commaJoin (parameters |> List.map (fun parameter -> parameterDoc (parameter, None))); text " ->" ]
             let armsDoc = parts.ArmsInSequence e.Span.Start e.Span.End arms
             let single = (List.distinctBy (fun (_, b: Expression) -> b.Id) arms).Length = 1
-            if single && not (Doc.hasHardLine armsDoc) then Some(cat [ head; text " "; armsDoc; text " }" ])
-            else Some(cat [ head; nest (cat [ hard; armsDoc ]); hard; text "}" ])
+            if single && not (Doc.hasHardLine armsDoc) then Some(cat [ text "{ "; armsDoc; text " }" ])
+            else Some(cat [ text "{"; nest (cat [ hard; armsDoc ]); hard; text "}" ])
         | _ -> None
 
     member _.WrittenLambda e parameters body = writtenLambda e parameters body

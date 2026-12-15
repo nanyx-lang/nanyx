@@ -1789,15 +1789,16 @@ where the type is expected, without the constructor, is NYX0260.
 
 # NYX0213: Wrong number of patterns
 
-An arm of a match on several values, such as a lambda's parameters or a loop over several lists, has a different
+An arm of a match on several values, such as a lambda's arguments or a loop over several lists, has a different
 number of patterns from the number of values. In a `match`, an arm can also have a single pattern, which matches all
 the values as a tuple: `| _ ->` matches whatever they are, and `| t ->` binds their tuple.
 
 ```nanyx
-def first = { a, b -> | x -> x }  -- error NYX0213: This arm has 1 pattern, but the match is on 2 values: ...
+def first = { | x -> x | a, b -> a }  -- error NYX0213: This arm has 1 pattern, but the match is on 2 values: ...
 ```
 
-To fix it, give the arm a pattern for each value, as in `| x, _ -> x`.
+A lambda's arms match as many arguments as the arm with the most patterns has. To fix it, give the arm a pattern
+for each value, as in `| x, _ -> x`.
 
 # NYX0214: Guard pattern is not a predicate
 

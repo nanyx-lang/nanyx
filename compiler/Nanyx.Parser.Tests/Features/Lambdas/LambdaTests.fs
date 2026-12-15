@@ -417,25 +417,15 @@ let ``the implicit argument is made up at the operator written in its place`` ()
     | other -> failwith $"Unexpected lambda: %A{other}"
 
 [<Fact>]
-let ``named parameters followed by arms match the arms against the parameters`` () =
-    let source =
-        """def bind = { m, f ->
-  | #some(v), f -> f(v)
-  | other, _ -> other
-}"""
-            .ReplaceLineEndings "\n"
-    match (onlyValue source).Kind with
-    | Lambda ([ ("m", None); ("f", None) ], Kind (Match ([ Kind (IdentifierExpr "m"); Kind (IdentifierExpr "f") ], [ [ Kind (TagPattern _); _ ], _; [ Kind (IdentifierPattern "other"); Kind WildcardPattern ], _ ])), false) -> ()
-    | other -> failwith $"Unexpected lambda: %A{other}"
-
-[<Fact>]
-let ``arms after parameters may follow on the arrow's line, after one parameter or an operator's`` () =
-    match (onlyValue """def name = { o -> | #some(s) -> s | #none -> "none" }""").Kind with
-    | Lambda ([ ("o", None) ], Kind (Match ([ Kind (IdentifierExpr "o") ], [ _; _ ])), false) -> ()
-    | other -> failwith $"Unexpected lambda: %A{other}"
-    match (onlyValue "def `>>=` = { m, (f: int -> int) -> | #some(v), f -> f(v) | other, _ -> other }").Kind with
-    | Lambda ([ ("m", None); ("f", Some _) ], Kind (Match ([ _; _ ], [ _; _ ])), false) -> ()
-    | other -> failwith $"Unexpected lambda: %A{other}"
+let ``arms after named parameters are reported at the first arm`` () =
+    // Arms take the place of a lambda's parameters: `{ m, f -> | ... }` is written `{ | ... }`.
+    let message = "A lambda's arms take the place of its parameters: leave out the parameters and write `{ | ... }`, or `match` on them in the body"
+    for source in
+        [ "def bind = { m, f ->\n  | #some(v), f -> f(v)\n  | other, _ -> other\n}"
+          """def name = { o -> | #some(s) -> s | #none -> "none" }"""
+          "def `>>=` = { m, (f: int -> int) -> | #some(v), f -> f(v) | other, _ -> other }"
+          "def f = { (x: int): int -> | 0 -> 1 | n -> n }" ] do
+        Assert.Equal((message, "|"), parseErrorAt source)
 
 [<Fact>]
 let ``a comment may follow a lambda's last arm, before its closing brace`` () =
@@ -443,7 +433,7 @@ let ``a comment may follow a lambda's last arm, before its closing brace`` () =
     for source in
         [ "def f = {\n  | 0 -> 0\n  | n -> n -- a comment\n}"
           "def f = {\n  | 0 -> 0\n  | n -> n\n  -- a comment\n}"
-          "def f = { x, y ->\n  | 0, _ -> y\n  | _, _ -> x -- a comment\n}" ] do
+          "def f = {\n  | 0, y -> y\n  | x, _ -> x -- a comment\n}" ] do
         readsWhole source
         match (onlyValue source).Kind with
         | Lambda (_, Kind (Match (_, [ _; _ ])), false) -> ()

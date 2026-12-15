@@ -85,17 +85,19 @@ things \map {
 } \sum
 ```
 
-With several parameters, each arm gives a pattern for each of them, in order. The parameters can also be named before the arms, which keeps them in scope in every arm (unless an arm binds the same name itself):
+With several parameters, each arm gives a pattern for each of them, in order:
 
 ```nanyx
-def orElse = { o, fallback ->
+def orElse = {
   | #some(v), _ -> v
-  | #none, _ -> fallback
+  | #none, fallback -> fallback
 }
 
 def first = orElse(#some(1), 0)
 def second = orElse(#none, 0)
 ```
+
+The arms take the place of the parameters, so a lambda has one or the other: `{ o, fallback -> | ... }` is an error. To name the parameters and then match on them, write a `match` in the body: `{ o, fallback -> match o | ... }`.
 
 An arm that gives the wrong number of patterns is an error.
 
