@@ -87,15 +87,30 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     {
         if (Terminal.IsTerminal(errors))
         {
-            errors.WriteLine($"{done} in {elapsed.TotalSeconds:0.0}s");
+            errors.WriteLine($"{done} in {Duration(elapsed)}");
         }
     }
 
     /// <summary>What the compiler reports to: the stopwatch itself, through the timings when they are recorded.</summary>
     public CompileListener Listener => _timings ?? (CompileListener)this;
 
-    /// <summary>How long the compile has taken so far, or took: "0.3s", "4.7s".</summary>
-    public string Elapsed => $"{_stopwatch.Elapsed.TotalSeconds:0.0}s";
+    /// <summary>How long the compile has taken so far, or took: "38ms", "4.7s" (see <see cref="Duration"/>).</summary>
+    public string Elapsed => Duration(_stopwatch.Elapsed);
+
+    /// <summary>
+    /// <paramref name="elapsed"/> as a stopwatch shows it: whole milliseconds under a second, "38ms", "<1ms", so that a
+    /// warm compile doesn't read "0.0s", and tenths of a second from then on, "1.0s", "4.7s".
+    /// </summary>
+    internal static string Duration(TimeSpan elapsed)
+    {
+        var milliseconds = Math.Round(elapsed.TotalMilliseconds);
+        return milliseconds switch
+        {
+            < 1 => "<1ms",
+            < 1000 => $"{milliseconds:0}ms",
+            _ => $"{elapsed.TotalSeconds:0.0}s",
+        };
+    }
 
     /// <summary>Notes that the compile has moved on to <paramref name="file"/>, which the stopwatch names from now on.</summary>
     public void FileStarted(string file)

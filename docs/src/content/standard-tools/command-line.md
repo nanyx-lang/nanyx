@@ -442,14 +442,16 @@ Every command exits with the same codes:
 While `run`, `build`, `check` or `wasm` compiles, a line on standard error names the file the compiler is on and how
 long the compile has taken: `Compiling src/main.nyx… 4.7s`. While it checks a module that file imports, it names that
 too: `Compiling src/main.nyx › nanyx/list… 1.2s`. When the compile finishes, the line becomes
-`Compiled greeter (12 files) in 4.7s`, or `Compiled main.nyx in 1.2s` for a script, and the diagnostics follow.
+`Compiled greeter (12 files) in 4.7s`, or `Compiled main.nyx in 1.2s` for a script, and the diagnostics follow. A time
+under a second is given in milliseconds, `Compiled main.nyx in 38ms`, as a compile on a warm
+[compile server](#the-compile-server) often is.
 
 `nanyx test` of a package does more before its tests run, and gives each step a line of its own, with its time:
 
 ```text
 Read tidy's manifest and dependencies in 2.9s
 Checked tidy (6 files) in 2.6s
-Compiled tidy tests in 0.8s
+Compiled tidy tests in 812ms
 Generated WebAssembly for tidy tests in 3.7s
 Running 8 tests in tidy
 ```
