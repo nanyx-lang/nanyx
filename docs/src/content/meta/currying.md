@@ -1,7 +1,7 @@
 ---
 title: Currying
 description: Why Nanyx does not curry functions by default
-order: 3
+order: 5
 ---
 
 Nanyx has first-class functions, so you can always curry manually. If you want a curried function, you _can_ write it explicitly:

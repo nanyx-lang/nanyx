@@ -14,6 +14,10 @@ Use this section when you want to understand questions like:
 - What design principles guide feature decisions?
 - How does the compiler approach correctness and performance?
 
+It also answers the questions people bring from other languages, each on a page of its own: where are
+[option types](./options), [classes](./classes), [currying](./currying), [interfaces](./contexts-vs-interfaces),
+[overloading](./overloading) and [arbitrary unions](./arbitrary-unions), and what does Nanyx offer in their place?
+
 If you are looking for practical programming guidance, start with:
 
 - [Getting Started](../getting-started/installation)

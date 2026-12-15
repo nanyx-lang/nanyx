@@ -1,7 +1,7 @@
 ---
 title: "Option types"
 description: "Using explicit tags instead of a generic Maybe"
-order: 1
+order: 3
 ---
 
 Many languages use a null reference (`null`, `nil`, `None`, or `undefined`) to represent missing data, the downside of which is well-known. 

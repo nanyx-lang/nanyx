@@ -31,6 +31,13 @@ export default defineConfig({
     // Pages that have moved to another section.
     "/docs/overview/changelog": "/docs/meta/changelog",
     "/docs/getting-started/basics": "/docs/tour/variables",
+    "/docs/coming-from-other-languages": "/docs/meta/options",
+    "/docs/coming-from-other-languages/options": "/docs/meta/options",
+    "/docs/coming-from-other-languages/classes": "/docs/meta/classes",
+    "/docs/coming-from-other-languages/currying": "/docs/meta/currying",
+    "/docs/coming-from-other-languages/contexts-vs-interfaces": "/docs/meta/contexts-vs-interfaces",
+    "/docs/coming-from-other-languages/overloading": "/docs/meta/overloading",
+    "/docs/coming-from-other-languages/arbitrary-unions": "/docs/meta/arbitrary-unions",
     "/docs/advanced/hosts": "/docs/standard-tools/hosts",
     "/docs/advanced/linters": "/docs/standard-tools/linters",
     "/docs/advanced/option-like-types": "/docs/tour/error-handling#option-like-types",

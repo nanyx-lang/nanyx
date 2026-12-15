@@ -1,7 +1,7 @@
 ---
 title: "Classes"
 description: "How class-based designs map to modern Nanyx"
-order: 2
+order: 4
 ---
 
 Nanyx does not use classes or inheritance. Instead, it separates data, behavior, and encapsulation into explicit language features.
