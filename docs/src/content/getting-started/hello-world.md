@@ -6,6 +6,10 @@ order: 3
 
 Make sure you've [installed Nanyx](./installation) and have the CLI available. Then, let's create a simple "Hello, World!" program.
 
+Nanyx has the concepts of "hosts" that define what kind of application you're writing but we don't need to worry about that yet; we're going to be building a CLI application and if don't specify a host anywhere then Nanyx will assume you're building a CLI app.
+
+Nanyx has two modes of operation when it comes to running an application: scripts and packages. They're not different flavours of the language; just a definition of defaults. Scripts allow us to run individual Nanyx files, so let's start there.
+
 # Hello, World!
 
 ```bash
@@ -25,9 +29,11 @@ nanyx run hello.nyx
 # Hello, Nanyx!
 ```
 
-Wow, that was pretty simple! Next, let's create your first Nanyx project and run it.
+Wow, that was pretty simple! We can just write statements at the top level of the file. Nanyx keeps the simple case _really_ simple, allowing you to add complexity or change behaviour if you want to.
 
-# Create a project
+Up to this point we've been running a single Nanyx file; next, let's create your first Nanyx package and run it.
+
+# Create a package
 
 ```bash
 nanyx new hello_world
@@ -56,11 +62,11 @@ def main = {
 }
 ```
 
-Notice how, once we move up to a project structure, we have a `module` declaration at the top of our files. This is how we organize code in Nanyx. Named modules don't run statements at the top level; instead the program starts at the function marked with the `@entry` attribute.
+Notice how, once we move up to a project structure, we have a `module` declaration at the top of our files. This is how we organize code across files in Nanyx. Named modules don't run statements at the top level; instead the program starts at the function marked with the `@entry` attribute.
 
 # Run it
 
-As long as you're in the project directory, you can run the program without specifying the entrypoint file:
+As long as you're in the package directory, you can run the program without specifying the entrypoint file and Nanyx will discover it:
 
 ```bash
 nanyx run

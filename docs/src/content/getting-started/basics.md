@@ -280,9 +280,9 @@ A doc comment can document a `def` (at the top level or inside a function), a `t
 context, a field of a record type, a tag of a union type, and a [dimension or a unit](../advanced/units-of-measure):
 
 ```nanyx
---| A shape on the screen.
---| A circle, by its radius.
---| A square, by the length of its side.
+--| A shape on the screen:
+   A circle, by its radius.
+   A square, by the length of its side.
 type Shape = #circle(float) | #square(float)
 
 type Point = (

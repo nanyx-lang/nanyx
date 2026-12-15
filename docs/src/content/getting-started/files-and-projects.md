@@ -4,11 +4,13 @@ description: "How Nanyx runs single files and multi-file projects"
 order: 4
 ---
 
-You can run a single Nanyx file directly, or you can organize code as a multi-file project. The compiler supports both workflows.
+You can run a single Nanyx file directly, or you can organize code as a multi-file project; the compiler supports both workflows equally.
 
 # Single-file scripts
 
-A single file can be executed on its own. It does not need module or members declarations; you can write imports and top-level statements directly.
+A single file can be executed on its own, something we sometimes refer to as "scripting" in Nanyx. Such a Nanyx file does not need module or members declarations; you can write imports and top-level statements directly.
+
+Since a Nanyx script has no package manifest in which to install dependencies or configure linters, Nanyx supports _package directives_ right in the source file; a directive starts with a `::`:
 
 ```nanyx
 ::install nanyx.fs

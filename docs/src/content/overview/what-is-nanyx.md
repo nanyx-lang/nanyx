@@ -4,11 +4,9 @@ description: "An overview of Nanyx"
 order: 1
 ---
 
-Nanyx is a statically-typed, functional-first programming language designed for expressive workflows, clean syntax, and strong type safety. It combines the best ideas from functional programming with practical features for real-world development, featuring Hindley-Milner type inference, context-based effects, powerful pattern matching, and a unique pipeline operator for composable transformations.
+Nanyx is a statically-typed, functional-first programming language designed for expressive workflows, clean syntax, and strong type safety. It combines the best ideas from functional programming with practical features for real-world development, featuring Hindley-Milner type inference, context-based effects, powerful pattern matching, and a pipeline operator for composable transformations. It's designed to be modern, with some advanced type system features, but also practical and easy to use.
 
-It compiles to WASM, making it ideal for web development, but it's also great for general-purpose programming. Whether you're building a web app, a CLI tool, or a server, Nanyx has you covered.
-
-Nanyx is a modern, type-safe programming language designed for building reliable and maintainable software. It combines the expressiveness of functional programming with the practicality of systems-level control.
+It compiles to WASM, making it ideal for web development but also great for general-purpose programming. Whether you're building a web app, a CLI tool, or a server, Nanyx has you covered.
 
 # What Nanyx feels like
 
@@ -29,10 +27,10 @@ data \parse \validate \transform \save
 ## Context-based effects
 Manage side effects explicitly through contexts, providing algebraic effect handlers without the complexity:
 ```nanyx
-context Console = (println: string -> ())
+context Log = (writeLog: string -> ())
 
-def greet: [Console] string -> () = { name ->
-  println("Hello, {name}!")
+def greet: [Log] string -> () = { name ->
+  writeLog("Hello, {name}!")
 }
 ```
 
