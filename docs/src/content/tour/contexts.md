@@ -4,7 +4,11 @@ description: "What a function needs from its surroundings: printing, mutation, a
 order: 5.5
 ---
 
-A context is something a function needs from wherever it is called: a way to print, to change memory, to read a file, to log. A function's type lists the contexts it requires in square brackets, and the members of those contexts are then in scope in its body. This page is the short version; [Contexts](../advanced/contexts) in the Advanced section has every rule.
+A context is something a function needs from wherever it is called: a way to print, to change memory, to read a file, to log. A function's type lists the contexts it requires in square brackets, and the members of those contexts are then in scope in its body.
+
+Contexts are the only way a function does anything impure: printing, changing memory and reaching the outside world all come through one. So a function that requires no contexts is known to be pure, from its type alone: given the same arguments it gives the same result, and it does nothing else.
+
+This page is the short version; [Contexts](../advanced/contexts) in the Advanced section has every rule.
 
 # Requiring a context
 
@@ -16,7 +20,7 @@ def sayHello: [Console] () -> () = {
 }
 ```
 
-A function whose type lists no contexts requires none, and is pure: given the same arguments it gives the same result, and it does nothing else. Calling `println` in one is an error (`NYX0211`). So a function's type says what it can do, and a function that does more than its caller allows doesn't compile.
+A function whose type lists no contexts requires none, so calling `println` in one is an error (`NYX0211`). A function's type says what it can do, and a function that does more than its type allows doesn't compile.
 
 A function that doesn't write its type has its contexts inferred, as its other types are, which is why the examples so far could print without saying so.
 
