@@ -26,7 +26,7 @@ If all failing operations use result-like unions, you avoid having to map betwee
 
 # Optional record fields
 
-A field that may be absent has its absence in its type, as a tag union: `petsName: #some(string) | #none`. Nanyx has no `?` that marks a field optional. This keeps intent clear and avoids a generic wrapper type where it adds little value. See [Records and tuples](../tour/records#fields-that-may-be-absent).
+A field that may be absent has its absence in its type, as a tag union: `petsName: #some(string) | #none`. A `?` after the field's name is short for that union with the default `#none`, so `petsName?: string` is the same field, and a record may leave it out. There is still no generic wrapper type: the field's type is the union wherever it is read. See [Records and tuples](../tour/records#fields-that-may-be-absent).
 
 # Use explicit unions for richer states
 

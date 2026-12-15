@@ -76,7 +76,7 @@ Nanyx is designed with a few guiding goals:
 - Keep iteration fast: the type checker is strict, but a debug build still runs in the face of type errors, so you can exercise the parts of a program that do type check while fixing the parts that don't.
 - Prefer consistency over special cases.
 - Optimize for expressiveness with fewer features (the "min-gen" principle).
-- Inform but do not block: the compiler warns rather than prevents iteration.
+- Inform but do not block: the compiler reports an error and still lets a debug build run.
 
 This philosophy shows up in error handling. Functions return errors explicitly via tag unions, and the compiler forces you to handle them.
 

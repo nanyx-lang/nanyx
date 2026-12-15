@@ -1,7 +1,7 @@
 ---
 title: "Files and projects"
 description: "How Nanyx runs single files and multi-file projects"
-order: 4
+order: 5
 ---
 
 You can run a single Nanyx file directly, or you can organize code as a multi-file project; the compiler supports both workflows equally.
