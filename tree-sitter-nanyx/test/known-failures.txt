@@ -1,0 +1,24 @@
+# Files of the corpus that the grammar reads with an error, each with how many of its pieces may: script/corpus.mjs
+# fails when a file has more, and says when it has fewer. Each is a mistake on purpose, a draft of syntax the compiler
+# doesn't have yet, or something the grammar reads less well than the compiler, as said beside it.
+
+# Mistakes on purpose: the error reference's examples, a test of the TextMate grammar's colours, the scratch files.
+docs/src/content/standard-tools/errors.md 7
+docs/src/content/standard-tools/debugger.md 1 # words |> list.map(...), an operator Nanyx doesn't have
+docs/src/content/standard-tools/formatter.md 1 # the formatter's input, arms out of line
+extension/tests/syntax/doc-comments.nyx 1
+extension/tests/syntax/strings.nyx 1
+scratch/eleven.nyx 1
+scratch/four.1.nyx 1
+scratch/four.nyx 1
+scratch/nine.1.nyx 1
+scratch/record_ctor_test.nyx 1
+
+# Drafts and sketches: syntax that is planned, or pseudo-code.
+docs/src/content/advanced/workflows.md 3
+docs/src/content/work-in-progress/existential-types.md 3
+docs/src/content/stdlib/html.md 1 # a type printed with $0 for its parameter
+
+# Read less well than the compiler reads them.
+compiler/Nanyx.Compiler.Wasm.Tests/Features/Regex/nanyx.regex/src/regex.nyx 1 # `with` as a parameter's name
+compiler/Nanyx.Parser.Tests/Features/Types/test_type_defs.nyx 1 # context type Raise = (...)

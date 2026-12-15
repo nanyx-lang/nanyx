@@ -126,6 +126,7 @@ It prints the compiler's version, such as `0.82.0`. Run `nanyx --help` to see it
 
 - **VS Code**: install the **Nanyx** extension (`nanyx.nanyx`); see [VS Code extension](../standard-tools/vs-code-extension)
   for its settings.
+- **Zed**: install the Nanyx extension from a checkout of the repository; see [Zed](../standard-tools/zed).
 - **Other editors**: `nanyx lsp` runs the language server over standard input and output, so an editor with an LSP
   client can start it by hand. In Neovim 0.11 or later, for example:
 
@@ -139,8 +140,9 @@ It prints the compiler's version, such as `0.82.0`. Run `nanyx --help` to see it
   vim.lsp.enable("nanyx")
   ```
 
-  There is no syntax grammar for editors other than VS Code yet, so the colours come from the server's semantic
-  highlighting.
+  The colours come from the server's semantic highlighting, or from the
+  [Tree-sitter grammar](../deep-dives/tree-sitter-grammar) in the repository's `tree-sitter-nanyx` directory, for an
+  editor that can read one.
 
 # Next steps
 

@@ -1,0 +1,157 @@
+============================================================
+A block of statements after an opener
+============================================================
+
+def main = {
+  def x = 1
+  println(x)
+}
+
+def y = 2
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (lambda
+      (block
+        (function_definition
+          (identifier)
+          (number))
+        (call
+          (identifier)
+          (arguments
+            (identifier))))))
+  (function_definition
+    (identifier)
+    (number)))
+
+============================================================
+A def whose value is indented on the next line
+============================================================
+
+def total =
+  def a = 1
+  a + 1
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (block
+      (function_definition
+        (identifier)
+        (number))
+      (binary_expression
+        (identifier)
+        (number)))))
+
+============================================================
+A pipeline continued on lines indented further
+============================================================
+
+def doubled = input
+  \int.fromString
+  \someOr(0)
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (call
+      (pipe_expression
+        (member_expression
+          (pipe_expression
+            (identifier)
+            (identifier))
+          (identifier))
+        (identifier))
+      (arguments
+        (number)))))
+
+============================================================
+An if with its branches lined up with it
+============================================================
+
+def f = { n ->
+  if n > 0 then
+    n
+  else
+    0
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (lambda
+      (parameters
+        (identifier))
+      (block
+        (if_expression
+          (binary_expression
+            (identifier)
+            (number))
+          (block
+            (identifier))
+          (block
+            (number)))))))
+
+============================================================
+Brackets with one item per line
+============================================================
+
+def m = Machine(
+  inventory = [
+    "a" => 1
+    "b" => 2
+  ]
+  coins = 0
+)
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (call
+      (identifier)
+      (arguments
+        (named_argument
+          (identifier)
+          (list
+            (map_entry
+              (string)
+              (number))
+            (map_entry
+              (string)
+              (number))))
+        (named_argument
+          (identifier)
+          (number))))))
+
+============================================================
+Statements separated by semicolons
+============================================================
+
+def f = { x -> log(x); x + 1 }
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (lambda
+      (parameters
+        (identifier))
+      (call
+        (identifier)
+        (arguments
+          (identifier)))
+      (binary_expression
+        (identifier)
+        (number)))))

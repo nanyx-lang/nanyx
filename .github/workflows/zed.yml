@@ -1,0 +1,67 @@
+name: Tree-sitter grammar and Zed extension
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tree-sitter-nanyx/**"
+      - "editors/zed/**"
+      - "compiler/Nanyx.Parser/**"
+      - ".github/workflows/zed.yml"
+  # Pull requests run nothing. Run this on your branch before you merge, locally or with
+  # `gh workflow run "Tree-sitter grammar and Zed extension" --ref <branch>`.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  grammar:
+    name: Grammar
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tree-sitter-nanyx
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the commit extension.toml pins the grammar at
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tree-sitter-nanyx/package-lock.json
+
+      - name: Install the Tree-sitter CLI
+        run: npm ci
+
+      # The generated parser is committed, since Zed builds the grammar from the repository at a commit.
+      - name: Check that the generated parser is up to date
+        run: |
+          npm run generate
+          git diff --exit-code -- src || (echo "::error::src/ is out of date: run npm run generate in tree-sitter-nanyx" && exit 1)
+
+      - name: Test the grammar, and parse the repository's Nanyx with it
+        run: npm test
+
+      - name: Check that the Zed extension pins the grammar as it is
+        run: |
+          rev=$(sed -n 's/^rev = "\(.*\)"/\1/p' ../editors/zed/extension.toml)
+          if ! git diff --quiet "$rev" HEAD -- grammar.js src; then
+            echo "::warning::editors/zed/extension.toml pins the grammar at $rev, which differs from this commit's: move rev to a commit with this grammar"
+          fi
+
+  extension:
+    name: Zed extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: editors/zed
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the extension
+        run: |
+          rustup target add wasm32-wasip2
+          cargo build --release --target wasm32-wasip2

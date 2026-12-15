@@ -1,0 +1,52 @@
+============================================================
+Holes, format specs and escapes
+============================================================
+
+def s = "{name} owes {price:.2f}\n"
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (interpolation
+        (identifier)
+        (format_spec))
+      (escape_sequence))))
+
+============================================================
+Triple-quoted and raw strings
+============================================================
+
+def t = """
+  holds " and "" and {x}
+  """
+def r = 'no {holes}'
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (string
+      (interpolation
+        (identifier))))
+  (function_definition
+    (identifier)
+    (raw_string)))
+
+============================================================
+A comment marker inside a string is text
+============================================================
+
+def s = "-- not a comment"
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (string)))
