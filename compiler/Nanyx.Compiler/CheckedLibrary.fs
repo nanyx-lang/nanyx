@@ -59,13 +59,14 @@ type internal CheckedShippedEntry =
       Read: (string * string) list
       Imports: string list }
 
-/// A source file of a package the compiler ships, as the file has it: its full path, its text, and the module it
-/// declares, if it declares one, with whether it exports it. It is what `PackageModules` reads of the file to know the
-/// package's modules, which a compile of a loose script needs before it imports anything.
+/// A source file of a package the compiler ships, as the file has it: its full path, its text, and what it declares,
+/// the module, if it declares one, with whether it exports it, and whether it has an `@entry`. It is what
+/// `PackageModules` reads of the file to know the package's modules, which a compile of a loose script needs before it
+/// imports anything, and whether the package has an entry, which a build of a package under the host reads (#2308).
 type internal CheckedShippedFile =
     { Path: string
       Text: string
-      Declares: (string * bool) option }
+      Declares: FileDeclaration }
 
 /// The checked library as it is written: its modules and the modules of the packages the compiler ships, each with the
 /// keys of what it imports, and what checking each of them and of their imports gave, by key, each read only when it is

@@ -5,6 +5,13 @@ open System.Collections.Concurrent
 open System.IO
 open Parser.Program
 
+/// What a source file declares at its top: the module it names, if it names one, with whether it exports it, and whether
+/// it declares an `@entry`. A package's build reads both of every file, and the checked library has them for the files
+/// of the packages the compiler ships.
+type FileDeclaration =
+    { Module: (string * bool) option
+      DeclaresEntry: bool }
+
 /// A package's modules by the names its source files declare, which the imports in its files are resolved through:
 /// `import greetings` and `import acme.web/greetings` both reach the file that declares `module greetings`, wherever
 /// it is in the package. It holds the packages it depends on too, each with its own modules, so that
@@ -60,10 +67,10 @@ module PackageModules =
     let internal samePath (a: string) (b: string) =
         String.Equals(a, b, if OperatingSystem.IsLinux() then StringComparison.Ordinal else StringComparison.OrdinalIgnoreCase)
 
-    /// The module name each file read so far declares, and whether it exports it, by full path, with the time it was
-    /// written and its length when it was read, so the language server, which builds the table on every change, reads
-    /// only files that changed. None for a file that does not parse.
-    let private declaredNames = ConcurrentDictionary<string, DateTime * int64 * (string * bool) option option>()
+    /// What each file read so far declares, by full path, with the time it was written and its length when it was read,
+    /// so the language server, which builds the table on every change, reads only files that changed. None for a file
+    /// that does not parse.
+    let private declaredNames = ConcurrentDictionary<string, DateTime * int64 * FileDeclaration option>()
 
     /// The name the file at `filePath`, whose text is `source`, declares, with the span of its declaration, whether
     /// it exports it, and the file as parsed; None if it does not parse, which compiling it reports.
@@ -72,39 +79,45 @@ module PackageModules =
         | Result.Ok (syntax, _, moduleBlocks) -> Some (FileImports.declaration moduleBlocks syntax, FileImports.exportsModule moduleBlocks syntax, syntax)
         | Result.Error _ -> None
 
-    /// The module name the file at `filePath` declares as it is on disk, and whether it exports it; None if it declares
-    /// none, and None in the outer option if it does not parse.
-    let private readDeclaration (filePath: string) =
+    /// What the file at `filePath`, whose text is `source`, declares; None if it does not parse.
+    let private declares (filePath: string) (source: string) : FileDeclaration option =
+        parse filePath source
+        |> Option.map (fun (declaration, exported, syntax) ->
+            { Module = declaration |> Option.map (fun (name, _) -> name, exported)
+              DeclaresEntry = syntax |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false) })
+
+    /// What the file at `filePath` declares as it is on disk; None if it does not parse.
+    let private readDeclaration (filePath: string) : FileDeclaration option =
         match SharedFiles.tryGenerated filePath with
-        | Some text ->
-            parse filePath text |> Option.map (fun (declaration, exported, _) -> declaration |> Option.map (fun (name, _) -> name, exported))
+        | Some text -> declares filePath text
         | None ->
         let info = FileInfo filePath
         match declaredNames.TryGetValue filePath with
         | true, (written, length, declared) when written = info.LastWriteTimeUtc && length = info.Length -> declared
         | _ ->
-            let declared =
-                parse filePath (SharedFiles.readText filePath)
-                |> Option.map (fun (declaration, exported, _) -> declaration |> Option.map (fun (name, _) -> name, exported))
+            let declared = declares filePath (SharedFiles.readText filePath)
             declaredNames.[filePath] <- (info.LastWriteTimeUtc, info.Length, declared)
             declared
 
-    /// Takes `declared` as the module name the file at `filePath` declares, and whether it exports it, if the file reads
-    /// `text`, as another reading of it found (the checked library's: see `CheckedLibrary.knowShippedDeclarations`), so
-    /// that it is not parsed again. A file that reads otherwise, or that has been read already, is left as it is.
-    let internal knowDeclaration (filePath: string) (text: string) (declared: (string * bool) option) =
+    /// Takes `declared` as what the file at `filePath` declares, if the file reads `text`, as another reading of it found
+    /// (the checked library's: see `CheckedLibrary.knowShippedDeclarations`), so that it is not parsed again. A file that
+    /// reads otherwise, or that has been read already, is left as it is.
+    let internal knowDeclaration (filePath: string) (text: string) (declared: FileDeclaration) =
         let info = FileInfo filePath
         let readsTheSame () =
             try SharedFiles.readText filePath = text with _ -> false
         if info.Exists && not (declaredNames.ContainsKey filePath) && readsTheSame () then
             declaredNames.TryAdd(filePath, (info.LastWriteTimeUtc, info.Length, Some declared)) |> ignore
 
-    /// The module name the file at `filePath` declares as it is on disk, and whether it exports it, if it declares one;
-    /// None in the outer option if it does not parse.
+    /// What the file at `filePath` declares as it is on disk; None if it does not parse.
     let internal declaration (filePath: string) = readDeclaration filePath
 
     /// The module name the file at `filePath` declares as it is on disk, and whether it exports it.
-    let internal declaredModule (filePath: string) = readDeclaration filePath |> Option.flatten
+    let internal declaredModule (filePath: string) = readDeclaration filePath |> Option.bind _.Module
+
+    /// Whether the file at `filePath`, as it is on disk, declares an `@entry`. A file that does not parse does not;
+    /// building it reports why. It is parsed at most once for this and its module (#2308).
+    let internal declaresEntry (filePath: string) = readDeclaration filePath |> Option.exists _.DeclaresEntry
 
     /// The module name the file at `filePath` declares as it is on disk.
     let private declaredName (filePath: string) = declaredModule filePath |> Option.map fst
