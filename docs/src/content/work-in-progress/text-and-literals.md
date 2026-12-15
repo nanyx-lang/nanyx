@@ -144,7 +144,7 @@ knowledge of either in the compiler.
   turned into one type by it.
 - **When is a refused literal reported?** At compile time needs the compiler to run `fromLiteral`, which is Nanyx
   code, on a constant. Until it can, a refused literal could fail when the module is first loaded, which is a weaker
-  promise.
+  promise. [Compile-time evaluation](./compile-time-evaluation) proposes how the compiler runs it.
 - **Do `println` and the rest of `Console` take a `Text`?** Through `ToString` they can take either, at the cost of a
   context on every call.
 - **Is a grapheme the right unit for padding?** A CJK grapheme takes two columns in a terminal. Lining up columns
