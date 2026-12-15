@@ -341,7 +341,10 @@ trap, which calls nothing, so nothing it would call is lowered: the console host
 members one, and most programs call few of them (`UnreadMembers`,
 [#3328](https://github.com/nanyx-lang/nanyx/issues/3328)). A call to a generic definition binds the definition's type
 variables to the types at the call, and asks for the specialisation at those type arguments (`id__int`,
-`id__string`), which is lowered in turn with the variables replaced. Each specialisation is lowered once, however
+`id__string`), which is lowered in turn with the variables replaced. A type argument whose name would be longer than 48
+characters is named `h_` and a hash of that name instead (`IrType.mangledLimit`): a handler's state, with its union of
+tags and its contexts, made names of hundreds of characters, which every call to it wrote out again in the module's
+text. Each specialisation is lowered once, however
 many calls ask for it. A definition has at most 64 at the types it is called at (`maxSpecialisations`), since
 polymorphic recursion would otherwise never end: a call past them goes through one more, with each type argument's
 values boxed (`IrBox`), by a function at the call's own types that converts its arguments and its result to and from
