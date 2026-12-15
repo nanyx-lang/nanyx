@@ -176,6 +176,6 @@ tests before you merge. A change to `<Version>` in `compiler/Directory.Build.pro
 [deepdives]: https://nanyx.dev/docs/deep-dives/compilation
 [releases]: https://nanyx.dev/docs/deep-dives/releases
 [principles]: https://nanyx.dev/docs/meta/principles
-[overloading]: https://nanyx.dev/docs/coming-from-other-languages/overloading
-[currying]: https://nanyx.dev/docs/coming-from-other-languages/currying
-[unions]: https://nanyx.dev/docs/coming-from-other-languages/arbitrary-unions
+[overloading]: https://nanyx.dev/docs/meta/overloading
+[currying]: https://nanyx.dev/docs/meta/currying
+[unions]: https://nanyx.dev/docs/meta/arbitrary-unions

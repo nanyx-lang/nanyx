@@ -20,7 +20,6 @@ export const sections = [
   { title: "Language Tour", dir: "tour", icon: "Map" },
   { title: "Walkthroughs", dir: "walkthroughs", icon: "BookOpen" },
   { title: "Advanced", dir: "advanced", icon: "Sparkles" },
-  { title: "Coming from other languages", dir: "coming-from-other-languages", icon: "Languages" },
   { title: "Standard Library", dir: "stdlib", icon: "Library" },
   { title: "Standard tools", dir: "standard-tools", icon: "Wrench" },
   { title: "Examples", dir: "examples", icon: "Code", firstPage: EXAMPLES_OVERVIEW_SLUG },

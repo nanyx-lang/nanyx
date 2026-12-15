@@ -1,7 +1,7 @@
 ---
 title: "Arbitrary unions"
 description: "Why Nanyx doesn't support types like string | int"
-order: 6
+order: 8
 ---
 
 A common question from new users is: "Why can't I write a type like `string | int`?" Nanyx deliberately does not support arbitrary unions of unrelated types, and instead restricts unions to tagged variants (e.g. `#some(int) | #none`). This is a conscious design choice rooted in type inference, readability, and long-term maintainability.

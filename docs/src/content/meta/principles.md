@@ -135,4 +135,4 @@ In Nanyx there is no global shared state. This avoids a plethora of issues, incl
 
 # No overloading
 
-Nanyx does not have function overloading. Each function has a unique name, and the type system is powerful enough to express different behaviors without needing overloading. This keeps the language simpler and avoids ambiguity in function calls. If you need different behavior based on types, you can use pattern matching or tag unions to achieve that without overloading. See [Overloading](../coming-from-other-languages/overloading) for details.
+Nanyx does not have function overloading. Each function has a unique name, and the type system is powerful enough to express different behaviors without needing overloading. This keeps the language simpler and avoids ambiguity in function calls. If you need different behavior based on types, you can use pattern matching or tag unions to achieve that without overloading. See [Overloading](./overloading) for details.
