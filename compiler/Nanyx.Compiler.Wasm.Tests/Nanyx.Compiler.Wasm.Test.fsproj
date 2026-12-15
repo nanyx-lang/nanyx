@@ -25,6 +25,7 @@
     <!-- The format specs the compiler's FormatSpecs and the prelude are both tested against. -->
     <Compile Include="..\FormatSpecTable.fs" Link="FormatSpecTable.fs" />
     <Compile Include="TestHelpers.fs" />
+    <Compile Include="ProcessState.fs" />
     <Compile Include="Features\Core\FunctionAndLocalsTests.fs" />
     <Compile Include="Features\Core\ReproducibleOutputTests.fs" />
     <Compile Include="Features\Core\EmitCacheTests.fs" />

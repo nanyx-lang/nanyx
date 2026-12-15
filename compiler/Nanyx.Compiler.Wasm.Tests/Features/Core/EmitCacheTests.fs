@@ -1,3 +1,4 @@
+[<Xunit.Collection(TranspilerWasmProcessState.collection)>]
 module TranspilerWasmTests.Features.Core.EmitCache
 
 open Xunit
