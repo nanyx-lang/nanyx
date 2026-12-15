@@ -165,19 +165,6 @@ module PackageIndex =
             $"This compiler's {name} {version} isn't the one the package index has: the copy it ships packs to the SHA-256 {shipped}, and the index records {indexed}. It builds with its own copy, which a lockfile it writes locks, and a download of {name} {version} won't match that. A compiler built from source whose packages/ have changed since its release does this; a released compiler doesn't, so report it if yours does"
         |> Diagnostics.about $"{name} {version}"
 
-    /// The warnings (`NYX0308`) that seeding `store` replaced the stale copy the cache held of a package the compiler
-    /// ships, one for each package, or none if it replaced none or couldn't seed.
-    let shippedReplaced (store: PackageStore) : Diagnostic list =
-        match store.Seed store with
-        | Result.Ok seeded ->
-            seeded.Replaced
-            |> List.map (fun copy ->
-                Diagnostics.general
-                    DiagnosticCodes.ShippedPackageReplaced
-                    $"The package cache held a copy of {copy.Name} {copy.Version}, in '{PackageStore.directoryOf store copy.Name copy.Version}', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own. A compiler of the same version built from other sources, as one built from source whose packages/ have changed since, leaves such a copy behind"
-                |> Diagnostics.about $"{copy.Name} {copy.Version}")
-        | Result.Error _ -> []
-
     /// The versions of the package `name` that `store` lists, oldest first, with where the index file that lists them
     /// is, which a version's relative `url` is relative to: those its index lists and, for a package the compiler ships,
     /// the version it seeded in the store's cache, seeding it first if it hasn't (`PackageStore.Seed`), whose `url` is
@@ -207,14 +194,18 @@ module PackageIndex =
                 let isSeeded (version: IndexedVersion) = seeded |> List.exists (fun shipped -> shipped.Version = version.Version)
                 Result.Ok(file, remote |> List.filter (isSeeded >> not) |> List.append seeded |> List.sortBy _.Version, differing))
 
-    /// The directory `locked` is unpacked in, in the cache of `store`: downloaded from the store's index, if it isn't
-    /// there yet, and checked against the lockfile's SHA-256 before it is unpacked. Or why it can't be: the index
+    /// The directory `locked` is unpacked in, in the cache of `store`, or the compiler's own copy of it if the compiler
+    /// ships it at that version: downloaded from the store's index, if it isn't there yet, and checked against the lockfile's SHA-256 before it is unpacked. Or why it can't be: the index
     /// doesn't list it, its release is missing, or what is downloaded isn't what was locked. An unlisted version still
     /// downloads, since a lockfile that names it keeps building. With the directory is the version as the index lists
     /// it, when the index was read; none when the cache held it already.
     let fetch (store: PackageStore) (locked: LockedPackage) : Result<string * IndexedVersion option, string> =
         let directory = PackageStore.directoryOf store locked.Name locked.Version
         let named = $"'{locked.Name}' {locked.Version}"
+        match PackageStore.seededCopy store locked.Name with
+        // A package the compiler ships, at its version, is read from the compiler's own copy, which isn't downloaded.
+        | Some copy when copy.Version = locked.Version -> Result.Ok(copy.Source, None)
+        | _ ->
         if Directory.Exists directory then
             Result.Ok(directory, None)
         else

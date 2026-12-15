@@ -1,5 +1,5 @@
 /// The packages the compiler ships, seeded into a package store (#2701): packed as the compiler's release packs them,
-/// unpacked into the cache, and listed in an index of their own beside the package index, so a build finds them offline
+/// and listed in an index of their own beside the package index, so a build finds them offline
 /// and locks them with the SHA-256 the package index records for the release's copies (see `SeededPackages`).
 [<Xunit.Collection(Nanyx.Compiler.Tests.TestSupport.processState)>]
 module Nanyx.Compiler.Tests.Features.Packages.SeededPackages
@@ -29,7 +29,7 @@ let private indexListing (package: TempPackage) (name: string) (versions: (strin
     File.WriteAllText(package.Path $"index/index/{PackageIndex.namespaceOf name}/{name}.json", $$"""{ "name": "{{name}}", "versions": [{{String.concat ", " entries}}] }""")
 
 [<Fact>]
-let ``Seeding packs each shipped package into an index in the cache, and unpacks it there, as the release packs it`` () =
+let ``Seeding packs each shipped package into an index in the cache, as the release packs it, and unpacks none`` () =
     use package = new TempPackage([])
     let store = storeOf package
     let index = (okOf (SeededPackages.seed store)).Index
@@ -38,7 +38,8 @@ let ``Seeding packs each shipped package into an index in the cache, and unpacks
         let version = SemanticVersion.tryParse Toolchain.version |> Option.get
         // Listed at the compiler's version, with the SHA-256 of the copy `nanyx pack` makes, which the release attaches.
         Assert.Equal<string * string>((Toolchain.version, packedSha256 store name), List.exactlyOne (fst (listedIn store name)))
-        Assert.True(File.Exists(Path.Combine(PackageStore.directoryOf store name version, name + Manifest.extension)), $"{name} isn't in the cache")
+        // A build reads it from the compiler's own copy: the cache's place for the version is a download's alone.
+        Assert.False(Directory.Exists(PackageStore.directoryOf store name version), $"{name} is unpacked in the cache")
     // Seeding again finds it seeded, and packs nothing.
     let written = Directory.GetLastWriteTimeUtc index
     Assert.Equal(index, (okOf (SeededPackages.seed store)).Index)
@@ -91,48 +92,37 @@ let private demoUnderHost () =
         [ "demo/demo.nyxp", $"""(package = (name = "demo", version = "0.1.0"), {consoleHostEntry})"""
           "demo/src/main.nyx", "module main\n\n@entry\ndef main = {\n  println(\"Hello, World!\")\n}\n" ])
 
-/// Makes the copy of the console host in the cache of `store` another than the compiler ships, as a compiler of the
-/// same version built from other sources leaves it, and has the next seed read the cache as a new process does.
+/// Puts a copy of the console host in the cache of `store`, at the compiler's version, that is another than the compiler
+/// ships, as a compiler of the same version built from other sources, or an older compiler's seeding, leaves it; and has
+/// the next seed read the cache as a new process does.
 let private staleHost (store: PackageStore) =
-    (okOf (SeededPackages.seed store)).Index |> ignore
     let cached = PackageStore.directoryOf store Hosts.consolePackage shippedVersion
+    Directory.CreateDirectory(Path.GetDirectoryName cached) |> ignore
+    let rec copy (from: string) (into: string) =
+        Directory.CreateDirectory into |> ignore
+        for file in Directory.GetFiles from do
+            File.Copy(file, Path.Combine(into, Path.GetFileName file))
+        for directory in Directory.GetDirectories from do
+            copy directory (Path.Combine(into, Path.GetFileName directory))
+    copy (ShippedPackages.directoryOf Hosts.consolePackage) cached
     let file = Directory.GetFiles(Path.Combine(cached, "src"), "*.nyx") |> Array.sort |> Array.head
     File.AppendAllText(file, "\n-- stale\n")
     SeededPackages.forgetSeeding ()
     file
 
 [<Fact>]
-let ``Seeding replaces a cache's other copy of a shipped package's version with the compiler's own, with a warning`` () =
-    use package = new TempPackage([])
-    let store = storeOf package
-    let cached = PackageStore.directoryOf store "nanyx.cli" shippedVersion
-    let manifest = Path.Combine(cached, "nanyx.cli" + Manifest.extension)
-    Directory.CreateDirectory cached |> ignore
-    File.WriteAllText(manifest, "(package = (name = \"nanyx.cli\", version = \"0.0.0\"))\n")
-    let seeded = okOf (SeededPackages.seed store)
-    Assert.Equal<string list>([ "nanyx.cli" ], seeded.Replaced |> List.map _.Name)
-    Assert.Equal(Toolchain.version, (Manifest.tryReadIn cached).Value.Version)
-    let warning = List.exactlyOne (PackageIndex.shippedReplaced store)
-    Assert.Equal(DiagnosticCodes.ShippedPackageReplaced.Code, warning.Code)
-    Assert.Equal(Severity.Warning, warning.Severity)
-    Assert.StartsWith(
-        $"The package cache held a copy of nanyx.cli {Toolchain.version}, in '{cached}', that wasn't the one this compiler ships, so the compiler replaced that stale copy with its own.",
-        warning.Message
-    )
-    // The next process finds the compiler's copy there, and replaces nothing.
-    SeededPackages.forgetSeeding ()
-    Assert.Empty((okOf (SeededPackages.seed store)).Replaced)
-    Assert.Empty(PackageIndex.shippedReplaced store)
-
-[<Fact>]
-let ``A package under a shipped host builds when the cache holds a stale copy of the host`` () =
+let ``Seeding leaves alone a cache's other copy of a shipped package's version, and a build uses the compiler's own`` () =
+    // Two compilers of one version built from other sources, as a release and one built from source whose packages/
+    // have changed since, each found the other's copy there and replaced it, on every run that followed the other's.
     use package = demoUnderHost ()
     let store = storeOf package
     let stale = staleHost store
+    okOf (SeededPackages.seed store) |> ignore
     let found = okOf (Package.findIn store (package.Path "demo"))
     Assert.Equal(Some(ShippedPackages.directoryOf Hosts.consolePackage), found.HostPackage |> Option.map _.Manifest.Root)
-    Assert.Empty((Package.build found).Diagnostics)
-    Assert.DoesNotContain("-- stale", File.ReadAllText stale)
+    let build = Package.build found
+    Assert.Empty(build.Diagnostics)
+    Assert.EndsWith("-- stale\n", File.ReadAllText stale)
 
 [<Fact>]
 let ``A lockfile that locks a shipped package with a stale copy's SHA-256 builds with the compiler's own copy`` () =
@@ -239,13 +229,9 @@ let ``Seeding one empty cache from several threads at once gives every thread th
     Assert.NotEmpty(expected)
     for result in seeded do
         Assert.Equal<(string * string * string) list>(expected, copiesOf result)
-        Assert.Empty((okOf result).Replaced)
-    for name, version, _ in expected do
-        let cached = PackageStore.directoryOf store name (SemanticVersion.tryParse version).Value
-        Assert.True(File.Exists(Path.Combine(cached, name + Manifest.extension)), $"{name} isn't in the cache")
-    // Nothing is left beside the copies: every staging directory was moved into place or removed.
-    for name, _, _ in expected do
-        Assert.Equal<string list>([ Toolchain.version ], Directory.GetDirectories(Path.Combine(store.Cache, name)) |> Array.map Path.GetFileName |> Array.toList)
+    // Nothing is left beside the index: every staging directory was moved into place or removed.
+    let shipped = Path.GetDirectoryName(PackageStore.shippedIndex store)
+    Assert.Equal<string list>([ Path.GetFileName(PackageStore.shippedIndex store) ], Directory.GetDirectories shipped |> Array.map Path.GetFileName |> Array.toList)
 
 [<Fact>]
 let ``A package under a shipped host is read from the compiler's own copy, so no shipped module is checked from its source`` () =

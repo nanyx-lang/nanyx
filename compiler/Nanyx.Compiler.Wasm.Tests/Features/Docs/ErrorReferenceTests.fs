@@ -60,7 +60,6 @@ let private withoutExamples =
       DiagnosticCodes.PackageFileNotUtf8
       DiagnosticCodes.UnlistedVersion
       DiagnosticCodes.ShippedPackageDiffers
-      DiagnosticCodes.ShippedPackageReplaced
       DiagnosticCodes.ShippedPackagesNotSeeded
       DiagnosticCodes.RecordingOfAnotherProgram
       DiagnosticCodes.ReplayDiverged

@@ -49,20 +49,19 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
   `.nyxpkg` to the `compiler/<version>` release, which the [package index](./package-index) records as it does any
   package's release ([Releases](./releases#the-shipped-packages)).
 - **The compiler seeds them into the package cache.** `SeededPackages.seed` packs each shipped package as the release
-  packs it, which gives the same bytes on any machine ([The package index](./package-index#the-cache)), unpacks it into
-  the cache at `<name>/<version>`, as a download is, and lists it with its SHA-256 in an index of its own in the cache,
-  `.shipped/<version>/<fingerprint>` (`PackageStore.shippedIndex`), laid out as the package index is. The fingerprint is
-  of the shipped packages' sources (`ShippedPackages.fingerprint`), so a compiler built from other sources seeds its
-  own. `PackageIndex.listing` lists the seeded version with those the package index has, and alone when the index
-  can't be read, so a build offline finds it. Where the index records the version with another SHA-256, the seeded copy
-  is the one listed, with the warning `NYX0303`. Where the cache already holds another copy of the version, seeding
-  replaces it with its own, unpacked beside it and swapped in, and `nanyx build`, `run` and `pull` warn with `NYX0308`
-  (`PackageIndex.shippedReplaced`): a package in the cache is otherwise never changed, but a shipped package's version is
-  the compiler's, and a compiler of that version built from other sources, as one built from source whose `packages/`
-  have changed, leaves a stale copy there ([#3215](https://github.com/nanyx-lang/nanyx/issues/3215)). Seeding writes the
-  index, and unpacks each package, beside its place and moves it there, so a process never reads one another is still
-  writing; a package another process moved into place first is taken as seeded
-  ([#3263](https://github.com/nanyx-lang/nanyx/issues/3263)).
+  packs it, which gives the same bytes on any machine ([The package index](./package-index#the-cache)), and lists it
+  with its SHA-256 in an index of its own in the cache, `.shipped/<version>/<fingerprint>` (`PackageStore.shippedIndex`),
+  laid out as the package index is. The fingerprint is of the shipped packages' sources (`ShippedPackages.fingerprint`),
+  so a compiler built from other sources seeds its own. `PackageIndex.listing` lists the seeded version with those the
+  package index has, and alone when the index can't be read, so a build offline finds it. Where the index records the
+  version with another SHA-256, the seeded copy is the one listed, with the warning `NYX0303`. A build reads a seeded
+  package from the compiler's own copy (`SeededCopy.Source`), and `PackageIndex.fetch` gives that copy for a lockfile
+  that locks it, so seeding doesn't unpack it into the cache at `<name>/<version>`, which only a download from the
+  package index fills, checked against its SHA-256. It once did, and two compilers of one version built from other
+  sources, as a release and one built from source whose `packages/` have changed since, each found the other's copy
+  there, replaced it, and checked every file of it on every run. Seeding writes the index beside its place and moves it
+  there, so a process never reads one another is still writing; an index another process moved into place first is
+  taken as seeded ([#3263](https://github.com/nanyx-lang/nanyx/issues/3263)).
 - **Every store seeds.** A `PackageStore` is made with the function that seeds it, `Seed`: seeding packs, which needs
   modules compiled after the ones that read the store, so it is passed in where a store is made, and a store can't be
   made without one. `SeededPackages.user` is the user's store, which the CLI, the language server and the tests use, and
