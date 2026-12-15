@@ -24,7 +24,7 @@ println(format(Instant.epoch, "%A %d %B %Y"))
 -- Thursday 01 January 1970
 ```
 
-A hole in a string can write its value by a spec, written after a `:` (see [Strings](../getting-started/basics#strings)).
+A hole in a string can write its value by a spec, written after a `:` (see [Strings](../tour/numbers-and-strings#strings)).
 The compiler checks a spec written there against the value's type, so one the type doesn't take is an error as the
 program compiles, [NYX0307](../standard-tools/errors#nyx0307), not as it runs:
 

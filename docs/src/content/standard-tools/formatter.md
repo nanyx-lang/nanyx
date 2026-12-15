@@ -75,7 +75,7 @@ A file that does not parse is left as it is and its syntax error is reported. Th
 The formatter uses two spaces of indent and a line width of 100, unless the package [configures](#configuration)
 others. Indent is always measured from the start of the line, never from a keyword's column. It puts one space around
 binary operators and `->`, after commas, and inside a lambda's braces: `{ a, b -> a + b }`. It aligns nothing but the
-`|`s of a match's cases and the columns of a [table literal](../getting-started/basics#table-literals), so that one edit never changes the lines around it,
+`|`s of a match's cases and the columns of a [table literal](../tour/collections#table-literals), so that one edit never changes the lines around it,
 but for a table, whose columns are the point of writing one.
 
 It never renames anything or reorders anything but imports. It changes whitespace and where lines break, puts back
@@ -258,7 +258,7 @@ stay together, and an attribute such as `@entry` stays on the line before its it
 
 # Examples in doc comments
 
-The code of a block fenced ```` ```nanyx ```` in a [doc comment](../getting-started/basics#doc-comments), a
+The code of a block fenced ```` ```nanyx ```` in a [doc comment](../tour/comments#doc-comments), a
 [test](../tour/testing#tests-in-doc-comments), a fragment or a plain one, is formatted as a file is, and stays
 indented as its fence is. A block whose code doesn't parse, as a fragment that stands for code with `...` may not, is
 left as it is.

@@ -992,7 +992,7 @@ These contexts compose naturally. For example, a generic algorithm can require b
 
 ## ToString(a)
 
-`ToString(a)` says how a value of type `a` is written as text. Unlike the contexts above, you don't declare it: the prelude does, and the compiler knows it, because every [interpolation hole](../getting-started/basics#strings) goes through it. `"Total: {total}"` writes `total` with the `ToString` of its type.
+`ToString(a)` says how a value of type `a` is written as text. Unlike the contexts above, you don't declare it: the prelude does, and the compiler knows it, because every [interpolation hole](../tour/numbers-and-strings#strings) goes through it. `"Total: {total}"` writes `total` with the `ToString` of its type.
 
 ```nanyx
 context ToString(a) = (toString: a -> string)

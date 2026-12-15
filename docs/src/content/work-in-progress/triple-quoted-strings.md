@@ -5,7 +5,7 @@ order: 40
 ---
 
 > **Status: open question.** Triple-quoted strings are built: `"""` and `'''`, on one line or across lines, with the
-> indentation before their closing quotes trimmed ([Triple-quoted strings](../getting-started/basics#triple-quoted-strings)).
+> indentation before their closing quotes trimmed ([Triple-quoted strings](../tour/numbers-and-strings#triple-quoted-strings)).
 > In a `"""` string a single `{` always opens a hole. This page is what is still undecided.
 
 # The question

@@ -110,7 +110,7 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 - **Leak checks:** a debug run reporting reference-counted values still alive at exit, on top of the memory report.
 - **Named holes,** `???name`, as in Agda and Idris: a hole with a name, so that the errors and the editor can tell two
   holes apart. Typed holes are built
-  ([Unimplemented code](../getting-started/basics#unimplemented-code)); this is what is left of
+  ([Unimplemented code](../tour/error-handling#unimplemented-code)); this is what is left of
   [#3200](https://github.com/nanyx-lang/nanyx/issues/3200).
 - **Watch expressions,** as in Unison: a line marked to be evaluated on save, its result shown beside it and cached by
   the code it depends on. It would be the editor's way to evaluate an expression, before the debugger has one.
@@ -147,4 +147,4 @@ plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages 
 | A served program debugged, each request a thread, one at a time: built ([A served program](../standard-tools/debugger#a-served-program)) | [#3588](https://github.com/nanyx-lang/nanyx/issues/3588) | #2041 |
 | A served program's requests answered at once under the debugger, each stopping on its own | [#3589](https://github.com/nanyx-lang/nanyx/issues/3589) | #3588 |
 | A request's or a test's trace replayed under the debugger, with stepping backwards, from the Traces view | [#3590](https://github.com/nanyx-lang/nanyx/issues/3590) | #3313, #2043 |
-| Typed holes: a `???` says the type that goes there and what would fill it, in its error, on hover and as quick fixes: built ([Unimplemented code](../getting-started/basics#unimplemented-code)) | [#3200](https://github.com/nanyx-lang/nanyx/issues/3200) | |
+| Typed holes: a `???` says the type that goes there and what would fill it, in its error, on hover and as quick fixes: built ([Unimplemented code](../tour/error-handling#unimplemented-code)) | [#3200](https://github.com/nanyx-lang/nanyx/issues/3200) | |

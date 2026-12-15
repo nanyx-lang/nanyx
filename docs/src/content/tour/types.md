@@ -157,7 +157,7 @@ def ints: Sink(int) = Sink(put = { (n: int) -> () })
 def anything: Sink(undefined) = ints -- what takes ints takes what never comes
 ```
 
-Using a value of type `undefined`, as in `crash("no").name`, or `x + 1` after `def x = crash("no")`, is not an error either: the value is worked out first and stops the program, so what uses it is never reached. `???`, the placeholder for [code not written yet](../getting-started/basics#unimplemented-code), has this type too.
+Using a value of type `undefined`, as in `crash("no").name`, or `x + 1` after `def x = crash("no")`, is not an error either: the value is worked out first and stops the program, so what uses it is never reached. `???`, the placeholder for [code not written yet](./error-handling#unimplemented-code), has this type too.
 
 A top-level function that doesn't write its type and never returns is inferred to give back `undefined` too, where its
 result is a type variable found nowhere else in its type. No value of such a variable could be made, so the function can
