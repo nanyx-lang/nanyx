@@ -552,7 +552,7 @@ the [Debugger](./debugger) page.
 ## A browser app's timeline
 
 A browser app that `nanyx run` serves, or live mode's task, keeps a timeline of each message `update` was given and the
-model after it ([The timeline](../advanced/hosts#the-timeline)). The **Timeline** view, in the Run and Debug sidebar,
+model after it ([The timeline](./hosts#the-timeline)). The **Timeline** view, in the Run and Debug sidebar,
 shows it while the app's page is open in a browser: a slider with a mark for each step, and the list of messages, `init`
 first. The **Timeline model** view below it shows the selected step's model as a tree, expanding as the debugger's
 Variables view does, with each part that differs from the step before's marked, a part the step before didn't have marked
@@ -571,14 +571,14 @@ app live mode serves, or else the active file's package. The first step, `init`'
 compiler 0.74.0 or later.
 
 When `nanyx run` builds the app again, the page reloads keeping the app's model, or making it again from the timeline's
-messages where its type changed so that it no longer reads ([Reloading an app](../advanced/hosts#reloading-an-app)).
+messages where its type changed so that it no longer reads ([Reloading an app](./hosts#reloading-an-app)).
 **Replay from start**, a button of the view and the command **Nanyx: Replay from start**, reloads the page making the
 model again from the messages even when its type is unchanged: after fixing a bug in `update`, the model kept is still
 the one the bug made. The timeline starts again from the replayed messages.
 
 **Save**, a button of the view and the command **Nanyx: Save the app's timeline**, saves the timeline to a
 `.nyxtimeline` file you choose, which `nanyx run --replay <file>` opens again, paused at its last step
-([Saving a timeline](../advanced/hosts#saving-a-timeline)). Needs extension 0.9.75 or later.
+([Saving a timeline](./hosts#saving-a-timeline)). Needs extension 0.9.75 or later.
 
 The editor can't reach the page, so it reaches the timeline through the server: `nanyx run` relays the view's commands
 to the page and the page's answers back. The view asks the address in `nanyx.timeline.address`, or, with that empty, the

@@ -5,7 +5,7 @@ order: 20
 ---
 
 A function that can wait requires the [`Async`](../stdlib/async) context, which the console and HTTP hosts provide
-([Hosts](../advanced/hosts#the-console-host)), and tasks do several things at once
+([Hosts](../standard-tools/hosts#the-console-host)), and tasks do several things at once
 ([Async](../advanced/async)). This page says how they are built and why they have this shape. Async streams and crash
 boundaries are not built yet; they are on
 [Concurrency and crash boundaries](../work-in-progress/concurrency-and-crash-boundaries) in Work in progress.
@@ -290,7 +290,7 @@ flowchart TD
 ```
 
 - **Waits on the host.** A host's code that waits starts what it waits for and polls it, calling `waitOnHost` between
-  polls ([Hosts](../advanced/hosts#waiting-on-the-host)). Its intrinsic, `hostWait`, is a split point that keeps the
+  polls ([Hosts](../standard-tools/hosts#waiting-on-the-host)). Its intrinsic, `hostWait`, is a split point that keeps the
   host's wait it is given, a function value of a timeout, and the shortest timeout given, and stops until the
   scheduler has made that wait once more (`__nanyx_host_round`). A task resumed while what it waits for hasn't
   happened has stalled (`__nanyx_task_stalled`); the scheduler counts the tasks that stall in a row, and when every

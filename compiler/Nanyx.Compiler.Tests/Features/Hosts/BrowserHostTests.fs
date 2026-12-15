@@ -1,5 +1,5 @@
 /// The browser host, `nanyx.browser.host`, whose entry is a record of `init`, `update` and `view`, and which provides
-/// `Clock` and `Random` and nothing else (#3682, see docs/src/content/advanced/hosts.md).
+/// `Clock` and `Random` and nothing else (#3682, see docs/src/content/standard-tools/hosts.md).
 module Nanyx.Compiler.Tests.Features.Hosts.BrowserHost
 
 open Xunit

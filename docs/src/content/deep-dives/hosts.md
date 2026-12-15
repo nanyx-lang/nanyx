@@ -5,7 +5,7 @@ order: 9
 ---
 
 Choosing a host, the console, HTTP and playground hosts, writing a host package, foreign functions and host memory are
-described for users in [Hosts](../advanced/hosts). This page says how the compiler builds hosts, and why they have
+described for users in [Hosts](../standard-tools/hosts). This page says how the compiler builds hosts, and why they have
 the shape they do. The hosts still to come and the open questions are on [Hosts](../work-in-progress/hosts) in Work
 in progress.
 

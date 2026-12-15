@@ -80,7 +80,7 @@ Precedents: Jane Street's `typerep` for OCaml, GHC's `Type.Reflection`, and the 
   that to any context would need no new syntax, but it cannot express library-specific behaviour such as JSON field
   names.
 - **Source generators.** C#'s source generators run user code at compile time that emits more source. The
-  [linter](../advanced/linters) infrastructure could host them, since linters will run Nanyx code at compile time.
+  [linter](../standard-tools/linters) infrastructure could host them, since linters will run Nanyx code at compile time.
   Generated code would have to exist before type checking, while linters run after it, so generators would need their
   own phase and a narrower view of the program. They remain an option for cases that type arguments cannot reach.
 

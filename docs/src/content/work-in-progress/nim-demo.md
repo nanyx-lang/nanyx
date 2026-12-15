@@ -6,7 +6,7 @@ order: 3
 
 The Nim demo's page is built:
 [`examples/nim.page`](https://github.com/nanyx-lang/nanyx/tree/main/examples/nim.page), the game of Nim on the
-[browser host](../advanced/hosts#the-browser-host), with a strategy menu for each player (Perfect, Random, Cheating or
+[browser host](../standard-tools/hosts#the-browser-host), with a strategy menu for each player (Perfect, Random, Cheating or
 Human), moves by buttons for a human, a pause before a computer player's move, a "Check moves" switch that catches a
 cheat, and a scoreboard that plays a hundred rounds at once between two computer players. The site serves it at
 `/demos/nim` from the first release that has it, as it serves its other [demos](/demos). How it is written is on

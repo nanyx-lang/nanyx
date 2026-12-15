@@ -169,7 +169,7 @@ tests before you merge. A change to `<Version>` in `compiler/Directory.Build.pro
 [recording]: https://nanyx.dev/docs/standard-tools/recording
 [traces]: https://nanyx.dev/docs/standard-tools/command-line#nanyx-traces
 [debugger]: https://nanyx.dev/docs/standard-tools/debugger
-[hosts]: https://nanyx.dev/docs/advanced/hosts
+[hosts]: https://nanyx.dev/docs/standard-tools/hosts
 [stdlib]: https://nanyx.dev/docs/stdlib/standard-library
 [changelog]: https://nanyx.dev/docs/meta/changelog
 [wip]: https://nanyx.dev/docs/work-in-progress/workstreams

@@ -24,4 +24,4 @@ compiler's internals. A package names it as its host with `host = (package = "na
 
 ## Documentation
 
-[The browser host](https://nanyx.dev/docs/advanced/hosts#the-browser-host) on the Hosts page.
+[The browser host](https://nanyx.dev/docs/standard-tools/hosts#the-browser-host) on the Hosts page.

@@ -25,9 +25,9 @@ def main: Request -> Response = { request ->
 }
 ```
 
-`nanyx run` serves it until stopped. With `settings = (client = "../client")`, it serves the page of the browser app in that directory beside its routes, from the same origin, and `nanyx build` builds the app into its `out/client` ([Serving a browser client](https://nanyx.dev/docs/advanced/hosts#serving-a-browser-client)).
+`nanyx run` serves it until stopped. With `settings = (client = "../client")`, it serves the page of the browser app in that directory beside its routes, from the same origin, and `nanyx build` builds the app into its `out/client` ([Serving a browser client](https://nanyx.dev/docs/standard-tools/hosts#serving-a-browser-client)).
 
 ## Documentation
 
-[The HTTP host](https://nanyx.dev/docs/advanced/hosts#the-http-host) on the Hosts page, and the
+[The HTTP host](https://nanyx.dev/docs/standard-tools/hosts#the-http-host) on the Hosts page, and the
 [HTTP server](https://nanyx.dev/docs/walkthroughs/http-server) walkthrough.

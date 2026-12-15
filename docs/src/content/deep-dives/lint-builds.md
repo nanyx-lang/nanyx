@@ -5,7 +5,7 @@ order: 23.5
 ---
 
 A linter written in Nanyx is a package that declares itself a linter, and a project runs it by naming it in its
-manifest's `linters` ([Linters](../advanced/linters#writing-a-linter)). The compiler builds it into a lint build, a core
+manifest's `linters` ([Linters](../standard-tools/linters#writing-a-linter)). The compiler builds it into a lint build, a core
 module whose entry point, under the linter host, `nanyx.analysis.host`, lints one module, and runs it over each module
 that type-checked. The contract a linter is written against, and the host that runs it, are on [Linters](linters). This is the shape a [test build](test-builds) has: a root the
 compiler writes, under a host the compiler ships, run once per thing it checks.

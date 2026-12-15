@@ -27,4 +27,4 @@ A script turns it on with a `::linter nanyx.lint` line.
 ## Documentation
 
 [Official linter](https://nanyx.dev/docs/standard-tools/official-linter), which lists its rules, and
-[Linters](https://nanyx.dev/docs/advanced/linters).
+[Linters](https://nanyx.dev/docs/standard-tools/linters).

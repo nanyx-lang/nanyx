@@ -6,7 +6,7 @@ order: 12.8
 
 A function that talks to a server over TCP, such as a client for a database's protocol, requires `Tcp`. The console
 and HTTP hosts provide it under `nanyx run`, and their preludes bring `Tcp` into every module of a program
-([Connecting over TCP](../advanced/hosts#connecting-over-tcp)), so a client is an ordinary package that runs under any
+([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)), so a client is an ordinary package that runs under any
 host that provides it.
 
 `tcp.connect(host, port)` opens a connection; `tcp.write(connection, bytes)` sends bytes; `tcp.read(connection, max)`

@@ -4,7 +4,7 @@ description: "The contract a linter written in Nanyx is given, how the compiler 
 order: 23.4
 ---
 
-How linters are configured and what they report is described in [Linters](../advanced/linters), and the official
+How linters are configured and what they report is described in [Linters](../standard-tools/linters), and the official
 linter's rules in [Official style linter](../standard-tools/official-linter). Every linter is a Nanyx package, the
 official one, `nanyx.lint`, among them: it is compiled to WebAssembly and run at compile time on the Wasmtime engine
 the compiler already ships, or in the playground on the browser's, with no privileged access to the compiler, so that
@@ -37,7 +37,7 @@ one test of a test build for the runtime, talking to it through `nanyx:test` ([T
 ## A linter package
 
 A linter is a library that declares itself a linter in its manifest, with its rules, as a host declares itself with its
-root and prelude (how to write one is on [Linters](../advanced/linters#writing-a-linter)):
+root and prelude (how to write one is on [Linters](../standard-tools/linters#writing-a-linter)):
 
 ```nanyx fragment
 package = (

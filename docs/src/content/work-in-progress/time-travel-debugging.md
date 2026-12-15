@@ -5,13 +5,13 @@ order: 9
 ---
 
 Time-travel debugging for browser apps is built: the browser host keeps a timeline of messages and models
-([The timeline](../advanced/hosts#the-timeline), [#3776](https://github.com/nanyx-lang/nanyx/issues/3776)), VS Code's
+([The timeline](../standard-tools/hosts#the-timeline), [#3776](https://github.com/nanyx-lang/nanyx/issues/3776)), VS Code's
 Timeline view scrubs, pauses and resumes from a step
 ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline),
 [#3777](https://github.com/nanyx-lang/nanyx/issues/3777)), **Debug this update** runs one step under the debugger
 ([A browser app's update](../standard-tools/debugger#a-browser-apps-update),
 [#3778](https://github.com/nanyx-lang/nanyx/issues/3778)), and a timeline is saved and opened again
-([Saving a timeline](../advanced/hosts#saving-a-timeline), [#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
+([Saving a timeline](../standard-tools/hosts#saving-a-timeline), [#3779](https://github.com/nanyx-lang/nanyx/issues/3779)).
 How the editor reaches the page is on [Hosts](../deep-dives/hosts) in Deep dives. This page keeps why the relay is
 built as it is, and what is still open.
 

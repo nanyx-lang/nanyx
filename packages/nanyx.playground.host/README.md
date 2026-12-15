@@ -9,5 +9,5 @@ compiler's internals. The playground uses it for every program it runs; nothing 
 
 ## Documentation
 
-[The playground host](https://nanyx.dev/docs/advanced/hosts#the-playground-host) on the Hosts page, and how the
+[The playground host](https://nanyx.dev/docs/standard-tools/hosts#the-playground-host) on the Hosts page, and how the
 playground compiles and runs a program in [Playground](https://nanyx.dev/docs/deep-dives/playground).
