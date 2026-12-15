@@ -200,7 +200,7 @@ The rule (`strayDocComments`) reports a [doc comment](../getting-started/basics#
 ## Example in a doc comment neither a test nor a fragment
 
 An example in a doc comment is either a test, fenced ```` ```nanyx test ````, which `nanyx test` runs, so that it stays
-true ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), or a fragment, fenced
+true ([Tests in doc comments](../tour/testing#tests-in-doc-comments)), or a fragment, fenced
 ```` ```nanyx fragment ````, which isn't run, for an example that uses names it doesn't define. The rule
 (`unmarkedDocExamples`) reports a doc comment with a block fenced ```` ```nanyx ```` alone, which is neither, and its
 fixes fence each such block in the comment ```` ```nanyx test ```` or ```` ```nanyx fragment ````. `nanyx stdlib-docs`

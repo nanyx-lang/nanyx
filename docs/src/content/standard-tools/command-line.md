@@ -228,9 +228,9 @@ the compiler. The released `nanyx` doesn't have it.
 
 ## `nanyx test`
 
-`nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/attributes#test) beside its code and in the
+`nanyx test` runs the tests of a package, the defs marked [`@test`](../tour/testing) beside its code and in the
 files its manifest's [`tests`](../tour/packages#test-files) selects, and the
-[tests in its doc comments](../tour/attributes#tests-in-doc-comments), or of a script, whose top-level statements it
+[tests in its doc comments](../tour/testing#tests-in-doc-comments), or of a script, whose top-level statements it
 doesn't run. Given one file of a package, a source file or a test file, one the manifest's `tests` selects, it runs
 that file's tests, and only its, in its package's test build. It builds them once, under the test host, and runs each test in a fresh instance of the build, so a test
 that crashes fails alone, and reports each as it ends:
@@ -258,13 +258,13 @@ its time limit. A failure shows why, with the stack, and what the test printed, 
 reached among it, in order. A test that passes doesn't show what it printed, unless `--show-output` asks for it.
 A test's `Random` is seeded, so a test that draws random numbers draws the same ones when it is run with the same seed.
 A test may require only `Async`, `Console` and `Random`, which the test host provides (`NYX0312`), but one marked
-[`@test(#io)`](../tour/attributes#test), which runs with the console host's real `Console`, `Env` and `FileSystem`,
+[`@test(#io)`](../tour/testing), which runs with the console host's real `Console`, `Env` and `FileSystem`,
 in the package's directory or the script's, with the environment's variables; the report marks it `(io)`. One marked
-[`@test(#crashes)`](../tour/attributes#test) passes only if it crashes, and the report marks it `(crashes)`; if it
+[`@test(#crashes)`](../tour/testing) passes only if it crashes, and the report marks it `(crashes)`; if it
 finishes, it fails with `It finished, and was expected to crash`, and if it crashes with a message that doesn't contain
 the text `#crashes("text")` gives, it fails saying so, with the crash.
 
-A test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) is a test for each of its rows, each run,
+A test marked [`@test(#cases(rows))`](../tour/testing#tests-from-a-table) is a test for each of its rows, each run,
 reported, listed and traced on its own, and named by its number, from 1, with its values after its name:
 
 ```text
@@ -307,7 +307,7 @@ project's files as they were.
 | `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
 | `--no-server` | Runs the tests in their own process rather than the [compile server](#the-compile-server). |
-| `--stdlib [<checkout>]` | Runs the standard library's tests, the examples in its doc comments fenced ```` ```nanyx test ```` ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), rather than a package's. They are the compiler's own, named by their files in the library, as `nanyx/list.nyx`. Given a checkout of the library's source, `stdlib` in the repository, the examples are read from its files, and a failure is shown there; the code they call is the compiler's either way, so an edited example runs without a rebuild, and an edited function doesn't. It keeps no traces. |
+| `--stdlib [<checkout>]` | Runs the standard library's tests, the examples in its doc comments fenced ```` ```nanyx test ```` ([Tests in doc comments](../tour/testing#tests-in-doc-comments)), rather than a package's. They are the compiler's own, named by their files in the library, as `nanyx/list.nyx`. Given a checkout of the library's source, `stdlib` in the repository, the examples are read from its files, and a failure is shown there; the code they call is the compiler's either way, so an edited example runs without a rebuild, and an edited function doesn't. It keeps no traces. |
 | `--timings` | As for `run`. |
 | `--format <text \| json>` | How to write the report: `text`, for a person, the default, or `json`, for a tool such as an editor ([JSON](#json)). |
 | `--debug` | Runs the tests under the [debugger](./debugger), as `nanyx run --debug` runs a program: built with debug probes, each test in an instance of its own, stopped at breakpoints in the tests and in the code they call. It speaks the Debug Adapter Protocol on standard input and output, and writes the report to standard error. No test is stopped for running long, and none is traced. |
@@ -394,7 +394,7 @@ A project keeps traces of its functions' calls, each the call's values and what 
 the editor. [`nanyx test`](#nanyx-test) keeps each test's run, and `nanyx run` each request a served program answers,
 under the program's entry. They are in `.nanyx/traces` under the project's root, its manifest's directory, or the
 current directory for a script, which a `.gitignore` there keeps out of git. Each function, by its module and def, keeps its newest 20, and any it has
-pinned. Each row of a test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) is a function of its
+pinned. Each row of a test marked [`@test(#cases(rows))`](../tour/testing#tests-from-a-table) is a function of its
 own here, `` `doubles each` [2] ``, so each row keeps as many, and a row's trace replays that row alone.
 
 - **`nanyx traces list`** lists them by function, newest first, each with when it was made, what made it, a test or a

@@ -478,7 +478,7 @@ The values, a live run's, a test's or a [replayed trace](#traces)'s, are drawn i
 A save while a run is still going stops it and starts another. A program that never ends runs until the next save, or
 until you stop its task.
 
-Live tests re-run [tests](../tour/attributes#test) on a save, in a task of their own,
+Live tests re-run [tests](../tour/testing) on a save, in a task of their own,
 **Nanyx live tests: <name>**, that runs [`nanyx test --watch --impacted`](./command-line#coverage) on the whole script
 or package. Each save re-runs every test of it that the change reaches, wherever the test is written: a test that ran
 a function you changed, or that ran in a file where you changed something else, such as a type or an import, and any
@@ -592,7 +592,7 @@ later.
 
 # Testing
 
-The **Testing** view lists the [tests](../tour/attributes#test) of each package in the workspace, and of each `.nyx`
+The **Testing** view lists the [tests](../tour/testing) of each package in the workspace, and of each `.nyx`
 file open outside one, as [`nanyx test --list`](./command-line#nanyx-test) lists them: the package, or the file, then
 its modules, then each module's tests in the order they are written. The language server lists them, from a check of
 the package's test build in its own process, which reuses the modules it has checked already, so no process is started
@@ -604,7 +604,7 @@ view's refresh button. Two packages are listed at once, and a newer listing canc
 `@test(#io)` has the tag `io`, and one
 marked `@test(#crashes)` the tag `crashes`, so `@io` or `@crashes` in the view's filter shows only those.
 
-A test marked [`@test(#cases(rows))`](../tour/attributes#tests-from-a-table) has a child for each row, labelled with
+A test marked [`@test(#cases(rows))`](../tour/testing#tests-from-a-table) has a child for each row, labelled with
 its number, `[2]`, with the row's values beside it, `(input = 21, expected = 42)`. Running or debugging the test runs
 every row; running a row runs it alone. A row that fails says its values above the `assert`'s message.
 

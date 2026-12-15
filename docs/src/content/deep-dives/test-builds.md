@@ -4,7 +4,7 @@ description: "How the compiler finds a package's tests, checks them, and builds 
 order: 23
 ---
 
-A test is a def marked `@test` ([Attributes](../tour/attributes#test)). Only a test build has tests: it compiles a
+A test is a def marked `@test` ([Attributes](../tour/testing)). Only a test build has tests: it compiles a
 package's sources and its test files to a core module whose entry point, under the test host, `nanyx.test.host`, runs the
 test at the index the host gives it. What is still open about tests is on
 [Testing](../work-in-progress/testing).
@@ -248,7 +248,7 @@ reports and stops at.
 # Tests in doc comments
 
 A code block fenced ```` ```nanyx test ```` in a doc comment is a test of the package's test build
-([Tests in doc comments](../tour/attributes#tests-in-doc-comments)). `Package.testBuild` gives each source file whose doc
+([Tests in doc comments](../tour/testing#tests-in-doc-comments)). `Package.testBuild` gives each source file whose doc
 comments have one a module of its own, after the package's other files (`Package.withDocTests`), which `DocTests.ofSource`
 makes up from the blocks:
 
