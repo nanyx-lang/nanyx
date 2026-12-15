@@ -2906,7 +2906,7 @@ To fix it, write the type on the def, `def obj: Person = parse("Ada")`, or give 
 A string literal is written where a `char` is expected, and it is not exactly one Unicode scalar value. A `char` is
 one scalar value, so the literal must be one: not empty, not two characters, not a literal with holes, and not a
 letter written with a combining accent after it, which is two scalar values however it looks
-([Characters](../tour/types#characters)).
+([Characters](../advanced/types-in-depth#characters)).
 
 ```nanyx
 def initial: char = "Ab"  -- error NYX0284: A char is one Unicode scalar value, ...

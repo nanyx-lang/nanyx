@@ -4,7 +4,7 @@ description: Converting a char to and from its code point and a string, and test
 order: 5.5
 ---
 
-The definitions attached to [`char`](../tour/types#characters), one Unicode scalar value. They are in the
+The definitions attached to [`char`](../advanced/types-in-depth#characters), one Unicode scalar value. They are in the
 [prelude](prelude), so no import is needed. Two chars are equal, ordered and hashed by their code points. A string's
 chars are [`string.chars`](text#stringchars), and [`string.fromChars`](text#stringfromchars) makes a string of them.
 
