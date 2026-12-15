@@ -71,7 +71,7 @@ its calls run the def, though the script's statements run in `Console`
 
 ### Function values that require contexts
 
-A function value whose type requires contexts ([Parametric contexts](../tour/lambdas-and-higher-order-functions#parametric-contexts))
+A function value whose type requires contexts ([Parametric contexts](../tour/contexts#parametric-contexts))
 takes their members as parameters after its others, and each call passes them: the IR type `IrFunction` lists them,
 by key, contexts without parameters sorted by name, then instances of parameterised ones sorted by key, and each
 context's members in its layout's order ([#836](https://github.com/nanyx-lang/nanyx/issues/836)). A context without
