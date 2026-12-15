@@ -1,7 +1,7 @@
 ---
 title: "Changelog"
 description: "What changed in each release of the Nanyx compiler"
-order: 2
+order: 99
 ---
 
 Each release of the compiler, newest first: what it is about, and the changes you will notice. The binaries for every

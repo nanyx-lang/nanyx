@@ -371,7 +371,7 @@ jobs:
         if: steps.version.outputs.new == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          CHANGELOG: ../docs/src/content/overview/changelog.md
+          CHANGELOG: ../docs/src/content/meta/changelog.md
         run: |
           mkdir -p notes
           awk -v heading="# $VERSION" '
@@ -380,7 +380,7 @@ jobs:
             found { print }
           ' "$CHANGELOG" | sed -e 's|](\.\./|](https://nanyx.dev/docs/|g' -e '/./,$!d' > notes/release-notes.md
           if ! grep -q '[^[:space:]]' notes/release-notes.md; then
-            echo "::error file=docs/src/content/overview/changelog.md::The changelog has no section for $VERSION. Add a '# $VERSION' section to docs/src/content/overview/changelog.md (see AGENTS.md)."
+            echo "::error file=docs/src/content/meta/changelog.md::The changelog has no section for $VERSION. Add a '# $VERSION' section to docs/src/content/meta/changelog.md (see AGENTS.md)."
             exit 1
           fi
           cat notes/release-notes.md
