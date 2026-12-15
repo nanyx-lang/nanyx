@@ -8,7 +8,7 @@ Make sure you've [installed Nanyx](./installation) and have the CLI available. T
 
 Nanyx has the concepts of "hosts" that define what kind of application you're writing but we don't need to worry about that yet; we're going to be building a CLI application and if don't specify a host anywhere then Nanyx will assume you're building a CLI app.
 
-Nanyx has two modes of operation when it comes to running an application: scripts and packages. They're not different flavours of the language; just a definition of defaults. Scripts allow us to run individual Nanyx files, so let's start there.
+A Nanyx program is either a script, a single file run on its own, or a package, a directory of modules with a manifest. They're not different flavours of the language, only different defaults, and [Files and projects](./files-and-projects) compares them. A script is the quickest way to begin, so let's start there.
 
 # Hello, World!
 

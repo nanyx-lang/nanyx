@@ -25,7 +25,7 @@ def main = {
 
 A named module like `main` above is imported by its module name; it cannot also be imported by file path (see [Importing modules by file path](#importing-modules-by-file-path)).
 
-If the module declaration is omitted, the module is a script: it has no name, and can only be imported by file path, using an alias.
+If the module declaration is omitted, the module is a script: it has no name, and can only be imported by file path, using an alias. Running a script, and the `::` directives it can start with, are covered in [Files and projects](../getting-started/files-and-projects#single-file-scripts).
 
 ```nanyx
 -- No module name means this is a script module: it can only be imported by file path, and only with an alias

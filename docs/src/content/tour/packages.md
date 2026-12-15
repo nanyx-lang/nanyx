@@ -271,42 +271,9 @@ A project is checked before anything is done: a field it doesn't have, a directo
 
 # Script mode
 
-A Nanyx program does not need a package or project manifest in order to run.
+A Nanyx program does not need a package or project manifest in order to run: `nanyx run hello.nyx` runs a single file as a script. For a script, Nanyx makes up a package description in memory rather than reading a `.nyxp` file, and the script adds to it with `::` directives at its top, each saying what one manifest entry would. Scripts and the full list of directives are covered in [Files and projects](../getting-started/files-and-projects#single-file-scripts).
 
-When Nanyx is invoked directly on an anonymous source file, it runs in script mode:
-
-```text
-nanyx run hello.nyx
-```
-
-The script can import other anonymous modules by file path:
-
-```nanyx fragment
-import "./utils" as utils
-```
-
-For script mode, Nanyx synthesizes a package description in memory rather than requiring a `.nyxp` file. A script can add to that description with `::` directives at the top of the file, each saying what one manifest entry would:
-
-```nanyx fragment
-::linter nanyx.lint
-::lint unusedBindings #error
-::format indentSize 4
-
-import "./utils" as utils
-```
-
-Each directive is a name and the words it takes, separated by spaces: `::linter nanyx.lint` and the `::lint unusedBindings #error` under it say what `linters = [(package = "nanyx.lint", settings = (rules = (unusedBindings = #error)))]` says in a manifest. A `::lint` line is for the linter of the nearest `::linter` above it. `::host` and `::install` name the script's host and each package it imports from, as a manifest's `host` and `dependencies` do:
-
-```nanyx fragment
-::host nanyx.cli.host
-::install acme.util ../util
-
-import acme.util/strings
-```
-
-A package's name is followed by where it is found: a directory, which starts with `.` or `/`, relative to the script, or a version, which starts with a digit. A package from the index is named at the exact version the script uses, `::install acme.json 1.2.0`: a script has no lockfile, so that version is its pin, and `nanyx run` downloads it. A package the compiler ships needs neither: it is at the compiler's version. Without `::host`, a script runs under `nanyx.cli.host`. The directives are listed in [Files and projects](../getting-started/files-and-projects). A file in a package cannot have directives: they go in the package's manifest instead.
-
-Script modules and named package modules are distinct. A named module is imported through its package or module identity; an anonymous script module is imported by file path.
+A file in a package cannot have directives: they go in the package's manifest instead. When a script grows into a package, [`nanyx migrate`](../standard-tools/command-line#nanyx-migrate) writes its manifest from its directives.
 
 # Building packages
 
