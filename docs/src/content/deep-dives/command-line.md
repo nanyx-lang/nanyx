@@ -149,8 +149,18 @@ the functions it inlines. The next compile that lowers the same function, places
 inlining into the same callees first and marking the same functions, and uses the result if every answer is the same.
 A replay that stops part way unmarks what it marked, since inlining asks whether a function is marked before marking
 it. Lambdas are named within their definition (`__lambda_main_0`), so an edit in one definition renames nothing in
-another. On examples/tidy, a warm `nanyx test` after an edit takes 1.75 s, from 2.2 s with neither cache and 2.0 s with
-only the emit cache. The server stops when:
+another.
+
+And they keep each function's lowering to the core IR (`LowerCache.fs`). Lowering reads the typed module through
+tables that write each read down (`LowerReads.fs`): its definition and others', the types of their nodes, the contexts
+they require, and so on. A module the server didn't check again keeps its nodes' ids, so a definition an edit didn't
+touch reads the same nodes. Lowering also asks for the functions it calls and numbers the types its `Type` values stand
+for, and those are written down in order. The next compile asks for the same functions again, in order, reads the rest
+again, and uses the function if every answer is the same. What every lowering reads of the module as a whole, its
+contexts' layouts among it, empties the cache when it changes. The start function and `__describe` are lowered afresh.
+
+On examples/tidy, a warm `nanyx test` after an edit takes 1.64 s, from 2.2 s with none of these caches, 2.0 s with only
+the emit cache and 1.75 s without the lowering's. The server stops when:
 
 - its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
   then runs the command itself and starts a server of the new binary.
