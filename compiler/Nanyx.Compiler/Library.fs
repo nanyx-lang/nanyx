@@ -129,6 +129,22 @@ module Compiler =
     /// the compilation started from (an import cycle is reported where that file enters it).
     let private checkedSourceFiles = System.Collections.Concurrent.ConcurrentDictionary<string, CheckedSourceFile>()
 
+    /// The check `checkedSourceFiles` keeps of the module `key`, if it was kept for the package `checkedModules` compiles
+    /// and every file it read reads the same now. A package checked to write its checked file reuses none: its ids move.
+    let private keptCheck (checkedModules: CheckedModules) (key: string) : CheckedSourceFile option =
+        let readsTheSame (file: string, text: string) =
+            try checkedModules.ReadFile file = text with _ -> false
+        match checkedSourceFiles.TryGetValue key with
+        | true, kept when checkedModules.Writing.IsNone && kept.Package = checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
+        | _ -> None
+
+    /// `kept`, the kept check of the module `key`, reused by `checkedModules`: reported as reused, with its imports.
+    let private reuseKept (checkedModules: CheckedModules) (key: string) (kept: CheckedSourceFile) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        checkedModules.Listener.ModuleReused key
+        for importKey, imported in kept.Imports do
+            checkedModules.AddImported(importKey, imported)
+        Ok kept.Module
+
     /// The checked files of the packages in the package cache this process has read, or written, by path; none for one
     /// it can't use (see `CheckedPackages`).
     let private checkedPackages = System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<CheckedPackage option>>()
@@ -1201,8 +1217,6 @@ module Compiler =
         let origin = SourceFile path
         // A package checked to write its checked file is checked from its source, and isn't kept: its ids are moved.
         let writing = checkedModules.Writing.IsSome
-        let readsTheSame (file: string, text: string) =
-            try checkedModules.ReadFile file = text with _ -> false
         let shipped () =
             match [ snd (buildHostOf checkedModules); testHostModulesOf checkedModules ] |> List.choose id with
             | hostPackages when hostPackages |> List.exists (fun hostModules -> (PackageModules.ownerOf hostModules path).IsSome) ->
@@ -1212,17 +1226,8 @@ module Compiler =
                     checkedSourceFiles.[key] <- kept
                     kept)
             | _ -> None
-        let kept =
-            match checkedSourceFiles.TryGetValue key with
-            | _ when writing -> None
-            | true, kept when kept.Package = checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
-            | _ -> shipped ()
-        match kept with
-        | Some kept ->
-            checkedModules.Listener.ModuleReused key
-            for importKey, imported in kept.Imports do
-                checkedModules.AddImported(importKey, imported)
-            Ok kept.Module
+        match keptCheck checkedModules key |> Option.orElseWith (fun () -> if writing then None else shipped ()) with
+        | Some kept -> reuseKept checkedModules key kept
         | None ->
             let read = ResizeArray<string * string>()
             let reading (file: string) =
@@ -1254,9 +1259,13 @@ module Compiler =
     /// adds the files its own check read, as `checkedSourceFiles` keeps them. One whose reads aren't known, because it
     /// has errors, or because another compilation has since kept its own check of it, keeps this module from being kept.
     /// A dependency's module is offered too, not left to `checkedSourceFiles`, which keeps one check of each file for the
-    /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834).
+    /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834). A module kept
+    /// so, or as an import, whose reads all read the same is not checked again: a warm build checks only what changed.
     and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
+        match keptCheck checkedModules key with
+        | Some kept -> reuseKept checkedModules key kept
+        | None ->
         let read = ResizeArray<string * string>([ key, source ])
         let reading (file: string) =
             let text = checkedModules.ReadFile file

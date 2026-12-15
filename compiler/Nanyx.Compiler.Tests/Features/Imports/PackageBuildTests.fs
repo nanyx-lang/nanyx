@@ -97,3 +97,29 @@ export def run: int -> int = {{ n -> twice(n) }}
     let seen = build.Results |> List.map (snd >> twiceSymbols)
     Assert.Equal(2, seen.Length)
     Assert.Equal(1, (Set.unionMany seen).Count)
+
+[<Fact>]
+let ``A second build in the process checks only the files that changed, and those that read them`` () =
+    // A file no other file imports was checked again by every build, though nothing it read had changed: a warm
+    // `nanyx test` under the compile server spent most of its check on files nobody had touched.
+    let files =
+        [ "app.nyxp", manifest; "src/shared.nyx", shared; "src/a.nyx", user "a"; "src/lone.nyx", "\nmodule lone\n\nexport def one: int = 1\n" ]
+    use package = new TempPackage(files |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    let checks = System.Collections.Concurrent.ConcurrentQueue<string>()
+    let listener =
+        { new CompileListener with
+            member _.FileStarted _ = ()
+            member _.ModuleStarted key = checks.Enqueue(System.IO.Path.GetFileName key)
+            member _.ModuleFinished(_, _) = ()
+            member _.ModuleReused _ = () }
+    let checked () =
+        checks.Clear()
+        let build = Package.buildReporting listener (found package ".")
+        Assert.Empty build.Diagnostics
+        checks |> Seq.filter (fun name -> name.EndsWith ".nyx") |> Seq.sort |> List.ofSeq
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], checked ())
+    Assert.Equal<string list>([], checked ())
+    System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
+    Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], checked ())
+    System.IO.File.AppendAllText(package.Path "src/lone.nyx", "\n-- edited\n")
+    Assert.Equal<string list>([ "lone.nyx" ], checked ())

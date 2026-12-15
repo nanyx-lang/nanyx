@@ -20,9 +20,10 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
   done afresh in a warm build of examples/tidy is mostly building what lowering reads (lambda lifting, the type
   checker's tables), the probe emit of each function (#3328), and reference counting, which infers ownership over the
   whole module at once.
-- **Checking only what changed.** A warm `nanyx test` after an edit to one file of examples/tidy checks all four of its
-  source files again, about 0.4 s, though three didn't change, and gives their nodes new ids, so their lowering isn't
-  cached either.
+- **Checking less of what changed.** A warm `nanyx test` checks only the files that changed and those that import them,
+  but each of those whole: after an edit to `tidy.nyx` in examples/tidy, it, `main.nyx` and `tests.nyx` are checked
+  again, about 0.3 s. Checking a file that imports a changed one only where the change reaches it, and giving the
+  nodes it didn't change the ids they had, would let their lowering be cached too.
 - **The first command in a new server is cold.** The server could check the prelude and the standard library's
   modules once it has started, before its first request comes.
 - **Stopping a command without stopping the server.** Ctrl+C in the client ends the server, since a command can't be
