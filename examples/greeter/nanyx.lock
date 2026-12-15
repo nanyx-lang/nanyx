@@ -1,11 +1,11 @@
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
 version = 1
 packages = [
-  (package = "nanyx.analysis", version = "0.82.0", sha256 = "51012ef84e461a915a7c87bb00a149c4662515a672063adfaabbf311d3535079", dependencies = [])
-  (package = "nanyx.cli", version = "0.82.0", sha256 = "e7715d4ca6b8804f591ae0ff5efa62c093d43e42e9fa08b6b2b82704b108c5da", dependencies = [])
-  (package = "nanyx.cli.host", version = "0.82.0", sha256 = "060751be6834eb1b43af038d3456d31f8e9dd1408a53aee85994e943c8ec77eb", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http", "nanyx.wasi"])
-  (package = "nanyx.fs", version = "0.82.0", sha256 = "60e5527a45398c9804679967f3c052eb74bce112b48937835c6073bd07221719", dependencies = [])
-  (package = "nanyx.http", version = "0.82.0", sha256 = "6908cc8f9a02d5ca5296a6852c86afac336678f8c39f7121a5edc5cd43c8684c", dependencies = [])
-  (package = "nanyx.lint", version = "0.82.0", sha256 = "b8c21d2318857d68ff5ee15e5d4d0f0d4b474cf8d9a261148a016a49931f2835", dependencies = ["nanyx.analysis"])
-  (package = "nanyx.wasi", version = "0.82.0", sha256 = "3abbc8cd526bb849e7056eb85a5601d9c4e9b3cc01b69ae3e73cc3f6f1d31cfd", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
+  (package = "nanyx.analysis", version = "0.83.0", sha256 = "51012ef84e461a915a7c87bb00a149c4662515a672063adfaabbf311d3535079", dependencies = [])
+  (package = "nanyx.cli", version = "0.83.0", sha256 = "e7715d4ca6b8804f591ae0ff5efa62c093d43e42e9fa08b6b2b82704b108c5da", dependencies = [])
+  (package = "nanyx.cli.host", version = "0.83.0", sha256 = "060751be6834eb1b43af038d3456d31f8e9dd1408a53aee85994e943c8ec77eb", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http", "nanyx.wasi"])
+  (package = "nanyx.fs", version = "0.83.0", sha256 = "60e5527a45398c9804679967f3c052eb74bce112b48937835c6073bd07221719", dependencies = [])
+  (package = "nanyx.http", version = "0.83.0", sha256 = "6908cc8f9a02d5ca5296a6852c86afac336678f8c39f7121a5edc5cd43c8684c", dependencies = [])
+  (package = "nanyx.lint", version = "0.83.0", sha256 = "b8c21d2318857d68ff5ee15e5d4d0f0d4b474cf8d9a261148a016a49931f2835", dependencies = ["nanyx.analysis"])
+  (package = "nanyx.wasi", version = "0.83.0", sha256 = "3abbc8cd526bb849e7056eb85a5601d9c4e9b3cc01b69ae3e73cc3f6f1d31cfd", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
 ]

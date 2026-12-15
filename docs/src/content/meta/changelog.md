@@ -8,6 +8,63 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.83.0
+
+*15 December 2026*
+
+`nanyx check`, `build` and `test` run in a compile server that stays up between commands, and keep what they made of
+each function from one build to the next, so a run after an edit is several times faster than a cold one. The prelude
+gains `Text`, a string read as graphemes, and a context's member can take the rest of the block it is called in.
+
+**Language**
+
+- **This breaks code** that writes match arms after a lambda's parameters, as `{ o, fallback -> | #some(v), _ -> v }`:
+  that is now a syntax error. The arms take the place of the parameters, `{ | #some(v), _ -> v | #none, _ -> fallback }`
+  ([Higher-order functions](../tour/lambdas-and-higher-order-functions)).
+- A member of a context marked `@resumes(#once)` or `@resumes(#never)` is a capturing one: the handler a `use` gives
+  for it is called with the rest of the handled code, which it may resume once, keep for later, or never resume. Its
+  declaration names that continuation as its last parameter, and a call leaves it out
+  ([Resuming handlers](../deep-dives/resuming-handlers), [`NYX0059`](../standard-tools/errors#nyx0059-unknown-resumption),
+  [`NYX0060`](../standard-tools/errors#nyx0060-capturing-member-whose-type-doesnt-declare-its-continuation)).
+
+**Standard library**
+
+- `Text`, in `nanyx/text`, is a string read as a sequence of graphemes, with `length`, `at`, `slice` and `graphemes`
+  counting what a reader sees as characters. Its index of grapheme boundaries is built the first time it is needed
+  ([text](../stdlib/text)).
+
+**Tools**
+
+- `nanyx check`, `build` and `test`, run in a terminal, hand their work to a compile server that stays up between
+  commands and keeps each file's check, and each function's lowering, inlining and emitted text, while nothing they
+  read changes. `--no-server` or `NANYX_SERVER=0` runs a command in its own process, and `nanyx server stop` stops the
+  server ([The compile server](../standard-tools/command-line#the-compile-server)).
+- `nanyx test` shows a line with its time for each step before the tests run: reading the manifest, starting the type
+  checker, checking the package, compiling the tests and generating WebAssembly
+  ([What the compiler shows while it works](../standard-tools/command-line#what-the-compiler-shows-while-it-works)).
+- A step under a second is timed in milliseconds, `38ms`, rather than shown as `0.0s`.
+- A compiler no longer unpacks the packages it ships into the package cache, where two builds of the same version, such
+  as a release and one built from source, replaced each other's copies. It builds from its own copy, so the warning
+  `NYX0308` is gone, and the copies older compilers left in `~/.nanyx/packages` can be deleted
+  ([Shipped packages](../deep-dives/shipped-packages)).
+- The warning [`NYX0313`](../standard-tools/errors#nyx0313-checked-library-of-another-build-of-the-compiler) says when
+  the checked standard library beside the compiler was written by another build of it, as a fully trimmed publish
+  leaves it, so that every compile would check the library from source.
+- The formatter puts a lambda on one line or on three, `{ x ->`, its body, and `}`, rather than leaving a long body on
+  the arrow's line ([Lambdas and matches](../standard-tools/formatter#lambdas-and-matches)).
+- Nanyx works in the Zed editor, with a Tree-sitter grammar for colours, outline and indentation, and `nanyx lsp` for
+  the rest ([Zed](../standard-tools/zed)).
+
+**Performance**
+
+- A package's test build reuses the build's checks of its modules rather than checking them again.
+- Loading a package parses each of its files once, and none of the console host's shipped packages' files.
+- A type whose WebAssembly name would be long is named by a hash of it, which cuts a large program's `.wat` by a fifth.
+
+**Fixes**
+
+- `nanyx test | Out-String` on Windows no longer hangs when the command has started the compile server.
+
 # 0.82.0
 
 *11 December 2026*
