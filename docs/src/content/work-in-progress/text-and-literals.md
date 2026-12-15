@@ -9,7 +9,7 @@ order: 44
 > Code in plain blocks is proposed syntax, which the compiler does not read.
 
 A [`string`](../stdlib/string) is UTF-8 bytes, and most of its functions count bytes: `length`, `substring`, `indexOf`.
-A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../tour/types#characters), one Unicode
+A few count something else: `chars`, `reverse` and `codePoints` work by [`char`](../advanced/types-in-depth#characters), one Unicode
 scalar value, and `padStart` and `padEnd` pad to a width in chars. What a reader takes for one character is neither: it
 is a [`Grapheme`](../stdlib/string-graphemes), which may be several chars, as "👍🏽" and "🇬🇧" are. So one type answers
 "how long is this?" in three units, and the unit a person means, graphemes, is the one it doesn't use.
