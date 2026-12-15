@@ -14,5 +14,5 @@ languages = ["Nanyx"]
 # reaches Zed when a later commit moves `rev` to it.
 [grammars.nanyx]
 repository = "https://github.com/nanyx-lang/nanyx"
-rev = "GRAMMAR_REV"
+rev = "c1ac3e86432bffdffe6925f98fd0db353a023425"
 path = "tree-sitter-nanyx"
