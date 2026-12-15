@@ -403,7 +403,7 @@ function value; it is not called as a known member, which would pass none (`Core
 
 ## Type arguments
 
-A [type argument](../tour/functions#type-arguments) chooses an instance as any argument whose type mentions a type
+A [type argument](../advanced/type-arguments) chooses an instance as any argument whose type mentions a type
 variable does. A parameter that takes one is written with the built-in type `Type(a)` (`TypeValues.fs`), and the
 expression `type Point` is a `TypeValue`, of type `Type(Point)` (`TypeArguments.infer`). `TypeArguments.rewrite` runs
 before `AssociatedTypes`: for each named parameter `into: Type(into)` of a def's signature, whose type names the

@@ -172,7 +172,7 @@ an error ([NYX0008](../standard-tools/errors#nyx0008)). See
 
 # Attributes on fields
 
-A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](functions#inspecting-a-type), as a JSON encoder reads the name to write a field under:
+A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](../advanced/type-arguments#inspecting-a-type), as a JSON encoder reads the name to write a field under:
 
 ```nanyx fragment
 type Account = (
