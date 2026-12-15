@@ -7,7 +7,7 @@ order: 12.7
 A function that keeps something beyond the run it is in requires `KeyValue`, a store of `string` values by `string`
 keys. The HTTP host provides one, and its prelude brings `KeyValue` into every module of a program it serves: a request
 handler keeps there what a later request reads, since each request is answered by a fresh instance of the program
-([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)).
+([Keeping state between requests](../standard-tools/hosts#keeping-state-between-requests)).
 
 `get(key)` gives `#some(value)`, or `#notFound` when nothing is kept under the key; `set(key, value)` keeps a value in
 place of what was there; `delete(key)` removes one; and `keys()` lists the keys, in order. `keyvalue.inMemory` runs a

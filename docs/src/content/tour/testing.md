@@ -1,7 +1,7 @@
 ---
 title: "Testing"
 description: "Writing tests with @test and assert, and running them with nanyx test"
-order: 12.5
+order: 21
 ---
 
 Testing is built into Nanyx, with nothing to install: `assert` checks a value, and

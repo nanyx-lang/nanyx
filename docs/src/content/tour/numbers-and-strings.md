@@ -1,7 +1,7 @@
 ---
 title: "Numbers and strings"
 description: "Number and string literals, interpolation and format specs, and comparing values"
-order: 1.3
+order: 2
 ---
 
 # Numbers

@@ -122,7 +122,7 @@ Then ([#3904](https://github.com/nanyx-lang/nanyx/issues/3904)):
 
 # The Text index
 
-This design came from the spike of a `Text` type, a string indexed by grapheme. A text indexes its graphemes in chunks, and building that index
+This design came from the spike of a [`Text`](../deep-dives/text) type, a string indexed by grapheme. A text indexes its graphemes in chunks, and building that index
 segments the whole text, so a text that is only drawn or walked shouldn't pay for it:
 
 ```

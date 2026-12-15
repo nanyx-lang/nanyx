@@ -288,6 +288,12 @@ export def Grapheme.fromString: string -> #some(Grapheme) | #notOneGrapheme = { 
   if s.length > 0 and __graphemeEnd(s, 0) == s.length then #some(Grapheme(s)) else #notOneGrapheme
 }
 
+--| The grapheme whose bytes are `s`, which must be exactly one grapheme: what `Text` makes the
+  graphemes it finds with, without segmenting them again.
+export def __graphemeOf: string -> Grapheme = { s ->
+  Grapheme(s)
+}
+
 --| The string of `g`'s bytes, which it holds, so nothing is copied.
 export def Grapheme.toString: Grapheme -> string = { Grapheme(s) ->
   s
@@ -322,11 +328,10 @@ export def Grapheme.chars: Grapheme -> list(char) = { g ->
   string.chars(Grapheme.toString(g))
 }
 
---| `found` with the grapheme of `s` from byte `start` up to byte `stop` in front, when it isn't empty.
-def withGrapheme: string, int, int, list(Grapheme) -> list(Grapheme) = { s, start, stop, found ->
-  if stop > start
-    then [Grapheme(__nanyx_string_slice(s, start, __nanyx_wrapping_sub(stop, start))), ...found]
-    else found
+--| `acc` with `step` applied to the grapheme of `s` from byte `start` up to byte `stop`, when it isn't
+  empty.
+def stepped: [c] b, int, int, ([c] b, int, int -> b) -> b = { acc, start, stop, step ->
+  if stop > start then step(acc, start, stop) else acc
 }
 
 --| The Grapheme_Cluster_Break of the ASCII character `b`, which is not CR or LF.
@@ -334,20 +339,21 @@ def asciiBreak: int -> GraphemeBreak = { b ->
   if b < 0x20 or b == 0x7F then #control else #other
 }
 
---| The graphemes of `s` from byte `at` on, the one in progress starting at byte `start`, last first,
-  in front of `found`: one walk over the string, which carries what the rules read from one
-  grapheme to the next, where [`__graphemeEnd`] starts afresh at each. `before`, `regionals`,
-  `emoji` and `linked` describe the code point before `at`, as [`breaksBefore`] takes them, when
-  `at` is past `start`. An ASCII character but CR or LF starts a grapheme unless a Prepend is before it
-  (GB4, GB999; GB9b), so it is taken without decoding it then. Stack-safe: it calls itself only in tail position.
-def graphemesFrom
-  : string, int, int, GraphemeBreak, int, int, bool, list(Grapheme) -> list(Grapheme)
-  = { s, at, start, before, regionals, emoji, linked, found ->
+--| `acc`, with `step` applied to it and the start and end of each grapheme of `s` from byte `at` on, in
+  order, the one in progress starting at byte `start`: one walk over the string, which carries what
+  the rules read from one grapheme to the next, where [`__graphemeEnd`] starts afresh at each.
+  `before`, `regionals`, `emoji` and `linked` describe the code point before `at`, as
+  [`breaksBefore`] takes them, when `at` is past `start`. An ASCII character but CR or LF starts a
+  grapheme unless a Prepend is before it (GB4, GB999; GB9b), so it is taken without decoding it then.
+  Stack-safe: it calls itself only in tail position.
+def graphemeFoldFrom
+  : [c] string, int, int, GraphemeBreak, int, int, bool, b, ([c] b, int, int -> b) -> b
+  = { s, at, start, before, regionals, emoji, linked, acc, step ->
     def lead = __nanyx_string_byte_at(s, at)
 
     if at >= string.length(s)
-      then withGrapheme(s, start, at, found)
-      else if lead < 0x80 and lead != 0x0D and lead != 0x0A and not isPrepend(before) then graphemesFrom(
+      then stepped(acc, start, at, step)
+      else if lead < 0x80 and lead != 0x0D and lead != 0x0A and not isPrepend(before) then graphemeFoldFrom(
         s
         __nanyx_wrapping_add(at, 1)
         at
@@ -355,7 +361,8 @@ def graphemesFrom
         0
         0
         false
-        withGrapheme(s, start, at, found)
+        stepped(acc, start, at, step)
+        step
       ) else
         def length = utf8Length(lead)
         def c = graphemeClass(codePointFrom(s, at, lead, length))
@@ -363,7 +370,7 @@ def graphemesFrom
         def next = __nanyx_wrapping_add(at, length)
 
         if at > start and not breaksBefore(before, after, c, regionals, emoji, linked)
-          then graphemesFrom(
+          then graphemeFoldFrom(
             s
             next
             start
@@ -371,9 +378,10 @@ def graphemesFrom
             (if isRegional(after) then __nanyx_wrapping_add(regionals, 1) else 0)
             emojiAfter(emoji, c)
             linkedAfter(linked, c)
-            found
+            acc
+            step
           )
-          else graphemesFrom(
+          else graphemeFoldFrom(
             s
             next
             at
@@ -381,9 +389,17 @@ def graphemesFrom
             (if isRegional(after) then 1 else 0)
             emojiAfter(0, c)
             linkedAfter(false, c)
-            withGrapheme(s, start, at, found)
+            stepped(acc, start, at, step)
+            step
           )
   }
+
+--| `acc`, with `step` applied to it and the byte at which each grapheme of `s` from byte `from` on
+  starts and the byte at which it ends, in order. `from` must be where a grapheme starts: 0, or where
+  one ends. What [`string.graphemes`] and `Text` walk a string with.
+export def __graphemeFold: [c] string, int, b, ([c] b, int, int -> b) -> b = { s, from, acc, step ->
+  graphemeFoldFrom(s, from, from, #control, 0, 0, false, acc, step)
+}
 
 --| Each grapheme of `s`, in order: what a reader takes for each of its characters (see
   [`Grapheme`]). It reads the string once, and is stack-safe: it works on a string of any length.
@@ -397,5 +413,14 @@ def graphemesFrom
   assert("e\u{301}👍🏽🇬🇧!" \chars \list.length == 7)
   ```
 export def string.graphemes: string -> list(Grapheme) = { s ->
-  list.reverse(graphemesFrom(s, 0, 0, #control, 0, 0, false, []))
+  def found = __graphemeFold(
+    s
+    0
+    []
+    { graphemes, start, stop ->
+      [Grapheme(__nanyx_string_slice(s, start, __nanyx_wrapping_sub(stop, start))), ...graphemes]
+    }
+  )
+
+  list.reverse(found)
 }

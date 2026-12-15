@@ -19,5 +19,5 @@ nanyx install nanyx.analysis
 
 ## Documentation
 
-[Linters](https://nanyx.dev/docs/advanced/linters), and [analysis](https://nanyx.dev/docs/stdlib/analysis) and
+[Linters](https://nanyx.dev/docs/standard-tools/linters), and [analysis](https://nanyx.dev/docs/stdlib/analysis) and
 [syntax](https://nanyx.dev/docs/stdlib/syntax) in the standard library reference.

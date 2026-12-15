@@ -1,7 +1,7 @@
 ---
 title: "Loops"
 description: "Iterating with for"
-order: 10
+order: 16
 ---
 
 Nanyx uses the `for` keyword to iterate. The iterable comes first, which keeps loops readable and supports pattern matching on the loop variable.

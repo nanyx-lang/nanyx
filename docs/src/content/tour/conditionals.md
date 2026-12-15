@@ -1,7 +1,7 @@
 ---
 title: "Conditionals"
 description: "Choosing between branches with if, which is an expression"
-order: 1.6
+order: 3
 ---
 
 `if` is an expression with a `then` branch and an `else` branch:

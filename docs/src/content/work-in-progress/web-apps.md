@@ -6,7 +6,7 @@ order: 3
 
 This page proposes how a web app with a server and a browser client is built in Nanyx: as two programs that share a
 library, their types and the API between them, built and served together; or as one program that runs on the server,
-whose page is only its UI. Both lean on what Nanyx has: packages, the [HTTP host](../advanced/hosts#the-http-host) and
+whose page is only its UI. Both lean on what Nanyx has: packages, the [HTTP host](../standard-tools/hosts#the-http-host) and
 the [browser host](./browser-host), and contexts.
 
 # Two programs that share a library
@@ -17,7 +17,7 @@ Each step is useful without the ones after it.
 
 Built: a workspace of three packages, `shared`, `server` under the HTTP host and `client` under the browser host, both
 depending on `shared` by its path, served from one origin with one dev loop, the HTTP host's `client` setting
-([Serving a browser client](../advanced/hosts#serving-a-browser-client)). [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app)
+([Serving a browser client](../standard-tools/hosts#serving-a-browser-client)). [`examples/todo.app`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.app)
 is one. What is left of it:
 
 - **Deploying it.** Only `nanyx run` serves the client. The component `nanyx build` writes for `wasmtime serve` is the

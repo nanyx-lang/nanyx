@@ -1,7 +1,7 @@
 ---
 title: "Tags"
 description: "Literal tags and tag unions"
-order: 3
+order: 9
 ---
 
 Tags are a foundational feature in Nanyx, somewhat similar to symbols/atoms in Ruby and Erlang or string literal types in TypeScript and Scala. They are the building blocks of _tag unions_, where a tag represents a single named case and tags can be combined into types that represent a choice between cases, with each case optionally carrying its own data. This gives Nanyx a lightweight and structural way to model enums, alternatives, and discriminated unions without introducing a separate kind of type declaration.

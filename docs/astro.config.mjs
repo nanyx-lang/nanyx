@@ -31,6 +31,8 @@ export default defineConfig({
     // Pages that have moved to another section.
     "/docs/overview/changelog": "/docs/meta/changelog",
     "/docs/getting-started/basics": "/docs/tour/variables",
+    "/docs/advanced/hosts": "/docs/standard-tools/hosts",
+    "/docs/advanced/linters": "/docs/standard-tools/linters",
     "/docs/advanced/option-like-types": "/docs/tour/error-handling#option-like-types",
     "/docs/advanced/reference-counting": "/docs/deep-dives/reference-counting",
     "/docs/advanced/associated-types-and-constraints": "/docs/advanced/contexts#associated-types",

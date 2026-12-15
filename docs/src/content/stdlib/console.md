@@ -24,7 +24,7 @@ dbg: a -> a
 
 It prints any value after where it was called, the file and the line, and gives the value back, so it can be put in
 the middle of a pipeline. It prints to standard error, or wherever the host puts it: the HTTP host writes it to the
-server's log ([Where `dbg` prints](../advanced/hosts#where-dbg-prints)).
+server's log ([Where `dbg` prints](../standard-tools/hosts#where-dbg-prints)).
 
 ```nanyx fragment
 [1, 2, 3]

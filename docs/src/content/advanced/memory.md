@@ -231,7 +231,7 @@ The runtime relies on it. **Once a `memory` call has ended, nothing the program 
 - **A context**: a `use` instance's member that holds it (NYX0233 at the member), or a member that requires the block's `Memory`, which requires it on its name too. A member named as a value calls the instance where it is called, so a function given the instance can't carry it out.
 - **A sequence**: a lazy `seq` over a reference requires the block's `Memory` where it is pulled, so it is a value that can't leave either.
 
-Nothing else can carry a mutable object out. `Async` has no way to defer work past a call, and a foreign function (`@extern`) and [host memory](./hosts#host-memory) take and give only numbers and strings, never a reference.
+Nothing else can carry a mutable object out. `Async` has no way to defer work past a call, and a foreign function (`@extern`) and [host memory](../standard-tools/hosts#host-memory) take and give only numbers and strings, never a reference.
 
 # No global mutable state
 

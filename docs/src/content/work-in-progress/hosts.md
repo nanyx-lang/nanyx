@@ -4,7 +4,7 @@ description: "Hosts still to come (a sandbox host, composite hosts), what the HT
 order: 3
 ---
 
-The console, HTTP, playground and browser hosts are built. How to choose, use and write a host is in [Hosts](../advanced/hosts),
+The console, HTTP, playground and browser hosts are built. How to choose, use and write a host is in [Hosts](../standard-tools/hosts),
 and how the compiler builds hosts, and why they have the shape they do, is in [Hosts](../deep-dives/hosts) in the Deep
 dives section. This page keeps the hosts still to come, what the built ones still lack, and the open questions.
 
@@ -19,23 +19,23 @@ Each host takes one entry shape and provides a set of contexts:
 
 # Running in a browser
 
-A console program runs in a page under the [playground host](../advanced/hosts#the-playground-host).
+A console program runs in a page under the [playground host](../standard-tools/hosts#the-playground-host).
 
 ## A browser host
 
-A browser app runs under the [browser host](../advanced/hosts#the-browser-host), which is built. The browser owns the
+A browser app runs under the [browser host](../standard-tools/hosts#the-browser-host), which is built. The browser owns the
 main loop, so the entry is a description of the app rather than a procedure, as in Elm: a record of `init`, `update`
 and `view`, which the host runs in a web worker that blocks waiting for the page's next event. What it still lacks is
 on [Browser host](./browser-host).
 
 # Serving HTTP
 
-The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Request -> Response` handler, and
+The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a `Request -> Response` handler, and
 `nanyx run` serves it with a fresh instance per request. What it still needs:
 
 - **More contexts.** It provides `Http`, `Async`, `Random`, `Clock`, `KeyValue` and `Tcp`. `Log` and `Env` are planned, and
   later perhaps a database. `Log` doesn't exist yet. `Env`'s members are written in the console host's root
-  module; moved into the [host library](../advanced/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
+  module; moved into the [host library](../standard-tools/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
   provide `Console` or `FileSystem`.
 - **Route patterns.** A `#Path` pattern would match a path and bind its parts. It isn't built; the
   [HTTP server walkthrough](../walkthroughs/http-server) splits the path and matches the parts with a list pattern:
@@ -51,7 +51,7 @@ The [HTTP host](../advanced/hosts#the-http-host) is built: its entry is a `Reque
   ```
 
 - **More of `KeyValue`.** The store a program keeps state in between requests is built
-  ([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)); no memory is shared between
+  ([Keeping state between requests](../standard-tools/hosts#keeping-state-between-requests)); no memory is shared between
   requests, since a deployed runtime gives each request an instance too, and a request's trace records what it read
   from the store. What is still to come:
   - **In a component** ([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)). The component root doesn't provide
@@ -98,8 +98,8 @@ A library for a kind of host depends on the host's interface package, never on t
 
 # What a host doesn't build in
 
-A program can use only the contexts its host provides ([Hosts and contexts](../advanced/hosts#hosts-and-contexts)), and
-a [host library](../advanced/hosts#host-libraries) is for a host's authors: a program can't call what requires
+A program can use only the contexts its host provides ([Hosts and contexts](../standard-tools/hosts#hosts-and-contexts)), and
+a [host library](../standard-tools/hosts#host-libraries) is for a host's authors: a program can't call what requires
 `HostRuntime` in it. So a program that wants Postgres under a host that doesn't provide it has no way to reach it. That
 is by design: it is how a host guarantees what no part of a program touches. The aim is to make it rare without giving
 the guarantee up, in two layers.
@@ -108,7 +108,7 @@ the guarantee up, in two layers.
 
 A host provides a few low-level capabilities, and a client for Redis, Postgres or SMTP is an ordinary package written
 in Nanyx on them. The first, `Tcp`, is built: the console host and the HTTP host provide it under `nanyx run`, and a
-request's trace holds what each connection read ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). What is
+request's trace holds what each connection read ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). What is
 still to come:
 
 - **`Tcp` in a component**, on `wasi:sockets` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)). Until then a
@@ -177,7 +177,7 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 4. **`nanyx.redis` ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, on the `Tcp` context the hosts provide,
    as [What a host doesn't build in](#what-a-host-doesnt-build-in) plans: built, and
    [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos with it
-   ([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). Next, TLS and Postgres.
+   ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). Next, TLS and Postgres.
 
 # Open questions
 

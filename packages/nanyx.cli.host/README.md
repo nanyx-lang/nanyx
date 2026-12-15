@@ -20,4 +20,4 @@ A script runs under it unless a `::host` line names another.
 
 ## Documentation
 
-[The console host](https://nanyx.dev/docs/advanced/hosts#the-console-host) on the Hosts page.
+[The console host](https://nanyx.dev/docs/standard-tools/hosts#the-console-host) on the Hosts page.

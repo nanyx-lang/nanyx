@@ -1,7 +1,7 @@
 ---
 title: "Error handling"
 description: "Failures as tags, and option-like types"
-order: 6.5
+order: 12
 ---
 
 In Nanyx, errors are values: a function that can fail says so in its return type, using tag unions, so callers must handle the failure cases. There is no catchable exception mechanism. A program can still _crash_ on an unrecoverable failure (such as running out of memory), but a crash is not something code is expected to catch or recover from.
@@ -290,7 +290,7 @@ The error stays where it was found, so the program fails no sooner than it has t
 
 An error in a module the program imports is deferred too. The module's other definitions work as usual, and the program stops when it reaches the error, which names the file and line in that module. It is reported once, however many modules import the one that has it.
 
-Some errors can't be deferred, and with any of them nothing runs: a syntax error, an error in a type definition, an import that can't be found, an imported module with one of these errors, an error in a `::` directive, and a [linter](../advanced/linters) rule configured as an error.
+Some errors can't be deferred, and with any of them nothing runs: a syntax error, an error in a type definition, an import that can't be found, an imported module with one of these errors, an error in a `::` directive, and a [linter](../standard-tools/linters) rule configured as an error.
 
 ## Debug and release builds
 

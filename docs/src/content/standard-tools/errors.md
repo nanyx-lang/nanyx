@@ -969,7 +969,7 @@ To fix it, install a newer compiler, or the one the package names. If the packag
 # NYX0053: Host package not named for a host
 
 A host's name ends in `.host`, and only a host's does: the library a host runs programs against takes the short name,
-`nanyx.cli`, and the host is `nanyx.cli.host` ([Hosts](../advanced/hosts)). A package whose manifest declares a `host`
+`nanyx.cli`, and the host is `nanyx.cli.host` ([Hosts](./hosts)). A package whose manifest declares a `host`
 under another name is an error at its name, as is a package named `.host` that declares none:
 
 ```nanyx
@@ -1662,7 +1662,7 @@ To fix it, load an instance of the context itself, or require it in the type of 
 
 A call to a library's function that requires a context the program's host doesn't provide is this error too, at the
 call: a library that writes `[Console]` or `[FileSystem]` can't be used under a host without them
-([Hosts](../advanced/hosts)).
+([Hosts](./hosts)).
 
 ```text
 error NYX0205: Missing context 'Console'
@@ -2125,7 +2125,7 @@ def same: [Foo(_)] a -> a = { x -> x }  -- error NYX0236: The body of 'same' doe
 
 # NYX0237: Host can't run the entry point
 
-The definition marked `@entry` does not have the type its [host](../advanced/hosts) runs. The host is a
+The definition marked `@entry` does not have the type its [host](./hosts) runs. The host is a
 function that takes the entry point, so the entry point must fit the type of its parameter. A command-line program runs
 under the console host, `nanyx.cli.host/cli.host`, whose entry point takes nothing and may require `Console`.
 
@@ -2140,7 +2140,7 @@ The error is reported at `@entry`, and shows the type the host expects and the t
 contexts it requires, and names each context the entry point requires that the host doesn't provide. To fix it, give the entry point the shape the host
 expects: for a command-line program, a function that takes nothing.
 
-An entry point that is a record, as the [browser host](../advanced/hosts#the-browser-host)'s `init`, `update` and
+An entry point that is a record, as the [browser host](./hosts#the-browser-host)'s `init`, `update` and
 `view` are, is checked a field at a time: a field that doesn't fit is the error, at that field, with the type the host
 expects of it and the one it has.
 
@@ -2153,7 +2153,7 @@ keeps state in it runs under `nanyx run` but can't be built as a component
 
 A definition or call requires `HostRuntime`, the context a host is written on. The toolchain provides it only to the
 modules of the host's package, the package whose `run` runs the program's entry point, and of the
-[host libraries](../advanced/hosts#host-libraries) it depends on, so that a library can only reach the outside world
+[host libraries](./hosts#host-libraries) it depends on, so that a library can only reach the outside world
 through the contexts the host provides.
 
 ```nanyx
@@ -2732,7 +2732,7 @@ To fix it, use the value where it is opened, with the field's `type`.
 
 # NYX0275: Component root provides a context its core root doesn't
 
-A host's [component root](../advanced/hosts#writing-a-host), which `nanyx build` builds a WebAssembly component from,
+A host's [component root](./hosts#writing-a-host), which `nanyx build` builds a WebAssembly component from,
 provides a context in its `run` that the host's core root doesn't. A program written for the component would then not
 run under `nanyx run`. It is reported at the component root's `run`, when a program is built as a component. A component
 root may provide fewer contexts than its core root: a program that requires one it lacks is
@@ -3262,7 +3262,7 @@ error NYX0320: Recording of another program
 ```
 
 A browser app's saved timeline whose build's model's or messages' types differ from this build's is refused the same way
-([Saving a timeline](../advanced/hosts#saving-a-timeline)): `--live` reads its messages as this build's types are.
+([Saving a timeline](./hosts#saving-a-timeline)): `--live` reads its messages as this build's types are.
 
 To fix it, record the run again with `nanyx run --record`, with this compiler and the program as it is now
 ([Recording and replay](./recording)), or replay it with `--live`, which replays the program as it is now and goes on

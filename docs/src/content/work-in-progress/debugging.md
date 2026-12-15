@@ -7,7 +7,7 @@ order: 8
 [`dbg`](../stdlib/console#dbg), [crash stacks](../deep-dives/crash-stacks), [debug probes](../deep-dives/debug-probes),
 the [debugger](../standard-tools/debugger), `nanyx run --debug`,
 and [profiling](../deep-dives/command-line#profiling) with `nanyx run --profile` are built, and described on those pages;
-where `dbg` prints is the host's choice ([Where `dbg` prints](../advanced/hosts#where-dbg-prints)). This page is the
+where `dbg` prints is the host's choice ([Where `dbg` prints](../standard-tools/hosts#where-dbg-prints)). This page is the
 plan for the rest, agreed with the maintainer on 2026-11-17 and filed in stages ([Plan](#plan)).
 
 # Decisions

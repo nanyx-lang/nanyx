@@ -8,7 +8,7 @@ Nanyx keeps compiler errors focused on correctness, while style and convention c
 
 The **official Nanyx style linter** enforces recommended coding conventions, including guidance around exported definitions.
 
-Linters run during compilation and emit diagnostics. The official Nanyx style linter is the package `nanyx.lint`, which the compiler ships, so it runs offline with nothing downloaded. It is turned on in a project by an entry in its manifest's `linters`, `(package = "nanyx.lint")`, and in a script by a `::linter nanyx.lint` directive (see [Linters](../advanced/linters#configuring-linters)). `nanyx new` turns it on for you. It is written in Nanyx against the same contract as any linter, so you can read its rules in `packages/nanyx.lint`, and [write a linter of your own](../advanced/linters#writing-a-linter) the same way. The [playground](./playground) runs it too, for a program that turns it on with `::linter nanyx.lint`.
+Linters run during compilation and emit diagnostics. The official Nanyx style linter is the package `nanyx.lint`, which the compiler ships, so it runs offline with nothing downloaded. It is turned on in a project by an entry in its manifest's `linters`, `(package = "nanyx.lint")`, and in a script by a `::linter nanyx.lint` directive (see [Linters](./linters#configuring-linters)). `nanyx new` turns it on for you. It is written in Nanyx against the same contract as any linter, so you can read its rules in `packages/nanyx.lint`, and [write a linter of your own](./linters#writing-a-linter) the same way. The [playground](./playground) runs it too, for a program that turns it on with `::linter nanyx.lint`.
 
 Each rule's diagnostics have the code `default/<rule>`, such as `default/unusedBindings`. That is the name to use in [`@allow`](#suppressing-a-rule-in-one-place); in a manifest's `settings` and in a `::lint` directive, a rule is named on its own, `unusedBindings`. Many rules come with a fix, which the editor offers as a quick fix.
 
@@ -431,4 +431,4 @@ lint = (unusedAllows = #off)
 
 # Learn more
 
-For the full linter model (diagnostic levels, configuration, and custom linters), see [Linters](../advanced/linters).
+For the full linter model (diagnostic levels, configuration, and custom linters), see [Linters](./linters).

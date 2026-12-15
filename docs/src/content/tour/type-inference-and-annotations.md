@@ -1,7 +1,7 @@
 ---
 title: "Type inference and annotations"
 description: "How Nanyx infers types and when to annotate"
-order: 7
+order: 14
 ---
 
 Type inference is foundational in Nanyx; type annotations very rarely _need_ to be written as the compiler infers types from values and usage. Annotations are, however, recommended for definitions exported from a module and _strongly_ recommended for definitions exported from a package.
@@ -62,7 +62,7 @@ def main = {
 
 At the top level, every def is generic, whatever its value holds.
 
-A type variable the compiler made up is named with a Greek letter, `α`, `β`, `γ` and so on, so it is easy to tell from one written in an annotation, which keeps its own name. A [context variable](./lambdas-and-higher-order-functions) it made up is Greek too, from `κ` on: `def apply = { f, x -> f(x) }` is `[κ] ([κ] α -> β), α -> β`. In the source you write type variables in plain letters, as in `def identity: a -> a`. If you would rather see ASCII in the editor too, turn on [`nanyx.asciiTypes`](../standard-tools/vs-code-extension#how-types-are-shown).
+A type variable the compiler made up is named with a Greek letter, `α`, `β`, `γ` and so on, so it is easy to tell from one written in an annotation, which keeps its own name. A [context variable](./contexts#parametric-contexts) it made up is Greek too, from `κ` on: `def apply = { f, x -> f(x) }` is `[κ] ([κ] α -> β), α -> β`. In the source you write type variables in plain letters, as in `def identity: a -> a`. If you would rather see ASCII in the editor too, turn on [`nanyx.asciiTypes`](../standard-tools/vs-code-extension#how-types-are-shown).
 
 ## Inferring tag unions
 

@@ -10,7 +10,7 @@ with [`nanyx.html`](../stdlib/html), `update` does effects through contexts and 
 web worker with the package's `static/` files beside it, titled and styled as the `title` and `stylesheets` settings say,
 `nanyx run` serves the page and reloads it after a change, or restyles it after a change to a stylesheet, and
 `nanyx new --host nanyx.browser.host` starts
-one. How to use it is in [The browser host](../advanced/hosts#the-browser-host), and how it works in
+one. How to use it is in [The browser host](../standard-tools/hosts#the-browser-host), and how it works in
 [Hosts](../deep-dives/hosts#how-its-built) in the Deep dives section. This page keeps what it still lacks.
 
 # Plan
@@ -103,7 +103,7 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 - **A page that's hidden.** The worker's timers aren't the page's, so a game keeps ticking in a tab that's hidden. A
   `visibilitychange` message, as a key's, would let it pause itself.
 - **Drawing large views.** A part marked `lazy` is drawn again only when its key changes ([Large
-  views](../advanced/hosts#large-views)); the rest of a view is written whole as JSON and patched whole into the page.
+  views](../standard-tools/hosts#large-views)); the rest of a view is written whole as JSON and patched whole into the page.
   Later steps: `lazyOn(value, render)`, which compares a value with `Eq` rather than a key the app writes, once a value's
   type can be hidden in the view ([Existential types](./existential-types)) or the host can compare values by their type
   descriptions; and a diff the host works out itself and sends as patches, or a binary encoding, once they are measured to

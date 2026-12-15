@@ -4,7 +4,7 @@ description: "How the site's demos, apps for the browser host, are written: the 
 order: 10.5
 ---
 
-The site's [demos](/demos) are apps for the [browser host](../advanced/hosts#the-browser-host), each a package in the
+The site's [demos](/demos) are apps for the [browser host](../standard-tools/hosts#the-browser-host), each a package in the
 repository's `examples` directory. How the site builds and serves them is under "The demos" on
 [Playground](./playground); this page says how a demo is written. Lost Ping, Stowage, Glowworm, Overdue, Thaw, Unfold
 and Reckon are described in the [browser host's plan](../work-in-progress/browser-host#plan); what is left of the Nim demo is on

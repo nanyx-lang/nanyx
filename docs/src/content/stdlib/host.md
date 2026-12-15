@@ -13,4 +13,4 @@ never imports it. It re-exports each of these from the library's file that defin
 | `host.memory` | a host's access to linear memory, for the foreign functions it calls | [host.memory](./host-memory) |
 | `host.async` | a host's calls that wait on the host while the program's other tasks run | [host.async](./host-async) |
 
-See [Writing a host](../advanced/hosts#writing-a-host).
+See [Writing a host](../standard-tools/hosts#writing-a-host).

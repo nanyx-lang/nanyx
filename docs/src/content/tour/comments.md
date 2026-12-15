@@ -1,7 +1,7 @@
 ---
 title: "Comments"
 description: "Comments, and doc comments that document a definition"
-order: 1.8
+order: 4
 ---
 
 Single-line comments use `--`. Multi-line comments start and end with a line containing only three or more `---`.

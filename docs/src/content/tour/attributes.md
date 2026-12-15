@@ -1,7 +1,7 @@
 ---
 title: "Attributes"
 description: "Metadata annotations such as @entry and @partial"
-order: 13
+order: 22
 ---
 
 Attributes are annotations that start with `@` and modify how the compiler treats the declaration that follows.
@@ -65,14 +65,14 @@ See [Workflows](../advanced/workflows).
 
 ## `@extern(...)`
 
-Declares a foreign function: a function the WebAssembly module imports from its embedder, such as a WASI call. Its two arguments are the import's module and name, and the def has a type and no value. The type takes and returns only WebAssembly's value types (`Int32`, `Int64`, `Float32`, `Float64`, or `()` for no result), and requires `HostRuntime`, so only a [host](../advanced/hosts) can call it.
+Declares a foreign function: a function the WebAssembly module imports from its embedder, such as a WASI call. Its two arguments are the import's module and name, and the def has a type and no value. The type takes and returns only WebAssembly's value types (`Int32`, `Int64`, `Float32`, `Float64`, or `()` for no result), and requires `HostRuntime`, so only a [host](../standard-tools/hosts) can call it.
 
 ```nanyx fragment
 @extern("wasi_snapshot_preview1", "args_sizes_get")
 def argsSizesGet: [HostRuntime] Int32, Int32 -> Int32
 ```
 
-See [Foreign functions](../advanced/hosts#foreign-functions).
+See [Foreign functions](../standard-tools/hosts#foreign-functions).
 
 ## `@component`
 

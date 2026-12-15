@@ -5,7 +5,7 @@ order: 11
 ---
 
 The packages the compiler ships, the console host among them, are described for users in
-[Hosts](../advanced/hosts#packages-the-compiler-ships). This page says how they are built and found, and why the
+[Hosts](../standard-tools/hosts#packages-the-compiler-ships). This page says how they are built and found, and why the
 official ones are ordinary packages: packages from the package index that come seeded with the compiler
 ([#2699](https://github.com/nanyx-lang/nanyx/issues/2699)). What is left is in issues: a host from the index that declares the runtime interfaces
 it imports ([#2632](https://github.com/nanyx-lang/nanyx/issues/2632)), and whether parts of the standard library become
