@@ -1,12 +1,12 @@
 ---
-title: "Proposal: Testing"
-description: "Writing tests with @test and assert, and running them with nanyx test"
+title: "Testing"
+description: "The decisions behind @test, assert and nanyx test, and what is still open"
 order: 7
 ---
 
 Writing tests, asserting, test files and test packages, `@test(#io)`, `@test(#crashes)`, tests from a table
-(`@test(#cases(rows))`), `nanyx test` and the editor's test explorer are built: see [`@test`](../tour/attributes#test),
-[Tests from a table](../tour/attributes#tests-from-a-table), [Test files](../tour/packages#test-files),
+(`@test(#cases(rows))`), `nanyx test` and the editor's test explorer are built: see [`@test`](../tour/testing),
+[Tests from a table](../tour/testing#tests-from-a-table), [Test files](../tour/packages#test-files),
 [`assert`](../stdlib/console#assert), [`nanyx test`](../standard-tools/command-line#nanyx-test),
 [Testing](../standard-tools/vs-code-extension#testing) in the VS Code extension, and
 [Test builds](../deep-dives/test-builds). This page keeps the decisions behind them and what is still open.
@@ -42,7 +42,7 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
 - **A block fenced ```` ```nanyx test ```` in a doc comment is a test** of the package's test build, its code what a
   `@test` def's block would be. It sees only what its module exports, as a test file does, takes `@test`'s arguments
   after `test`, and is named by what its comment documents, `` random.between.`example 1` ``. Built: see
-  [Tests in doc comments](../tour/attributes#tests-in-doc-comments) and
+  [Tests in doc comments](../tour/testing#tests-in-doc-comments) and
   [Test builds](../deep-dives/test-builds#tests-in-doc-comments).
 - **Every example in a doc comment is a test or a fragment.** ```` ```nanyx fragment ```` stays a sample that isn't run,
   and a plain ```` ```nanyx ```` block in a doc comment is warned about, by `stdlib-docs` and the linter.
@@ -74,7 +74,7 @@ Settled with the maintainer on 6 December 2026, for tests in doc comments:
 # Tests from a table
 
 Built in [#3597](https://github.com/nanyx-lang/nanyx/issues/3597), and described on
-[Tests from a table](../tour/attributes#tests-from-a-table). What is left: rows a function builds, and rows from another
+[Tests from a table](../tour/testing#tests-from-a-table). What is left: rows a function builds, and rows from another
 module, are `NYX0013`, because the rows must be known from a check so that `nanyx test --list` and the editor can list
 them without running anything. Allowing them would need the runner to ask the build for its rows, and the editor to
 list them only after a run.
@@ -107,9 +107,9 @@ These fit the design but are not part of the first version:
 | 3. `@test` and test builds: built ([Test builds](../deep-dives/test-builds)) | [#2930](https://github.com/nanyx-lang/nanyx/issues/2930) |
 | 4. `nanyx test`, `nanyx.test.host` and `nanyx:test`: built ([Test builds](../deep-dives/test-builds)) | [#2931](https://github.com/nanyx-lang/nanyx/issues/2931) |
 | 4a. Defer a type error in an imported module: built ([Test builds](../deep-dives/test-builds#running-one)) | [#2967](https://github.com/nanyx-lang/nanyx/issues/2967) |
-| 5. A context the test host lacks, and `@test(#io)`: built ([`@test`](../tour/attributes#test)) | [#2935](https://github.com/nanyx-lang/nanyx/issues/2935) |
+| 5. A context the test host lacks, and `@test(#io)`: built ([`@test`](../tour/testing)) | [#2935](https://github.com/nanyx-lang/nanyx/issues/2935) |
 | 6. Virtual time, editors, `@test(#crashes)` and later items: editors and `@test(#crashes)` built | [#2932](https://github.com/nanyx-lang/nanyx/issues/2932) |
-| 7. Tests from a table, `@test(#cases(rows))`: built ([Tests from a table](../tour/attributes#tests-from-a-table)) | [#3597](https://github.com/nanyx-lang/nanyx/issues/3597) |
+| 7. Tests from a table, `@test(#cases(rows))`: built ([Tests from a table](../tour/testing#tests-from-a-table)) | [#3597](https://github.com/nanyx-lang/nanyx/issues/3597) |
 
 # Open questions
 

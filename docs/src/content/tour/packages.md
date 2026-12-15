@@ -91,7 +91,7 @@ An anonymous module is therefore a compilation error when encountered during a p
 
 ## Test files
 
-A package can keep [tests](./attributes#test) in files of their own. The `tests` field of `package` selects them, as `sources` selects the rest:
+A package can keep [tests](./testing) in files of their own. The `tests` field of `package` selects them, as `sources` selects the rest:
 
 ```nanyx fragment
 package = (name = "acme.web", version = "1.2.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"])

@@ -259,7 +259,7 @@ stay together, and an attribute such as `@entry` stays on the line before its it
 # Examples in doc comments
 
 The code of a block fenced ```` ```nanyx ```` in a [doc comment](../getting-started/basics#doc-comments), a
-[test](../tour/attributes#tests-in-doc-comments), a fragment or a plain one, is formatted as a file is, and stays
+[test](../tour/testing#tests-in-doc-comments), a fragment or a plain one, is formatted as a file is, and stays
 indented as its fence is. A block whose code doesn't parse, as a fragment that stands for code with `...` may not, is
 left as it is.
 
