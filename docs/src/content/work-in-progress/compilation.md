@@ -65,7 +65,7 @@ Out of scope here, with their own workstreams:
 4. **Standard library.** Implement the documented modules, writing intrinsics only where Nanyx cannot
    ([Standard library implementation](../deep-dives/standard-library-implementation)).
 5. **A warm compiler process.** `check`, `build` and `test` run in a server that stays up between commands, so they
-   skip starting up and keep their caches ([A warm compiler process](./compile-server),
+   skip starting up and keep their caches; `run` is next ([A warm compiler process](./compile-server),
    [#3331](https://github.com/nanyx-lang/nanyx/issues/3331)).
 
 # Open questions

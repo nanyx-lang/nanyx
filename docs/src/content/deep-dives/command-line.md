@@ -71,7 +71,10 @@ read from the library the build checked (see [the standard library](standard-lib
 reports it reused; one the build did not check is checked once per process, so only the first compile that needs it
 reports its check, and later ones report it reused.
 
-`CompileProgress.cs` draws the stopwatch, ten times a second, only when stderr is a terminal. Its line is cut to the
+`CompileProgress.cs` draws the stopwatch, ten times a second, only when stderr reaches a terminal: `Terminal.ScreenOf`
+says whether a writer does, and what that terminal can show, its width and height and whether it takes ANSI escapes and
+colour. The process's own stdout and stderr reach the console's terminal when they aren't redirected, and the compile
+server gives the writers it runs a command with the client's (below). Its line is cut to the
 terminal's width, so it never wraps onto a line it can't rewrite. `nanyx test` starts one for each of its steps in its
 own words: checking the package (`Package.testBuildReporting`), compiling the test root, and lowering the build to
 WebAssembly (`TestBuild.assemble`). Reading the manifest and its dependencies writes lines of its own while it runs,
@@ -108,6 +111,39 @@ stopwatch leaves its final line open, without its line ending: if the compiler w
 before the program runs, and if it writes a line, the top rule is written over the stopwatch's and the stopwatch's
 line moves into the box. With `--timings`, the tree always follows, so the top rule is written when the compile starts
 and the live view is drawn inside the box.
+
+# The compile server
+
+`nanyx check`, `build` and `test` first ask `ServerClient.TryRun` (`ServerClient.cs`) to run them in the compile
+server, and run in their own process when it says no: when the server isn't wanted (`ServerClient.Wanted`: not
+`--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal, or a CLI run by `dotnet` rather than as `nanyx`,
+as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
+streams redirected so that it holds nothing of the terminal, and the next command finds it.
+
+The server (`CompileServer.cs`) listens on a Unix domain socket (`ServerSocket`), which .NET opens on Windows too, in
+`$XDG_RUNTIME_DIR/nanyx`, `~/.nanyx/server` or `%LOCALAPPDATA%\nanyx\server`, named by the version and a hash of the
+binary's path. A client sends a `ServerRequest`: the command's arguments, its directory, all its environment variables,
+the `Screen` of its stdout and stderr, and its console's encoding. The server runs one request at a time, so it can make
+the process the client's: it sets the current directory and the environment variables, swaps `Console.Out` and
+`Console.Error` for `FramedWriter`s shown the client's screens, and sets `Shell.Served`, which `Shell.Process` gives
+while it is set, whose program streams go to the client too. It then calls Consolo's generated `Main` with the
+arguments, so the command is read and run as it is in its own process. What the command writes goes back as frames of
+stdout or stderr text, in the order written, and then a frame with the exit code (`ServerFrames`); the client copies
+them to its own streams.
+
+Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
+again when one has changed, and the package store reads the lockfile and the cache as they are. The server stops when:
+
+- its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
+  then runs the command itself and starts a server of the new binary.
+- the client goes away while the command runs, as a client stopped with Ctrl+C does: nothing can stop the command, so
+  the process exits. A server ignores `SIGINT`, `SIGQUIT` and `SIGHUP` itself, which the terminal it was started from
+  would send it with the client.
+- the command throws: the exception goes to the client as a process's own would, with the exit code a process gives,
+  and the server exits, since a cache may be half-written.
+- it has been idle for 3 hours, or the command left its working set over 2 GB, or `nanyx server stop` asks.
+
+`ServerCommandTests.fs` starts a server with its socket in a directory of its own and sends it requests.
 
 # Packages
 

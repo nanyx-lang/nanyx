@@ -58,6 +58,7 @@
     <Compile Include="Features\Commands\BumpCommandTests.fs" />
     <Compile Include="Features\Commands\InstallCommandTests.fs" />
     <Compile Include="Features\Commands\WatchCommandTests.fs" />
+    <Compile Include="Features\Commands\ServerCommandTests.fs" />
     <Compile Include="Features\Console\RunConsoleTests.fs" />
     <Compile Include="Features\Contexts\RunContextTests.fs" />
     <Compile Include="Features\Contexts\RunAmbientContextTests.fs" />

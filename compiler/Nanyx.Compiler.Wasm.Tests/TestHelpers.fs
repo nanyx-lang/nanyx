@@ -362,8 +362,9 @@ let private runNanyx (start: ProcessStartInfo) (workingDirectory: string) (argum
       StandardOutput = output
       StandardError = error.Result }
 
-/// The `dotnet` that runs the tests, started on the CLI built in `cliDirectory`, `nanyx.dll`.
-let private dotnetNanyx (cliDirectory: string) =
+/// How to start the CLI built in `cliDirectory` (`nanyx.dll`) in a process of its own, with the `dotnet` that runs the
+/// tests.
+let dotnetNanyx (cliDirectory: string) =
     let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
     let start = ProcessStartInfo(host)
     start.ArgumentList.Add(Path.Combine(cliDirectory, "nanyx.dll"))

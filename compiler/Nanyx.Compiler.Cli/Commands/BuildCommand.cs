@@ -19,6 +19,7 @@ internal static partial class CliCommands
     /// <param name="host">The host to run the package's @entry under, in place of its manifest's host: a host package the compiler ships, such as nanyx.cli.host, or the directory of one. A script names its host with a ::host directive.</param>
     /// <param name="noInline">Compile every call as a call, without inlining: for working on the compiler, to tell whether a misbehaving program is the inliner's doing.</param>
     /// <param name="locked">Refuse to change nanyx.lock: a manifest that asks for something it doesn't lock is an error, as CI wants. Without it, the build chooses versions again and updates nanyx.lock, as nanyx pull does.</param>
+    /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
     [Consolo("build")]
     public static int Build(
         [Consolo("out", Alias = "o")] string? outputPath = null,
@@ -29,9 +30,10 @@ internal static partial class CliCommands
         [Consolo("no-inline")] bool noInline = false,
         [Consolo("wat")] bool wat = false,
         [Consolo("core")] bool core = false,
+        [Consolo("no-server")] bool noServer = false,
         params string[] path)
     {
-        return BuildIn(Shell.Process, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core);
+        return ServerClient.TryRun(noServer, out var served) ? served : BuildIn(Shell.Process, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core);
     }
 
     /// <summary>What <c>nanyx build</c> does, run in <paramref name="shell"/>.</summary>

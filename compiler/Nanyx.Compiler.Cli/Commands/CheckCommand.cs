@@ -9,13 +9,15 @@ internal static partial class CliCommands
     /// <param name="path">A .nyx file, or a package's directory or .nyxp manifest; none means the package the current directory is in.</param>
     /// <param name="timings">Write how long each module took to check to stderr, as a tree of the modules each one imported. On a terminal, the tree is shown live while the compile runs.</param>
     /// <param name="host">The host to run the package's @entry under, in place of its manifest's host: a host package the compiler ships, such as nanyx.cli.host, or the directory of one. A script names its host with a ::host directive.</param>
+    /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
     [Consolo("check")]
     public static int Check(
         [Consolo("timings")] bool timings = false,
         [Consolo("host")] string? host = null,
+        [Consolo("no-server")] bool noServer = false,
         params string[] path)
     {
-        return CheckIn(Shell.Process, path, timings, host);
+        return ServerClient.TryRun(noServer, out var served) ? served : CheckIn(Shell.Process, path, timings, host);
     }
 
     /// <summary>What <c>nanyx check</c> does, run in <paramref name="shell"/>.</summary>
