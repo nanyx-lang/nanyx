@@ -193,20 +193,35 @@ internal static class ServerClient
         && Terminal.IsTerminal(Console.Error)
         && ServerSocket.Binary() is not null;
 
-    /// <summary>Starts a compile server in the background, for the next command to find, and doesn't wait for it.</summary>
+    /// <summary>
+    /// Starts a compile server in the background, for the next command to find, and doesn't wait for it. It must hold
+    /// none of this process's handles: one that held its stdout, a pipe when the command's output is piped, would keep the
+    /// pipe open after the command ends, and what reads it would wait for the server to stop. On Windows a process started
+    /// with its streams redirected inherits every handle this one can pass on, the shell's pipe among them, so the server
+    /// is started through the shell there, which passes none, in a hidden window. Elsewhere its streams are its own pipes,
+    /// and this process's other descriptors are closed when it starts.
+    /// </summary>
     private static void Start()
     {
+        var binary = ServerSocket.Binary()!;
         try
         {
-            using var server = Process.Start(new ProcessStartInfo(ServerSocket.Binary()!, ["server", "start"])
-            {
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardInput = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                WorkingDirectory = Path.GetTempPath()
-            });
+            using var server = Process.Start(OperatingSystem.IsWindows()
+                ? new ProcessStartInfo(binary, ["server", "start"])
+                {
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = Path.GetTempPath()
+                }
+                : new ProcessStartInfo(binary, ["server", "start"])
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WorkingDirectory = Path.GetTempPath()
+                });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
