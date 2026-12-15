@@ -449,17 +449,20 @@ under a second is given in milliseconds, `Compiled main.nyx in 38ms`, as a compi
 `nanyx test` of a package does more before its tests run, and gives each step a line of its own, with its time:
 
 ```text
-Read tidy's manifest and dependencies in 2.9s
+Started the type checker in 1.4s
+Read tidy's manifest and dependencies in 922ms
 Checked tidy (6 files) in 2.6s
 Compiled tidy tests in 812ms
 Generated WebAssembly for tidy tests in 3.7s
 Running 8 tests in tidy
 ```
 
-The first is bringing the lockfile up to date and reading the manifests of the package and its dependencies. The
-second is checking the package's files, its test files and the tests in its doc comments, with the line naming the
-file and module it is on while it runs, as a compile's does. The third is compiling the root that calls every test,
-and the last is lowering the build to WebAssembly. A script's tests have the last two.
+The first is a new process's first check, which takes about a second whatever it checks: it reads the prelude and
+runs the type checker for the first time. A [compile server](#the-compile-server) has done it already, so only a
+command in a process of its own shows that line. The second is bringing the lockfile up to date and reading the
+manifests of the package and its dependencies. The third is checking the package's files, its test files and the
+tests in its doc comments, with the line naming the file and module it is on while it runs, as a compile's does. The
+fourth is compiling the root that calls every test, and the last is lowering the build to WebAssembly. A script's tests have the last two.
 
 These lines are shown only when standard error is a terminal. A pipe, a log file and CI see nothing of it, and the
 command's other output is the same either way.

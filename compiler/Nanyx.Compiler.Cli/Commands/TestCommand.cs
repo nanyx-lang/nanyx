@@ -202,6 +202,13 @@ internal static partial class CliCommands
             }
             else
             {
+                // A new process's first check takes about a second, whatever it checks: it is timed on its own.
+                var loading = System.Diagnostics.Stopwatch.StartNew();
+                if (ManifestModule.warm())
+                {
+                    CompileProgress.Took(shell.Error, "Started the type checker", loading.Elapsed);
+                }
+
                 // Bringing the lockfile up to date may say so on stderr, so its line is written once it is done.
                 var reading = System.Diagnostics.Stopwatch.StartNew();
                 if (!TryUpdateLockfile(shell, single, frozen: false, out var failed) || !TryFindPackage(shell, single, out package, out failed))
