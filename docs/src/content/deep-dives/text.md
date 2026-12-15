@@ -92,21 +92,75 @@ the index once.
 
 # The layouts it was chosen over
 
-The layout was chosen in a spike, [examples/text.spike](https://github.com/nanyx-lang/nanyx/tree/326f1910d41d7d83db3f29b6085d92d9ac261abf/examples/text.spike)
-at that commit, whose Work in progress page has the measurements. Against the same samples:
+The layout was chosen in a spike that built five layouts as one program and counted each one's work as Wasm fuel, on six
+samples of a few hundred graphemes, each repeated eight times. The spike was a prototype and is gone; its numbers are
+kept here. They were measured before the segmenter read a string's bytes directly and looked properties up in its
+two-level tables, so its segmenting costs more than today's, but the layouts compare the same way. The layouts:
 
-- **A view over a string**, which finds grapheme `i` by segmenting the `i` before it, took 40,000 to a million fuel a
-  lookup, growing with the text.
-- **Checkpoints**, the byte at which every 64th grapheme starts, took up to a hundred times a chunked lookup's work on
-  text that isn't ASCII, since each lookup segments 32 graphemes on average.
-- **An array of strings**, a grapheme each, had the cheapest lookup and took 6 to 20 times the string's bytes.
-- **Fixed width**, Python's layout applied to graphemes, every grapheme in a slot as wide as the widest, was cheap to
-  look up, but one emoji widens every slot: a grapheme, unlike a code point, has no largest size.
-- **Runs of graphemes of one width** were ideal for ASCII and CJK and grew to about a run per grapheme elsewhere, since
-  spaces are ASCII. The uniform chunk keeps their good case.
+- **A view over a string** keeps nothing, and finds grapheme `i` by segmenting the `i` before it.
+- **Checkpoints** keep the byte at which every 64th grapheme starts, and walk from the one before: 32 graphemes on
+  average.
+- **An array of strings** holds each grapheme as a string of its own.
+- **Fixed width** is Python's layout applied to graphemes: every grapheme in a slot as wide as the text's widest,
+  padded, with its length beside it.
+- **Width runs** break the text into runs of graphemes of one width in bytes, as `"Did you send a👍🏽?"` is three: 14
+  graphemes of 1 byte, 1 of 8 and 1 of 1. A grapheme is found by searching the runs and multiplying within its run.
+- **Python by code point** and **Raku's Normal Form Grapheme**, 4 bytes a grapheme and a table entry for each one of
+  more than one code point, were only measured for their size.
 
-The chunked index held a text in 1.04 to 1.55 times its string's bytes and looked a grapheme up in the same work wherever
-it was, which is why it was built.
+The work, in fuel. Segmenting and building are per grapheme, and so is the first lookup in a lazily indexed text, which
+builds its index. A lookup finds one grapheme at a scattered index and makes its string:
+
+| Sample | Segment | Build: lazy | first lookup | checkpoints | array | fixed | Lookup: view | chunked | checkpoints | array | fixed |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| English | 464 | 0 | 1,436 | 709 | 1,873 | 3,441 | 39,962 | 1,422 | 4,566 | 239 | 547 |
+| French | 526 | 0 | 3,133 | 781 | 1,936 | 3,775 | 86,243 | 2,286 | 8,682 | 239 | 547 |
+| Russian | 2,294 | 0 | 5,033 | 2,613 | 3,705 | 5,367 | 992,347 | 2,929 | 111,681 | 239 | 547 |
+| Chinese | 3,034 | 0 | 4,013 | 3,469 | 4,449 | 6,063 | 584,515 | 1,424 | 148,003 | 239 | 549 |
+| Hindi | 3,451 | 0 | 6,686 | 3,961 | 4,872 | 6,795 | 668,119 | 1,897 | 138,950 | 239 | 556 |
+| Chat with emoji | 936 | 0 | 3,588 | 1,234 | 2,350 | 4,287 | 173,253 | 2,385 | 27,327 | 239 | 549 |
+
+The bytes each layout holds a text in. Those that keep the string count its bytes and their index; the others count
+what they hold in its place:
+
+| Sample | Graphemes | String | Chunked | Checkpoints | Array | Fixed | Fixed's width | Python, by code point | Raku |
+|---|---|---|---|---|---|---|---|---|---|
+| English | 632 | 632 | 712 | 672 | 12,652 | 1,264 | 1 | 632 | 2,528 |
+| French | 672 | 736 | 1,016 | 780 | 13,452 | 2,016 | 2 | 672 | 2,688 |
+| Russian | 568 | 1,008 | 1,464 | 1,044 | 11,372 | 1,704 | 2 | 1,136 | 2,272 |
+| Chinese | 256 | 768 | 800 | 784 | 5,132 | 1,024 | 3 | 512 | 1,024 |
+| Hindi | 304 | 1,152 | 1,789 | 1,172 | 6,668 | 3,040 | 9 | 896 | 1,548 |
+| Chat with emoji | 408 | 632 | 832 | 660 | 8,428 | 3,672 | 8 | 1,728 | 1,704 |
+
+The chunked index against width runs, in bytes, taking a run as 12 bytes:
+
+| Sample | Chunks: uniform / exceptions / mixed | Index | Width runs | Their index |
+|---|---|---|---|---|
+| English | 10 / 0 / 0 | 80 | 1 | 12 |
+| French | 0 / 11 / 0 | 280 | 129 | 1,548 |
+| Russian | 0 / 9 / 0 | 456 | 208 | 2,496 |
+| Chinese | 4 / 0 / 0 | 32 | 1 | 12 |
+| Hindi | 0 / 1 / 4 | 637 | 272 | 3,264 |
+| Chat with emoji | 0 / 7 / 0 | 200 | 81 | 972 |
+
+What they show:
+
+- **A view is no way to index.** A lookup costs 40,000 to a million fuel, and grows with the text. It is fine for
+  walking, and for nothing else.
+- **Checkpoints lose to chunks wherever the text is not ASCII.** A lookup segments 32 graphemes, 3.2 times a chunked
+  one's work on English and 4 to 100 times on the rest. The chunks cost more to build, and win it back after one lookup
+  on Chinese, 6 on Hindi, 13 on Russian, 39 on the chat, about 150 on English and 250 on French.
+- **The array of strings has the cheapest lookup and the worst memory**: 239 fuel, but 6 to 20 times the text's bytes.
+- **Fixed width depends on the widest grapheme.** One emoji with a skin tone makes every slot 8 bytes, so the chat
+  sample takes nearly six times its string. A code point is at most 4 bytes, but a grapheme has no limit.
+- **Width runs win only where the whole text is one run**, as in English and Chinese, where both are small. Spaces are
+  ASCII, so other scripts start runs at every space, and Devanagari has about one a grapheme. The uniform chunk keeps
+  their good case.
+- **Python by code point** is compact but finds code points, so `"👍🏽"` is still two. **Raku's** is 4 bytes a grapheme
+  whatever the script, and does not give back the bytes it was given.
+
+The chunked index held a text in 1.04 to 1.55 times its string's bytes and looked a grapheme up in 1,420 to 2,930 fuel
+whatever the script, which is why it was built.
 
 # What a text is not
 
