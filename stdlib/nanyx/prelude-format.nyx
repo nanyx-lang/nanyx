@@ -673,9 +673,8 @@ def fmtFloatBody: float, FormatSpec -> (whole: string, rest: string) = { m, pars
   def point = { fraction -> if fraction != "" or parsed.alternate then "." ++ fraction else "" }
 
   -- `f`, `e` and `%` with no precision write as many digits as the value needs.
-  def places = { shift -> if parsed.precision >= 0
-      then parsed.precision
-      else fmtShortestPlaces(m, shift)
+  def places = { shift ->
+    if parsed.precision >= 0 then parsed.precision else fmtShortestPlaces(m, shift)
   }
 
   -- `g`, `G` and no type with a precision: the fixed point where the exponent is from -4 to

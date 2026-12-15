@@ -197,10 +197,8 @@ def called: string, list(Quantity) -> #some(Quantity) | CellError = { name, qs -
     | "SUM" -> sum()
     | "AVERAGE" | "AVG" ->
       if list.isEmpty(qs) then #arguments("{name} needs a number") else
-        sum() \bindSome { total -> Quantity.over(
-            total
-            Quantity.plain(int.toFloat(list.length(qs)))
-          )
+        sum() \bindSome { total ->
+          Quantity.over(total, Quantity.plain(int.toFloat(list.length(qs))))
         }
     | "MIN" -> combined(qs, Quantity.plain(0.0), least)
     | "MAX" ->
@@ -236,10 +234,8 @@ export def Expr.evaluate: Expr, Map(Cell, Value) -> #some(Quantity) | CellError 
     | #span(_, _) -> #misplacedSpan
     | #negate(inner) -> Expr.evaluate(inner, values) \mapSome(Quantity.negate)
     | #power(inner, n) -> Expr.evaluate(inner, values) \mapSome { q -> Quantity.toPower(q, n) }
-    | #convert(inner, units) -> Expr.evaluate(inner, values) \bindSome { q -> Quantity.convert(
-        q
-        units
-      )
+    | #convert(inner, units) -> Expr.evaluate(inner, values) \bindSome { q ->
+      Quantity.convert(q, units)
     }
     | #binary(operator, l, r) -> proc {
       def a = try Expr.evaluate(l, values)
@@ -348,11 +344,8 @@ def rewired
       Map.update(acc, c) { readers -> Set.remove(readers ?? [], reader) }
     }
 
-    after \fold(without) { acc, c -> Map.update(acc, c) { readers -> Set.insert(
-          readers ?? []
-          reader
-        )
-      }
+    after \fold(without) { acc, c ->
+      Map.update(acc, c) { readers -> Set.insert(readers ?? [], reader) }
     }
   }
 

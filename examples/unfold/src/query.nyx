@@ -114,11 +114,8 @@ def quotedFrom: list(char), int, int, list(char) -> Quoted = { cs, start, read, 
 def tokensFrom
   : list(char), int, list(Placed) -> #some(list(Placed)) | QueryError
   = { cs, at, taken ->
-    def put = { token, length, rest -> tokensFrom(
-        rest
-        at + length
-        [Placed(token = token, at = at), ...taken]
-      )
+    def put = { token, length, rest ->
+      tokensFrom(rest, at + length, [Placed(token = token, at = at), ...taken])
     }
 
     match cs

@@ -124,10 +124,13 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                 match closingComments e body.Span.End with
                 // A comment before the `}` puts the body on a line of its own, the comment after it and the `}` on the
                 // next, unless the body can't be a statement.
-                | [] ->
+                | [] when Doc.hasHardLine bodyDoc || bracketedAsStatement body ->
                     // A body that spans lines is indented once, and the `}` goes back to the lambda's line's indent, so
                     // the braces of `{ x -> proc {` ... `}` do not end up one above the other.
                     Doc.group (cat [ head; text " "; nest bodyDoc; Doc.line; text "}" ])
+                // A lambda is one line or three: a body too long for the `->`'s line goes on a line of its own, never
+                // between the `->` and a `}` on the next line.
+                | [] -> Doc.group (cat [ head; nest (cat [ Doc.line; bodyDoc ]); Doc.line; text "}" ])
                 | comments when bracketedAsStatement body -> cat [ head; text " "; nest (cat (bodyDoc :: comments)); hard; text "}" ]
                 | comments -> cat [ head; nest (cat (hard :: bodyDoc :: comments)); hard; text "}" ]
 

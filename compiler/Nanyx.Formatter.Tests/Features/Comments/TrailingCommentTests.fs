@@ -56,8 +56,8 @@ println("ok")"""
 [<Fact>]
 let ``A def's comment stays on its first line when the layout breaks it in an expression, and formatting again changes nothing`` () =
     formatsTo
-        """def answer = { total(1000000000000, 2000000000000, 3000000000000) + -- 21
-    total(4000000000000, 5000000000000, 6)
+        """def answer = { -- 21
+  total(1000000000000, 2000000000000, 3000000000000) + total(4000000000000, 5000000000000, 6)
 }
 
 println(answer())"""

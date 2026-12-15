@@ -232,7 +232,8 @@ def chain
   = { left, operators, next ->
     match left.rest
       | [#symbol(sign & { s -> operators \any { o -> o.0 == s } }), ...rest] -> proc {
-        def #some(_, operator) = operators \find { o -> o.0 == sign
+        def #some(_, operator) = operators \find { o ->
+          o.0 == sign
         } except #notFound -> return left
 
         def right = try next(rest)
@@ -302,7 +303,8 @@ def `a formula is read with the usual precedence` = {
   )
 
   assert(
-    Expr.parse("1 - 2 - 3") \mapSome { e -> e is #binary(#subtract, #binary(#subtract, _, _), _)
+    Expr.parse("1 - 2 - 3") \mapSome { e ->
+        e is #binary(#subtract, #binary(#subtract, _, _), _)
       } == #some(true)
   )
 

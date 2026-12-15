@@ -134,7 +134,8 @@ def main = {
       match final
         | (#open(open), _) -> println("still playing set {open.score.length}")
         | (#finished(done), _) ->
-          def sets = done.score \map { set -> "{setPoints(set, "Herons")}-{setPoints(set, "Crows")}"
+          def sets = done.score \map { set ->
+            "{setPoints(set, "Herons")}-{setPoints(set, "Crows")}"
           }
 
           println("Game {done.id} finished at {done.finishedAt}: {sets \string.join(", ")}")
