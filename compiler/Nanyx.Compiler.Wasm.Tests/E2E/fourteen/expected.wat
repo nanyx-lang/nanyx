@@ -244,19 +244,19 @@
   )
   (export "main" (func $main))
 
-  (func $__lambda_1 (param $__env i32) (param $x_i64 i64) (result i64)
+  (func $__lambda_main_1 (param $__env i32) (param $x_i64 i64) (result i64)
     local.get $x_i64
     i64.const 2
     call $__nanyx_int_mul
   )
-  (export "__lambda_1" (func $__lambda_1))
+  (export "__lambda_main_1" (func $__lambda_main_1))
 
-  (func $__lambda_3 (param $__env i32) (param $x_i64 i64) (result i64)
+  (func $__lambda_main_3 (param $__env i32) (param $x_i64 i64) (result i64)
     local.get $x_i64
     i64.const 3
     call $__nanyx_int_mul
   )
-  (export "__lambda_3" (func $__lambda_3))
+  (export "__lambda_main_3" (func $__lambda_main_3))
 
   (func $__nanyx_drop_rec_0_word (param $p i32)
     ;; (0: word)

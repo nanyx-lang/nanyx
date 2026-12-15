@@ -27,7 +27,7 @@ def run: int -> int = { k -> repeat(10, { x -> x + k }, 0) + 1 }
     Assert.Equal(0, countOccurrences "call $__nanyx_dup_fn" loop)
     Assert.Equal(0, countOccurrences "call $__nanyx_drop_fn" loop)
     Assert.Equal(1, countOccurrences "call_indirect" loop)
-    let lambda = functionText "__lambda_0" wat
+    let lambda = functionText "__lambda_run_0" wat
     Assert.Equal(0, countOccurrences "call $__nanyx_drop" lambda)
 
 [<Fact>]
@@ -62,7 +62,7 @@ let ``Closure entry - a closure that dies at a tail call is passed to its owning
     let apply = functionText "apply" wat
     Assert.Contains("i32.load\n    i32.const 1\n    i32.add\n    return_call_indirect", apply.ReplaceLineEndings "\n")
     Assert.Equal(0, countOccurrences "call $__nanyx_drop" apply)
-    Assert.Contains("$__lambda_0 $__lambda_0__owning", wat)
+    Assert.Contains("$__lambda_main_loop_0 $__lambda_main_loop_0__owning", wat)
 
 [<Fact>]
 let ``Closure entry - a function with no closure that dies at a tail call has no owning entry`` () =

@@ -667,7 +667,7 @@
   )
   (export "main" (func $main))
 
-  (func $__lambda_1 (param $__env i32) (param $s i32) (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $__lambda_main_1 (param $__env i32) (param $s i32) (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
     i32.const 272
     local.get $s
     local.tee $__owned_1
@@ -680,14 +680,14 @@
     call $__nanyx_drop_string
     i32.const 0
   )
-  (export "__lambda_1" (func $__lambda_1))
+  (export "__lambda_main_1" (func $__lambda_main_1))
 
-  (func $__lambda_3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64)
+  (func $__lambda_main_3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64)
     local.get $x_i64
     local.get $y_i64
     call $__nanyx_int_add
   )
-  (export "__lambda_3" (func $__lambda_3))
+  (export "__lambda_main_3" (func $__lambda_main_3))
 
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value

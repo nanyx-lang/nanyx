@@ -226,7 +226,7 @@ def main = {
 """
     let wat, report = compileWithReport source
     // A lambda written in a generic function is specialised with it; one written in `main` keeps its own name.
-    for name in [ "compose__int__int__int"; "__lambda_0__int__int__int"; "__rec_loop_1"; "__lambda_2"; "__fn_double"; "main" ] do
+    for name in [ "compose__int__int__int"; "__lambda_compose_0__int__int__int"; "__rec_loop_0__countdown"; "__lambda_main_0"; "__fn_double"; "main" ] do
         Assert.Contains(name, report.Functions)
     // Calls through function values, and closure blocks holding a table slot and what they capture.
     Assert.Contains("call_indirect (type $ctx_fn_2_i32_i64_to_i64)", wat)

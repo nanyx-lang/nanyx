@@ -784,15 +784,15 @@
   )
   (export "main" (func $main))
 
-  (func $__lambda_1 (param $__env i32) (param $i_i64 i64) (result i32)
+  (func $__lambda_main_1 (param $__env i32) (param $i_i64 i64) (result i32)
     i32.const 360
   )
-  (export "__lambda_1" (func $__lambda_1))
+  (export "__lambda_main_1" (func $__lambda_main_1))
 
-  (func $__lambda_4 (param $__env i32) (param $s i32) (result i32)
+  (func $__lambda_main_4 (param $__env i32) (param $s i32) (result i32)
     local.get $s
   )
-  (export "__lambda_4" (func $__lambda_4))
+  (export "__lambda_main_4" (func $__lambda_main_4))
 
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value
