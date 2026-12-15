@@ -73,7 +73,9 @@ def sum = add(5, 10) -- 15
 You'll notice that the syntax for a "parameter list" in a function is a perfect match for that used in a record definition. In fact, this form:
 
 ```nanyx
-def add: (int, int) -> int = { x, y -> x + y }
+def add: int, int -> int = { x, y ->
+  x + y
+}
 ```
 
 ...is exactly the same as:
@@ -81,15 +83,17 @@ def add: (int, int) -> int = { x, y -> x + y }
 ```nanyx
 type IntPair = (int, int)
 
-def add2: InPair -> int = { x, y -> x + y }
+def add2: IntPair -> int = { x, y ->
+  x + y
+}
 ```
 
-We've just give the record input a type alias in the second example.
+We've just given the record input a type alias in the second example.
 
 There's a corresponding symmetry on the value side, where the parameter list `x, y` in `{ x, y -> x + y }` is actually a tuple destructuring syntax. We can illustrate the equivalence by introducing some more steps:
 
 ```nanyx
-def add: (int, int) -> int = { args ->
+def add: int, int -> int = { args ->
   def x, y = args
 
   x + y

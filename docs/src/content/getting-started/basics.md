@@ -281,8 +281,8 @@ context, a field of a record type, a tag of a union type, and a [dimension or a 
 
 ```nanyx
 --| A shape on the screen:
-   A circle, by its radius.
-   A square, by the length of its side.
+  A circle, by its radius.
+  A square, by the length of its side.
 type Shape = #circle(float) | #square(float)
 
 type Point = (
