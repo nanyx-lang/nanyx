@@ -83,9 +83,8 @@ def writeEach
 --| `value` as text, written by walking `t`, its type, with `path` the path to it; or the path to a
   part of it that can't be written, and why.
 export def write: a, Type(a), string -> #some(string) | #mismatch(Mismatch) = { value, t, path ->
-  def cannot = { what -> #mismatch(
-      Mismatch(path = path, reason = "is {what}, which isn't carried yet")
-    )
+  def cannot = { what ->
+    #mismatch(Mismatch(path = path, reason = "is {what}, which isn't carried yet"))
   }
 
   match t

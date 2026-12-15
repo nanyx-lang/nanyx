@@ -59,25 +59,24 @@ export def provide
     )
 
     use FileSystem(
-      readFile = { at -> if cancelled()
+      readFile = { at ->
+        if cancelled()
           then #cancelled
           else wasiSystem.readWith(at, { address, count -> stringAt(address, count) })
       }
-      readFileBytes = { at -> if cancelled()
+      readFileBytes = { at ->
+        if cancelled()
           then #cancelled
           else wasiSystem.readWith(at, { address, count -> wasiFiles.bytesAt(address, count) })
       }
-      readFileChunk = { at, offset, length -> if cancelled()
-          then #cancelled
-          else wasiSystem.chunkAt(at, offset, length)
+      readFileChunk = { at, offset, length ->
+        if cancelled() then #cancelled else wasiSystem.chunkAt(at, offset, length)
       }
-      writeFile = { at, text -> if cancelled()
-          then #cancelled
-          else wasiSystem.writeWith(at, text, 9, 0)
+      writeFile = { at, text ->
+        if cancelled() then #cancelled else wasiSystem.writeWith(at, text, 9, 0)
       }
-      appendFile = { at, text -> if cancelled()
-          then #cancelled
-          else wasiSystem.writeWith(at, text, 1, 1)
+      appendFile = { at, text ->
+        if cancelled() then #cancelled else wasiSystem.writeWith(at, text, 1, 1)
       }
       pathExists = { at -> if cancelled() then false else wasiSystem.existsAt(at) }
       deleteFile = { at -> if cancelled() then #cancelled else wasiSystem.deleteAt(at) }
@@ -86,11 +85,8 @@ export def provide
         if cancelled() then #cancelled else
           wasiSystem.atPath(
             at
-            { directory, address, length -> wasiSystem.pathCreateDirectory(
-                directory
-                address
-                length
-              )
+            { directory, address, length ->
+              wasiSystem.pathCreateDirectory(directory, address, length)
             }
           )
       }

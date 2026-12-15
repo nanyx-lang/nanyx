@@ -354,9 +354,8 @@ def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
           if call.0.givesSeq then
             Map.empty
           else
-            def given = { entry -> if takesSeq(entry.0)
-                then #some(pull(entry.1.span, entry.1))
-                else #skip
+            def given = { entry ->
+              if takesSeq(entry.0) then #some(pull(entry.1.span, entry.1)) else #skip
             }
 
             list.fold(list.filterMap(withParameters(call), given), Map.empty, andThen)

@@ -394,10 +394,8 @@ def emitHtml: [Emit(string), HostRuntime] Html(a), Drawing(a) -> Drawing(a) = { 
       def withOwn = list.fold(
         attributes \filterMap(handlerOf)
         drawing
-        { sofar, handler -> sofar with (
-            handlers = [handler, ...sofar.handlers]
-            count = sofar.count + 1
-          )
+        { sofar, handler ->
+          sofar with (handlers = [handler, ...sofar.handlers], count = sofar.count + 1)
         }
       )
 
