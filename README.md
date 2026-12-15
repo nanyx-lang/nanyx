@@ -113,7 +113,8 @@ There are no deprecation periods.
   [reference][stdlib] generated from the library's doc comments. Packages for the file system, HTTP, HTML views and
   command-line arguments ship with the compiler, with hosts for console programs, HTTP servers and browser apps.
 - **Tools.** Windows, macOS and Linux builds; a formatter, linter, test runner, package manager and package index; a
-  VS Code extension with a language server, debugger and test explorer.
+  VS Code extension with a language server, debugger and test explorer, and a [Zed][zed] extension with the language
+  server and a Tree-sitter grammar.
 - **Production use.** Not yet. There is no stability promise, and performance work is ongoing.
 
 The [changelog][changelog] lists what each release changed.
@@ -140,6 +141,8 @@ agents alike.
 | `docs/` | The documentation site, built with Astro |
 | `examples/` | Example programs and packages |
 | `extension/` | The VS Code extension |
+| `editors/zed/` | The Zed extension |
+| `tree-sitter-nanyx/` | The Tree-sitter grammar, which the Zed extension colours code with |
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0), and [Node.js](https://nodejs.org) for
 the docs site and the extension. From `compiler/`:
@@ -158,6 +161,7 @@ tests before you merge. A change to `<Version>` in `compiler/Directory.Build.pro
 [docs]: https://nanyx.dev/docs
 [tour]: https://nanyx.dev/docs/tour/variables
 [install]: https://nanyx.dev/docs/getting-started/installation
+[zed]: https://nanyx.dev/docs/standard-tools/zed
 [cli]: https://nanyx.dev/docs/standard-tools/command-line
 [contexts]: https://nanyx.dev/docs/advanced/contexts
 [memory]: https://nanyx.dev/docs/advanced/memory

@@ -1,0 +1,28 @@
+[
+  {
+    "label": "nanyx run $ZED_FILENAME",
+    "command": "nanyx",
+    "args": ["run", "$ZED_FILE"],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["nanyx-entry"]
+  },
+  {
+    "label": "nanyx test --filter $ZED_CUSTOM_name",
+    "command": "nanyx",
+    "args": ["test", "--filter", "$ZED_CUSTOM_name"],
+    "cwd": "$ZED_DIRNAME",
+    "tags": ["nanyx-test"]
+  },
+  {
+    "label": "nanyx test",
+    "command": "nanyx",
+    "args": ["test"],
+    "cwd": "$ZED_DIRNAME"
+  },
+  {
+    "label": "nanyx run $ZED_FILENAME",
+    "command": "nanyx",
+    "args": ["run", "$ZED_FILE"],
+    "cwd": "$ZED_DIRNAME"
+  }
+]

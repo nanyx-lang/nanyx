@@ -1,0 +1,15 @@
+{
+  "name": "tree-sitter-nanyx",
+  "version": "0.1.0",
+  "description": "A Tree-sitter grammar for Nanyx, for editors' highlighting, outlines and indentation",
+  "license": "MIT",
+  "private": true,
+  "repository": "https://github.com/nanyx-lang/nanyx",
+  "scripts": {
+    "generate": "tree-sitter generate --abi 14",
+    "test": "tree-sitter test && node script/corpus.mjs"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "0.25.10"
+  }
+}

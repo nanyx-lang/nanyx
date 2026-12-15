@@ -1,0 +1,171 @@
+============================================================
+Arms indented under their match
+============================================================
+
+match x
+  | #some(v) -> v
+  | #none -> 0
+
+------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (arms
+      (arm
+        (call
+          (tag)
+          (arguments
+            (identifier)))
+        (identifier))
+      (arm
+        (tag)
+        (number)))))
+
+============================================================
+An arm whose body is a block, then another arm
+============================================================
+
+match x
+  | #some(v) ->
+    def w = v
+    w
+  | _ -> 0
+
+------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (arms
+      (arm
+        (call
+          (tag)
+          (arguments
+            (identifier)))
+        (block
+          (function_definition
+            (identifier)
+            (identifier))
+          (identifier)))
+      (arm
+        (wildcard)
+        (number)))))
+
+============================================================
+A match nested in an arm ends at the outer arm
+============================================================
+
+match a
+  | #x ->
+    match b
+      | 1 -> "one"
+      | _ -> "other"
+  | #y -> "y"
+
+------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (arms
+      (arm
+        (tag)
+        (block
+          (match_expression
+            (identifier)
+            (arms
+              (arm
+                (number)
+                (string))
+              (arm
+                (wildcard)
+                (string))))))
+      (arm
+        (tag)
+        (string)))))
+
+============================================================
+Arms inline, and a for loop before a statement
+============================================================
+
+def sum = memory {
+  mut total = 0
+  for xs | x -> total := total + x
+  total
+}
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (call
+      (identifier)
+      (lambda
+        (block
+          (mut_definition
+            (identifier)
+            (number))
+          (for_expression
+            (identifier)
+            (arms
+              (arm
+                (identifier)
+                (binary_expression
+                  (identifier)
+                  (binary_expression
+                    (identifier)
+                    (identifier))))))
+          (identifier))))))
+
+============================================================
+A pipeline into a match
+============================================================
+
+def name = response \match
+  | #some(n) -> n
+  | _ -> "none"
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (pipe_match
+      (identifier)
+      (arms
+        (arm
+          (call
+            (tag)
+            (arguments
+              (identifier)))
+          (identifier))
+        (arm
+          (wildcard)
+          (string))))))
+
+============================================================
+Alternatives and guards in an arm
+============================================================
+
+match key
+  | #space | #arrowUp -> #jump
+  | n if n > 3 -> #big
+
+------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (arms
+      (arm
+        (tag)
+        (tag)
+        (tag))
+      (arm
+        (identifier)
+        (binary_expression
+          (identifier)
+          (number))
+        (tag)))))
