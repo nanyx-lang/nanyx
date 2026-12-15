@@ -206,7 +206,7 @@ words, so a few small classes cover them; larger objects (long strings, wide rec
 Memory is laid out from address 0 up as below (`CodeGenModule.memoryLayout`). The host's block, the powers of five,
 the coverage block and the float scratch are there only in a module that uses them.
 
-A function's code doesn't name the address of a string literal, an array literal's items or a static closure: the
+A function's code doesn't name the address of a string literal, an array literal's items, a static closure or the host's block: the
 emitter writes a token that names the data (`DataAddresses.token`), and once the module's text is assembled,
 `DataAddresses.resolve` puts each one's address from the layout in its place (`CodeGenModule.addressIn`). The module is
 the same, but a function's own text doesn't change when data before its own moves, as it does when a literal elsewhere

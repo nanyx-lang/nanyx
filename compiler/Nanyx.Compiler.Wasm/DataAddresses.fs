@@ -17,6 +17,8 @@ type DataAddress =
     | ArrayData of (IrType * Atom list)
     /// The static closure over the function of this name.
     | StaticClosure of string
+    /// The block the module sets aside for its host (see `WasmRuntime.hostStateSize`).
+    | HostState
 
 /// What sets a token apart from the text around it: a control character, which no WebAssembly text the emitter writes has.
 let private mark = '\u0001'

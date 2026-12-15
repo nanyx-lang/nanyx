@@ -45,8 +45,9 @@ type EmitContext =
       /// that a value of no known type (see `IrError`) is passed as the parameter takes it and the result taken as the
       /// call's, or the other way round.
       Signature: string -> (IrType list * IrType) option
-      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`).
-      HostState: int
+      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`), as a token (see
+      /// `DataAddresses`).
+      HostState: string
       /// Whether the module is compiled with memory checks (see `WasmAllocator.MemoryChecks`), which count the records
       /// updated in place.
       CheckMemory: bool

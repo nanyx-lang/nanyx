@@ -61,7 +61,7 @@ let internal exportNameOf (functionContextRequirements: Map<string, ContextMembe
     else None
 
 let internal emitFromCoreIr (functionContextRequirements: Map<string, ContextMemberKey list>) (context: CoreIrEmit.EmitContext) (specialisations: Set<string>) (func: CoreIr.Function) =
-    CoreIrEmit.emitFunction context func (exportNameOf functionContextRequirements specialisations func)
+    EmitCache.emitFunction context func (exportNameOf functionContextRequirements specialisations func)
 
 /// What lowering a module gives: its definitions, the keys of the context members each requires, and its functions
 /// in the core IR.
@@ -216,7 +216,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
           FunctionSlot = (fun _ _ -> 0)
           IndirectCall = ignore
           Signature = (fun _ -> None)
-          HostState = 0
+          HostState = "0"
           CheckMemory = false
           ShownFile = None
           TakesOver = (fun _ _ -> false)

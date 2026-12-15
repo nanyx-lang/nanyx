@@ -16,6 +16,10 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
 - **`nanyx run`.** A program's standard input has to be forwarded from the client, as a stream of frames the other
   way, and its Ctrl+C handling (`RunProgram.cs` uses `Console.CancelKeyPress`) moved to the shell's `Stop`. `format`
   and `lint` could follow; they are quick already.
+- **Caching more of the backend.** Only each function's emitted text is kept between compiles. Lowering and
+  optimising are still done afresh, and they're most of the backend's time. Keeping their results per definition
+  needs names that don't depend on the rest of the program: lambdas are numbered across the whole program
+  (`__lambda_139`), so one added early renames every lambda after it.
 - **The first command in a new server is cold.** The server could check the prelude and the standard library's
   modules once it has started, before its first request comes.
 - **Stopping a command without stopping the server.** Ctrl+C in the client ends the server, since a command can't be

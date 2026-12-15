@@ -113,6 +113,7 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
 
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
 let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+    EmitCache.startBuild ()
     let prepared = prepared options typed
     let functionContextRequirements = prepared.Lowered.ContextRequirements
     let lowered = prepared.Lowered.Lowered
@@ -233,6 +234,10 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           NameMarkers = nameMarkers }
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
     assemble text |> DataAddresses.resolve (addressIn layout), report
+
+/// Keeps each function's emitted text from one compile to the next in this process (see `EmitCache`): for a process
+/// that compiles the same program again and again, as the compile server and `--watch` do.
+let cacheEmits () = EmitCache.Enabled <- true
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =
