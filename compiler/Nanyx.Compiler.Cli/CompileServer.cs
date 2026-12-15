@@ -35,6 +35,8 @@ internal static class CompileServer
     internal static int Serve()
     {
         IsServing = true;
+        // The server compiles the same programs again and again, so each function's emitted text is kept (see EmitCache).
+        Transpiler.Wasm.CodeGen.cacheEmits();
         foreach (var signal in new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGHUP })
         {
             Ignored.Add(PosixSignalRegistration.Create(signal, context => context.Cancel = true));

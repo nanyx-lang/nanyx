@@ -20,6 +20,16 @@ internal static partial class CliCommands
     /// <see cref="RunReplayingLast"/>), unless <paramref name="replaysInputs"/> is false, `--no-replay`, when each run
     /// starts afresh. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
     /// </summary>
+    /// <summary>
+    /// The process's shell, for <c>--watch</c>, which compiles the same program again and again: each function's emitted
+    /// text is kept from one run to the next (see <c>EmitCache</c>).
+    /// </summary>
+    private static Shell ProcessCachingEmits()
+    {
+        Transpiler.Wasm.CodeGen.cacheEmits();
+        return Shell.Process;
+    }
+
     internal static int RunWatching(Shell shell, string[] path, string? host, Func<Shell, int> runOnce, Action<int, bool>? onRun = null, bool replaysInputs = true)
     {
         if (!TrySinglePath(shell, path.Take(1).ToArray(), out var single))

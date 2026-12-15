@@ -132,7 +132,16 @@ stdout or stderr text, in the order written, and then a frame with the exit code
 them to its own streams.
 
 Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
-again when one has changed, and the package store reads the lockfile and the cache as they are. The server stops when:
+again when one has changed, and the package store reads the lockfile and the cache as they are. The server, and
+`--watch`, also keep each function's emitted WebAssembly text from one compile to the next (`CodeGen.cacheEmits`,
+`EmitCache.fs`). An emit reads the function, the places its code was made from, and the module's settings, and asks
+the module questions: a tag's number, a function's table slot, a record layout's number, a call's signature, and so on.
+Some of those number something the first time they're asked. The cache keeps the text with the questions and their
+answers, in order. The next compile asks the module the same questions again, in that order, so they number what the
+emit would have numbered, and it uses the text if every answer is the same. Static data is named by token
+([Memory management](./memory-management#allocator)), so a literal moving elsewhere changes no answer. An entry no
+compile has used for two compiles is dropped. On examples/tidy, a warm `nanyx test` after an edit to the tests takes
+1.85 s rather than 2.2 s. The server stops when:
 
 - its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
   then runs the command itself and starts a server of the new binary.

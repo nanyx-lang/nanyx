@@ -65,7 +65,7 @@ internal static partial class CliCommands
             ? served
             : watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
-                ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
+                ?? RunWatching(ProcessCachingEmits(), path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
             ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : UsageError;

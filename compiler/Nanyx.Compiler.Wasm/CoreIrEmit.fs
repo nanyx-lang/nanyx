@@ -25,13 +25,15 @@ open Transpiler.Wasm.CoreIrEmitReads
 type EmitContext =
     { /// A tag's number, from which its code is made (see `Wat.tagCode`).
       TagId: string -> int
-      /// Where a string literal's bytes are in the data segment.
-      StringOffset: string -> int
-      /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`).
-      ArrayDataOffset: IrType * Atom list -> int
-      /// Where the static closure over the function of this name and arity is in the data segment, giving the function
-      /// a table slot if it has none.
-      StaticClosure: string -> int -> int
+      /// Where a string literal's bytes are in the data segment, as a token the module's layout resolves (see
+      /// `DataAddresses`).
+      StringAddress: string -> string
+      /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`),
+      /// as a token.
+      ArrayDataAddress: IrType * Atom list -> string
+      /// Where the static closure over the function of this name and arity is in the data segment, as a token, giving
+      /// the function a table slot if it has none.
+      StaticClosure: string -> int -> string
       /// The number of the record layout with these fields, in the order they are stored, numbering it if it is new.
       RecordLayoutId: string list -> int
       /// The function table slot of the function of this name and arity, giving it one if it has none.
@@ -43,8 +45,9 @@ type EmitContext =
       /// that a value of no known type (see `IrError`) is passed as the parameter takes it and the result taken as the
       /// call's, or the other way round.
       Signature: string -> (IrType list * IrType) option
-      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`).
-      HostState: int
+      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`), as a token (see
+      /// `DataAddresses`).
+      HostState: string
       /// Whether the module is compiled with memory checks (see `WasmAllocator.MemoryChecks`), which count the records
       /// updated in place.
       CheckMemory: bool
@@ -342,8 +345,8 @@ type private FunctionEmitter(context: EmitContext) =
         let writeCode =
             parts
             |> List.map (function
-                | Text text -> Interpolation.textWrite context.StringOffset text
-                | Hole(var, holeType) -> Interpolation.holeWrite context.StringOffset (this.HoleKind holeType) (holeValue var holeType))
+                | Text text -> Interpolation.textWrite context.StringAddress text
+                | Hole(var, holeType) -> Interpolation.holeWrite context.StringAddress (this.HoleKind holeType) (holeValue var holeType))
             |> String.concat "\n    "
         helper Helpers.stringAlloc |> ignore
         touching (Interpolation.measureAndWrite lengthCode writeCode)
@@ -511,7 +514,7 @@ type private FunctionEmitter(context: EmitContext) =
                 let text = probeText.Value
                 join "\n    " [
                     budget
-                    $"i32.const {context.StringOffset local.Name}"
+                    $"i32.const {context.StringAddress local.Name}"
                     (if context.TakesOver local.Printer 0 then this.DupVars [ local.Var ] else "")
                     $"local.get ${localName local.Var}"
                     $"call ${local.Printer}"
@@ -692,8 +695,8 @@ type private FunctionEmitter(context: EmitContext) =
             // Writes each message to stderr and traps in `Helpers.crashed`, given them all as one, so the runtime reports
             // them and the stack. `unreachable` after it, which is never reached, lets the code stand wherever a value is
             // expected. A deferred error says so first (see `Helpers.deferredCrash`).
-            let writes = messages |> List.map (fun message -> $"i32.const {context.StringOffset message}\n    call ${helper Helpers.writeStderr}")
-            let all = context.StringOffset(String.concat "" messages)
+            let writes = messages |> List.map (fun message -> $"i32.const {context.StringAddress message}\n    call ${helper Helpers.writeStderr}")
+            let all = context.StringAddress(String.concat "" messages)
             let deferral = if deferred then [ $"call ${helper Helpers.deferredCrash}" ] else []
             writes @ deferral @ [ $"i32.const {all}"; $"call ${helper Helpers.crashed}"; "unreachable" ] |> String.concat "\n    "
         | CrashWith message ->
@@ -832,7 +835,7 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [
                 atoms [ target; at ]
                 $"i32.wrap_i64\n    i32.const {size}\n    i32.mul\n    i32.add\n    i32.const {CoreIrLayout.arrayElementOffset element 0}\n    i32.add"
-                $"i32.const {context.ArrayDataOffset(element, values)}\n    i32.const {size * values.Length}"
+                $"i32.const {context.ArrayDataAddress(element, values)}\n    i32.const {size * values.Length}"
                 touching "memory.copy"
                 "i32.const 0" ]
         // A list cell's tail is given up and the list, which the cell takes over, is stored in its place.
@@ -1242,7 +1245,7 @@ type private FunctionEmitter(context: EmitContext) =
         | ASized(integer, value) -> $"{CoreIrLayout.valueType (IrSized integer)}.const {value}"
         | ABool value -> if value then "i32.const 1" else "i32.const 0"
         | AUnit -> "i32.const 0"
-        | AString value -> $"i32.const {context.StringOffset value}"
+        | AString value -> $"i32.const {context.StringAddress value}"
         | ATag name -> $"i32.const {tagCode (context.TagId name)}"
         | AStaticClosure(name, arity, _) -> $"i32.const {context.StaticClosure name arity}"
 
@@ -1432,7 +1435,7 @@ type private FunctionEmitter(context: EmitContext) =
                     | payloadCheck -> guarded discriminant payloadCheck
             | PFields fields -> fields |> List.map (fun (slot, inner) -> fieldCode ty valueCode slot ||> condition inner) |> allOf
             | PString value ->
-                $"{valueCode}\n      i32.const {context.StringOffset value}\n      call ${helper Helpers.stringEquals}"
+                $"{valueCode}\n      i32.const {context.StringAddress value}\n      call ${helper Helpers.stringEquals}"
             | PGuard(var, guard) -> $"{valueCode}\n      local.set ${localName var}\n      {this.Sequence false guard}"
             // Left to right, each part tested only once those before it match: `#some(_) & { ... }`'s predicate runs
             // only on a `#some`.

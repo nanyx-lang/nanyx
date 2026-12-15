@@ -28,6 +28,7 @@
     <Compile Include="Interpolation.fs" />
     <Compile Include="Wat.fs" />
     <Compile Include="CoreIr.fs" />
+    <Compile Include="DataAddresses.fs" />
     <Compile Include="CoreIrConstants.fs" />
     <Compile Include="CoreIrRegions.fs" />
     <Compile Include="CoreIrLayout.fs" />
@@ -99,6 +100,7 @@
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
     <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />
+    <Compile Include="EmitCache.fs" />
     <Compile Include="CoreIrCachedValues.fs" />
     <Compile Include="ComponentValues.fs" />
     <Compile Include="ComponentExports.fs" />
