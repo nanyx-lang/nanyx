@@ -139,13 +139,6 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let definitionFunctions, startFunction, owningEntries, ownership =
         optimised options cachedNames (exportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
     let all = definitionFunctions @ Option.toList startFunction
-    match System.Environment.GetEnvironmentVariable "NANYX_DUMP_IR" with
-    | null -> ()
-    | dir ->
-        for stage, fs in [ "lowered", prepared.DefinitionFunctions @ Option.toList prepared.StartFunction; "optimised", all ] do
-            let d = System.IO.Path.Combine(dir, stage)
-            System.IO.Directory.CreateDirectory d |> ignore
-            for f in fs do System.IO.File.WriteAllText(System.IO.Path.Combine(d, f.Name), sprintf "%A" { f with Place = None })
 
     // The tags, strings and dbg forms of exactly the functions emitted below.
     let facts = CoreIrFacts.collect all
