@@ -145,7 +145,7 @@ comment and what fits no topic: `crash`, `ignore`, booleans and memory blocks.
 What each module holds is in the [Standard Library](../stdlib/standard-library) section, generated from the library's
 doc comments. `println`, `Console` and `Env` aren't in the standard library: they are in the console host's interface
 package, `nanyx.cli`, which the compiler ships beside it, and the console host's prelude brings them into every
-module of a program (see [Hosts](../advanced/hosts#the-console-host)).
+module of a program (see [Hosts](../standard-tools/hosts#the-console-host)).
 
 # Its pages on the docs site
 

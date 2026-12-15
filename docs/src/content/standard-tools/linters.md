@@ -1,7 +1,7 @@
 ---
 title: "Linters"
 description: "Pluggable diagnostics beyond compiler errors"
-order: 10
+order: 1.5
 ---
 
 One of the principles of Nanyx is that [the compiler is not a linter](../meta/principles#no-warnings-the-compiler-is-not-a-linter); its focus is to take Nanyx files as input and produce an executable result. 
@@ -34,7 +34,7 @@ Because linters produce diagnostics through the same infrastructure as the compi
 
 # The default linter
 
-Nanyx ships with a **default linter** that is automatically included in the standard project template. This linter covers common checks that most projects will want, such as flagging unused bindings or warning about a name that hides one the prelude provides. Its rules are described on the [Official style linter](../standard-tools/official-linter) page.
+Nanyx ships with a **default linter** that is automatically included in the standard project template. This linter covers common checks that most projects will want, such as flagging unused bindings or warning about a name that hides one the prelude provides. Its rules are described on the [Official style linter](./official-linter) page.
 
 When you create a new project with `nanyx new`, the default linter is already configured and active. You do not need to install or enable it manually.
 
@@ -77,7 +77,7 @@ The severities are `#error`, `#warning`, `#info` and `#hint`, in a manifest and 
 settings = (rules = (shadowedPreludeNames = #off))
 ```
 
-A linter's diagnostics have codes made of the linter's name and the rule's, `default/unusedBindings` for the default linter's rules. To let one definition break a rule rather than turning it off everywhere, write [`@allow`](../tour/attributes#allow) before the definition, naming the rule by that code: `@allow(default/unusedBindings)` (see [Suppressing a rule in one place](../standard-tools/official-linter#suppressing-a-rule-in-one-place)).
+A linter's diagnostics have codes made of the linter's name and the rule's, `default/unusedBindings` for the default linter's rules. To let one definition break a rule rather than turning it off everywhere, write [`@allow`](../tour/attributes#allow) before the definition, naming the rule by that code: `@allow(default/unusedBindings)` (see [Suppressing a rule in one place](./official-linter#suppressing-a-rule-in-one-place)).
 
 The linter host, the part of the compiler that runs linters and applies `@allow`, has a check of its own: an `@allow` that suppresses nothing, or names a linter that doesn't run or a rule it doesn't have, is reported under `lint/unusedAllows` whenever any linter runs. It belongs to no linter, so its severity is set apart from their `settings`, in the manifest's `lint`, `lint = (unusedAllows = #off)`, and in a script by a `::lint` line that names it by its code, `::lint lint/unusedAllows #off`, which needs no `::linter` above it. A linter can't be named `lint`.
 

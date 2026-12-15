@@ -23,6 +23,6 @@ nanyx test
 
 ## Documentation
 
-[The test host](https://nanyx.dev/docs/advanced/hosts#the-test-host) on the Hosts page,
+[The test host](https://nanyx.dev/docs/standard-tools/hosts#the-test-host) on the Hosts page,
 [`nanyx test`](https://nanyx.dev/docs/standard-tools/command-line#nanyx-test), and how a test build is made in
 [Test builds](https://nanyx.dev/docs/deep-dives/test-builds).

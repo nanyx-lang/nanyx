@@ -5,10 +5,10 @@ order: 9
 ---
 
 Hot reloading is built for all three hosts it was planned for: a served program's build swapped under its listener
-([Reloading a server](../advanced/hosts#reloading-a-server), [#3783](https://github.com/nanyx-lang/nanyx/issues/3783)),
+([Reloading a server](../standard-tools/hosts#reloading-a-server), [#3783](https://github.com/nanyx-lang/nanyx/issues/3783)),
 a replay that goes on live where it diverges ([Going on live](../standard-tools/recording#going-on-live),
 [#3784](https://github.com/nanyx-lang/nanyx/issues/3784)), a browser app that keeps its model
-([Reloading an app](../advanced/hosts#reloading-an-app), [#3785](https://github.com/nanyx-lang/nanyx/issues/3785)), and
+([Reloading an app](../standard-tools/hosts#reloading-an-app), [#3785](https://github.com/nanyx-lang/nanyx/issues/3785)), and
 a console program restarted with its inputs replayed ([`nanyx run --watch`](../standard-tools/command-line#nanyx-run),
 [#3786](https://github.com/nanyx-lang/nanyx/issues/3786)). This page keeps the decisions behind it, agreed with the
 maintainer on 2026-11-30, and what is still open.

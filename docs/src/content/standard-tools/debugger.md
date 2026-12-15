@@ -23,7 +23,7 @@ such as an HTTP host's, is served under the debugger ([A served program](#a-serv
 
 # A served program
 
-A program whose host answers requests, such as one under the [HTTP host](../advanced/hosts#the-http-host), is served by
+A program whose host answers requests, such as one under the [HTTP host](./hosts#the-http-host), is served by
 `nanyx run --debug` as `nanyx run` serves it, built with debug probes, and the session lasts until you stop it, which
 stops serving. The server's address is written to standard error, the program's terminal under `--dap-port`.
 
@@ -155,7 +155,7 @@ with the message, and continuing ends it ([NYX0321](./errors#nyx0321-replay-that
 
 A browser app is replayed differently: `nanyx run --replay <file>` opens a timeline saved from its page, replays its
 messages from `init` and pauses at the last step, to step through in the Timeline view rather than the debugger
-([Saving a timeline](../advanced/hosts#saving-a-timeline)).
+([Saving a timeline](./hosts#saving-a-timeline)).
 
 # Stepping backwards
 
@@ -174,13 +174,13 @@ timeline, steps back too (below).
 
 # A browser app's update
 
-A browser app runs in a page, not under the debugger, but each step of its [timeline](../advanced/hosts#the-timeline) can
+A browser app runs in a page, not under the debugger, but each step of its [timeline](./hosts#the-timeline) can
 be debugged on its own: `nanyx run --debug --step <file> <package>` runs that step's one `update`, given the model before
 it and its message, with breakpoints, stepping and stepping backwards. In VS Code, **Debug this update** in the Timeline
 view starts it for the selected step ([A browser app's timeline](./vs-code-extension#a-browser-apps-timeline)).
 
 The file is the step as the page gives it, which the view writes: the model before the step and its message, each written
-through its type's description as a reload carries them ([Reloading an app](../advanced/hosts#reloading-an-app)), and
+through its type's description as a reload carries them ([Reloading an app](./hosts#reloading-an-app)), and
 what the step's `Random`, `Clock` and `Http` were answered with. The app is built with debug probes, and its host reads
 the model and the message as the app's types and calls `update` once with them; each effect is answered from what the
 step recorded, in order, so the update does exactly what it did in the page. A call the step doesn't have, as one the

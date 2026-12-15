@@ -10,5 +10,5 @@ script's `::linter` line, names that linter.
 
 ## Documentation
 
-[Linters](https://nanyx.dev/docs/advanced/linters), and how a linter is built in
+[Linters](https://nanyx.dev/docs/standard-tools/linters), and how a linter is built in
 [Lint builds](https://nanyx.dev/docs/deep-dives/lint-builds).

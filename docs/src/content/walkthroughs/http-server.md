@@ -82,7 +82,7 @@ def notes: [KeyValue] () -> string = { _ ->
 `get(key)` gives `#some(value)` or `#notFound`, `set(key, value)` keeps a value, `delete(key)` removes one, and
 `keys()` lists the keys in order. `nanyx run` keeps them in the project's `.nanyx` folder, so they are still there when
 the server restarts. A test gives the handler a store of its own, kept in memory, with `keyvalue.inMemory`
-([Keeping state between requests](../advanced/hosts#keeping-state-between-requests)).
+([Keeping state between requests](../standard-tools/hosts#keeping-state-between-requests)).
 
 # Keep state in Redis
 
@@ -168,7 +168,7 @@ def `counts visits and remembers the last name greeted` = {
 ```
 
 The handler now requires `Tcp`, which the HTTP host provides under `nanyx run`, for the connection to Redis
-([Connecting over TCP](../advanced/hosts#connecting-over-tcp)). Each of the client's functions gives its answer, or why
+([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). Each of the client's functions gives its answer, or why
 there is none, such as `#connectionFailed` when Redis isn't running, and never crashes the program: `get` gives
 `#some(value)` or `#notFound`, `set` gives `#ok`, and `incr` gives `#some` and the new count. With `nanyx run`, every
 visit to `http://localhost:3000/` counts one more, and the count is still there after the server restarts, for as long

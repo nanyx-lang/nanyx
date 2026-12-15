@@ -26,7 +26,7 @@ A function that doesn't write its type has its contexts inferred, as its other t
 
 # Where a context comes from
 
-A program's entry point is given its first contexts by its [host](../advanced/hosts), which is what runs the program. The console host, which runs command-line programs, provides `Console`, so `println` works in `main` with no setup.
+A program's entry point is given its first contexts by its [host](../standard-tools/hosts), which is what runs the program. The console host, which runs command-line programs, provides `Console`, so `println` works in `main` with no setup.
 
 Every other context is loaded with `use`. Here `Log` is a context of our own, with one member, and `main` says what logging means:
 
@@ -173,4 +173,4 @@ The prelude has contexts for equality, ordering, hashing, printing and more, and
 # Where to go next
 
 - [Workflows](../advanced/workflows) for contexts whose members are keywords, such as `try` and `yield`.
-- [Async](../advanced/async) and [Hosts](../advanced/hosts) for the contexts that wait and that reach the outside world.
+- [Async](../advanced/async) and [Hosts](../standard-tools/hosts) for the contexts that wait and that reach the outside world.

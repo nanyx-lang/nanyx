@@ -12,5 +12,5 @@ HTTP and test hosts depend on it.
 
 ## Documentation
 
-[Host libraries](https://nanyx.dev/docs/advanced/hosts#host-libraries) and
-[Writing a host](https://nanyx.dev/docs/advanced/hosts#writing-a-host) on the Hosts page.
+[Host libraries](https://nanyx.dev/docs/standard-tools/hosts#host-libraries) and
+[Writing a host](https://nanyx.dev/docs/standard-tools/hosts#writing-a-host) on the Hosts page.

@@ -34,7 +34,7 @@ That rules out the obvious designs:
   crash happened is better done from outside, as below.
 
 So the unit a crash can be contained in is **an instance**: its own linear memory, which a trap leaves the others'
-untouched. The [HTTP host](../advanced/hosts#the-http-host) runs each request in one, and the
+untouched. The [HTTP host](../standard-tools/hosts#the-http-host) runs each request in one, and the
 [test runner](../deep-dives/test-builds#the-runner) runs each test in one.
 
 # Recommendation in brief

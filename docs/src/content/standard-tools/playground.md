@@ -15,7 +15,7 @@ and **Stop** takes Run's place while it runs, to end a program that doesn't fini
 about 5.5 MB, when it opens, and says "Loading the compiler…" until it is ready.
 
 A program is a script, as `nanyx run` runs a single file, but under the playground's host, `nanyx.playground.host`, rather
-than the console's ([Hosts](../advanced/hosts)). It has `Console`, `Random`, `Clock` and `Async`, so a program can
+than the console's ([Hosts](./hosts)). It has `Console`, `Random`, `Clock` and `Async`, so a program can
 start [tasks](../advanced/async) and sleep, and nothing else, so a program that needs `FileSystem`, HTTP or `Env` is a
 compile error naming the host. A program can use the standard
 library, and the packages the compiler ships, but no package from the index. `Random` is seeded afresh for each run.
@@ -65,7 +65,7 @@ its page, and after them the programs in the repository's `examples` directory, 
 them, and its packages. Choosing one
 replaces the editor's code, after asking if you have changed it. An example the playground can't run is marked
 "read-only" in the menu, and opens as code to read, with why it can't run in Run's place: it runs under another host,
-uses what only the [console host](../advanced/hosts) gives a program, such as files or its arguments, or depends on a
+uses what only the [console host](./hosts) gives a program, such as files or its arguments, or depends on a
 package from the index. A package opens with all its files.
 
 Every example on the docs' pages that is a whole program, the tour's and the others', has **Open in the playground**
@@ -74,7 +74,7 @@ its code to edit it, and **Reset** puts it back. A page loads the compiler on th
 defines things, with no code at its top level that runs, has only the link, as running it would print nothing; so has an
 example that reads input, since a docs page can't give a program input. An example that needs another host than the
 playground's has neither: one that names a host with `::host`, or uses what only the
-[console host](../advanced/hosts) gives a program, such as its arguments (`args`), files or HTTP. Nor has one that
+[console host](./hosts) gives a program, such as its arguments (`args`), files or HTTP. Nor has one that
 depends on a package from the index, such as `nanyx.json`, which the playground can't download. The
 [error reference](./errors)'s examples have neither either: each shows an error.
 

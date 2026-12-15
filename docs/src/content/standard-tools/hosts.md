@@ -1,7 +1,7 @@
 ---
 title: "Hosts"
 description: "What runs a program's entry point, which contexts it provides, and how to write one with foreign functions"
-order: 11
+order: 8
 ---
 
 A **host** is what runs a Nanyx program. It takes the program's entry point, loads the contexts the program may use, such as `Console`, and runs it. Every application names its host, and the compiler checks that the entry point fits it.
@@ -17,11 +17,11 @@ package = (name = "acme.tool", version = "0.1.0", sources = ["src/**/*.nyx"])
 host = (package = "nanyx.cli.host")
 ```
 
-Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest, the HTTP host with `--host nanyx.http.host`, or the browser host with `--host nanyx.browser.host` ([`nanyx new`](../standard-tools/command-line#nanyx-new)).
+Any other host is found by its directory, relative to the manifest, as a dependency is, and has no version: `host = (package = "acme.server", from = #path("../server"))`. `nanyx new` writes the console host into a new package's manifest, the HTTP host with `--host nanyx.http.host`, or the browser host with `--host nanyx.browser.host` ([`nanyx new`](./command-line#nanyx-new)).
 
 A package whose manifest names no host is a **library**. It can't be run, and an `@entry` in it is an error (`NYX0031`). See [Packages and projects](../tour/packages#entrypoints).
 
-[`nanyx run`, `nanyx build` and `nanyx check`](../standard-tools/command-line#running-and-checking-code) take `--host` to run a package under another host for one command: a host the compiler ships, `--host nanyx.cli.host`, or the directory of one, `--host ../server`.
+[`nanyx run`, `nanyx build` and `nanyx check`](./command-line#running-and-checking-code) take `--host` to run a package under another host for one command: a host the compiler ships, `--host nanyx.cli.host`, or the directory of one, `--host ../server`.
 
 A single `.nyx` file runs under the console host unless a `::host` directive at its top names another, in the same words a manifest would use (see [Directives](../getting-started/files-and-projects#directives)):
 
@@ -48,7 +48,7 @@ The console host, `nanyx.cli.host`, runs command-line programs. It provides eigh
 
 - [`Console`](../stdlib/console) reads standard input and writes standard output and standard error.
 - [`Env`](../stdlib/env) gives the program's command-line arguments (`args`) and environment variables (`variable`), and ends it with an exit code (`exit`).
-- [`FileSystem`](../stdlib/filesystem) reads and writes files, through the functions of the shipped package `nanyx.fs` ([`file`](../stdlib/file), [`dir`](../stdlib/dir) and [`path`](../stdlib/path)). `nanyx run` lets a program reach the current directory and, with [`--allow-dir`](../standard-tools/command-line#nanyx-run), given once for each, any others; a path outside them is `#permissionDenied`.
+- [`FileSystem`](../stdlib/filesystem) reads and writes files, through the functions of the shipped package `nanyx.fs` ([`file`](../stdlib/file), [`dir`](../stdlib/dir) and [`path`](../stdlib/path)). `nanyx run` lets a program reach the current directory and, with [`--allow-dir`](./command-line#nanyx-run), given once for each, any others; a path outside them is `#permissionDenied`.
 - [`Http`](../stdlib/client) makes HTTP requests, through the functions of the shipped package `nanyx.http` ([`client`](../stdlib/client)). Each call waits for its response.
 - [`Async`](../stdlib/async) lets a function wait. The calls of `nanyx.fs` and `nanyx.http` wait, so they require it, and so does every function that calls them.
 - [`Random`](../stdlib/random) gives random numbers, drawn from the operating system's random source, through the functions of `nanyx/random`. `random.seeded` gives the same numbers on every run instead.
@@ -101,7 +101,7 @@ does, on WASI 0.3. Its world is `nanyx:console/command`, which is `wasi:cli/comm
 - A component reaches only the directories the runtime that runs it opens for it: `wasmtime run --dir . out/greet.wasm`
   opens the current directory, where a relative path is found.
 - The component root doesn't provide `Tcp` yet, so a program that requires it is an error at its entry point in a
-  component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and runs under `nanyx run` only
+  component build ([`NYX0237`](./errors#nyx0237)), and runs under `nanyx run` only
   ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 
 # The HTTP host
@@ -130,7 +130,7 @@ settings it takes, each with its default, so a setting it doesn't take is an err
 `nanyx run` keeps a trace of each request it answers, in full, with what the handler read, in the project's
 `.nanyx/traces`, to be shown and replayed in the editor, and says so when it starts: a request may hold secrets, such as
 a token in a header. They are kept under the entry, so its newest 20 requests are kept, and one you pin. `nanyx run
---no-traces` keeps none ([`nanyx traces`](../standard-tools/command-line#nanyx-traces)). A component `nanyx build`
+--no-traces` keeps none ([`nanyx traces`](./command-line#nanyx-traces)). A component `nanyx build`
 writes keeps none.
 
 ## Keeping state between requests
@@ -226,7 +226,7 @@ three.
 
 ## Reloading a server
 
-Under [`nanyx run --watch`](../standard-tools/command-line#nanyx-run), a change to a server's code doesn't restart it:
+Under [`nanyx run --watch`](./command-line#nanyx-run), a change to a server's code doesn't restart it:
 the new build is compiled beside the one being served and, once it compiles, new requests go to it, while the listener
 goes on listening, so the port never closes and no connection is dropped. A request finishes on the build it started on,
 and a build is freed when the last request it answers ends, so for a moment requests of both builds run at once, and
@@ -234,7 +234,7 @@ share the `KeyValue` store, which a reload never touches. A build that doesn't c
 said where `nanyx run` runs, and the last build that compiled goes on serving. The watch's line for each change says
 which happened: `[watch] Run 2 reloaded the server in 0.41 s: new requests go to the new build`.
 
-After a reload, the requests of the [traces](../standard-tools/command-line#nanyx-traces) pinned in the project are
+After a reload, the requests of the [traces](./command-line#nanyx-traces) pinned in the project are
 replayed through the new build, and each that now diverges, making a call its trace doesn't have, is said, with the
 stack where it diverged: `The pinned trace of GET /todos now diverges: ...`. A server with a client builds the client
 again too, and its page reloads.
@@ -250,7 +250,7 @@ module, as before.
 A component is built from the host's component root, `http.host.wasi`, which provides `Http`, `Async`, `Random` and
 `Clock` on WASI 0.3, as the core root does. Neither root provides `Env`: the world has no environment to read. The
 component root doesn't provide `KeyValue` or `Tcp` yet, so a program that requires either is an error at its entry point
-in a component build ([`NYX0237`](../standard-tools/errors#nyx0237)), and is served by `nanyx run` only: no runtime of
+in a component build ([`NYX0237`](./errors#nyx0237)), and is served by `nanyx run` only: no runtime of
 the world yet keeps a `wasi:keyvalue` store between requests that it could be built on
 ([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)), and `Tcp` waits for `wasi:sockets`
 ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
@@ -311,10 +311,10 @@ list in memory, and the Redis-backed store against `fake.serve`.
 
 # The playground host
 
-The playground host, `nanyx.playground.host`, runs a console program in a web page, as the [playground](../standard-tools/playground)
+The playground host, `nanyx.playground.host`, runs a console program in a web page, as the [playground](./playground)
 does. It stands in for the console host: it provides the same `Console`, from `nanyx.cli`, whose output goes
 to the page, `Random`, drawn from a generator the page seeds, `Clock`, the browser's time, and `Async`, so that a
-program can start [tasks](./async) and sleep, so a program that needs only those compiles under it unchanged. It
+program can start [tasks](../advanced/async) and sleep, so a program that needs only those compiles under it unchanged. It
 provides nothing else, no `Env`, `FileSystem` or `Http`, so a program that needs one of them is an error naming the
 host:
 
@@ -361,7 +361,7 @@ def main = (init = 0, update = update, view = view)
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
 attributes, and its [`Key`](../stdlib/key), into every module. An element takes its attributes, then a block whose
 statements are its children, in loops and branches too ([`html`](../stdlib/html),
-[Collecting statements](./workflows#collecting-statements)). It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
+[Collecting statements](../advanced/workflows#collecting-statements)). It provides `Random`, from the browser's `crypto.getRandomValues`, and `Clock`, the
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
@@ -525,13 +525,13 @@ message, what its effects were answered with and its model, each as `dbg` writes
 and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
 view; `resume()`, from where it was; and `resumeFrom(n)`, from step *n*'s model, dropping the steps after it. VS Code's
 Timeline view is built on it: `nanyx run` relays its commands to the page, as lines such as `model 3`, and the page's
-answers back ([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). A step can also be
+answers back ([A browser app's timeline](./vs-code-extension#a-browser-apps-timeline)). A step can also be
 debugged on its own, its one `update` run again under the debugger with its effects answered from the timeline
-([A browser app's update](../standard-tools/debugger#a-browser-apps-update)).
+([A browser app's update](./debugger#a-browser-apps-update)).
 
 ### Saving a timeline
 
-A timeline is saved to a file and opened again later, as a [recording](../standard-tools/recording) is: attached to a
+A timeline is saved to a file and opened again later, as a [recording](./recording) is: attached to a
 bug report, it shows what the reporter did. `nanyxTimeline.save()` gives the file's text, and `download()` saves it as
 `timeline.nyxtimeline`; the Timeline view's **Save** does the same. The file holds the timeline's messages and what
 their effects were answered with, each message written through its type's description, as a reload writes it, and the
@@ -540,9 +540,9 @@ shape hashes of the build's model's and messages' types. It holds no model.
 `nanyx run --replay <file>` opens it: the page makes the model again by replaying the messages from `init`, each
 `update`'s effects answered from the file, and pauses at the last step, with every step to look at in the Timeline
 view, as if the app had just run them. A file saved by a build whose model's or messages' types differ is refused
-([NYX0320](../standard-tools/errors#nyx0320-recording-of-another-program)); with `--live` too, its messages are read as
+([NYX0320](./errors#nyx0320-recording-of-another-program)); with `--live` too, its messages are read as
 this build's types are, as a reload reads them, and the replay goes on live from the first effect the new code asks for
-that the file doesn't have. A file that isn't a saved timeline is [NYX0322](../standard-tools/errors#nyx0322-unreadable-recording).
+that the file doesn't have. A file that isn't a saved timeline is [NYX0322](./errors#nyx0322-unreadable-recording).
 A page opened while it is served opens the timeline again, and so does each fresh page, until a build changes the app's
 types; a reload for a new build keeps the model as any reload does. A timeline that dropped its oldest steps, past the
 1000 it keeps, can't be replayed, and opens as the app starts, from `init`.
@@ -568,7 +568,7 @@ out. Where the messages themselves no longer read as the new message type, the a
 A model holding a map, a set, a function, a sized number or a nominal type isn't carried yet: it is made again from the
 messages. VS Code's **Replay from start** makes it again even when its type is unchanged, as after fixing a bug in
 `update`, when the model kept is still the one the bug made; `nanyx run` takes it at `/__nanyx/replay`
-([A browser app's timeline](../standard-tools/vs-code-extension#a-browser-apps-timeline)). What each reload did is
+([A browser app's timeline](./vs-code-extension#a-browser-apps-timeline)). What each reload did is
 printed where `nanyx run` runs, and in the page's console:
 
 ```text
@@ -604,7 +604,7 @@ provides `Console`, whose output it gives the runtime and whose input is empty, 
 seed as [`random.seeded`](../stdlib/random) seeds it, and `Async`, and nothing else, so a test that requires any other
 context loads it with `use` (`NYX0312`). A test marked [`@test(#io)`](../tour/testing) has the console host's
 real `Console`, `Env` and `FileSystem` instead, written in the host library `nanyx.wasi`. Its `filesInMemory` root,
-`test.host.memory`, which [`nanyx test --files-in-memory`](../standard-tools/command-line#nanyx-test) builds tests from,
+`test.host.memory`, which [`nanyx test --files-in-memory`](./command-line#nanyx-test) builds tests from,
 keeps such a test's files in memory over the real ones.
 
 # Where `dbg` prints
@@ -614,7 +614,7 @@ host's to decide. A debug build that `nanyx run` runs gives each `dbg` it reache
 written and the value's text:
 
 - **The console host** writes it to standard error, `[main.nyx:12] 84`, in order with what the program writes there
-  itself, or, run with [`--dbg-to`](../standard-tools/command-line#nanyx-run), as the editor runs it, to that file, a
+  itself, or, run with [`--dbg-to`](./command-line#nanyx-run), as the editor runs it, to that file, a
   line of JSON each, and nothing to standard error.
 - **The HTTP host** writes it to the server's log, with the request it came from, `dbg (GET /hello): [src/main.nyx:5]
   "Ada"`, and never into the response.
@@ -644,7 +644,7 @@ A host's name ends in `.host`, and only a host's does: the library a host runs p
 contexts it provides, takes the short name, and the host is that name with `.host` after it, as `nanyx.cli` and
 `nanyx.cli.host` are. A program names its host once, in its manifest, while a library names the short name wherever it
 imports the library, so the short name goes to the library. A package that declares a `host` under another name, or is
-named `.host` and declares none, is an error at its name ([`NYX0053`](../standard-tools/errors#nyx0053)).
+named `.host` and declares none, is an error at its name ([`NYX0053`](./errors#nyx0053)).
 
 Naming a package as a host when its manifest doesn't declare it one is an error.
 
@@ -659,7 +659,7 @@ also names the world they are built in, which imports what its other world does 
 error.
 
 A host may also have a root that runs a program with its files in memory, which
-[`nanyx run --files-in-memory`](../standard-tools/command-line#nanyx-run), as the editor's live mode runs a program,
+[`nanyx run --files-in-memory`](./command-line#nanyx-run), as the editor's live mode runs a program,
 builds the program from in place of `root`: `filesInMemory = "shout.host.memory"`, beside `root`. It exports `run` as
 the root does, and runs the entry point with a `FileSystem` that keeps what the program writes in memory, over the real
 files, as `nanyx.fs`'s [`filesystem.overlay`](../stdlib/filesystem) does. The console host's is `cli.host.memory`,
@@ -784,7 +784,7 @@ These are the only unchecked operations a host performs. A read or a write outsi
 
 ## Waiting on the host
 
-A call that waits, such as a request, shouldn't hold up the program's other [tasks](./async). A host's code that waits
+A call that waits, such as a request, shouldn't hold up the program's other [tasks](../advanced/async). A host's code that waits
 starts what it waits for, then looks whether it has finished, and between looks calls
 [`host.async`](../stdlib/host-async)'s `waitOnHost`, from `nanyx/host`. That stops the task, and the scheduler runs the others. Once
 every task is waiting, the scheduler calls the host's wait, the function `waitOnHost` was given, which blocks until

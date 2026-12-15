@@ -26,7 +26,7 @@ compiler and its runtime read and write JSON with `JsonDocument`, `JsonNode` and
 what other ways of shrinking the binary would cost, are on [Executable size](../work-in-progress/executable-size). It is packed as `nanyx-<version>-<rid>.zip` on Windows and `nanyx-<version>-<rid>.tar.gz`
 elsewhere. An archive holds the executable, `nanyx.exe` or `nanyx` (with its executable bit set), and beside it the
 files the compiler reads from there: the checked standard library and `packages/`, the
-[packages the compiler ships](../advanced/hosts#packages-the-compiler-ships) as source directories
+[packages the compiler ships](../standard-tools/hosts#packages-the-compiler-ships) as source directories
 ([Shipped packages](./shipped-packages)).
 
 The workflow smoke-tests the `linux-x64` binary: it runs `--help`, a one-line script, and a package `nanyx new` made,
