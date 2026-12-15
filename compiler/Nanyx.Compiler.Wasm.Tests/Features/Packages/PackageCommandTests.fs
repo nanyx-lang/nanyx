@@ -139,8 +139,9 @@ let ``Check - a package, however it is named, reports what build does and writes
 let ``Build --timings - writes each module's check and the program's emit to stderr, and nothing else changes`` () =
     use directory = new TempDirectory()
     copyGreeter directory.Path
-    let plain = nanyxIn directory.Path [ "build" ]
+    // Timed first: a second build in the process reuses the checks of files that haven't changed.
     let timed = nanyxIn directory.Path [ "build"; "--timings" ]
+    let plain = nanyxIn directory.Path [ "build" ]
     assertSucceeded timed
     Assert.Equal(normalizeOutput plain.StandardOutput, normalizeOutput timed.StandardOutput)
     Assert.Empty(plain.StandardError)

@@ -151,3 +151,23 @@ let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
         if cache.Count >= kept then cache.Clear()
         cache[struct (path, text)] <- errors
         errors
+
+/// The check `warm` makes: of a manifest of the fewest fields, at a path no package has.
+let private warming =
+    lazy
+        (let path = IO.Path.Combine(IO.Path.GetTempPath(), "nanyx-warm", "warm.nyxp")
+         let text = """(package = (name = "warm", version = "0.1.0"))"""
+         match DataValue.read path text with
+         | Result.Ok value -> typeCheck path text value |> ignore
+         | Result.Error _ -> ())
+
+/// Checks a manifest of the fewest fields, as `check` checks one, if this process hasn't yet: whether it did. A new
+/// process spends about a second on the first check it makes, whatever it checks, loading the prelude and
+/// `nanyx/manifest` and running the type checker for the first time; `nanyx test` makes it a step it times on its own,
+/// rather than a part of reading the package's manifest, whose own check then takes a few milliseconds.
+let warm () : bool =
+    if warming.IsValueCreated then
+        false
+    else
+        warming.Force()
+        true

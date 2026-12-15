@@ -773,6 +773,10 @@ module Manifest =
     /// The manifest at `path`, whose text is `text`, or every problem with it (see `checkPinning`).
     let check (path: string) (text: string) : Result<Manifest, Diagnostic list> = checkPinning (fun _ _ -> None) path text
 
+    /// Makes this process's first check of a manifest, which takes about a second whatever it checks, if it hasn't yet:
+    /// whether it did (see `ManifestTypes.warm`).
+    let warm () : bool = ManifestTypes.warm ()
+
     /// An error at each GitHub reference of `manifest`, since a package that has one can't be packed or published: a
     /// published package must keep building for as long as anything depends on it, and what is in someone else's
     /// repository can disappear. Building and running it is fine.

@@ -132,7 +132,9 @@ stdout or stderr text, in the order written, and then a frame with the exit code
 them to its own streams.
 
 Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
-again when one has changed, and the package store reads the lockfile and the cache as they are. The server, and
+again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
+warm build checks only the files that changed and those that import them; and the package store reads the lockfile and
+the cache as they are. The server, and
 `--watch`, also keep each function's emitted WebAssembly text from one compile to the next (`CodeGen.cacheEmits`,
 `EmitCache.fs`). An emit reads the function, the places its code was made from, and the module's settings, and asks
 the module questions: a tag's number, a function's table slot, a record layout's number, a call's signature, and so on.
