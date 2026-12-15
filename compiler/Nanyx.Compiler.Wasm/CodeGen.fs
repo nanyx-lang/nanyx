@@ -113,6 +113,7 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
 
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
 let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+    InlineCache.startBuild ()
     EmitCache.startBuild ()
     let prepared = prepared options typed
     let functionContextRequirements = prepared.Lowered.ContextRequirements
@@ -138,6 +139,13 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let definitionFunctions, startFunction, owningEntries, ownership =
         optimised options cachedNames (exportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
     let all = definitionFunctions @ Option.toList startFunction
+    match System.Environment.GetEnvironmentVariable "NANYX_DUMP_IR" with
+    | null -> ()
+    | dir ->
+        for stage, fs in [ "lowered", prepared.DefinitionFunctions @ Option.toList prepared.StartFunction; "optimised", all ] do
+            let d = System.IO.Path.Combine(dir, stage)
+            System.IO.Directory.CreateDirectory d |> ignore
+            for f in fs do System.IO.File.WriteAllText(System.IO.Path.Combine(d, f.Name), sprintf "%A" { f with Place = None })
 
     // The tags, strings and dbg forms of exactly the functions emitted below.
     let facts = CoreIrFacts.collect all
@@ -235,9 +243,12 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
     assemble text |> DataAddresses.resolve (addressIn layout), report
 
-/// Keeps each function's emitted text from one compile to the next in this process (see `EmitCache`): for a process
-/// that compiles the same program again and again, as the compile server and `--watch` do.
-let cacheEmits () = EmitCache.Enabled <- true
+/// Keeps what inlining makes of each function and each function's emitted text from one compile to the next in this
+/// process (see `InlineCache` and `EmitCache`): for a process that compiles the same program again and again, as the
+/// compile server and `--watch` do.
+let cacheBetweenBuilds () =
+    InlineCache.Enabled <- true
+    EmitCache.Enabled <- true
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =

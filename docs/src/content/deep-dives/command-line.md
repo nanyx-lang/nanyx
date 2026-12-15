@@ -140,8 +140,17 @@ Some of those number something the first time they're asked. The cache keeps the
 answers, in order. The next compile asks the module the same questions again, in that order, so they number what the
 emit would have numbered, and it uses the text if every answer is the same. Static data is named by token
 ([Memory management](./memory-management#allocator)), so a literal moving elsewhere changes no answer. An entry no
-compile has used for two compiles is dropped. On examples/tidy, a warm `nanyx test` after an edit to the tests takes
-1.85 s rather than 2.2 s. The server stops when:
+compile has used for two compiles is dropped.
+
+They keep what inlining makes of each function too (`InlineCache.fs`), in the same way. Inlining into a function reads
+the function as it was lowered, and asks the module about others as it goes: a callee as it is by then, inlined into
+first; whether a function is in a cycle, is called once in the module, or is already inlined somewhere; and it marks
+the functions it inlines. The next compile that lowers the same function, places and all, asks again in the same order,
+inlining into the same callees first and marking the same functions, and uses the result if every answer is the same.
+A replay that stops part way unmarks what it marked, since inlining asks whether a function is marked before marking
+it. Lambdas are named within their definition (`__lambda_main_0`), so an edit in one definition renames nothing in
+another. On examples/tidy, a warm `nanyx test` after an edit takes 1.75 s, from 2.2 s with neither cache and 2.0 s with
+only the emit cache. The server stops when:
 
 - its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
   then runs the command itself and starts a server of the new binary.
