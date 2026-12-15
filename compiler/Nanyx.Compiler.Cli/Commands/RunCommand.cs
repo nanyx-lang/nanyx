@@ -69,7 +69,7 @@ internal static partial class CliCommands
         if (watch)
         {
             return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null || live, "--record, --replay or --live"))
-                ?? RunWatching(ProcessCachingEmits(), path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces), replaysInputs: !noReplay);
+                ?? RunWatching(ProcessCaching(), path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces), replaysInputs: !noReplay);
         }
 
         if (!TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode))

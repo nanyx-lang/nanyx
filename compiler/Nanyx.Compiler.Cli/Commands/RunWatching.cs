@@ -21,12 +21,12 @@ internal static partial class CliCommands
     /// starts afresh. <paramref name="onRun"/> is given each run's number as it starts and as it ends, with whether it has, for the tests.
     /// </summary>
     /// <summary>
-    /// The process's shell, for <c>--watch</c>, which compiles the same program again and again: each function's emitted
-    /// text is kept from one run to the next (see <c>EmitCache</c>).
+    /// The process's shell, for <c>--watch</c>, which compiles the same program again and again: what inlining makes of
+    /// each function and its emitted text are kept from one run to the next (see <c>InlineCache</c> and <c>EmitCache</c>).
     /// </summary>
-    private static Shell ProcessCachingEmits()
+    private static Shell ProcessCaching()
     {
-        Transpiler.Wasm.CodeGen.cacheEmits();
+        Transpiler.Wasm.CodeGen.cacheBetweenBuilds();
         return Shell.Process;
     }
 

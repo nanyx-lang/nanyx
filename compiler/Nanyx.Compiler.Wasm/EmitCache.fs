@@ -15,6 +15,7 @@ open System.Collections.Concurrent
 open System.Threading
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrEmit
+open Transpiler.Wasm.FunctionSnapshots
 
 /// A question an emit asked the module (see `EmitContext`), with its answer.
 type private Asked =
@@ -28,9 +29,6 @@ type private Asked =
     | TakesOver of string * int * bool
     | ProbeId of int
     | BorrowedIn of Set<int>
-
-/// Where a place is written, all of it: `Place`'s own equality takes every place as equal.
-type private Where = (string * int * int) list
 
 /// What an emit of a function depends on besides the questions it asks: the function, the places its code was made from,
 /// in the order the walk meets them, and the module's settings.
@@ -71,15 +69,9 @@ let startBuild () =
         for pair in entries do
             if pair.Value.Used < current - 2 then entries.TryRemove pair.Key |> ignore
 
-let rec private where (place: Place) : Where =
-    (place.File, place.Line, place.Column) :: (place.InlinedAt |> Option.map (snd >> where) |> Option.defaultValue [])
-
 let private keyOf (context: EmitContext) (func: Function) : Key =
-    let places = ResizeArray<Where>()
-    func.Place |> Option.iter (where >> places.Add)
-    func.Body |> CoreIrRewrite.iterExprs (fun expr -> expr.Place |> Option.iter (where >> places.Add))
     { Function = func
-      Places = List.ofSeq places
+      Places = FunctionSnapshots.placesOf func
       Settings = (context.CheckMemory, context.DbgToRuntime, context.YieldAtEveryWait, context.FrameDrops, context.ShownFile.IsSome, context.StateMachines) }
 
 /// `context`, with each question it is asked written down in `asked`, newest first.

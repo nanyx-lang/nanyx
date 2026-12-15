@@ -137,13 +137,12 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
                 | _ -> ())
     calledAt |> Seq.choose (fun pair -> if pair.Value = 1 && not (closedOver.Contains pair.Key) then Some pair.Key else None) |> Set.ofSeq
 
-/// Inlines calls into one function, `f`, given the functions it may call as they are by now, and `prepare`, which
-/// inlines calls into a function before a call to it is looked at. `once` are the functions the module calls once
-/// (see `calledOnce`), and `placed` those inlined somewhere already: one of `once` is inlined whatever its size the
-/// first time, and by the other rules after that, since the function it was inlined into may itself be inlined in
-/// several places.
-type private Inliner
-    (functions: Dictionary<string, Function>, cyclic: Set<string>, once: Set<string>, placed: HashSet<string>, prepare: string -> unit, exported: Set<string>, f: Function) =
+/// Inlines calls into one function, `f`, reading the module through `reads`: the functions it may call as they are by
+/// now, each inlined into before a call to it is looked at, and whether one is in a cycle, is called once in the module
+/// (see `calledOnce`) or is placed, inlined somewhere already. One called once is inlined whatever its size the first
+/// time, and by the other rules after that, since the function it was inlined into may itself be inlined in several
+/// places.
+type private Inliner(reads: InlineCache.Reads, f: Function) =
     let mutable nextId =
         maxVarId (f.Params |> List.fold (fun acc p -> max acc p.Id) 0) f.Body
     let mutable instances = 0
@@ -239,10 +238,11 @@ type private Inliner
         let site (call: Expr) : (Function * Atom list) option =
             match call.Kind with
             | Call(name, args) ->
-                if not (cyclic.Contains name) && name <> f.Name then prepare name
-                match functions.TryGetValue name with
-                | true, callee when
-                    not (cyclic.Contains callee.Name)
+                let cyclic = reads.IsCyclic name
+                if not cyclic && name <> f.Name then reads.Prepare name
+                match reads.Callee name with
+                | Some callee when
+                    not cyclic
                     && callee.Name <> f.Name
                     && callee.Params.Length = args.Length
                     && typed callee args
@@ -261,10 +261,10 @@ type private Inliner
                     let always =
                         (isHandler callee && (onceHere || calleeSize <= handlerLimit))
                         || (closures.Contains name && onceHere)
-                        || (once.Contains name && not (placed.Contains name))
-                        || (exported.Contains f.Name && onceHere)
+                        || (reads.IsCalledOnce name && not (reads.IsPlaced name))
+                        || (onceHere && reads.IsExported)
                     if always || calleeSize <= sizeLimit then
-                        placed.Add name |> ignore
+                        reads.Place name
                         grown <- grown + calleeSize
                         Some(callee, args)
                     else None
@@ -380,29 +380,43 @@ let inlineCalls (start: string option) (exported: string list) (kept: Set<string
     for f in functions do
         current.[f.Name] <- f
     let inlined = HashSet<string>()
+    // What inlining into each function reads of the module (see `InlineCache`); its `Prepare` is `prepare` below.
+    let preparing = ref ignore
+    let moduleRead: InlineCache.Module =
+        { Functions = current
+          Cyclic = cyclic
+          CalledOnce = once
+          Placed = placed
+          Exported = exportedNames
+          Prepare = fun name -> preparing.Value name }
     let rec inlineInto (name: string) =
         if inlined.Add name then
             let f = current.[name]
-            let inliner = Inliner(current, cyclic, once, placed, prepare, exportedNames, f)
-            let mutable body = f.Body
-            let mutable round = 0
-            // Whether the body is settled (see `CoreIrSimplify.simplify`) and nothing was inlined into it since: another
-            // round would then simplify nothing and inline nothing, so it is gone over no more (#2579).
-            let mutable settled = false
-            while not settled && round < rounds do
-                let simplified, simplifiedSettled = CoreIrSimplify.simplify current { f with Body = body }
-                let next, didInline = inliner.Round simplified
-                body <- next
-                settled <- simplifiedSettled && not didInline
-                round <- round + 1
-            let body = if settled then body else fst (CoreIrSimplify.simplify current { f with Body = body })
-            current.[name] <- { f with Body = body }
+            current.[name] <- InlineCache.inlined moduleRead f (inlinedInto f)
+    // `f` with calls inlined into it, reading the module through `reads`.
+    and inlinedInto (f: Function) (reads: InlineCache.Reads) =
+        let inliner = Inliner(reads, f)
+        let mutable body = f.Body
+        let mutable round = 0
+        // Whether the body is settled (see `CoreIrSimplify.simplify`) and nothing was inlined into it since: another
+        // round would then simplify nothing and inline nothing, so it is gone over no more (#2579).
+        let mutable settled = false
+        while not settled && round < rounds do
+            let simplified, simplifiedSettled = CoreIrSimplify.simplify reads.Shape { f with Body = body }
+            let next, didInline = inliner.Round simplified
+            body <- next
+            settled <- simplifiedSettled && not didInline
+            round <- round + 1
+        let body = if settled then body else fst (CoreIrSimplify.simplify reads.Shape { f with Body = body })
+        { f with Body = body }
     // The functions `name` calls are inlined into first, in order, so that a long chain of calls is not gone down
     // recursively.
     and prepare (name: string) =
         if current.ContainsKey name && not (inlined.Contains name) then
             for callee in calleesFirst (fun callee -> current.ContainsKey callee && not (inlined.Contains callee)) callEdges [ name ] do
                 inlineInto callee
+    preparing.Value <- prepare
+
     match start with
     | None ->
         for name in calleesFirst byName.ContainsKey edges byName.Keys do
