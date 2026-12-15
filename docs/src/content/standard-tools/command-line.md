@@ -9,8 +9,8 @@ and is the language server for editors. `nanyx --help` lists its commands, and `
 
 ```text
 nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [<file.nyx | package>] [--] [<arguments>]
-nanyx check [--timings] [--host <host>] [<file.nyx | package>]
-nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [--host <host>] [<package>]
+nanyx check [--timings] [--host <host>] [--no-server] [<file.nyx | package>]
+nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [--host <host>] [--no-server] [<package>]
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
 nanyx format [--check | --write] [<files or directories>]
 nanyx format [--check] --stdin
@@ -29,6 +29,7 @@ nanyx traces pin <trace> | unpin <trace>
 nanyx traces replay <trace> [--dbg-to <file> | --format json]
 nanyx search <query>
 nanyx lsp [<options>]
+nanyx server start | stop | status
 nanyx hello
 nanyx --version
 ```
@@ -177,7 +178,8 @@ For a package, it prints the diagnostics and then `Checked greeter (3 files).`. 
 checked as part of its package. If the package's manifest has errors, `check` reports them, at the manifest, and
 nothing else.
 
-`check` takes `--timings` and `--host`, as `run` does.
+`check` takes `--timings` and `--host`, as `run` does, and `--no-server`, which runs it in its own process rather than
+the [compile server](#the-compile-server).
 
 ## `nanyx build`
 
@@ -212,6 +214,7 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 | `--wat` | Writes WebAssembly text, to `out/<package name>.wat`, rather than the binary format: the same program, for reading. For a component, it is the core module the component wraps. |
 | `--locked` | Leaves `nanyx.lock` as it is: a manifest that asks for something it doesn't lock is an error, naming what. Use it in CI, so that a manifest change pushed without its lockfile fails rather than resolving something new. |
 | `--timings`, `--host <host>` | As for `run`. |
+| `--no-server` | Runs the build in its own process rather than the [compile server](#the-compile-server). |
 
 ## `nanyx wasm`
 
@@ -303,6 +306,7 @@ project's files as they were.
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
 | `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
+| `--no-server` | Runs the tests in their own process rather than the [compile server](#the-compile-server). |
 | `--stdlib [<checkout>]` | Runs the standard library's tests, the examples in its doc comments fenced ```` ```nanyx test ```` ([Tests in doc comments](../tour/attributes#tests-in-doc-comments)), rather than a package's. They are the compiler's own, named by their files in the library, as `nanyx/list.nyx`. Given a checkout of the library's source, `stdlib` in the repository, the examples are read from its files, and a failure is shown there; the code they call is the compiler's either way, so an edited example runs without a rebuild, and an edited function doesn't. It keeps no traces. |
 | `--timings` | As for `run`. |
 | `--format <text \| json>` | How to write the report: `text`, for a person, the default, or `json`, for a tool such as an editor ([JSON](#json)). |
@@ -717,6 +721,34 @@ def string.trimStart: string -> string  (import nanyx/string)
 ```
 
 It exits with 1 when nothing matches, and with 2 when the query is neither a name nor a type.
+
+# The compile server
+
+A new `nanyx` process takes a few seconds to start compiling: the runtime compiles the compiler's code as it first runs,
+and the checked standard library and packages are read again. So `nanyx check`, `nanyx build` and `nanyx test`, run in a
+terminal, hand their work to a compile server, a `nanyx` process that stays up between commands and keeps what it has
+checked. In examples/tidy, `nanyx test` takes about a third of the time it takes in a process of its own.
+
+The first command finds no server, starts one in the background and runs in its own process, as it always did; the
+next is run by the server. The command runs there in your directory, with your environment variables and your
+terminal's width and colours, and writes what it would have written, as it writes it, then exits with the code it would
+have. Pressing Ctrl+C stops the command and the server with it, and the next command starts another. The server runs one
+command at a time: a second waits for the first to end. A test marked `@test(#io)` that reads its standard input finds
+it empty there.
+
+A command runs in its own process, not the server, when it is given `--no-server`, when the environment variable
+`NANYX_SERVER` is `0`, when `CI` is set, as CI services set it, or when standard error isn't a terminal, as in a script
+or an editor's task; and `--watch`, `--debug` and `--list` keep their own process. A server serves one compiler: it
+stops when it has been idle for 3 hours, after a command that leaves it using more than 2 GB, and when its binary is
+replaced, as an upgrade replaces it, and a build of a different version has a server of its own.
+
+| Command | What it does |
+|---------|--------------|
+| `nanyx server status` | Says whether a server is running, its version, its process, how long it has been up and how much memory it uses. |
+| `nanyx server stop` | Stops the server. |
+| `nanyx server start` | Runs a server in this process, as a command starts one in the background. |
+
+How the server works is in [The compile server](../deep-dives/command-line#the-compile-server) in Deep dives.
 
 # Editors
 

@@ -1,0 +1,274 @@
+using System.Collections;
+using System.Diagnostics;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
+using NyxCompiler;
+
+/// <summary>
+/// Where the compile server listens (see <see cref="CompileServer"/>): a Unix domain socket in a directory only the user
+/// can read, named by the compiler's version and its binary's path, so that two compilers never share a server.
+/// </summary>
+internal static class ServerSocket
+{
+    /// <summary>The directory the socket is in: <c>$XDG_RUNTIME_DIR/nanyx</c>, or else <c>~/.nanyx/server</c>, and
+    /// <c>%LOCALAPPDATA%\nanyx\server</c> on Windows.</summary>
+    internal static string Directory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "nanyx", "server");
+        }
+
+        var runtime = Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR");
+        return string.IsNullOrEmpty(runtime)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nanyx", "server")
+            : Path.Combine(runtime, "nanyx");
+    }
+
+    /// <summary>The binary this process runs: the <c>nanyx</c> executable, or none when it runs under <c>dotnet</c>, as
+    /// the tests and <c>dotnet run</c> run it.</summary>
+    internal static string? Binary()
+    {
+        var path = Environment.ProcessPath;
+        return path is not null && Path.GetFileNameWithoutExtension(path) == "nanyx" ? path : null;
+    }
+
+    /// <summary>When the binary was last written, which a server that sees it change stops for.</summary>
+    internal static DateTime BinaryStamp() => Binary() is { } binary ? File.GetLastWriteTimeUtc(binary) : default;
+
+    /// <summary>The socket's path: <c>nanyx-0.82.0-1a2b3c4d5e6f.sock</c>, the version and a hash of the binary's path.</summary>
+    /// <paramref name="directory"/> is the directory it is in, <see cref="Directory"/> unless a test gives its own.
+    internal static string SocketPath(string? directory = null)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Binary() ?? AppContext.BaseDirectory)))[..12];
+        return Path.Combine(directory ?? Directory(), $"nanyx-{Toolchain.version}-{hash}.sock");
+    }
+
+    /// <summary>
+    /// A socket listening at <see cref="SocketPath"/>; none when another server already listens there. A socket file
+    /// that nothing listens at, left by a server that didn't stop cleanly, is replaced.
+    /// </summary>
+    internal static Socket? Listen()
+    {
+        var path = SocketPath();
+        var directory = Path.GetDirectoryName(path)!;
+        if (OperatingSystem.IsWindows())
+        {
+            System.IO.Directory.CreateDirectory(directory);
+        }
+        else
+        {
+            System.IO.Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        if (File.Exists(path))
+        {
+            using (var other = Connect())
+            {
+                if (other is not null)
+                {
+                    return null;
+                }
+            }
+
+            File.Delete(path);
+        }
+
+        var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            listener.Bind(new UnixDomainSocketEndPoint(path));
+            listener.Listen(16);
+            return listener;
+        }
+        catch (SocketException)
+        {
+            // Another server bound the socket first.
+            listener.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>A connection to the server listening at <see cref="SocketPath"/>, in <paramref name="directory"/> when
+    /// given; none when none does.</summary>
+    internal static Socket? Connect(string? directory = null)
+    {
+        var path = SocketPath(directory);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        try
+        {
+            socket.Connect(new UnixDomainSocketEndPoint(path));
+            return socket;
+        }
+        catch (SocketException)
+        {
+            socket.Dispose();
+            return null;
+        }
+    }
+
+    /// <summary>Removes the socket's file, as the server stops.</summary>
+    internal static void Remove()
+    {
+        try
+        {
+            File.Delete(SocketPath());
+        }
+        catch (IOException)
+        {
+        }
+    }
+}
+
+/// <summary>
+/// Sends a command to the compile server (see <see cref="CompileServer"/>) rather than run it in this process, which
+/// would start cold: <c>nanyx check</c>, <c>build</c> and <c>test</c> ask it first. When no server is listening, it
+/// starts one for the next command, and the command runs here.
+/// </summary>
+internal static class ServerClient
+{
+    /// <summary>
+    /// Runs this process's command in the compile server, giving its exit code in <paramref name="exitCode"/>; false,
+    /// and the command runs here, when this process is the server, the server is turned off (see <see cref="Wanted"/>),
+    /// or none is listening, or it stopped before it began the command.
+    /// </summary>
+    internal static bool TryRun(bool noServer, out int exitCode)
+    {
+        exitCode = 0;
+        if (noServer || !Wanted())
+        {
+            return false;
+        }
+
+        using var socket = ServerSocket.Connect();
+        if (socket is null)
+        {
+            Start();
+            return false;
+        }
+
+        using var stream = new NetworkStream(socket, ownsSocket: false);
+        var request = new ServerRequest(
+            ServerRequestKind.Run,
+            Environment.GetCommandLineArgs()[1..],
+            Environment.CurrentDirectory,
+            Variables(),
+            Terminal.ScreenOf(Console.Out),
+            Terminal.ScreenOf(Console.Error),
+            Console.Error.Encoding);
+        try
+        {
+            request.Write(stream);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+
+        if (Copy(stream, Console.Out, Console.Error, out exitCode))
+        {
+            return true;
+        }
+
+        // The server stopped for a new build of the compiler, whose server the next command finds.
+        Start();
+        return false;
+    }
+
+    /// <summary>
+    /// Whether to use the compile server: not in the server itself, nor when <c>NANYX_SERVER</c> is <c>0</c>, nor when
+    /// <c>CI</c> is set, as CI services set it, nor when stderr is not a terminal, as a script's or an editor's run of
+    /// <c>nanyx</c> is not, nor when the CLI runs under <c>dotnet</c> rather than as <c>nanyx</c>.
+    /// </summary>
+    internal static bool Wanted() =>
+        !CompileServer.IsServing
+        && Environment.GetEnvironmentVariable("NANYX_SERVER") != "0"
+        && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))
+        && Terminal.IsTerminal(Console.Error)
+        && ServerSocket.Binary() is not null;
+
+    /// <summary>Starts a compile server in the background, for the next command to find, and doesn't wait for it.</summary>
+    private static void Start()
+    {
+        try
+        {
+            using var server = Process.Start(new ProcessStartInfo(ServerSocket.Binary()!, ["server", "start"])
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                WorkingDirectory = Path.GetTempPath()
+            });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+        {
+            // The command runs here all the same.
+        }
+    }
+
+    /// <summary>
+    /// Copies the server's frames to <paramref name="output"/> and <paramref name="error"/>, this process's stdout and
+    /// stderr, until the exit code; false when the server closed the connection before its first frame, as one that has
+    /// stopped for a new build does, so the command runs here.
+    /// </summary>
+    internal static bool Copy(Stream stream, TextWriter output, TextWriter error, out int exitCode)
+    {
+        exitCode = 1;
+        using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+        var begun = false;
+        while (true)
+        {
+            byte kind;
+            try
+            {
+                kind = reader.ReadByte();
+            }
+            catch (Exception ex) when (ex is EndOfStreamException or IOException)
+            {
+                if (begun)
+                {
+                    error.WriteLine("The compile server stopped before the command ended: run it again, or with --no-server.");
+                    return true;
+                }
+
+                return false;
+            }
+
+            begun = true;
+            switch (kind)
+            {
+                case ServerFrames.Out:
+                    output.Write(reader.ReadString());
+                    output.Flush();
+                    break;
+                case ServerFrames.Error:
+                    error.Write(reader.ReadString());
+                    error.Flush();
+                    break;
+                case ServerFrames.Exit:
+                    exitCode = reader.ReadInt32();
+                    return true;
+            }
+        }
+    }
+
+    /// <summary>This process's environment variables.</summary>
+    private static Dictionary<string, string> Variables()
+    {
+        var variables = new Dictionary<string, string>();
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            variables[(string)entry.Key] = (string?)entry.Value ?? "";
+        }
+
+        return variables;
+    }
+}

@@ -37,6 +37,7 @@ internal static partial class CliCommands
     /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
     /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
+    /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
     [Consolo("test")]
     public static int Test(
         [Consolo("filter")] string? filter = null,
@@ -58,8 +59,11 @@ internal static partial class CliCommands
         [Consolo("impacted")] bool impacted = false,
         [Consolo("stdlib")] bool stdlib = false,
         [Consolo("watch")] bool watch = false,
+        [Consolo("no-server")] bool noServer = false,
         params string[] path) =>
-        watch
+        !watch && !debug && !list && ServerClient.TryRun(noServer, out var served)
+            ? served
+            : watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
                 ?? RunWatching(Shell.Process, path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)

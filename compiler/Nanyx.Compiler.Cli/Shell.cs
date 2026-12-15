@@ -30,8 +30,13 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// run is answered from (see <see cref="WatchedReplays"/>): none otherwise, or with `--no-replay`.</summary>
     public WatchedReplays? Replays { get; init; }
 
-    /// <summary>The process's current directory and its standard streams.</summary>
-    public static Shell Process => new(System.IO.Directory.GetCurrentDirectory(), Console.Out, Console.Error, ProgramIo.Inherited);
+    /// <summary>The shell of the command the compile server is running for a client (see <see cref="CompileServer"/>):
+    /// none in a process that runs its own commands.</summary>
+    internal static Shell? Served { get; set; }
+
+    /// <summary>The process's current directory and its standard streams; in the compile server, the shell of the
+    /// client's command (see <see cref="Served"/>).</summary>
+    public static Shell Process => Served ?? new(System.IO.Directory.GetCurrentDirectory(), Console.Out, Console.Error, ProgramIo.Inherited);
 
     /// <summary>A path the user gave, made full from <see cref="Directory"/>.</summary>
     public string FullPath(string path) => Path.GetFullPath(path, Directory);

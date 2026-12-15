@@ -67,6 +67,7 @@
       Commands/StdlibDocsCommand.cs;
       Commands/SearchCommand.cs;
       Commands/LspCommand.cs;
+      Commands/ServerCommand.cs;
       Commands/PublishCommands.cs;
       Commands/TestCommand.cs;
       Commands/TracesCommand.cs" />
@@ -85,6 +86,7 @@
     <Compile Include="Commands/StdlibDocsCommand.cs" />
     <Compile Include="Commands/SearchCommand.cs" />
     <Compile Include="Commands/LspCommand.cs" />
+    <Compile Include="Commands/ServerCommand.cs" />
     <Compile Include="Commands/PublishCommands.cs" />
     <Compile Include="Commands/TestCommand.cs" />
     <Compile Include="Commands/TracesCommand.cs" />

@@ -46,7 +46,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
         _errors = errors;
         _box = (errors as RunBox.Writer)?.Box;
         var screen = _box?.Screen ?? errors;
-        _terminal = screen == Console.Error && Terminal.IsTerminal(screen) ? screen : null;
+        _terminal = Terminal.IsTerminal(screen) ? screen : null;
         _display = display;
         _what = what;
         _doing = doing;
@@ -85,7 +85,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
     /// </summary>
     public static void Took(TextWriter errors, string done, TimeSpan elapsed)
     {
-        if (errors == Console.Error && Terminal.IsTerminal(errors))
+        if (Terminal.IsTerminal(errors))
         {
             errors.WriteLine($"{done} in {elapsed.TotalSeconds:0.0}s");
         }
@@ -177,7 +177,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
                     Draw(Array.Empty<string>());
                 }
 
-                var compiled = Fitted([$"{_done} {_what} in {Elapsed}"], Terminal.Size().Width)[0];
+                var compiled = Fitted([$"{_done} {_what} in {Elapsed}"], Terminal.Size(_terminal).Width)[0];
                 Overwrite(compiled);
                 if (_box is { IsOpen: false })
                 {
@@ -217,7 +217,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
 
             if (_live)
             {
-                var (width, height) = Terminal.Size();
+                var (width, height) = Terminal.Size(_terminal);
                 var frame = ModuleCheckModule.live(FuncConvert.FromFunc(_display), _timings!.SoFar, height - 1).ToList();
                 // Until the first module's check starts there is no tree, so the stopwatch says what is being compiled.
                 Draw(Fitted(frame.Count > 0 ? frame : [$"{_doing} {_current}… {Elapsed}"], width));
@@ -226,7 +226,7 @@ internal sealed class CompileProgress : CompileListener, IDisposable
 
             // The file's own module is checked first, under its own name: only its imports are worth a mention.
             var imports = string.Concat(_checking.Where(name => name != _current).Select(name => $" › {name}"));
-            Overwrite(Fitted([$"{_doing} {_current}{imports}… {Elapsed}"], Terminal.Size().Width)[0]);
+            Overwrite(Fitted([$"{_doing} {_current}{imports}… {Elapsed}"], Terminal.Size(_terminal).Width)[0]);
         }
     }
 

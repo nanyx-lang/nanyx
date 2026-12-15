@@ -27,6 +27,7 @@ let private commandsInHelpOrder =
       "stdlib-docs"
       "search"
       "lsp"
+      "server"
       "publish"
       "unlist"
       "test"
