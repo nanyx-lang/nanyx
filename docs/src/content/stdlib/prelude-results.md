@@ -27,7 +27,7 @@ println(parse("7") \bindSome(half))
 
 # Options
 
-There is no `Option` type. Any union that includes `#some(a)` is [option-like](../advanced/option-like-types): `#some(a) | #none` is the most common, and `int.fromString` gives a `#some(int) | #invalidInt`. These helpers keep every tag but `#some` as it is, whatever it is. They are plain functions rather than definitions attached to a type, because there is no `Option` type for them to be attached to, and they are named for the `#some` tag they act on, as `mapSome`, `someOr` and `somes` are.
+There is no `Option` type. Any union that includes `#some(a)` is [option-like](../tour/error-handling#option-like-types): `#some(a) | #none` is the most common, and `int.fromString` gives a `#some(int) | #invalidInt`. These helpers keep every tag but `#some` as it is, whatever it is. They are plain functions rather than definitions attached to a type, because there is no `Option` type for them to be attached to, and they are named for the `#some` tag they act on, as `mapSome`, `someOr` and `somes` are.
 
 ```nanyx
 println(["1", "x", "3"] \list.map(int.fromString) \somes)

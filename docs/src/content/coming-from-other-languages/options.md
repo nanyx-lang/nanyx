@@ -13,7 +13,7 @@ What makes Nanyx different is that it also doesn't have a single, universal Opti
 When an operation can fail, Nanyx conventions favor a result-like union with a specific error tag. That is more descriptive than a plain optional value, but it still composes without conversion helpers.
 
 
-There is no `Option(a)` or `Result(a, e)` alias in the standard library: it follows a convention where any union type containing `#some(a)` can be treated as an [option-like type](../advanced/option-like-types), whatever its other tags are.
+There is no `Option(a)` or `Result(a, e)` alias in the standard library: it follows a convention where any union type containing `#some(a)` can be treated as an [option-like type](../tour/error-handling#option-like-types), whatever its other tags are.
 
 ```nanyx
 def list.first = {
@@ -52,13 +52,6 @@ Code that already handles `#loading` and `#loaded` keeps working, and the new ca
 
 # Convention over a single type
 
-Nanyx still supports option-like values via the `#some` convention and functions like `mapSome` that preserve other tags:
-
-```nanyx
-def mapSome: (#some(a) | r), (a -> b) -> #some(b) | r = {
-  | #some(a), f -> #some(f(a))
-  | other, _ -> other
-}
-```
+Nanyx still supports option-like values via the `#some` convention: the prelude's helpers, such as `mapSome`, work on any union with a `#some` and keep its other tags ([Option-like types](../tour/error-handling#option-like-types)).
 
 This gives you the ergonomics of options without forcing every absence into a single type.

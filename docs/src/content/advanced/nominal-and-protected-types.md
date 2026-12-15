@@ -72,7 +72,7 @@ error NYX0260: 'Point' is protected: only the module 'Points' makes values of it
 When exactly one of them takes the fields in order and returns the type itself, an editor offers to rewrite the record as
 a call to it.
 
-The smart constructor can return whatever is appropriate: an [option-like type](./option-like-types) whose other tags say why the input was rejected, `#invalidEmail` above, or the nominal type itself when construction cannot fail.
+The smart constructor can return whatever is appropriate: an [option-like type](../tour/error-handling#option-like-types) whose other tags say why the input was rejected, `#invalidEmail` above, or the nominal type itself when construction cannot fail.
 
 ## Assignability
 

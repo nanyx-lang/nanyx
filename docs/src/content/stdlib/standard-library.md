@@ -137,4 +137,4 @@ These exist today:
 
 Waiting is not a type but a context: a function that can wait requires [`Async`](./async). There is no stream type either: a stream is a `seq` whose steps require `Async` ([Streams: async sequences](../work-in-progress/concurrency-and-crash-boundaries#streams-async-sequences)).
 
-There is no `Option` type: any union containing `#some(a)` is [option-like](../advanced/option-like-types) by convention, and the [option helpers](./prelude-results#options) work on all of them.
+There is no `Option` type: any union containing `#some(a)` is [option-like](../tour/error-handling#option-like-types) by convention, and the [option helpers](./prelude-results#options) work on all of them.

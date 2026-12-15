@@ -2000,7 +2000,7 @@ To fix it, use a value in the type's range, or a larger type.
 # NYX0230: Option-like right operand of ??
 
 The right operand of `??` is itself option-like. `??` only unwraps: the right operand is the value to use when the
-left is not `#some` ([Option-like types](../advanced/option-like-types)).
+left is not `#some` ([Option-like types](../tour/error-handling#option-like-types)).
 
 ```nanyx
 def lookup: string -> #some(int) | #missing = { k -> #missing }

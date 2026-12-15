@@ -1,7 +1,7 @@
 ---
 title: "Error handling"
 description: "Failures as tags, and option-like types"
-order: 16
+order: 6.5
 ---
 
 In Nanyx, errors are values: a function that can fail says so in its return type, using tag unions, so callers must handle the failure cases. There is no catchable exception mechanism. A program can still _crash_ on an unrecoverable failure (such as running out of memory), but a crash is not something code is expected to catch or recover from.
@@ -42,6 +42,36 @@ match getCustomer(someId)
 
 A failure that has something to say carries it as its payload, under a tag named for what went wrong: `#invalidPattern(RegexError)`, `#unreadable(string)`. A type alias can name a group of failures that several functions share, as the [`nanyx.fs`](../stdlib/filesystem) package's `FsError` does, and a signature writes it beside `#some`: `#some(string) | FsError`. A function that succeeds with nothing to give back has `#ok` in place of `#some`: `#ok | FsError`. The alias stands for its tags, so the union holds them all, but hover, an error message and the reference pages write it as it was written: a union that holds every tag of an alias in scope, with the same payloads, is written with the alias's name, while one with only some of them is written out.
 
+# Option-like types
+
+Nanyx has no null values. A value that might not exist is a tag union too, `#some` with the value or `#none`:
+
+```nanyx fragment
+def findUser: int -> #some(User) | #none = { id ->
+  match id
+    | 1 -> #some(User(name = "Alice"))
+    | _ -> #none
+}
+```
+
+There is no `Option` or `Result` type. By convention, any union that includes `#some(a)` is _option-like_, whatever its other tags are, and the prelude's helpers work on all of them. `mapSome` changes the value in a `#some` and leaves every other tag as it is, so one function serves an option:
+
+```nanyx
+def name: #some(string) | #none = #some("Ada")
+
+def upper = name \mapSome(string.uppercase) -- #some("ADA")
+```
+
+and a function that can fail, whose failure tags stay in the union, so nothing about what went wrong is lost:
+
+```nanyx
+def value: #some(int) | #notFound | #dbDown = #notFound
+
+def doubled = value \mapSome { * 2 }
+```
+
+How a function such as `mapSome` is typed, to take a union by one of its tags and pass the rest through, is under [Polymorphic tag unions](./tags#polymorphic-tag-unions). The helpers are on the [results and options](../stdlib/prelude-results) page.
+
 # The `try` keyword
 
 `proc` is the standard library's result [workflow](../advanced/workflows). Inside a `proc` block, `try` continues with the value of a `#some` and short-circuits on any other tag, and `return` wraps the final value in `#some`:
@@ -69,18 +99,6 @@ def greet: [Console] string -> #some() | #invalidName = { name -> proc {
 ```
 
 Every way out of a block must agree, so a block that returns a value on one path can't also end without `return` on another: `if n > 2 then return n` on its own is a type error, since the block would be `#some(int)` one way and `#some()` the other.
-
-# Option types
-
-For values that might not exist, use the `#some` / `#none` pattern:
-
-```nanyx fragment
-def findUser: int -> #some(User) | #none = { id ->
-  match id
-    | 1 -> #some(User(name = "Alice"))
-    | _ -> #none
-}
-```
 
 # Falling back with `??`
 
