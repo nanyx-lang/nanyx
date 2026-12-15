@@ -695,17 +695,9 @@ and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
             else None
         if not (c.Is Arrow && c.OnSameLine) then raise NoMatch
         c.Take() |> ignore
-        // Names and then arms match the arms against the parameters, which stay in scope in each arm.
-        if nextCodeIs c Bar && contexts.IsNone && resultType.IsNone then
-            let named = written |> List.map (function Choice1Of2 named -> named | Choice2Of2 _ -> c.GiveUp "a pattern parameter before arms, which is a mistake")
-            let armsStart = nextCodeStart c
-            let written = arms c
-            let armsSpan = c.SpanFrom armsStart
-            skipLayout c
-            fun span ->
-                let scrutinees = named |> List.map (fun (name, _) -> Expression.at armsSpan (IdentifierExpr name))
-                Lambda(named, Expression.at span (Match(scrutinees, written)), false)
-        else
+        // Arms take the place of a lambda's parameters, so they don't follow them: `{ m, f -> | ... }` is a mistake.
+        if nextCodeIs c Bar then
+            c.Report (nextCodeStart c) "A lambda's arms take the place of its parameters: leave out the parameters and write `{ | ... }`, or `match` on them in the body"
         let body = withResult resultType (lambdaBody c)
         skipLayout c
         let destructured =

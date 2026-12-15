@@ -381,7 +381,7 @@ small
 let ``Run - a pattern declared in a function's block is in scope for the rest of the block`` () =
     """
 def classify = { input ->
-  pattern string -> #Num(int) | #Skip = { s ->
+  pattern string -> #Num(int) | #Skip = {
     | "" -> #Skip
     | _ -> #Num(1)
   }

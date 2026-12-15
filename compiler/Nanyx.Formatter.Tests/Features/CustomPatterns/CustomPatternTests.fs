@@ -63,7 +63,7 @@ let ``A pattern declared in a block keeps its form`` () =
     unchanged (
         """
 def classify = { input ->
-  pattern string -> #Num(int) | #Skip = { s ->
+  pattern string -> #Num(int) | #Skip = {
     | "" -> #Skip
     | _ -> #Num(1)
   }
