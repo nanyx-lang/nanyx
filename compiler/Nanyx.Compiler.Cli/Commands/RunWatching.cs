@@ -22,11 +22,13 @@ internal static partial class CliCommands
     /// </summary>
     /// <summary>
     /// The process's shell, for <c>--watch</c>, which compiles the same program again and again: what inlining makes of
-    /// each function and its emitted text are kept from one run to the next (see <c>InlineCache</c> and <c>EmitCache</c>).
+    /// each function and its emitted text are kept from one run to the next (see <c>InlineCache</c> and <c>EmitCache</c>),
+    /// and the tests' engine and each test build compiled for it (see <c>WasmTester.keepModules</c>).
     /// </summary>
     private static Shell ProcessCaching()
     {
         Transpiler.Wasm.CodeGen.cacheBetweenBuilds();
+        Nanyx.Runtime.WasmTester.keepModules = true;
         return Shell.Process;
     }
 

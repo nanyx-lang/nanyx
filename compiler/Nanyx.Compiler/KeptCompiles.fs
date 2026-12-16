@@ -40,6 +40,8 @@ module internal KeptCompiles =
             | true, earlier when same earlier -> earlier.Result
             | _ ->
                 let result = afresh ()
-                kept.AddOrUpdate(checkedModule, { Options = options; Source = source; File = file; Imported = checks; Result = result })
+                // The checks the compile read, which it asks for as it goes: a module that a check offered and nothing
+                // had asked for yet is asked for now, and a later build, which finds it asked for, has the same.
+                kept.AddOrUpdate(checkedModule, { Options = options; Source = source; File = file; Imported = checksOf imported; Result = result })
                 result
         | _ -> afresh ()

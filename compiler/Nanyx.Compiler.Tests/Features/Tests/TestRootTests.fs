@@ -29,3 +29,24 @@ let ``A test build's root reuses the build's checks of the package's modules`` (
     let built = build.Results |> List.map (snd >> quadrupleIds) |> Set.unionMany
     Assert.Equal(1, built.Count)
     Assert.Equal<Set<int64>>(built, quadrupleIds root)
+
+[<Fact>]
+let ``A second test build in the process gives the test root it made, until a module it tests changes`` () =
+    // The root is no file of the package's, so no check of it was kept: every test build checked and compiled it again,
+    // and its typed module, made afresh, sent the backend through every function of the program again.
+    let files =
+        [ "app.nyxp", $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry})"""
+          "src/checks.nyx", "module checks\n\nexport def twice: int -> int = { n -> n * 2 }\n\n@test\ndef `doubles` = {\n  assert(twice(2) == 4)\n}\n" ]
+    use package = new TempPackage(files)
+    let store = SeededPackages.user ()
+    let root () =
+        let found = Package.findIn store package.Root |> Result.defaultWith (String.concat "\n" >> failwith)
+        let build = Package.testBuild store false found |> Result.defaultWith failwith
+        (Package.testResult build).Value.Typed.Value
+    let first = root ()
+    Assert.Same(first, root ())
+    System.IO.File.AppendAllText(package.Path "src/checks.nyx", "\n-- edited\n")
+    let edited = root ()
+    Assert.NotSame(first, edited)
+    Assert.Equal<string list>([ "doubles" ], edited.Tests |> List.map _.Name)
+    Assert.Same(edited, root ())
