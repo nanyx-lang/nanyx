@@ -7,7 +7,8 @@ internal static partial class CliCommands
     /// </summary>
     /// <param name="action">start (serve commands in this process until idle for 3 hours), stop, or status.</param>
     [Consolo("server")]
-    public static int Server(string action) => ServerIn(Shell.Process, action);
+    public static int Server(string action) =>
+        action == "start" && LongLived.RunAgain() is { } served ? served : ServerIn(Shell.Process, action);
 
     /// <summary>
     /// <c>nanyx server start</c> serves commands in this process (see <see cref="CompileServer.Serve"/>); <c>stop</c>

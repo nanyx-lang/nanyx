@@ -29,6 +29,11 @@ internal static partial class CliCommands
         [Consolo("default-hints")] bool defaultHints = false,
         [Consolo("parameter-name-hints")] bool parameterNameHints = false)
     {
+        if (LongLived.RunAgain() is { } served)
+        {
+            return served;
+        }
+
         Nanyx.LanguageServer.TopLevelTypeHints? topLevel = topLevelTypeHints switch
         {
             "lens" => Nanyx.LanguageServer.TopLevelTypeHints.Lens,

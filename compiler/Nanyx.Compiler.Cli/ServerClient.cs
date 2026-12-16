@@ -206,22 +206,25 @@ internal static class ServerClient
         var binary = ServerSocket.Binary()!;
         try
         {
-            using var server = Process.Start(OperatingSystem.IsWindows()
-                ? new ProcessStartInfo(binary, ["server", "start"])
-                {
-                    UseShellExecute = true,
-                    WindowStyle = ProcessWindowStyle.Hidden,
-                    WorkingDirectory = Path.GetTempPath()
-                }
-                : new ProcessStartInfo(binary, ["server", "start"])
-                {
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardInput = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    WorkingDirectory = Path.GetTempPath()
-                });
+            LongLived.Starting(() =>
+            {
+                using var server = Process.Start(OperatingSystem.IsWindows()
+                    ? new ProcessStartInfo(binary, ["server", "start"])
+                    {
+                        UseShellExecute = true,
+                        WindowStyle = ProcessWindowStyle.Hidden,
+                        WorkingDirectory = Path.GetTempPath()
+                    }
+                    : new ProcessStartInfo(binary, ["server", "start"])
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardInput = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        WorkingDirectory = Path.GetTempPath()
+                    });
+            });
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
         {
