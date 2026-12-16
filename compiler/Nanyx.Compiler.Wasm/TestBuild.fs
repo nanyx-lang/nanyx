@@ -7,11 +7,26 @@ open NyxCompiler
 open Transpiler.Wasm.CodeGen
 open Transpiler.Wasm.Backend
 
+/// The module each test build's root was last assembled into, by the options it was compiled with, kept while the root is
+/// when builds are (see `LastBuild`): a test run of a program nobody has edited since the last is given the very root
+/// (see `NyxCompiler.Package.testResult`), and so the very module, which the runtime has compiled already (see
+/// `Nanyx.Runtime.WasmTester`).
+let private assembled =
+    System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, WasmOptions * Result<byte array, Diagnostic>>()
+
 /// The module, in the binary format, of a test build whose root `typed` is, compiled with `options`, its `dbg`s and
 /// crashes given to the runtime, listing the root's `Tests`, each test's place from 1 and its file named as
 /// `options.SourceRoot` names files (see `PackageModules.shownFile`); or what the backend can't compile, at its place
 /// in the source, a doc test's in its doc comment (#4005).
-let assemble (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
+let rec assemble (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
+    match assembled.TryGetValue typed with
+    | true, (earlier, result) when LastBuild.Enabled && earlier = options -> result
+    | _ ->
+        let result = assembleAfresh options typed
+        if LastBuild.Enabled then assembled.AddOrUpdate(typed, (options, result))
+        result
+
+and private assembleAfresh (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
     let shown = NyxCompiler.PackageModules.shownFile options.SourceRoot
     // The runner takes each `dbg` a test reaches, and keeps it with what the test prints, and a crash's message, which
     // it reports (see `Nanyx.Runtime.WasmTester`).

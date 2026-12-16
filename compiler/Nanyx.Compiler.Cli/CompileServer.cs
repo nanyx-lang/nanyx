@@ -36,8 +36,9 @@ internal static class CompileServer
     {
         IsServing = true;
         // The server compiles the same programs again and again, so what inlining makes of each function and its emitted
-        // text are kept (see InlineCache and EmitCache).
+        // text are kept (see InlineCache and EmitCache), and the tests' engine and each test build compiled for it.
         Transpiler.Wasm.CodeGen.cacheBetweenBuilds();
+        Nanyx.Runtime.WasmTester.keepModules = true;
         foreach (var signal in new[] { PosixSignal.SIGINT, PosixSignal.SIGQUIT, PosixSignal.SIGHUP })
         {
             Ignored.Add(PosixSignalRegistration.Create(signal, context => context.Cancel = true));

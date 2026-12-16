@@ -978,6 +978,14 @@ module Package =
             |> String.concat ""
         $"{imports}\n@entry\ndef run = {{ index -> {arms}() }}\n"
 
+    /// The compile of the test root `testResult` made last, by the first module it tests, with the root's path and
+    /// source and the modules it tests: the root is no file of the package's, so no check of it is kept, but all it
+    /// imports are the modules it tests, and the library, so the same source compiled against the same compiles of them
+    /// is the same compile. A test build of a program nobody has edited since the last is given it, the very typed root,
+    /// so that the backend finds the program it built from it (see `Transpiler.Wasm.LastBuild`).
+    let private keptRootCompiles =
+        System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, string * string * TypedModule list * CompileResult>()
+
     /// The compile of the root a test build of the package `build` built (see `testBuild`) is compiled from, if its
     /// modules have tests: no file of the package's, compiled as `testRootIn` from `testRootSource`. Its `Typed.Tests`
     /// are every test of the package, in the order its `@entry` counts them, its doc tests as `DocTests.shown` shows them.
@@ -986,28 +994,48 @@ module Package =
         | [] -> None
         | counted ->
             let path = testRootIn build.Package.Manifest
-            // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
-            // build's modules are the same, so the modules it checked are reused rather than checked again.
-            let result = Compiler.compileSourceIn (modules build.Package) Linters.none path (testRootSource counted)
-            let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
-            // A test's output writes a measured value in the units its module sees, its own and those it imports, and the
-            // root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
+            let source = testRootSource counted
             let tested = counted |> List.map fst |> Set.ofList
-            let testedUnits =
+            let testedModules =
                 build.Results
                 |> List.choose (fun (_, compiled) ->
                     match compiled.ModuleName, compiled.Typed with
-                    | Some name, Some typed when tested.Contains name -> Some typed.Units
+                    | Some name, Some typed when tested.Contains name -> Some typed
                     | _ -> None)
-            let withTestedUnits (units: Map<string, UnitInfo>) =
-                (units, testedUnits) ||> List.fold (Map.fold (fun seen name info -> if seen.ContainsKey name then seen else seen.Add(name, info)))
-            // A doc test is shown by what it documents, at its block (see `DocTests.shown`).
-            Some
+            let compiled () =
+                // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
+                // build's modules are the same, so the modules it checked are reused rather than checked again.
+                let result = Compiler.compileSourceIn (modules build.Package) Linters.none path source
+                let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
+                // A test's output writes a measured value in the units its module sees, its own and those it imports, and
+                // the root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
+                let withTestedUnits (units: Map<string, UnitInfo>) =
+                    (units, testedModules |> List.map _.Units)
+                    ||> List.fold (Map.fold (fun seen name info -> if seen.ContainsKey name then seen else seen.Add(name, info)))
+                // A doc test is shown by what it documents, at its block (see `DocTests.shown`).
                 { result with
                     Typed =
                         result.Typed
                         |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests |> List.map DocTests.shown; Units = withTestedUnits typed.Units })
                     Diagnostics = placed result.Diagnostics }
+            match testedModules with
+            | [] -> Some (compiled ())
+            | first :: _ ->
+                match keptRootCompiles.TryGetValue first with
+                | true, (earlierPath, earlierSource, earlierTested, result) when
+                    earlierPath = path
+                    && String.Equals(earlierSource, source)
+                    && earlierTested.Length = testedModules.Length
+                    && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) earlierTested testedModules
+                    ->
+                    Some result
+                | _ ->
+                    let result = compiled ()
+                    // Kept only when it compiled cleanly: an error's fixes name what the package exports, which the
+                    // modules it tests don't hold.
+                    if result.Typed.IsSome && not (result.Diagnostics |> List.exists Diagnostics.isError) then
+                        keptRootCompiles.AddOrUpdate(first, (path, source, testedModules, result))
+                    result |> Some
 
     /// `package` as `nanyx run --files-in-memory` builds it, if its host has a root for that: with that root's `run` in
     /// place of its host's (see `Host.InMemory`).

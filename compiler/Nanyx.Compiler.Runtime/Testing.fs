@@ -77,6 +77,19 @@ module WasmTester =
     /// How long a test may run before it is stopped, unless the runner is given another limit.
     let defaultTimeout = TimeSpan.FromSeconds 10.0
 
+    /// Whether the engine the tests run on, and each test build compiled for it, are kept from one run to the next: on in
+    /// a process that runs the same tests again and again, as the compile server does, which is given the very build it
+    /// ran last when nobody has edited the program since (see `Transpiler.Wasm.TestBuild`). A process that runs many
+    /// builds once each, as the tests do, keeps nothing.
+    let mutable keepModules = false
+
+    /// The engine kept for every run (see `keepModules`). Its epoch is advanced to stop a run that is cancelled, which
+    /// stops only that run's store: a store's deadline is a number of epochs from when it is set, and runs take turns.
+    let private keptEngine = lazy (ProgramStack.engine (fun config -> config.WithEpochInterruption true))
+
+    /// Each test build compiled for `keptEngine`, kept while the build is.
+    let private keptModules = System.Runtime.CompilerServices.ConditionalWeakTable<byte array, Module>()
+
     /// The names a build that records coverage points exports its coverage block's address, its size and the last point
     /// that ran under, as the backend's `CoverageMarks.Exports` names them.
     module CoverageExports =
@@ -247,11 +260,22 @@ module WasmTester =
     /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the
     /// test it interrupted isn't reported.
     let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (stop: CancellationToken) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
-        use engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
-        match WasmRunner.compile engine (Binary wasm) with
+        // A kept engine and module outlive the run; one made for it alone is disposed of with it.
+        let kept = keepModules
+        use made = if kept then null else ProgramStack.engine (fun config -> config.WithEpochInterruption true)
+        let engine = if kept then keptEngine.Value else made
+        let compiled =
+            match keptModules.TryGetValue wasm with
+            | true, module' when kept -> Ok module'
+            | _ ->
+                WasmRunner.compile engine (Binary wasm)
+                |> Result.map (fun module' ->
+                    if kept then keptModules.AddOrUpdate(wasm, module')
+                    module')
+        match compiled with
         | Error error -> Error error
         | Ok module' ->
-            use module' = module'
+            use _ = if kept then null else module'
             let table = SpanTable.read wasm
             let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
             // A test is interrupted at the next epoch, as one that runs too long is.
