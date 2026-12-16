@@ -358,6 +358,14 @@ module Unifier =
 
     let empty : Subst = Map.empty
 
+    /// `members`, a union's, each once, in order, as `List.distinct` gives them. Tags of different names are different
+    /// types, so members that are all tags, each of its own name, as a union's nearly always are, are kept as they are
+    /// without hashing each whole type to find out.
+    let private distinctMembers (members: Ty list) =
+        let names = HashSet<string>()
+        if members |> List.forall (function TyTag(name, _) -> names.Add name | _ -> false) then members
+        else List.distinct members
+
     /// `ty` with each variable replaced by what `resolve` gives for it: a substitution applied (see `apply`).
     let rec private applyResolving (resolve: TyVar -> Ty) (ty: Ty) : Ty =
         let apply = applyResolving resolve
@@ -393,11 +401,13 @@ module Unifier =
                     | TyTag _ as tag -> [ tag ]
                     | _ -> [ applied ])
                 |> List.filter (function TyTag(_, Some (TyUnion [])) -> false | _ -> true)
-                |> List.distinct
+                |> distinctMembers
             match spliced with
             // A union with a member that failed to check is an error too, and so agrees with everything.
             | _ when spliced |> List.exists isError -> errorType
             | [ single ] when items.Length > 1 -> single
+            // A union none of whose members changed is given as it is, not built again.
+            | _ when spliced.Length = items.Length && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) spliced items -> ty
             | _ -> TyUnion spliced
         // A recursive alias's definition is closed, with no variables to replace: only its arguments change. Left as it
         // is, a group of types that name each other stays one list wherever its types are reached from, rather than a
