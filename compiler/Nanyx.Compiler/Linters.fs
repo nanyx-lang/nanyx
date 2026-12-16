@@ -180,7 +180,7 @@ module Linters =
 
     /// Whether a run with `options` gives what one with `earlier` gave: the same linters, each the one the other ran,
     /// since a linter is a function, at the same severities.
-    let private sameOptions (earlier: LinterOptions) (options: LinterOptions) =
+    let sameOptions (earlier: LinterOptions) (options: LinterOptions) =
         earlier.Severities = options.Severities
         && earlier.Linters.Length = options.Linters.Length
         && List.forall2 (fun (one: Linter) (other: Linter) -> obj.ReferenceEquals(one, other)) earlier.Linters options.Linters

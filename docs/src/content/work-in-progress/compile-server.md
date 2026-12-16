@@ -18,8 +18,8 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
   and `lint` could follow; they are quick already.
 - **Caching more of the backend.** Lowering, inlining and emitting are kept per function between compiles. What is still
   done afresh in a warm build of examples/tidy is mostly building what lowering reads (lambda lifting, the type
-  checker's tables), the probe emit of each function (#3328), and reference counting, which infers ownership over the
-  whole module at once.
+  checker's tables), and reference counting, which infers ownership over the whole module at once. A build with no
+  edit since the last does none of it (`LastBuild.fs`).
 - **Checking less of what changed.** A warm `nanyx test` checks only the files that changed and those that import them,
   but each of those whole: after an edit to `tidy.nyx` in examples/tidy, it, `main.nyx` and `tests.nyx` are checked
   again, about 0.3 s. Checking a file that imports a changed one only where the change reaches it, and giving the

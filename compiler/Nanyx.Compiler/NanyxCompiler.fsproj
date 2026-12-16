@@ -212,6 +212,7 @@
     <Compile Include="TypedItems.fs" />
     <Compile Include="DocTables.fs" />
     <Compile Include="ParameterNames.fs" />
+    <Compile Include="KeptCompiles.fs" />
     <Compile Include="ShippedHostChecks.fs" />
     <Compile Include="Library.fs" />
     <Compile Include="LiveMode.fs" />

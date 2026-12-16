@@ -104,6 +104,7 @@
     <Compile Include="CoreIrEmitArraysInPlace.fs" />
     <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />
+    <Compile Include="LastBuild.fs" />
     <Compile Include="EmitCache.fs" />
     <Compile Include="CoreIrCheck.fs" />
     <Compile Include="CoreIrCachedValues.fs" />

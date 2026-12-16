@@ -820,6 +820,7 @@ let private constant (assembler: Assembler) (out: Bytes) (items: SExpr list) =
 /// `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if chain of 2,000
 /// branches is 2,000 `if`s, each in the `else` of the one before: more than a 1 MB stack holds.
 let assemble (wat: string) : byte array =
+    LastBuild.assembled wat <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
         let assembler = Assembler(read wat)
         assembler.Read()
