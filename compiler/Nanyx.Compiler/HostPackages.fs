@@ -178,20 +178,25 @@ module HostPackages =
     let notAHost (name: string) =
         $"'{name}' is not a host: a host's manifest declares that it is one, with the module that exports '{Hosts.runFunction}', as `package = (..., {field} = ({rootField} = \"<module>\"))`"
 
+    /// The host the package `name` the compiler ships declares it is, as the compiler's own copy of it declares it; none
+    /// if it ships no such package, or the package is no host.
+    let shipped (name: string) : Host option =
+        let directory = ShippedPackages.directoryOf name
+        let path = Path.Combine(directory, name + ".nyxp")
+        if File.Exists path then
+            match DataValue.read path (SharedFiles.readText path) with
+            | Ok manifest -> ofManifest name directory manifest
+            | Error _ -> None
+        else
+            None
+
     /// The console host, as the compiler's own copy of it declares it: what a loose file, which has no package store, runs
     /// under, and what a package and a script run under when they name no host (see `Package` for the version of it a
     /// package resolves). Its manifest never changes while the process runs, so it is read once.
     let console : Lazy<Host> =
         lazy
-            (let directory = ShippedPackages.directoryOf Hosts.consolePackage
-             let path = Path.Combine(directory, Hosts.consolePackage + ".nyxp")
-             let declared =
-                 if File.Exists path then
-                     match DataValue.read path (SharedFiles.readText path) with
-                     | Ok manifest -> ofManifest Hosts.consolePackage directory manifest
-                     | Error _ -> None
-                 else
-                     None
-             match declared with
+            (match shipped Hosts.consolePackage with
              | Some host -> host
-             | None -> raise (InvalidDataException $"The compiler is not installed correctly: its console host, '{path}', can't be read"))
+             | None ->
+                 let path = Path.Combine(ShippedPackages.directoryOf Hosts.consolePackage, Hosts.consolePackage + ".nyxp")
+                 raise (InvalidDataException $"The compiler is not installed correctly: its console host, '{path}', can't be read"))

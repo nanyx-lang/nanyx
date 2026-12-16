@@ -1308,7 +1308,8 @@ module Compiler =
         checkedModule
 
     /// Checks every module of the standard library, and of the console host's package and the packages it depends on,
-    /// as an import of it from a loose script does, and writes them to the file at `path` (see `CheckedLibrary`), with the
+    /// as an import of it from a loose script does, and of each other host's the compiler ships and the packages it
+    /// depends on, as a build under that host does (see `ShippedHostChecks`), and writes them to the file at `path` (see `CheckedLibrary`), with the
     /// library's exports and the module each file of those packages declares. Only the
     /// build of the compiler does, in a process of its own, before it checks anything else: the ids of what it checks
     /// start at `CheckedLibrary.firstId`. A library with errors is not written: the errors are given back, for the build
@@ -1327,20 +1328,19 @@ module Compiler =
                       | Error(_, errors) -> yield! errors ]
             if not libraryErrors.IsEmpty then libraryErrors
             else
-                let rec packages (modules: PackageModules) = modules :: List.collect packages modules.Dependencies
-                let shippedPackages = buildHostOf checkedModules |> snd |> Option.map packages |> Option.defaultValue []
-                let shippedFiles =
-                    shippedPackages
-                    // A module in several files is checked from its first, which brings in the others.
-                    |> List.collect (fun modules -> modules.Modules |> Map.values |> Seq.choose List.tryHead |> List.ofSeq)
-                    |> List.distinct
-                for file in shippedFiles do
-                    typecheckImport checkedModules (SourceFile file) (fun () -> checkedModules.ReadFile file) Set.empty |> ignore
+                let consolePackages = buildHostOf checkedModules |> snd |> Option.map ShippedHostChecks.packages |> Option.defaultValue []
+                let shippedPackages, written =
+                    ShippedHostChecks.checkEach
+                        (fun file -> originKey (SourceFile file))
+                        (fun key -> match checkedSourceFiles.TryGetValue key with | true, kept -> Some kept | false, _ -> None)
+                        (fun under key kept -> checkedSourceFiles[key] <- { kept with Package = Some under })
+                        (fun under files ->
+                            let checks = match under with Some _ -> CheckedModules under | None -> checkedModules
+                            for file in files do
+                                typecheckImport checks (SourceFile file) (fun () -> checks.ReadFile file) Set.empty |> ignore)
+                        consolePackages
                 let shipped =
-                    [ for file in shippedFiles do
-                          match checkedSourceFiles.TryGetValue(originKey (SourceFile file)) with
-                          | true, kept -> { CheckedShippedModule.Key = originKey (SourceFile file); Read = kept.Read; Module = kept.Module; Imports = kept.Imports }
-                          | false, _ -> () ]
+                    [ for KeyValue(key, kept) in written -> { CheckedShippedModule.Key = key; Read = kept.Read; Module = kept.Module; Imports = kept.Imports } ]
                 let declarations =
                     [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
                           match PackageModules.declaration file with

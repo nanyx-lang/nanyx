@@ -229,8 +229,18 @@ let private consoleFile = Path.Combine(ShippedPackages.directoryOf "nanyx.cli", 
 [<Fact>]
 let ``The checked library has the shipped packages' modules, with paths beside this compiler`` () =
     let shipped = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value.Shipped
+    // Every shipped host's package and the packages it depends on, as a build under that host checks them, not only the
+    // console host's.
     Assert.Equal<string list>(
-        [ "nanyx.cli.host/src/cli.host.memory.nyx"
+        [ "nanyx.analysis.host/src/analysis.data.nyx"
+          "nanyx.analysis.host/src/analysis.host.nyx"
+          "nanyx.analysis.host/src/analysis.prelude.nyx"
+          "nanyx.analysis/src/analysis.nyx"
+          "nanyx.analysis/src/syntax.nyx"
+          "nanyx.browser.host/src/browser.carry.nyx"
+          "nanyx.browser.host/src/browser.host.nyx"
+          "nanyx.browser.host/src/browser.prelude.nyx"
+          "nanyx.cli.host/src/cli.host.memory.nyx"
           "nanyx.cli.host/src/cli.host.nyx"
           "nanyx.cli.host/src/cli.host.wasi.files.nyx"
           "nanyx.cli.host/src/cli.prelude.nyx"
@@ -240,10 +250,22 @@ let ``The checked library has the shipped packages' modules, with paths beside t
           "nanyx.fs/src/file.nyx"
           "nanyx.fs/src/filesystem.nyx"
           "nanyx.fs/src/path.nyx"
+          "nanyx.html/src/attribute.nyx"
+          "nanyx.html/src/html.nyx"
+          "nanyx.html/src/key.nyx"
+          "nanyx.http.host/src/http.host.nyx"
+          "nanyx.http.host/src/http.host.wasi.nyx"
+          "nanyx.http.host/src/http.prelude.nyx"
           "nanyx.http/src/client.nyx"
           "nanyx.http/src/request.nyx"
           "nanyx.http/src/response.nyx"
           "nanyx.http/src/wire.nyx"
+          "nanyx.playground.host/src/playground.host.nyx"
+          "nanyx.playground.host/src/playground.prelude.nyx"
+          "nanyx.test.host/src/test.host.memory.nyx"
+          "nanyx.test.host/src/test.host.nyx"
+          "nanyx.test.host/src/test.prelude.nyx"
+          "nanyx.test.host/src/test.runs.nyx"
           "nanyx.wasi/src/abi.nyx"
           "nanyx.wasi/src/cli.nyx"
           "nanyx.wasi/src/clocks.nyx"
@@ -271,6 +293,26 @@ let ``A compile of a loose script takes the console host's modules from the chec
     Assert.Equal<string list>([ "start <source>" ], recording.Events |> Seq.filter (fun event -> event.StartsWith "start ") |> List.ofSeq)
     // The console host's module is kept under its first file by name (see the test above).
     Assert.Contains($"""reused {consoleHostFile}""", recording.Events)
+
+[<Fact>]
+let ``A compile under the browser host takes the host's modules from the checked library`` () =
+    let source =
+        """::host nanyx.browser.host
+
+def view: int -> Html(#increment) = { count -> button([onClick(#increment)]) { text("{count}") } }
+
+@entry
+def main = (init = 0, update = { count, _ -> count + 1 }, view = view)
+"""
+    use directory = new TempPackage([ "main.nyx", source ])
+    let recording = Recording()
+    let result = Script.compileSourceReportingIn (SeededPackages.user ()) recording (directory.Path "main.nyx") source
+    Assert.True(result.TypeChecked, sprintf "%A" result.Diagnostics)
+    // Before the checked library had them, the browser host's and nanyx.html's modules were checked from their source on
+    // every compile in a new process.
+    Assert.Empty(recording.Events |> Seq.filter (fun event -> event.StartsWith "start " && event.Contains ShippedPackages.directory))
+    let browserHost = Path.Combine(ShippedPackages.directoryOf "nanyx.browser.host", "src", "browser.host.nyx")
+    Assert.Contains($"""reused {browserHost}""", recording.Events)
 
 [<Fact>]
 let ``A shipped module whose files have changed is not taken from the checked library`` () =
