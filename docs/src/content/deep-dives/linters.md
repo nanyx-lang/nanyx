@@ -203,7 +203,18 @@ tests, a test build's `__tests` and the helpers of `@test(#cases(...))` (`Attrib
 writes, so no rule reports them. It runs them through `Linters.runKept`, which keeps what they said with the module's
 check: a build that reuses the check, as a [compile server](command-line#the-compile-server)'s does for each file an
 edit didn't reach, reports the same again without running a linter, when the linters and their severities are the ones
-that ran. A linter found by a `path` is made afresh for each build, so it always runs. For each linter, `Linters.run`:
+that ran. A linter found by a `path` is made afresh for each build, so it always runs.
+
+`nanyx test --watch` has its tests' results to show first, so it builds with its linters put off
+(`Package.testBuildLintingLater`, `Linters.puttingOff`): `Linters.runKeptOrLater` then adds each module's run to the
+build's list in place of running it, and reports nothing. The command starts the list on another thread as it starts
+the tests (`LaterLints.cs`) and writes what it gives after their results. Such a build compiles a module whatever its
+linters would say, so a rule set as an error fails the run without stopping its tests. A compile kept from an earlier
+build is kept with the runs it put off (`KeptCompiles.fs`), which the next build that puts its linters off is given
+again, and each gives what it kept; a build that runs its linters as it compiles makes no use of a compile kept
+without them.
+
+For each linter, `Linters.run`:
 
 - runs it, and makes each report a diagnostic with its rule's code and title, at the severity `LinterOptions.Severities`
   gives that code, or the rule's default; a rule set to `#off` reports nothing;
