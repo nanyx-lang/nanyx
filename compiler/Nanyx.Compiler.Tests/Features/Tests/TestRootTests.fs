@@ -43,16 +43,10 @@ let ``A second test build in the process gives the test root it made, until a mo
         let found = Package.findIn store package.Root |> Result.defaultWith (String.concat "\n" >> failwith)
         let build = Package.testBuild store false found |> Result.defaultWith failwith
         (Package.testResult build).Value.Typed.Value
-    // The compiles of the modules it tests are given back from the build after the one that checked them (see
-    // `KeptCompiles`), and the root with them.
-    root () |> ignore
-    let kept = root ()
-    Assert.Same(kept, root ())
+    let first = root ()
+    Assert.Same(first, root ())
     System.IO.File.AppendAllText(package.Path "src/checks.nyx", "\n-- edited\n")
     let edited = root ()
-    Assert.NotSame(kept, edited)
+    Assert.NotSame(first, edited)
     Assert.Equal<string list>([ "doubles" ], edited.Tests |> List.map _.Name)
-    root () |> ignore
-    let keptAgain = root ()
-    Assert.NotSame(kept, keptAgain)
-    Assert.Same(keptAgain, root ())
+    Assert.Same(edited, root ())
