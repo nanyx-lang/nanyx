@@ -8,6 +8,12 @@
          A command lasts about a second: the instrumented code PGO compiles first costs more than the code it
          recompiles from what it counted gains back, and the test processes are faster without it too (#1523). -->
     <TieredPGO>false</TieredPGO>
+    <!-- A method with a loop compiled optimised the first time, not first unoptimised with on-stack replacement, in the
+         same runtime configs. Much of a command's time is the compiler's loops over a module's items, run once: a cold
+         build of examples/thaw takes about 3.3 s rather than 3.5 s, and a warm build in the compile server is no slower.
+         Turning tiered compilation off altogether saves a little more cold, but makes the compile server's and the
+         language server's builds slower once warm. -->
+    <TieredCompilationQuickJitForLoops>false</TieredCompilationQuickJitForLoops>
   </PropertyGroup>
 </Project>
 
