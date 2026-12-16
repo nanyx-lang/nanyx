@@ -278,23 +278,48 @@ module internal ModuleLinking =
             |> List.collect (function
                 | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> ownReferences value @ synthesizedMembersIn instances value
                 | _ -> [])
-        let isReferenced (referenced: Set<string>) (name: string) =
-            referenced.Contains name
-            || contextMembers.Contains name
-            || (name.Contains "." && referenced.Contains (name.Substring(name.LastIndexOf '.')))
+        // A definition kept whatever refers to it: a context's member, or a plain context's under its qualifier.
+        let alwaysReached (name: string) =
+            contextMembers.Contains name
             || (name.Contains "."
                 && not (isAttached name)
                 && plainContextMembers.Contains (name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)))
-        let rec reach (referenced: Set<string>) (reached: Set<string>) =
-            let newlyReached =
-                bodies |> List.filter (fun (name, _) -> not (reached.Contains name) && isReferenced referenced name)
-            if newlyReached.IsEmpty then
-                reached
-            else
-                let referenced = newlyReached |> List.collect (fun (_, value) -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value) |> List.fold (fun acc name -> Set.add name acc) referenced
-                reach referenced (newlyReached |> List.fold (fun acc (name, _) -> Set.add name acc) reached)
+        // The definitions reached from `roots`: each one a name reached refers to, by its name or, for a dotted one, by
+        // its last part (`.m`), found through the two tables rather than by asking every definition about every name.
+        let reach (roots: string list) : System.Collections.Generic.HashSet<string> =
+            let valuesOf = System.Collections.Generic.Dictionary<string, ResizeArray<Expression>>()
+            let namesByLastPart = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+            for name, value in bodies do
+                match valuesOf.TryGetValue name with
+                | true, values -> values.Add value
+                | false, _ ->
+                    valuesOf[name] <- ResizeArray [ value ]
+                    if name.Contains "." then
+                        let lastPart = name.Substring(name.LastIndexOf '.')
+                        match namesByLastPart.TryGetValue lastPart with
+                        | true, names -> names.Add name
+                        | false, _ -> namesByLastPart[lastPart] <- ResizeArray [ name ]
+            let reached = System.Collections.Generic.HashSet<string>()
+            let referenced = System.Collections.Generic.HashSet<string>()
+            let pending = System.Collections.Generic.Queue<Expression>()
+            let reachDefinition (name: string) =
+                match valuesOf.TryGetValue name with
+                | true, values when reached.Add name -> for value in values do pending.Enqueue value
+                | _ -> ()
+            let refer (name: string) =
+                if referenced.Add name then
+                    reachDefinition name
+                    match namesByLastPart.TryGetValue name with
+                    | true, names -> for dotted in names do reachDefinition dotted
+                    | false, _ -> ()
+            for name in valuesOf.Keys |> Seq.filter alwaysReached |> List.ofSeq do reachDefinition name
+            for name in roots do refer name
+            while pending.Count > 0 do
+                let value = pending.Dequeue()
+                for name in SyntaxTree.referencedNames value @ synthesizedMembersIn instances value do refer name
+            reached
         let printing = [ Maps.toList; Sets.toList; Maps.convertedStore; Sets.convertedStore ] @ printers
-        let reached = reach (Set.ofList (rootNames @ exported @ printing)) Set.empty
+        let reached = reach (rootNames @ exported @ printing)
         inlined
         |> List.filter (function
             | Kind (Def (ValueDef(_, name, _, _))) -> reached.Contains name
@@ -367,7 +392,7 @@ module internal ModuleLinking =
     /// module's of the same name; the importer's references to it are written as that name (see `writeBlockAliases`).
     /// The standard library's keep their names, which every module shares, and so does a definition attached to a type
     /// (`Regex.toString`), which an instance finds by its type's, and a block's, named after its module already.
-    let private inlinedRenames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+    let private inlinedRenamesAfresh (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let qualifier = importQualifier item
         let moduleName =
             checkedModule.Name
@@ -387,6 +412,17 @@ module internal ModuleLinking =
             | Kind (Def (ValueDef(false, name, _, _))) -> Some (name, $"{moduleName}.{name}")
             | _ -> None)
         |> Map.ofList
+
+    /// The renames worked out for each import of a module, kept with the module, by what they are worked out from, the
+    /// import's alias and the names it selects: merging one import asks for them several times over, and every module of
+    /// a program imports the prelude.
+    let private keptRenames =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<struct (bool * Identifier option * Identifier list option), Map<string, string>>>()
+
+    /// `inlinedRenamesAfresh`, worked out once for each import of a module.
+    let private inlinedRenames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+        let key = struct (qualified, item.Alias, item.Selection |> Option.map (List.map fst))
+        keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(key, fun _ -> inlinedRenamesAfresh qualified item checkedModule)
 
     /// The name the import `item` of `checkedModule` inlines each of its definitions under (see `inlinedItemsForImport`).
     /// The renames are worked out once, when it is given the import, so give it the import once and look names up in
