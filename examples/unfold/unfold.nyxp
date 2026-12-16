@@ -7,6 +7,6 @@ host = (
   settings = (port = 3000, title = "Unfold", stylesheets = ["unfold.css"])
 )
 
-dependencies = [(package = "nanyx.json", from = #version("0.7"))]
+dependencies = [(package = "nanyx.json", from = #version("0.8"))]
 
 linters = [(package = "nanyx.lint")]

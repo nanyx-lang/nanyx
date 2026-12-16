@@ -85,6 +85,6 @@ let ``A page that pins a package that doesn't compile can't be written, and says
 [<Fact>]
 let ``A page of a published package's file has its reference from the version the page pins`` () =
     let page = File.ReadAllText(Path.Combine(docsContentDirectory, "stdlib", "encode.md"))
-    Assert.Equal(Result.Ok(Some("nanyx.json", (SemanticVersion.tryParse "0.7.0").Value)), StandardLibraryDocs.pinOf page)
-    Assert.Contains(StandardLibraryDocs.beginMarkerOf (Some("nanyx.json", (SemanticVersion.tryParse "0.7.0").Value)), page)
+    Assert.Equal(Result.Ok(Some("nanyx.json", (SemanticVersion.tryParse "0.8.0").Value)), StandardLibraryDocs.pinOf page)
+    Assert.Contains(StandardLibraryDocs.beginMarkerOf (Some("nanyx.json", (SemanticVersion.tryParse "0.8.0").Value)), page)
     Assert.Contains("## `string`", page)
