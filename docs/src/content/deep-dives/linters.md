@@ -200,7 +200,10 @@ server started without one, runs no linter.
 `Library.compileChecked` runs `Linters.run` over each module that type-checked, with its `SemanticModel`: the module's
 syntax, types, symbols and the answers its queries need. It leaves out of the model the defs the compiler adds to run
 tests, a test build's `__tests` and the helpers of `@test(#cases(...))` (`Attributes.isAddedForTests`), which no source
-writes, so no rule reports them. For each linter, `Linters.run`:
+writes, so no rule reports them. It runs them through `Linters.runKept`, which keeps what they said with the module's
+check: a build that reuses the check, as a [compile server](command-line#the-compile-server)'s does for each file an
+edit didn't reach, reports the same again without running a linter, when the linters and their severities are the ones
+that ran. A linter found by a `path` is made afresh for each build, so it always runs. For each linter, `Linters.run`:
 
 - runs it, and makes each report a diagnostic with its rule's code and title, at the severity `LinterOptions.Severities`
   gives that code, or the rule's default; a rule set to `#off` reports nothing;

@@ -276,6 +276,16 @@ and GroupMember =
 /// The types a type is made of, one level down, for walks that treat most cases alike: such a walk matches the cases it
 /// treats differently, and hands the others to `Ty.map`, `Ty.fold` or `Ty.exists`.
 module Ty =
+    /// `types` with each one once, the first of those that are equal kept, as `List.distinct` gives them. A substitution
+    /// asks this of every union it is applied to, most of which have a member or two, so a short list is compared
+    /// member by member rather than hashed into a set.
+    let distinct (types: Ty list) : Ty list =
+        match types with
+        | [] | [ _ ] -> types
+        | [ first; second ] -> if first = second then [ first ] else types
+        | _ when List.length types > 16 -> List.distinct types
+        | _ -> ([], types) ||> List.fold (fun kept ty -> if List.contains ty kept then kept else ty :: kept) |> List.rev
+
     /// The types `ty` is made of, one level down: a nominal's or an alias's arguments then what it stands for, a function's input, result and contexts, a record's fields in order of their names, an open record's fields
     /// then its row as a variable, a tag's payload, an applied type's arguments, a union's members, the contexts a type
     /// carries, a closed recursive definition then its arguments, the arguments of a reference to the alias or to a

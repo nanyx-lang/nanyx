@@ -210,6 +210,10 @@ module PackageModules =
     /// `path` relative to `root`, with forward slashes, as a manifest and messages write it.
     let relativePath (root: string) (path: string) = Path.GetRelativePath(root, path).Replace('\\', '/')
 
+    /// What `shownFile` gave for each root and file it was asked for: the backend asks for a file's name at every place it
+    /// marks, and a relative path costs a read of the working directory each time.
+    let private shownFiles = System.Collections.Concurrent.ConcurrentDictionary<struct (string * string), string>()
+
     /// The name a program shows for the source file at `file`, a path as a span names it: its path from `root`, the root
     /// of its package, with `/` between its parts; its name alone without a root (a script) or when it is outside the
     /// root. A crash's place, a `dbg`'s, and an error deferred to run time name a file so.
@@ -217,9 +221,10 @@ module PackageModules =
         match root with
         | _ when file = "" -> ""
         | Some root ->
-            let relative = Path.GetRelativePath(root, file)
-            if relative.StartsWith ".." || Path.IsPathRooted relative then Path.GetFileName file
-            else relative.Replace('\\', '/')
+            shownFiles.GetOrAdd(struct (root, file), fun (struct (root: string, file: string)) ->
+                let relative = Path.GetRelativePath(root, file)
+                if relative.StartsWith ".." || Path.IsPathRooted relative then Path.GetFileName file
+                else relative.Replace('\\', '/'))
         | None -> Path.GetFileName file
 
     /// The files the code of `module'` is in, by the spans of the expressions of its definitions and top-level code,
