@@ -120,6 +120,15 @@ server, and run in their own process when it says no: when the server isn't want
 as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
 streams redirected so that it holds nothing of the terminal, and the next command finds it.
 
+The binary runs with .NET's tiered compilation off (`TieredCompilation` in the CLI's project file): each method is
+compiled once, not quickly first and again once it has run often. A command that compiles one program and ends gains
+little from the second compile, and a cold `nanyx check` of examples/thaw takes about a sixth less time without it. A
+process that goes on compiling gains a lot, a warm build in the server being about a fifth slower without, and the
+setting is fixed when a process starts. So the server is started with `DOTNET_TieredCompilation=1` in its environment,
+and `nanyx server start`, a command given `--watch` and `nanyx lsp` each run again in a process started so, which
+has their terminal or pipes, and wait for it (`LongLived.cs`). A process started with the variable set already, either
+way, runs the command itself.
+
 The server (`CompileServer.cs`) listens on a Unix domain socket (`ServerSocket`), which .NET opens on Windows too, in
 `$XDG_RUNTIME_DIR/nanyx`, `~/.nanyx/server` or `%LOCALAPPDATA%\nanyx\server`, named by the version and a hash of the
 binary's path. A client sends a `ServerRequest`: the command's arguments, its directory, all its environment variables,

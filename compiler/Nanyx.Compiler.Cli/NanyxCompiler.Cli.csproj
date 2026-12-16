@@ -26,6 +26,13 @@
     -->
     <ServerGarbageCollection>true</ServerGarbageCollection>
     <!--
+      Compile each method once, not quickly first and well later. A command that compiles one program and ends has
+      little use for the second tier, and a cold `nanyx check` of examples/thaw takes about a sixth less time without
+      it. A process that goes on compiling, the compile server, a watching command and `nanyx lsp`, is started with it on
+      (see LongLived.cs).
+    -->
+    <TieredCompilation>false</TieredCompilation>
+    <!--
       The release is trimmed (see the publish step in .github/workflows/compiler.yml). FSharp.Core's trimming hints name
       resources that its package leaves out, which the trimmer warns of (IL2040) and which change nothing.
     -->
