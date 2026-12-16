@@ -105,8 +105,10 @@ let collect (functions: Function list) : Drops =
     let environments = ResizeArray<IrType list>()
     let listConcats = ResizeArray<IrType>()
 
+    // The same type is asked of at most places as the same object, which is told without reading the type through.
+    let asked = HashSet<IrType>(HashIdentity.Reference)
     let rec add (ty: IrType) =
-        if isHeapType ty && seen.Add ty then
+        if asked.Add ty && isHeapType ty && seen.Add ty then
             types.Add ty
             match IrType.unfold ty with
             | IrList element

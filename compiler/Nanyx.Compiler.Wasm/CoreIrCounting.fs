@@ -79,19 +79,24 @@ let private operands (ownership: Ownership) (e: Expr) : (Atom * Use) list =
     | Reuse _
     | FreeToken _ -> []
 
+/// The nodes of each expression `nodes` was asked for, for as long as the expression is held: the passes here ask for
+/// those of a function's body many times over, once and more for each round of `inferOwnership`.
+let private nodesOf = System.Runtime.CompilerServices.ConditionalWeakTable<Expr, Expr array>()
+
 /// Every expression in `e` that is a node of its own: `e`, the values and bodies of its lets, branches, arms, guards
-/// and loop bodies, and so on down (see `Expr.children`). The last child is yielded in tail position, so a chain as long
-/// as a function takes no stack to walk.
-let rec private nodes (e: Expr) : Expr seq =
-    seq {
-        yield e
-        match Expr.children e with
-        | [] -> ()
-        | children ->
-            for child in List.take (children.Length - 1) children do
-                yield! nodes child
-            yield! nodes (List.last children)
-    }
+/// and loop bodies, and so on down (see `Expr.children`), each before those inside it and a child before the next. They
+/// are gathered with a stack of their own, so a chain as long as a function takes none of the thread's to walk.
+let private nodes (e: Expr) : Expr array =
+    nodesOf.GetValue(e, fun e ->
+        let found = ResizeArray<Expr>()
+        let waiting = Stack<Expr>()
+        waiting.Push e
+        while waiting.Count > 0 do
+            let next = waiting.Pop()
+            found.Add next
+            for child in List.rev (Expr.children next) do
+                waiting.Push child
+        found.ToArray())
 
 /// The expressions whose values `e` gives: the end of its chain, in each branch and arm.
 let rec private results (e: Expr) : Expr list =
