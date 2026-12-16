@@ -107,8 +107,13 @@ it, and every later compile reuses the result (`checkedStandardLibrary` in `Nany
 module and its source).
 
 The file has the modules of the shipped packages too: the console host's package, `nanyx.cli.host`, and the packages it
-depends on, `nanyx.cli`, `nanyx.fs` and `nanyx.http` ([#1637](https://github.com/nanyx-lang/nanyx/issues/1637)). The writer checks each as
-a loose script's import of it does and writes what `checkedSourceFiles` keeps of it: the module, the modules it
+depends on, `nanyx.cli`, `nanyx.fs` and `nanyx.http` ([#1637](https://github.com/nanyx-lang/nanyx/issues/1637)), then
+each other host's the compiler ships and the packages that one depends on, the browser host's and `nanyx.html` among
+them, so that the first build of a browser program checks none of them (`ShippedHostChecks`). The writer checks the
+console host's as a loose script's import of it does, and another host's as a script under that host does, with its
+prelude. A file two hosts reach is checked once: the check the writer already has is offered to the later host's
+compile, as a build that reads the library offers it, so a module that inlines from the file has the types the library
+keeps for it. For each file it writes what `checkedSourceFiles` keeps of it: the module, the modules it
 imports, and the text of every file its check read. Their files are beside the compiler (`ShippedPackages.directory`),
 so the file names a path there relative to that directory, and a path read back is in the reading compiler's
 (`BinaryData.write` and `read` take a function over each string). A compile takes such a module from the file when the
