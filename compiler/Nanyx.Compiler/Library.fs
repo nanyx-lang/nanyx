@@ -1378,7 +1378,7 @@ module Compiler =
     /// check, beside its errors. Only the module being compiled is analyzed: an imported module is analyzed when it is
     /// compiled itself, so its diagnostics are not repeated in every module that imports it, and the standard library
     /// never is (but by tests).
-    let internal compileChecked (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
+    let private compileCheckedAfresh (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
         match checked with
         | Result.Error (phase, diagnostics) ->
             { Phase = phase
@@ -1494,6 +1494,55 @@ module Compiler =
               ModuleName = checkedModule.Name
               Lowered = checkedModule.Lowered
               DocComments = checkedModule.DocComments }
+
+    /// Whether `compileChecked` keeps what it gives: on in a process that compiles the same program again and again, as
+    /// the compile server does (see `CodeGen.cacheBetweenBuilds`).
+    let mutable keepCompiles = false
+
+    /// What `compileChecked` keeps of a compile: the modules the compilation had imported, the linters and the source it
+    /// compiled with, and what it gave.
+    type private KeptCompile =
+        { Imported: obj list
+          Options: LinterOptions
+          Origin: ModuleOrigin
+          Source: string
+          Result: CompileResult }
+
+    /// The compiles `compileChecked` keeps, by the check each was of, for as long as that check is kept.
+    let private keptCompiles = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, KeptCompile>()
+
+    /// The modules `checkedModules` has imported, each as the check it gave, or none where it hasn't been asked for.
+    let private importedChecks (checkedModules: CheckedModules) : obj list =
+        checkedModules.Imported
+        |> List.map (fun (_, imported) ->
+            if imported.IsValueCreated then
+                match imported.Value with
+                | Result.Ok checkedModule -> box checkedModule
+                | Result.Error _ -> null
+            else
+                null)
+
+    /// `compileCheckedAfresh`, kept when `keepCompiles` is on: a compile of a check that was reused, with the same
+    /// modules imported, the same linters and the same source, as a compile server's build of a file nothing reached
+    /// is, gives what it gave before, the very typed module, so that the backend finds the program it built from it
+    /// (see `CodeGen.tryTranspileTypedModuleWith`) rather than resolving every type of the module again.
+    let internal compileChecked (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
+        match checked with
+        | Result.Ok (checkedModule: CheckedModule) when keepCompiles ->
+            let imported = importedChecks checkedModules
+            let same (earlier: KeptCompile) =
+                earlier.Origin = origin
+                && String.Equals(earlier.Source, source)
+                && Linters.sameOptions earlier.Options options
+                && earlier.Imported.Length = imported.Length
+                && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) earlier.Imported imported
+            match keptCompiles.TryGetValue checkedModule with
+            | true, earlier when same earlier -> earlier.Result
+            | _ ->
+                let result = compileCheckedAfresh checkedModules options origin source checked
+                keptCompiles.AddOrUpdate(checkedModule, { Imported = imported; Options = options; Origin = origin; Source = source; Result = result })
+                result
+        | _ -> compileCheckedAfresh checkedModules options origin source checked
 
     /// The module from `origin`, in no package, checked and compiled (see `compileChecked`), with each module's check
     /// reported to `listener`, and the other source files it imports read by `readFile`, given each one's full path.

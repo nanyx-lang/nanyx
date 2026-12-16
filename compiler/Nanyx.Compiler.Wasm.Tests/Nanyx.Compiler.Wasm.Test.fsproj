@@ -29,6 +29,7 @@
     <Compile Include="Features\Core\FunctionAndLocalsTests.fs" />
     <Compile Include="Features\Core\ReproducibleOutputTests.fs" />
     <Compile Include="Features\Core\EmitCacheTests.fs" />
+    <Compile Include="Features\Core\KeptProgramTests.fs" />
     <Compile Include="Features\Core\InlineCacheTests.fs" />
     <Compile Include="Features\Core\LowerCacheTests.fs" />
     <Compile Include="Features\Core\AllocatorTests.fs" />

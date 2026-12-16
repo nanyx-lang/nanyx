@@ -6,15 +6,33 @@ using Transpiler.Wasm;
 
 internal static partial class CliCommands
 {
+    /// <summary>The text the compile server last assembled, and what it assembled to (see <see cref="TryAssemble"/>).</summary>
+    private static string? _assembledText;
+
+    private static byte[]? _assembled;
+
     /// <summary>
     /// Assembles the program <paramref name="wat"/> into <paramref name="wasm"/>; false, said on <paramref name="errors"/>,
     /// when the text can't be assembled, which is a bug in the compiler.
     /// </summary>
     internal static bool TryAssemble(TextWriter errors, string wat, out byte[] wasm)
     {
+        // The compile server is given the very text it built last time when nothing changed (see
+        // CodeGen.tryTranspileTypedModuleWith), which assembles to the same bytes.
+        if (CompileServer.IsServing && ReferenceEquals(wat, _assembledText) && _assembled is not null)
+        {
+            wasm = (byte[])_assembled.Clone();
+            return true;
+        }
+
         try
         {
             wasm = WasmBinary.assemble(wat);
+            if (CompileServer.IsServing)
+            {
+                (_assembledText, _assembled) = (wat, (byte[])wasm.Clone());
+            }
+
             return true;
         }
         catch (Exception ex) when (ex is WasmBinary.WasmAssemblyError or WatSyntax.WatSyntaxError)
