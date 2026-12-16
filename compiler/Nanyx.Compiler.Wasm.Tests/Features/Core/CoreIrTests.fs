@@ -472,6 +472,23 @@ let ``A broken invariant in the emitter is an internal error, said once, that as
     | failures -> Assert.Fail $"Expected one failure in f, got %A{failures}"
 
 [<Fact>]
+let ``The check between passes names the pass that left the core IR broken, and checks nothing when it is off`` () =
+    // `let __t2 = 1 in 2`: a temporary that is never used, which the emitter refuses.
+    let t: CoreIr.Var = { Id = 2; Name = "__t2"; Kind = CoreIr.Temp; Type = CoreIr.IrInt }
+    let atom value = CoreIr.Expr.make (CoreIr.Atom(CoreIr.AInt value)) CoreIr.IrInt
+    let broken: CoreIr.Function =
+        { Name = "g"; Source = "g"; TypeArguments = []; Params = []; Result = CoreIr.IrInt; Body = CoreIr.Expr.make (CoreIr.Let(t, atom 1L, atom 2L)) CoreIr.IrInt; Place = None }
+    let was = CoreIrCheck.Enabled
+    try
+        CoreIrCheck.Enabled <- false
+        Assert.Equal<CoreIr.Function list>([ broken ], CoreIrCheck.after "inlining" [ broken ])
+        CoreIrCheck.Enabled <- true
+        let error = Assert.Throws<CoreIr.InternalError>(fun () -> CoreIrCheck.after "inlining" [ broken ] |> ignore)
+        Assert.Equal("a temporary in the core IR is never used, in 'g' after inlining", error.Data0)
+    finally
+        CoreIrCheck.Enabled <- was
+
+[<Fact>]
 let ``A function value that can stop where its type says it can't is an internal error, not wrong code`` () =
     // A caller knows that a function value can stop only from its type (#2558). No program type-checks to this, so it is
     // made in the core IR: `waiting` calls a function value that waits, and `maker` makes a closure over it.

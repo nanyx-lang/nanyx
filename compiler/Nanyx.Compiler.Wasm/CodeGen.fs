@@ -160,10 +160,18 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let specialisations = lowered.Specialisations |> Map.values |> Seq.concat |> Seq.map (fun (func, _) -> func.Name) |> Set.ofSeq
     let cachedValues = definitionFunctions |> List.filter (fun func -> cachedNames.Contains func.Name)
 
-    let renderedFunctions =
-        definitionFunctions
-        |> List.map (renderFunction context emission cachedNames machines owningEntries functionContextRequirements specialisations)
-        |> String.concat "\n\n"
+    // Where each definition is written, by name, which a broken invariant met emitting a function lowered from it is
+    // reported at: the emitter fails only on a bug in the compiler, never on what it can't compile yet.
+    let definitionSpans =
+        prepared.Lowered.Definitions
+        |> List.choose (fun (name, _, expr) -> if Parser.Program.SourceSpan.isNone expr.Span then None else Some(name, expr.Span))
+        |> Map.ofList
+    let render (func: CoreIr.Function) =
+        try
+            renderFunction context emission cachedNames machines owningEntries functionContextRequirements specialisations func
+        with CoreIr.InternalError reason ->
+            raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
+    let renderedFunctions = definitionFunctions |> List.map render |> String.concat "\n\n"
     let renderedCachedGlobals = cachedValues |> List.collect CoreIrCachedValues.globals |> String.concat "\n"
     let renderedStartFunction, startDirective, startEntries = renderStart options context emission facts machines cachedValues startFunction
     let renderedTasks = renderTasks options context emission machines

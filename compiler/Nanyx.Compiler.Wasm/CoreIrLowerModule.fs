@@ -60,7 +60,8 @@ let private specialisationName (key: SpecKey) =
     + (if key.Known.IsEmpty then "" else "__known")
 
 /// Lowers the start function, the definitions that are not generic, and the specialisations and lifted functions they
-/// need, and runs `finish` over each function (the emitter, which can still fail). A generic definition exists only as
+/// need, and runs `finish` over each function, which may fail (the backend runs nothing: it emits each function once,
+/// after the passes that optimise it, in `CodeGen`). A generic definition exists only as
 /// its specialisations. In a module with a start function or exports, a definition is lowered only where they reach it,
 /// through the functions `named` gives each function to name. What cannot be lowered or finished is in `Failures`,
 /// where it is written as far as is known.
