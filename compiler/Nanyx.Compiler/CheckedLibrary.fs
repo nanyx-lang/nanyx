@@ -82,7 +82,8 @@ type internal CheckedLibraryFile =
 
 /// The standard library checked once, when the compiler is built, so that a compile does not check the prelude and the
 /// modules it imports again (#837), with the modules of the packages the compiler ships, which a loose script imports
-/// through the console host (#1637). The build of `Nanyx.Compiler.CheckedLibrary` checks every module of the library
+/// through the console host (#1637), and a program under another shipped host, as the browser's, through that host. The
+/// build of `Nanyx.Compiler.CheckedLibrary` checks every module of the library
 /// and of the shipped packages and writes them to `checked-library.bin`, which every project that uses the compiler has
 /// beside it, and the published `nanyx` too (see `compiler/CheckedLibrary.targets`). A process reads it the first time
 /// it imports a library module.
