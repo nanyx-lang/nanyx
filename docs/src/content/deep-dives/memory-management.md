@@ -451,7 +451,11 @@ written (`WatPieces.fs`): a chain is written in time that grows with its length,
 functions are emitted, in definition order, each definition followed by its specialisations. What the module needs
 besides its functions comes from the IR of exactly the functions it emits (`CoreIrFacts.fs`): the tags it numbers
 (sorted by name, so every case of a tag type a hole prints has one), the string literals in its data segment, and the
-helpers `dbg` calls. The heap is set up when some function calls `$alloc`.
+helpers `dbg` calls. The heap is set up when some function calls `$alloc`. Each function is emitted once, after the
+passes that optimise it. The emitter checks the IR's invariants as it writes, each temporary used once and in order,
+say, and a broken one is a bug in the compiler, reported at the definition the function was lowered from. To find the
+pass that broke it, set `NANYX_CHECK_IR=1`: every function is then emitted, and the text thrown away, after each pass,
+and the failure names the pass and the function (`CoreIrCheck.fs`).
 
 **What cannot be compiled.** Every function is compiled from the IR; there is no other way. What the IR cannot lower
 is an error, `UnsupportedByBackend`, reported where it is written: `tryTranspileTypedModuleToWat` gives the first

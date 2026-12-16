@@ -169,3 +169,25 @@ let ``A second build in the process lints only the files it checked again`` () =
     let off = Package.build { found package "." with Linters = { options with Severities = Map.ofList [ "test/everyDef", None ] } }
     Assert.Empty off.Diagnostics
     Assert.Equal(3, linted.Count)
+
+[<Fact>]
+let ``A second build in the process gives the typed module it made of each file it didn't check again`` () =
+    // Every build resolved the types of every node of every file again, the files whose checks it reused among them.
+    // The same compile is the same typed module, which the backend of a process that keeps builds knows it has compiled.
+    let files = [ "app.nyxp", manifest; "src/shared.nyx", shared; "src/a.nyx", user "a"; "src/lone.nyx", "\nmodule lone\n\nexport def one: int = 1\n" ]
+    use package = new TempPackage(files |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    let compiles () =
+        let build = Package.build (found package ".")
+        Assert.Empty build.Diagnostics
+        build.Results |> List.map (fun (file, result) -> System.IO.Path.GetFileName file, result) |> Map.ofList
+    let first = compiles ()
+    let second = compiles ()
+    let same (one: Map<string, CompileResult>) (other: Map<string, CompileResult>) =
+        [ for file in [ "a.nyx"; "lone.nyx"; "shared.nyx" ] do if obj.ReferenceEquals(one[file].Typed.Value, other[file].Typed.Value) then file ]
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same first second)
+    System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
+    // An edit changes the checks the compilation has, and a compile reads every one of them for the contexts they
+    // declare, so no file's compile is given back until a build with no edit.
+    let third = compiles ()
+    Assert.Equal<string list>([], same second third)
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same third (compiles ()))

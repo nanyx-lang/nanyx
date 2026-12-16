@@ -135,7 +135,11 @@ Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with t
 again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
 warm build checks only the files that changed and those that import them, and lints only those
 ([Linters](linters#running-them)); and the package store reads the lockfile and
-the cache as they are. The server, and
+the cache as they are. A file whose check is reused is given the compile made of it before, its types resolved and
+its linters run (`KeptCompiles.fs`), so a build of a program nobody edited has the very typed module the build before
+compiled. The server, and `--watch`, keep what that module was compiled to, its WebAssembly text by the options it was
+compiled with and the binary by the text (`LastBuild.fs`), and give it again: a `build`, `run` or `test` with no edit
+since the last does no work in the backend. The server, and
 `--watch`, also keep each function's emitted WebAssembly text from one compile to the next (`CodeGen.cacheEmits`,
 `EmitCache.fs`). An emit reads the function, the places its code was made from, and the module's settings, and asks
 the module questions: a tag's number, a function's table slot, a record layout's number, a call's signature, and so on.

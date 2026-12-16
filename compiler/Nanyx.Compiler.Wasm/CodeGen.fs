@@ -245,12 +245,14 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     assemble text |> DataAddresses.resolve (addressIn layout), report
 
 /// Keeps each function's lowering, what inlining makes of it and its emitted text from one compile to the next in this
-/// process (see `LowerCache`, `InlineCache` and `EmitCache`): for a process that compiles the same program again and
+/// process (see `LowerCache`, `InlineCache` and `EmitCache`), and what the last build of each program gave (see
+/// `LastBuild`): for a process that compiles the same program again and
 /// again, as the compile server and `--watch` do.
 let cacheBetweenBuilds () =
     LowerCache.Enabled <- true
     InlineCache.Enabled <- true
     EmitCache.Enabled <- true
+    LastBuild.Enabled <- true
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =
@@ -262,8 +264,10 @@ let transpileTypedModuleToWat (typed: TypedModule) : string =
 /// `typed` as WebAssembly text compiled with `options`, with what the backend cannot compile reported as a diagnostic
 /// at the place in the source it is written: the innermost expression it is in that has one, or else the definition.
 /// It runs on a large stack (see `Nanyx.LargeStack`), as lifting, lowering and emitting recurse once per operand of a
-/// chain of operators and once per branch of an `else if` chain.
+/// chain of operators and once per branch of an `else if` chain. A process that keeps builds gives what it gave before
+/// for the same module and options (see `LastBuild`).
 let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Result<string, Diagnostic> =
+    LastBuild.transpiled options typed <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
     try
         Ok (transpileTypedModuleWithOptions options typed |> fst)

@@ -1374,11 +1374,11 @@ module Compiler =
         | Result.Error err -> Error (syntaxErrors "" source err)
 
     /// The compile of the module from `origin`, which `typecheckModule` gave as `checked` with `checkedModules`, the linters
-    /// `options` names run over it if it type-checked. A module with type or name errors is typed all the same, with what did
-    /// check, beside its errors. Only the module being compiled is analyzed: an imported module is analyzed when it is
-    /// compiled itself, so its diagnostics are not repeated in every module that imports it, and the standard library
-    /// never is (but by tests).
+    /// `options` names run over it if it type-checked, or the one kept of the same check (see `KeptCompiles`). A module
+    /// with type or name errors is typed all the same, with what did check, beside its errors. Only the module being
+    /// compiled is analyzed: an import when it is compiled itself, and the standard library never (but by tests).
     let internal compileChecked (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
+        KeptCompiles.orAfresh options source (checkedModules.FileName origin) checkedModules.Imported checked <| fun () ->
         match checked with
         | Result.Error (phase, diagnostics) ->
             { Phase = phase
