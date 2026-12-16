@@ -105,6 +105,7 @@
     <Compile Include="CoverageMarks.fs" />
     <Compile Include="CoreIrEmit.fs" />
     <Compile Include="EmitCache.fs" />
+    <Compile Include="CoreIrCheck.fs" />
     <Compile Include="CoreIrCachedValues.fs" />
     <Compile Include="ComponentValues.fs" />
     <Compile Include="ComponentExports.fs" />

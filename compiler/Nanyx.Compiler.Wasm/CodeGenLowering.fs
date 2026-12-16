@@ -207,28 +207,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         |> Map.ofList
 
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
-    // need. Each function is emitted once here only to find out whether it can be (tags, strings and layouts get
-    // numbers of no consequence, and the text, which is thrown away, isn't tidied), and again below, in order, for real.
-    let probeContext: CoreIrEmit.EmitContext =
-        { TagId = (fun _ -> 0)
-          StringAddress = (fun _ -> "0")
-          ArrayDataAddress = (fun _ -> "0")
-          StaticClosure = (fun _ _ -> "0")
-          RecordLayoutId = (fun _ -> 0)
-          FunctionSlot = (fun _ _ -> 0)
-          IndirectCall = ignore
-          Signature = (fun _ -> None)
-          HostState = "0"
-          CheckMemory = false
-          ShownFile = None
-          TakesOver = (fun _ _ -> false)
-          ProbeId = (fun () -> 0)
-          DbgToRuntime = false
-          StateMachines = Set.empty
-          YieldAtEveryWait = false
-          FrameDrops = false
-          BorrowedIn = fun _ -> Set.empty
-          Tidy = false }
+    // need. Each is emitted once, after the passes that optimise it (see `CodeGen.transpileTypedModuleWithOptions`): the
+    // emitter fails only on a bug in the compiler, which that emit reports at the definition, so a function isn't
+    // emitted here first to find out whether it can be.
     let lowered =
         let input: CoreIrLowerInput.LowerInput =
             { Definitions = defs |> List.map (fun (name, _, expr) -> name, expr)
@@ -352,7 +333,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions" }
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
-        try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy (emitFromCoreIr functionContextRequirements probeContext Set.empty >> ignore)
+        try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy ignore
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
 

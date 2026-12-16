@@ -8,11 +8,17 @@ open Transpiler.Wasm.FunctionTable
 /// The module's functions inlined, cut down to what the program can run, and reference counted, with the names of the
 /// owning entries kept (see `CoreIrClosureEntries`).
 let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (exported: string list) (definitionFunctions: CoreIr.Function list) (startFunction: CoreIr.Function option) =
+    // Each pass's functions checked, when the IR is (see `CoreIrCheck`).
+    let checkedAfter (pass: string) (definitionFunctions: CoreIr.Function list, startFunction: CoreIr.Function option) =
+        CoreIrCheck.after pass (definitionFunctions @ Option.toList startFunction) |> ignore
+        definitionFunctions, startFunction
+    let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
+
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
     let definitionFunctions, startFunction =
         if options.Inline then
             let inlined = CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction)
-            List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined)
+            checkedAfter "inlining" (List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined))
         else definitionFunctions, startFunction
 
     // A second version of each function that gives a tag with a payload, for the calls that take it apart at once (see
@@ -20,7 +26,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitionFunctions, startFunction =
         if options.Inline then
             let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
-            CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction
+            checkedAfter "splitting tag returns" (CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction)
         else definitionFunctions, startFunction
 
     // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.
@@ -31,7 +37,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     // The regions of blocks that nothing can put an object on (see `CoreIrUnusedRegions`).
     let definitionFunctions, startFunction =
         let all = CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction)
-        List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all)
+        checkedAfter "pruning and regions" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
 
     // Reference counting, inserted over the whole module at once, since which parameters a function owns depends on
     // the functions it calls; then drop specialisation and reuse. Each function a closure is over gets its owning entry
@@ -42,9 +48,9 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitions =
         CoreIrClosureEntries.withOwningEntries closureTargets (CoreIrClosureEntries.memberCounts (definitionFunctions @ Option.toList startFunction)) definitionFunctions
     // A record built from the fields of one that dies there takes the one apart, to reuse its block (#2209).
-    let all = CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction)
+    let all = CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction) |> CoreIrCheck.after "reusing fields"
     let ownership = CoreIrCounting.inferOwnership all
-    let counted = CoreIrCounting.insert ownership all |> CoreIrReuse.insert
+    let counted = CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting" |> CoreIrReuse.insert |> CoreIrCheck.after "reuse"
     let start = startFunction |> Option.map (fun _ -> List.last counted)
     let definitionFunctions = CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted)
     definitionFunctions, start, owningEntries, ownership
