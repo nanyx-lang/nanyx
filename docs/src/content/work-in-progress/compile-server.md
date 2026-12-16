@@ -23,7 +23,20 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
 - **Checking less of what changed.** A warm `nanyx test` checks only the files that changed and those that import them,
   but each of those whole: after an edit to `tidy.nyx` in examples/tidy, it, `main.nyx` and `tests.nyx` are checked
   again, about 0.3 s. Checking a file that imports a changed one only where the change reaches it, and giving the
-  nodes it didn't change the ids they had, would let their lowering be cached too.
+  nodes it didn't change the ids they had, would let their lowering be cached too. In examples/thaw, an edit to
+  `units.nyx` checks its three importers again, 0.5 s of a 1.8 s build, though nothing they read of it changed. What
+  stands in the way of leaving them alone:
+  - A module's check holds more than its own: copies of the definitions of the modules it imports, renamed for the
+    backend (`CheckedModule.Inlined`), which change with any of their bodies. So an importer can keep what was
+    inferred of its own items, but what it links in from its imports has to be made again: `Compiler.checkModule`
+    would be split into merging the imports, inferring the module's own items, and putting the two together, with
+    the last redone from a kept second and a fresh first.
+  - Ids are counters of the process (`NodeId.next`, `SymbolId.next`), so a module checked again has new ones
+    throughout, and what an importer kept refers to the old: the symbols its references name, and the nodes of
+    anything it copied, such as a parameter's default. The parser, the desugaring passes and inference all give ids
+    out, so a definition whose text didn't change would have to be given the ids it had by each of them.
+  - Whether an importer can be kept is a question of whether what merging its imports gives inference is the same
+    but for places in the source, which move with every edit above them.
 - **The first command in a new server is cold.** The server could check the prelude and the standard library's
   modules once it has started, before its first request comes.
 - **Stopping a command without stopping the server.** Ctrl+C in the client ends the server, since a command can't be
