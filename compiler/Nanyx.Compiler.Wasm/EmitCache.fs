@@ -31,19 +31,25 @@ type private Asked =
     | BorrowedIn of Set<int>
 
 /// What an emit of a function depends on besides the questions it asks: the function, the places its code was made from,
-/// in the order the walk meets them, and the module's settings.
+/// in the order the walk meets them, and the module's settings. Finding a key is cheap: it is hashed by the function's
+/// name and parameters alone, not its whole body, which a build's few versions of a function tell apart; the same
+/// function, which a cache upstream gives back, is the same without a walk; and its places are found only when a
+/// function equal to another needs them.
 [<Struct; CustomEquality; NoComparison>]
 type private Key =
     { Function: Function
-      Places: Where list
+      Places: Lazy<Where list>
       Settings: bool * bool * bool * bool * bool * Set<string> }
 
     override this.Equals(other) =
         match other with
-        | :? Key as other -> this.Settings = other.Settings && this.Places = other.Places && this.Function = other.Function
+        | :? Key as other ->
+            this.Settings = other.Settings
+            && (obj.ReferenceEquals(this.Function, other.Function)
+                || (this.Function = other.Function && this.Places.Value = other.Places.Value))
         | _ -> false
 
-    override this.GetHashCode() = hash (this.Function.Name, this.Places.Length, this.Function)
+    override this.GetHashCode() = hash (this.Function.Name, this.Function.Params.Length)
 
 type private Entry =
     { Asked: Asked list
@@ -71,7 +77,7 @@ let startBuild () =
 
 let private keyOf (context: EmitContext) (func: Function) : Key =
     { Function = func
-      Places = FunctionSnapshots.placesOf func
+      Places = lazy (FunctionSnapshots.placesOf func)
       Settings = (context.CheckMemory, context.DbgToRuntime, context.YieldAtEveryWait, context.FrameDrops, context.ShownFile.IsSome, context.StateMachines) }
 
 /// `context`, with each question it is asked written down in `asked`, newest first.
@@ -114,7 +120,12 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
     if not Enabled || not context.Tidy then
         CoreIrEmit.emitFunction context func exportName
     else
-        let key = keyOf context { func with Name = func.Name + (exportName |> Option.map (fun name -> " " + name) |> Option.defaultValue "") }
+        // A function emitted with no export is keyed as it is, so that the same function, given back by a cache before
+        // this one, is found without comparing it.
+        let key =
+            match exportName with
+            | Some name -> keyOf context { func with Name = func.Name + " " + name }
+            | None -> keyOf context func
         let current = Volatile.Read &build
         match entries.TryGetValue key with
         // A question whose answer differs stops the replay, so the questions after it are asked again by the emit itself.
