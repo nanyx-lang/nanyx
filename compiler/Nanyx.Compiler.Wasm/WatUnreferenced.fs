@@ -23,9 +23,15 @@ let private removable (name: string) =
     || name = "$" + WasmRuntime.Helpers.release
     || name = "$" + WasmRuntime.Helpers.free
 
-/// The names `line` refers to.
+/// What the name of every function that may be left out begins with (see `removable`).
+let private removablePrefix = "$" + "__nanyx_"
+
+/// The names `line` refers to that may be those of functions left out: none for a line that names no such function,
+/// as most don't, which is then not searched for the names it does have.
 let private namesIn (line: string) =
-    seq { for found in identifier.Matches line -> found.Value }
+    if line.Contains(removablePrefix, System.StringComparison.Ordinal) then
+        seq { for found in identifier.Matches line -> found.Value }
+    else Seq.empty
 
 /// `wat`, a whole module, without the functions that may be left out that nothing kept refers to.
 let prune (wat: string) : string =
@@ -67,7 +73,7 @@ let prune (wat: string) : string =
     if reached.Count = spans.Count then wat
     else
         // A function left out goes with the blank line that follows it.
-        let kept = ResizeArray<string>()
+        let kept = ResizeArray<string>(lines.Length)
         let mutable index = 0
         while index < lines.Length do
             let owner = inSpan.[index]

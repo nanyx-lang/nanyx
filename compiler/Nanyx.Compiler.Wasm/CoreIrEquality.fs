@@ -43,8 +43,10 @@ let collectFor (helper: string) (needsFunction: IrType -> bool) (parts: IrType -
     let types = ResizeArray<IrType>()
     let seen = HashSet<IrType>()
 
+    // The same type is asked of at most places as the same object, which is told without reading the type through.
+    let asked = HashSet<IrType>(HashIdentity.Reference)
     let rec add (ty: IrType) =
-        if needsFunction ty && seen.Add ty then
+        if asked.Add ty && needsFunction ty && seen.Add ty then
             types.Add ty
             parts ty |> List.iter add
 
