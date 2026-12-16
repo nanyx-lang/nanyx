@@ -130,3 +130,42 @@ let ``A second build in the process checks only the files that changed, and thos
     Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], checked ())
     System.IO.File.AppendAllText(package.Path "src/lone.nyx", "\n-- edited\n")
     Assert.Equal<string list>([ "lone.nyx" ], checked ())
+
+[<Fact>]
+let ``A second build in the process lints only the files it checked again`` () =
+    // Every build ran every linter over every file of the package, the files whose checks it reused among them: a
+    // warm check of a package nobody had touched spent most of its time linting.
+    let files = [ "app.nyxp", manifest; "src/shared.nyx", shared; "src/a.nyx", user "a"; "src/lone.nyx", "\nmodule lone\n\nexport def one: int = 1\n" ]
+    use package = new TempPackage(files |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    let linted = System.Collections.Concurrent.ConcurrentQueue<string>()
+    let rule = { Id = "everyDef"; Title = "Every def"; DefaultSeverity = Severity.Warning; Unnecessary = false; Description = "" }
+    let reporting (name: string) =
+        { Name = name
+          Package = $"{name}.lint"
+          Rules = [ rule ]
+          Lint =
+            fun model ->
+                linted.Enqueue(System.IO.Path.GetFileName model.File)
+                model.Syntax
+                |> List.choose (fun item ->
+                    match item.Kind with
+                    | Parser.Program.Def _ -> Some { Rule = "everyDef"; Span = item.Span; Message = "a def"; Related = []; Fixes = []; Subject = None }
+                    | _ -> None) }
+    let linter = reporting "test"
+    let lintedWith (options: LinterOptions) =
+        linted.Clear()
+        let build = Package.build { found package "." with Linters = options }
+        // What an earlier run reported of a file is reported again, whether or not the linter ran over it.
+        Assert.Equal<string list>([ "test/everyDef"; "test/everyDef"; "test/everyDef" ], build.Diagnostics |> List.map _.Code)
+        linted |> Seq.sort |> List.ofSeq
+    let options = { Linters = [ linter ]; Severities = Map.empty }
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], lintedWith options)
+    Assert.Equal<string list>([], lintedWith options)
+    System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
+    Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], lintedWith options)
+    // Another linter, though it is the same rules under the same name, may say something else, as may other severities.
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], lintedWith { options with Linters = [ reporting "test" ] })
+    linted.Clear()
+    let off = Package.build { found package "." with Linters = { options with Severities = Map.ofList [ "test/everyDef", None ] } }
+    Assert.Empty off.Diagnostics
+    Assert.Equal(3, linted.Count)

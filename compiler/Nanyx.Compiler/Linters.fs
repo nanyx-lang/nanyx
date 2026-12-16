@@ -171,3 +171,29 @@ module Linters =
                 Syntax = model.Syntax |> List.filter written
                 Symbols = model.Symbols |> Map.filter (fun _ symbol -> not (Attributes.isAddedForTests symbol.Name)) }
         options.Linters |> List.collect (runOne options model) |> applyAllows options model
+
+    /// What `runKept` keeps of a run: the options and the source it ran with, and what it gave.
+    type private Kept = { Options: LinterOptions; Source: string; Diagnostics: Diagnostic list }
+
+    /// The runs `runKept` keeps, by the check each was of, for as long as that check is kept.
+    let private kept = System.Runtime.CompilerServices.ConditionalWeakTable<obj, Kept>()
+
+    /// Whether a run with `options` gives what one with `earlier` gave: the same linters, each the one the other ran,
+    /// since a linter is a function, at the same severities.
+    let private sameOptions (earlier: LinterOptions) (options: LinterOptions) =
+        earlier.Severities = options.Severities
+        && earlier.Linters.Length = options.Linters.Length
+        && List.forall2 (fun (one: Linter) (other: Linter) -> obj.ReferenceEquals(one, other)) earlier.Linters options.Linters
+
+    /// `run` over the model `model` makes of the module whose check is `check` and whose text is `source`, kept with the
+    /// check: a build that reuses a file's check, as a compile server's does for each file an edit didn't reach, is given
+    /// what the linters said of it before, rather than running every linter over every file of the package again. A check
+    /// is reused only while every file it read is as it was, so what the linters ask about the module's imports is as it
+    /// was too. A linter found by a path is made again for each build, and so always runs.
+    let runKept (check: obj) (options: LinterOptions) (source: string) (model: unit -> SemanticModel) : Diagnostic list =
+        match kept.TryGetValue check with
+        | true, earlier when sameOptions earlier.Options options && String.Equals(earlier.Source, source) -> earlier.Diagnostics
+        | _ ->
+            let diagnostics = run options (model ())
+            kept.AddOrUpdate(check, { Options = options; Source = source; Diagnostics = diagnostics })
+            diagnostics
