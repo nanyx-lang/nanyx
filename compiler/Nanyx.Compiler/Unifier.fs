@@ -393,7 +393,7 @@ module Unifier =
                     | TyTag _ as tag -> [ tag ]
                     | _ -> [ applied ])
                 |> List.filter (function TyTag(_, Some (TyUnion [])) -> false | _ -> true)
-                |> List.distinct
+                |> Ty.distinct
             match spliced with
             // A union with a member that failed to check is an error too, and so agrees with everything.
             | _ when spliced |> List.exists isError -> errorType
