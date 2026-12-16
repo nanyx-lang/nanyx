@@ -526,7 +526,7 @@ module internal ImportMerging =
                 else
                     contribution.InlinedTypes
                     |> Map.fold (fun acc name ty ->
-                        if (contribution.InlinedValueNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name)) && not (acc |> Map.containsKey name) then
+                        if not (acc |> Map.containsKey name) && (contribution.InlinedValueNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name)) then
                             acc |> Map.add name ty
                         else acc) merged.InlinedTypes
             PreludeInlinedTypes =
