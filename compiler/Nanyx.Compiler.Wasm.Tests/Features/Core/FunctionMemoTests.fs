@@ -46,6 +46,19 @@ let ``A pass kept for a context makes the function again for another context, an
     Assert.Equal(2, made)
 
 [<Fact>]
+let ``A pass kept for the facts it read makes the function again only when they change`` () =
+    let mutable made = 0
+    let counted = FunctionMemo.MemoWhen<int list, CoreIr.Function>()
+    let f = giving "f" 1L
+    let count (facts: int list) = counted.Of(f, facts, fun () -> made <- made + 1; { f with Name = $"f{facts}" })
+    let first = count [ 1; 2 ]
+    // Facts worked out afresh, equal but another object, find what was made for them.
+    Assert.Same(first, count [ 1; 2 ])
+    Assert.Equal(1, made)
+    Assert.NotSame(first, count [ 1; 3 ])
+    Assert.Equal(2, made)
+
+[<Fact>]
 let ``A program compiled again after an edit, with each pass kept with its functions, is the program compiled afresh`` () =
     let program (step: string) =
         $"""def double = {{ n: int -> n * 2 }}
@@ -62,10 +75,16 @@ def main = {{ -> println(describe(3)) }}
     let afresh = transpileWatWith options (program "n + 100")
     LowerCache.Enabled <- true
     InlineCache.Enabled <- true
+    EmitCache.Enabled <- true
     try
         transpileWatWith options (program "n + 1") |> ignore
         transpileWatWith options (program "n + 1") |> ignore
         Assert.Equal(afresh, transpileWatWith options (program "n + 100"))
+        // And again, the functions the edit didn't touch, counted and emitted, found by the functions themselves.
+        let hits = EmitCache.Hits
+        Assert.Equal(afresh, transpileWatWith options (program "n + 100"))
+        Assert.True(EmitCache.Hits > hits, "No emit came from the cache")
     finally
         LowerCache.Enabled <- false
         InlineCache.Enabled <- false
+        EmitCache.Enabled <- false

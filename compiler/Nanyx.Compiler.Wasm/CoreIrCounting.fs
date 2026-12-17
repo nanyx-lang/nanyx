@@ -640,17 +640,34 @@ let private crashingProbesTrimmed (ownership: Ownership) (func: Function) : Func
     let hasCrashingProbe = nodes func.Body |> Seq.exists (fun e -> match e.Kind with Probe(Crashing, _) -> true | _ -> false)
     if hasCrashingProbe then { func with Body = fst (walk Set.empty func.Body) } else func
 
-/// `functions` with reference counting inserted, by the parameters `ownership` says each owns.
+/// `func` with reference counting inserted, by the parameters `ownership` says it owns.
+let private counted (ownership: Ownership) (addressResults: AddressResults) (owningEntries: Map<string, string>) (func: Function) =
+    let func = crashingProbesTrimmed ownership func
+    let owned =
+        func.Params
+        |> List.indexed
+        |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Owned)
+        |> List.map (snd >> _.Id)
+        |> Set.ofList
+    { func with Body = Counter(ownership, snd (addressFlow addressResults false func), owningEntries, func).Count owned Set.empty func.Body }
+
+/// The names whose facts counting a function reads: its own, and those of the functions it calls by name, kept with it
+/// (see `FunctionMemo`).
+let private namesRead =
+    FunctionMemo.Memo(fun func ->
+        func.Name :: (nodes func.Body |> Seq.choose (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> Seq.distinct |> List.ofSeq))
+
+/// Each function counted, kept with it for the facts counting it read (see `FunctionMemo.MemoWhen`): how it and the
+/// functions it calls use their parameters, which of those give an address in a string, and their owning entries.
+let private countedFor = FunctionMemo.MemoWhen<(Use list option * int list option * string option) list, Function>()
+
+/// `functions` with reference counting inserted, by the parameters `ownership` says each owns. A function is counted
+/// from what it is and the facts of its own and of the functions it calls, so one whose facts are as they were when it
+/// was last counted is given back as it was counted then.
 let internal insert (ownership: Ownership) (functions: Function list) : Function list =
     let addressResults = inferAddressResults functions
     let owningEntries = CoreIrClosureEntries.owningEntries functions
     functions
-    |> List.map (crashingProbesTrimmed ownership)
     |> List.map (fun func ->
-        let owned =
-            func.Params
-            |> List.indexed
-            |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Owned)
-            |> List.map (snd >> _.Id)
-            |> Set.ofList
-        { func with Body = Counter(ownership, snd (addressFlow addressResults false func), owningEntries, func).Count owned Set.empty func.Body })
+        let facts = namesRead.Of func |> List.map (fun name -> ownership.TryFind name, addressResults.TryFind name, owningEntries.TryFind name)
+        countedFor.Of(func, facts, fun () -> counted ownership addressResults owningEntries func))
