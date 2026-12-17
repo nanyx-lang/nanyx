@@ -700,20 +700,36 @@ module Manifest =
                 None
         | _ -> None
 
+    /// The last manifest read at each full path, with its text, as it parsed and with its type errors (see
+    /// `ManifestTypes`). Both depend on the text alone, and a build reads every manifest of its packages again, so a
+    /// process that builds again and again, as `--watch` and the compile server do, parses and type-checks only one
+    /// whose text changed.
+    let private parsed = System.Collections.Concurrent.ConcurrentDictionary<string, string * Result<DataValue, DataError list> * Diagnostic list>()
+
+    /// The manifest at `path`, whose text is `text`, as it parses, with its type errors if it does, as `parsed` keeps it.
+    let private parse (path: string) (text: string) =
+        match parsed.TryGetValue path with
+        | true, (read, value, typeErrors) when read = text -> value, typeErrors
+        | _ ->
+            let value = DataValue.read path text
+            let typeErrors = match value with Result.Ok manifest -> ManifestTypes.check path text manifest | Result.Error _ -> []
+            parsed.[path] <- (text, value, typeErrors)
+            value, typeErrors
+
     /// The manifest at `path`, whose text is `text`, or every problem with it, each at the field it is about. One in
     /// the old TOML form has the one error that says so. A GitHub reference that is not pinned to a commit has a fix
     /// that pins it to the commit `pin` finds, if it finds one.
     let checkPinning (pin: Pin) (path: string) (text: string) : Result<Manifest, Diagnostic list> =
         let path = Path.GetFullPath path
-        match DataValue.read path text with
-        | Result.Error errors ->
+        match parse path text with
+        | Result.Error errors, _ ->
             match tomlError path text with
             | Some error -> Result.Error [ error ]
             | None -> Result.Error(dataErrors errors)
-        | Result.Ok manifest ->
+        | Result.Ok manifest, typeErrors ->
         // Its shape is checked as a literal of `nanyx/manifest`'s `Manifest` (see `ManifestTypes`); what a type can't
         // say is checked here, of a manifest of that shape.
-        match ManifestTypes.check path text manifest with
+        match typeErrors with
         | _ :: _ as typeErrors -> Result.Error typeErrors
         | [] ->
             let problems = Problems()
