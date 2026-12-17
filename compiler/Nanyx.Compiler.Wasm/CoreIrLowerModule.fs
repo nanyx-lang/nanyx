@@ -144,7 +144,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
         let lowered () =
             match cacheKey with
             | Some cacheKey ->
-                match LowerCache.tryReplay cacheKey (sameAnswers rereads) with
+                match LowerCache.tryReplay cacheKey (replayed rereads) with
                 | Some func -> func
                 | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
             | None -> lowering.Function how key.Definition functionName key.TypeArguments

@@ -120,11 +120,152 @@ type Tables = Map<string, obj -> obj>
 let sameAnswer (answer: obj) (other: obj) =
     obj.ReferenceEquals(answer, other) || (not (isNull answer) && answer.Equals other)
 
-/// Reads `reads` again from `tables`, in order, and says whether each answer is the same; it stops at the first that
-/// isn't.
-let sameAnswers (tables: Tables) (reads: Read list) =
-    reads
-    |> List.forall (fun read ->
-        match tables.TryFind read.Table with
-        | Some reread -> sameAnswer read.Answer (reread read.Key)
-        | None -> false)
+/// The ids a module's nodes had when reads were written down, each with the id the same node has now, when a build has
+/// checked the module again: its definitions are new objects, the same code at the same places, whose nodes have new
+/// ids. They are paired as a definition read then and now is walked side by side (see `pair`).
+type private Renumbering = Dictionary<Parser.Program.NodeId, Parser.Program.NodeId>
+
+/// Pairs the ids of `before`'s nodes with those of `now`'s, the same code, in `ids`: whether every node is at the same
+/// place too. A node at another place, as one after an edit above it is, is code lowered with other places, so a
+/// function that read it is lowered again. The nodes of the patterns and types the expressions hold are not paired: a
+/// read of one leaves the function to be lowered again (see `renumbered`).
+let rec private pair (ids: Renumbering) (before: Parser.Program.Expression) (now: Parser.Program.Expression) =
+    before.Span = now.Span
+    && (ids[before.Id] <- now.Id
+        let expressions, statements = NyxCompiler.SyntaxTree.childrenOf before
+        let expressionsNow, statementsNow = NyxCompiler.SyntaxTree.childrenOf now
+        expressions.Length = expressionsNow.Length
+        && statements.Length = statementsNow.Length
+        && List.forall2 (pair ids) expressions expressionsNow
+        && List.forall2 (pairStatement ids) statements statementsNow)
+
+and private pairStatement (ids: Renumbering) (before: Parser.Program.Statement) (now: Parser.Program.Statement) =
+    before.Span = now.Span
+    && (ids[before.Id] <- now.Id
+        let expressions, expressionsNow = NyxCompiler.SyntaxTree.ofStatement before, NyxCompiler.SyntaxTree.ofStatement now
+        expressions.Length = expressionsNow.Length && List.forall2 (pair ids) expressions expressionsNow)
+
+/// How to reach the expressions an answer of a union type holds, as fields of its cases (a lifted lambda's, say): its
+/// case's tag, each case's fields, and which of them are expressions.
+type private CodeFields =
+    { Tag: obj -> int
+      Fields: (obj -> obj array) array
+      Expressions: int array array }
+
+/// `CodeFields` by the type, worked out once each.
+let private codeFields = System.Collections.Concurrent.ConcurrentDictionary<System.Type, CodeFields option>()
+
+let private codeFieldsOf (kind: System.Type) =
+    codeFields.GetOrAdd(kind, fun kind ->
+        if not (Microsoft.FSharp.Reflection.FSharpType.IsUnion kind) || kind.IsGenericType then None
+        else
+            let cases = Microsoft.FSharp.Reflection.FSharpType.GetUnionCases kind
+            Some
+                { Tag = Microsoft.FSharp.Reflection.FSharpValue.PreComputeUnionTagReader kind
+                  Fields = cases |> Array.map Microsoft.FSharp.Reflection.FSharpValue.PreComputeUnionReader
+                  Expressions =
+                    cases
+                    |> Array.map (fun case ->
+                        case.GetFields() |> Array.indexed |> Array.filter (fun (_, field) -> field.PropertyType = typeof<Parser.Program.Expression>) |> Array.map fst) })
+
+/// Pairs the expressions `before` and `now` hold, an answer read then and now that is an expression or holds some as
+/// fields of a union's case (a lifted lambda's, say), in `ids`, as `pair` does: whether each is at the same place.
+let private pairWithin (ids: Renumbering) (before: obj) (now: obj) =
+    match before, now with
+    | _ when obj.ReferenceEquals(before, now) -> true
+    | (:? Parser.Program.Expression as before), (:? Parser.Program.Expression as now) -> pair ids before now
+    | null, _
+    | _, null -> true
+    | _ ->
+        match codeFieldsOf (before.GetType()) with
+        | Some code when obj.ReferenceEquals(before.GetType(), now.GetType()) && code.Tag before = code.Tag now ->
+            let tag = code.Tag before
+            let fieldsBefore, fieldsNow = code.Fields[tag] before, code.Fields[tag] now
+            code.Expressions[tag]
+            |> Array.forall (fun index ->
+                pair ids (fieldsBefore[index] :?> Parser.Program.Expression) (fieldsNow[index] :?> Parser.Program.Expression))
+        | _ -> true
+
+/// The tables whose answers hold code: a definition's, and a lifted lambda's.
+let private codeTables = set [ "Definitions"; "Lifted" ]
+
+/// How to reach the node ids a key of a tuple type holds, as its items: none for a type that holds none. A table's key
+/// holds a node id as itself, or as an item of a tuple (a call's, with what else the read is by).
+type private KeyIds =
+    { Items: obj -> obj array
+      Make: obj array -> obj
+      Ids: int array }
+
+/// `KeyIds` by the type, worked out once each.
+let private keyIds = System.Collections.Concurrent.ConcurrentDictionary<System.Type, KeyIds option>()
+
+let private keyIdsOf (kind: System.Type) =
+    keyIds.GetOrAdd(kind, fun kind ->
+        if not (Microsoft.FSharp.Reflection.FSharpType.IsTuple kind) then None
+        else
+            match
+                Microsoft.FSharp.Reflection.FSharpType.GetTupleElements kind
+                |> Array.indexed
+                |> Array.filter (fun (_, item) -> item = typeof<Parser.Program.NodeId>)
+                |> Array.map fst
+            with
+            | [||] -> None
+            | ids ->
+                Some
+                    { Items = Microsoft.FSharp.Reflection.FSharpValue.PreComputeTupleReader kind
+                      Make = Microsoft.FSharp.Reflection.FSharpValue.PreComputeTupleConstructor kind
+                      Ids = ids })
+
+/// The node ids `key`, a read's, holds (see `KeyIds`).
+let private nodeIdsOf (key: obj) : Parser.Program.NodeId seq =
+    match key with
+    | :? Parser.Program.NodeId as id -> Seq.singleton id
+    | null -> Seq.empty
+    | _ ->
+        match keyIdsOf (key.GetType()) with
+        | Some plan -> let items = plan.Items key in plan.Ids |> Seq.map (fun index -> unbox<Parser.Program.NodeId> items[index])
+        | None -> Seq.empty
+
+/// `key`, a read's, with each node id `ids` has paired given as it is now (see `KeyIds`).
+let private renumbered (ids: Renumbering) (key: obj) : obj =
+    let now (id: Parser.Program.NodeId) =
+        match ids.TryGetValue id with
+        | true, now -> now
+        | false, _ -> id
+    match key with
+    | :? Parser.Program.NodeId as id -> box (now id)
+    | null -> key
+    | _ ->
+        match keyIdsOf (key.GetType()) with
+        | Some plan ->
+            let items = plan.Items key
+            for index in plan.Ids do
+                items[index] <- box (now (unbox<Parser.Program.NodeId> items[index]))
+            plan.Make items
+        | None -> key
+
+/// Reads `reads` again from `tables`, in order: the reads as they read now, if each answer is the same, or none, stopping
+/// at the first that isn't. A read of code of a module a build checked again, a definition's, pairs its nodes' ids then
+/// and now, and a later read by one of those ids reads by the id it has now (see `Renumbering`). Once code has been read
+/// anew, a read by a node id it hasn't paired must be by the id of a node the build has, one with a type, or the function
+/// is lowered again: the id may be one of a node that is gone, which no table has, as no table had the node it stood for.
+let replayed (tables: Tables) (reads: Read list) : Read list option =
+    let ids = Renumbering()
+    let typed = tables.TryFind "ExprTypes"
+    let live (id: Parser.Program.NodeId) = ids.ContainsKey id || typed |> Option.exists (fun reread -> not (isNull (reread (box id))))
+    let rec go (now: Read list) (reads: Read list) =
+        match reads with
+        | [] -> Some(List.rev now)
+        | read :: rest ->
+            match tables.TryFind read.Table with
+            | None -> None
+            | Some reread ->
+                let key = if ids.Count = 0 then read.Key else renumbered ids read.Key
+                let answer = reread key
+                if sameAnswer read.Answer answer
+                   && (not (codeTables.Contains read.Table) || pairWithin ids read.Answer answer)
+                   && (ids.Count = 0 || Seq.forall live (nodeIdsOf read.Key)) then
+                    go ({ read with Key = key; Answer = answer } :: now) rest
+                else
+                    None
+    go [] reads
