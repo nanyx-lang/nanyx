@@ -327,7 +327,10 @@ module Ty =
     /// `mapList`).
     let mapFields (f: Ty -> Ty) (fields: Map<string, Ty>) : Map<string, Ty> =
         let mutable changed = []
-        fields |> Map.iter (fun name field -> let mapped = f field in if not (obj.ReferenceEquals(mapped, field)) then changed <- (name, mapped) :: changed)
+        fields
+        |> Map.iter (fun name field ->
+            let mapped = f field
+            if not (obj.ReferenceEquals(mapped, field)) then changed <- (name, mapped) :: changed)
         changed |> List.fold (fun acc (name, mapped) -> acc |> Map.add name mapped) fields
 
     /// `ty` with `f` applied to each of the types it is made of, one level down (see `children`). An open record's row
@@ -341,8 +344,12 @@ module Ty =
         | TyRecursive(body, args) ->
             let body', args' = f body, mapList f args
             if same body' body && same args' args then ty else TyRecursive(body', args')
-        | TySelf args -> let args' = mapList f args in if same args' args then ty else TySelf args'
-        | TyMember(index, args) -> let args' = mapList f args in if same args' args then ty else TyMember(index, args')
+        | TySelf args ->
+            let args' = mapList f args
+            if same args' args then ty else TySelf args'
+        | TyMember(index, args) ->
+            let args' = mapList f args
+            if same args' args then ty else TyMember(index, args')
         | TyGroup(selected, members) ->
             let bodies = members |> List.map (fun m -> m, f m.Body)
             if bodies |> List.forall (fun (m, body) -> same body m.Body) then ty
@@ -356,15 +363,31 @@ module Ty =
         | TyFunc(input, output, contexts) ->
             let input', output', contexts' = f input, f output, mapList f contexts
             if same input' input && same output' output && same contexts' contexts then ty else TyFunc(input', output', contexts')
-        | TyRecord(fields, order) -> let fields' = mapFields f fields in if same fields' fields then ty else TyRecord(fields', order)
-        | TyOpenRecord(fields, row) -> let fields' = mapFields f fields in if same fields' fields then ty else TyOpenRecord(fields', row)
+        | TyRecord(fields, order) ->
+            let fields' = mapFields f fields
+            if same fields' fields then ty else TyRecord(fields', order)
+        | TyOpenRecord(fields, row) ->
+            let fields' = mapFields f fields
+            if same fields' fields then ty else TyOpenRecord(fields', row)
         | TyTag(_, None) -> ty
-        | TyTag(name, Some payload) -> let payload' = f payload in if same payload' payload then ty else TyTag(name, Some payload')
-        | TyApply(name, args) -> let args' = mapList f args in if same args' args then ty else TyApply(name, args')
-        | TyUnion items -> let items' = mapList f items in if same items' items then ty else TyUnion items'
-        | TyScope scope -> let scope' = f scope in if same scope' scope then ty else TyScope scope'
-        | TyContexts contexts -> let contexts' = mapList f contexts in if same contexts' contexts then ty else TyContexts contexts'
-        | TyMeasure(dimension, storage) -> let storage' = f storage in if same storage' storage then ty else TyMeasure(dimension, storage')
+        | TyTag(name, Some payload) ->
+            let payload' = f payload
+            if same payload' payload then ty else TyTag(name, Some payload')
+        | TyApply(name, args) ->
+            let args' = mapList f args
+            if same args' args then ty else TyApply(name, args')
+        | TyUnion items ->
+            let items' = mapList f items
+            if same items' items then ty else TyUnion items'
+        | TyScope scope ->
+            let scope' = f scope
+            if same scope' scope then ty else TyScope scope'
+        | TyContexts contexts ->
+            let contexts' = mapList f contexts
+            if same contexts' contexts then ty else TyContexts contexts'
+        | TyMeasure(dimension, storage) ->
+            let storage' = f storage
+            if same storage' storage then ty else TyMeasure(dimension, storage')
 
     /// `f` folded over the types `ty` is made of, one level down, in the order `children` gives them.
     let fold (f: 'State -> Ty -> 'State) (state: 'State) (ty: Ty) : 'State = children ty |> List.fold f state
