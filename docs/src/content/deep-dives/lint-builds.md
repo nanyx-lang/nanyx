@@ -85,7 +85,12 @@ module it would lint, as `<name>/linterFailed`, with the root's first errors, an
 `LintBuilds.make` keys a lint build by the SHA-256 of what it is built from: the root's source, and each source file of
 the linter's package, of the packages it depends on and of the linter host's, by its path and its text. The build is
 kept in the package cache, at `.lint/<compiler version>/<sha>.wasm`, so the next process reads it rather than building
-it, and each process compiles each lint build once, keeping the function `Load` gives by its key. A linter from the
+it, and each process compiles each lint build once, keeping the function `Load` gives by its key. Compiling one for
+Wasmtime is most of what a command's first lint costs, so the CLI keeps the compiled module too
+(`WasmLinter.loadKeptIn`, `LintRunners.KeepingIn`), in the package cache at
+`.lint/compiled/<sha of the build>-<Wasmtime's version>-<the machine's kind>.cwasm`: the next process reads that
+file, and one Wasmtime refuses, as another version's, is compiled again and written over. The language server, which
+lasts, keeps none. A linter from the
 package index, from GitHub or shipped with the compiler is in a directory that never changes, so each process makes it
 once and keeps it, and a keystroke in the editor finds it made: it costs an instance and a call per module. A linter
 found by its path may be being edited, so a keystroke reads its package under the linter host and its files again to

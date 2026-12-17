@@ -2,6 +2,7 @@
 /// module by the compiler's linter host, as a linter package will be (see the Linters page in Work in progress, #3171).
 module TranspilerWasmTests.Features.Linters.RunLintBuild
 
+open System
 open System.IO
 open Xunit
 open NyxCompiler
@@ -108,3 +109,29 @@ def lint: [Analysis] Module -> list(Report) = { m -> crash("no rules today") }
     let failed = Assert.Single(result.Diagnostics)
     Assert.Equal("crashing/linterFailed", failed.Code)
     Assert.Contains("no rules today", failed.Message)
+
+/// What the probe linter says of `source`, its lint build loaded keeping it compiled in `directory`.
+let private lintedKeepingIn (directory: string) (source: string) =
+    let run = Nanyx.Runtime.WasmLinter.loadKeptIn (Some directory) Transpiler.Wasm.Backend.CheckedExports.start probeBuild.Value |> Result.defaultWith failwith
+    let linter = { Name = "probe"; Package = "probe.lint"; Rules = [ rule "longName"; rule "typed" ]; Lint = LintAnswers.lintWith run }
+    (linting linter source).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message) |> List.sort
+
+[<Fact>]
+let ``A lint build is kept as it was compiled, and a later load reads it and lints the same`` () =
+    use directory = new TempDirectory()
+    let file = Nanyx.Runtime.WasmLinter.compiledFile directory.Path probeBuild.Value
+    let expected = [ "probe/typed", "'x' is string" ]
+    Assert.Equal<(string * string) list>(expected, lintedKeepingIn directory.Path "def x = \"hi\"\n")
+    Assert.True(File.Exists file)
+    let written = File.GetLastWriteTimeUtc file
+    Assert.Equal<(string * string) list>(expected, lintedKeepingIn directory.Path "def x = \"hi\"\n")
+    // The second load read the file: it wrote none.
+    Assert.Equal(written, File.GetLastWriteTimeUtc file)
+
+[<Fact>]
+let ``A kept lint build that Wasmtime can't read is compiled again and written over`` () =
+    use directory = new TempDirectory()
+    let file = Nanyx.Runtime.WasmLinter.compiledFile directory.Path probeBuild.Value
+    File.WriteAllText(file, "not a compiled module")
+    Assert.Equal<(string * string) list>([ "probe/typed", "'x' is string" ], lintedKeepingIn directory.Path "def x = \"hi\"\n")
+    Assert.NotEqual<byte array>(Text.Encoding.UTF8.GetBytes "not a compiled module", File.ReadAllBytes file)
