@@ -358,19 +358,57 @@ module Unifier =
 
     let empty : Subst = Map.empty
 
-    /// `ty` with each variable replaced by what `resolve` gives for it: a substitution applied (see `apply`).
+    /// Whether `FunctionContexts.flatten` gives `contexts` back as they are: none is a union, and none is there twice.
+    let private flatAsTheyAre (contexts: Ty list) =
+        let rec go (seen: Ty list) (rest: Ty list) =
+            match rest with
+            | [] -> true
+            | TyUnion _ :: _ -> false
+            | context :: more -> not (List.contains context seen) && go (context :: seen) more
+        match contexts with
+        | [] -> true
+        | [ TyUnion _ ] -> false
+        | [ _ ] -> true
+        | _ -> go [] contexts
+
+    /// Whether splicing a union's members (see `applyResolving`) gives `items` back as they are: none is a union, or an
+    /// alias of a tag or a union, none is a tag of no values, none failed to check, none is there twice, and there is
+    /// more than one, or just one, as there was.
+    let private splicesAsTheyAre (items: Ty list) =
+        items
+        |> List.forall (fun item ->
+            not (isError item)
+            && match item with
+               | TyAlias _ -> (match unalias item with TyUnion _ | TyTag _ -> false | _ -> true)
+               | TyUnion _
+               | TyTag(_, Some (TyUnion [])) -> false
+               | _ -> true)
+        && (Ty.distinct items).Length = items.Length
+
+    /// `ty` with each variable replaced by what `resolve` gives for it: a substitution applied (see `apply`). A type it
+    /// leaves as it is is given back itself, the same object, rather than a copy: the type checker applies the
+    /// substitution it has so far to type after type, most of which it changes nothing in.
     let rec private applyResolving (resolve: TyVar -> Ty) (ty: Ty) : Ty =
         let apply = applyResolving resolve
+        let same (a: obj) (b: obj) = obj.ReferenceEquals(a, b)
         match ty with
-        | TyVar v -> resolve v
+        | TyVar v ->
+            match resolve v with
+            | TyVar resolved when resolved = v -> ty
+            | resolved -> resolved
         | TyFunc(arg, ret, contexts) ->
-            TyFunc(apply arg, apply ret, contexts |> List.map apply |> FunctionContexts.flatten)
-        | TyContexts contexts -> TyContexts(contexts |> List.map apply |> FunctionContexts.flatten)
+            let arg', ret', contexts' = apply arg, apply ret, Ty.mapList apply contexts
+            if same arg' arg && same ret' ret && same contexts' contexts && flatAsTheyAre contexts then ty
+            else TyFunc(arg', ret', FunctionContexts.flatten contexts')
+        | TyContexts contexts ->
+            let contexts' = Ty.mapList apply contexts
+            if same contexts' contexts && flatAsTheyAre contexts then ty else TyContexts(FunctionContexts.flatten contexts')
         // A solved row adds its fields: to a record when it was solved to one, still open when to an open one.
         | TyOpenRecord(fields, row) ->
-            let applied = fields |> Map.map (fun _ v -> apply v)
+            let applied = fields |> Ty.mapFields apply
             let withFields more = more |> Map.fold (fun acc key fieldTy -> acc |> Map.add key fieldTy) applied
             match unalias (apply (TyVar row)) with
+            | TyVar solved when solved = row && same applied fields -> ty
             | TyVar solved -> TyOpenRecord(applied, solved)
             // The open record's own fields come first, then the others in the order of the record the row stands for.
             | TyRecord(more, order) -> TyRecord(withFields more, FieldOrder(List.ofSeq applied.Keys @ order.Names))
@@ -384,10 +422,12 @@ module Unifier =
         // whose payload is the empty union has no values, so it is left out (`#error(#notFound)` taken from
         // `#error(#notFound)` leaves `#error` of nothing), and a tag the rest adds again is there once.
         | TyUnion items ->
+            let applied = Ty.mapList apply items
+            if same applied items && splicesAsTheyAre items then ty
+            else
             let spliced =
-                items
-                |> List.collect (fun item ->
-                    let applied = apply item
+                applied
+                |> List.collect (fun applied ->
                     match unalias applied with
                     | TyUnion inner -> inner
                     | TyTag _ as tag -> [ tag ]
@@ -402,7 +442,7 @@ module Unifier =
         // A recursive alias's definition is closed, with no variables to replace: only its arguments change. Left as it
         // is, a group of types that name each other stays one list wherever its types are reached from, rather than a
         // copy of every type of the group for each type that holds one (#3260).
-        | TyRecursive(body, args) -> TyRecursive(body, args |> List.map apply)
+        | TyRecursive(body, args) -> let args' = Ty.mapList apply args in if same args' args then ty else TyRecursive(body, args')
         | _ -> Ty.map apply ty
 
     /// `ty` with `subst` applied: each variable it solves replaced by what it was solved to, itself with `subst`

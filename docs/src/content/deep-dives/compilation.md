@@ -136,7 +136,10 @@ Solved on top of an earlier solution, a variable can stand for another that stan
 joins each branch to the next, so each branch's variable stands for the one before it. `Unifier.unifyFrom` follows such
 a chain of the earlier solution once and remembers where it ends for each variable on it, so a long else-if checks in
 time that grows with its length. A type read against a solution once it is found, such as the type of each node of the
-module, is resolved with `Unifier.applySolved`, which keeps what each variable resolves to with the solution.
+module, is resolved with `Unifier.applySolved`, which keeps what each variable resolves to with the solution. Applying a
+solution to a type gives back the type itself, the same object, when it changes nothing in it, and a part of the type it
+changes nothing in is kept rather than copied (`Ty.map`, `Ty.mapList`): most of the types the checker reads hold no
+variable the solution has solved, and copying each of them was about a twentieth of what a warm check allocates.
 
 Each local def is generalised against what is in scope, and in a function that writes no type, each of its parameters'
 variables and each of its locals' is in scope. `TypeEnv.UnquantifiedVars` counts how many names have each such
