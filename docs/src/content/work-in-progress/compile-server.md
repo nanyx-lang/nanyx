@@ -13,8 +13,11 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
 
 ## Still to do
 
-- **`nanyx run`.** A program's standard input has to be forwarded from the client, as a stream of frames the other
-  way, and its Ctrl+C handling (`RunProgram.cs` uses `Console.CancelKeyPress`) moved to the shell's `Stop`. `format`
+- **The rest of `nanyx run`.** A plain run is built in the server and run by the client
+  ([The compile server](../deep-dives/command-line#the-compile-server)). A served program is still built twice, once
+  in the server, which then declines it, and once in the client: the server could hand over what serving needs. A run
+  with `--debug`, `--record`, `--profile`, `--dbg-to` or `--memory` reads the typed module beside the program and never
+  asks the server. And a `run`'s messages are held until the build ends, so a long build shows no progress. `format`
   and `lint` could follow; they are quick already.
 - **Caching more of the backend.** Lowering, inlining and emitting are kept per function between compiles. What is still
   done afresh in a warm build of examples/tidy is mostly building what lowering reads (lambda lifting, the type

@@ -47,6 +47,21 @@ internal static partial class CliCommands
             return 1;
         }
 
+        // In the compile server, a program that runs once, with nothing watching it, is the client's to run. Any other
+        // is left to the client, with the whole command.
+        if (shell.HandOff is { } handOff)
+        {
+            if (debugFrom is not null || record is not null || profile is not null || dbgTo is not null || memoryCheck != MemoryCheck.Off || WasmServer.serves(wat))
+            {
+                handOff.Decline();
+                return 0;
+            }
+
+            (errors as RunBox.Writer)?.Box.Close("output");
+            handOff.Give([.. programArguments], [.. directories], wasm);
+            return 0;
+        }
+
         if (debugFrom is not null)
         {
             // A served program is served under the debugger, keeping what its requests keep where a run keeps it.
@@ -378,6 +393,17 @@ internal static partial class CliCommands
 
     /// <summary>The tour's section on tail recursion, which a program that ran out of stack is pointed to.</summary>
     private const string TailRecursionDocs = "https://nanyx.dev/docs/tour/functions#tail-recursion";
+
+    /// <summary>
+    /// Runs the program the compile server built for this process's <c>nanyx run</c> (see <c>ProgramHandOff</c>), with
+    /// <paramref name="arguments"/>, reading and writing <paramref name="directories"/>, as <see cref="RunProgram"/>
+    /// runs one it built itself; gives its exit code.
+    /// </summary>
+    internal static int RunHandedOff(string[] arguments, string[] directories, byte[] wasm)
+    {
+        var outcome = WasmRunner.runBinaryWithDbg(ProgramIo.Inherited, ListModule.OfSeq(arguments), ListModule.OfSeq(directories), wasm, FuncConvert.FromFunc<DbgHit, bool>(Probing.leftToProgram));
+        return outcome.IsOk ? 0 : ReportRunError(outcome.ErrorValue, Console.Error);
+    }
 
     private static int ReportRunError(RunError error, TextWriter errors)
     {

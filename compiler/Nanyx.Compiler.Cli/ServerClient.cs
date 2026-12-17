@@ -138,7 +138,7 @@ internal static class ServerClient
     /// and the command runs here, when this process is the server, the server is turned off (see <see cref="Wanted"/>),
     /// or none is listening, or it stopped before it began the command.
     /// </summary>
-    internal static bool TryRun(bool noServer, out int exitCode)
+    internal static bool TryRun(bool noServer, out int exitCode, Func<string[], string[], byte[], int>? program = null)
     {
         exitCode = 0;
         if (noServer || !Wanted())
@@ -171,13 +171,19 @@ internal static class ServerClient
             return false;
         }
 
-        if (Copy(stream, Console.Out, Console.Error, out exitCode))
+        var declined = false;
+        if (Copy(stream, Console.Out, Console.Error, out exitCode, program, () => declined = true))
         {
             return true;
         }
 
-        // The server stopped for a new build of the compiler, whose server the next command finds.
-        Start();
+        // The server left the command to this process; or it stopped for a new build of the compiler, whose server the
+        // next command finds.
+        if (!declined)
+        {
+            Start();
+        }
+
         return false;
     }
 
@@ -235,11 +241,14 @@ internal static class ServerClient
     /// <summary>
     /// Copies the server's frames to <paramref name="output"/> and <paramref name="error"/>, this process's stdout and
     /// stderr, until the exit code; false when the server closed the connection before its first frame, as one that has
-    /// stopped for a new build does, so the command runs here.
+    /// stopped for a new build does, or left the command to this process (<paramref name="declined"/> is told), so the
+    /// command runs here. A program the server built for a <c>run</c> is run by <paramref name="program"/>, given its
+    /// arguments, the directories it may use and its WebAssembly.
     /// </summary>
-    internal static bool Copy(Stream stream, TextWriter output, TextWriter error, out int exitCode)
+    internal static bool Copy(Stream stream, TextWriter output, TextWriter error, out int exitCode, Func<string[], string[], byte[], int>? program = null, Action? declined = null)
     {
         exitCode = 1;
+        var ran = 0;
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
         var begun = false;
         while (true)
@@ -271,8 +280,19 @@ internal static class ServerClient
                     error.Write(reader.ReadString());
                     error.Flush();
                     break;
+                // The program a `run` built, which runs here, where its input and its terminal are; the command ends with
+                // its exit code, unless the server's says the command failed.
+                case ServerFrames.Program:
+                    var (arguments, directories, wasm) = ServerFrames.ReadProgram(reader);
+                    ran = program?.Invoke(arguments, directories, wasm) ?? 0;
+                    break;
+                // The server wrote nothing, and the command runs here.
+                case ServerFrames.Decline:
+                    declined?.Invoke();
+                    return false;
                 case ServerFrames.Exit:
                     exitCode = reader.ReadInt32();
+                    exitCode = exitCode == 0 ? ran : exitCode;
                     return true;
             }
         }

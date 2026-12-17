@@ -124,7 +124,7 @@ internal static class CompileServer
     /// </summary>
     private static bool Run(ServerRequest request, Socket connection, NetworkStream stream)
     {
-        var frames = new object();
+        var frames = new HeldFrames(stream);
         using var output = new FramedWriter(stream, ServerFrames.Out, frames, request.Encoding);
         using var error = new FramedWriter(stream, ServerFrames.Error, frames, request.Encoding);
         var input = Path.GetTempFileName();
@@ -166,11 +166,16 @@ internal static class CompileServer
                     Terminal.Show(writer, screen);
                 }
             }
+            // A `run` gives its program to the client to run, or leaves the whole command to it (see `ProgramHandOff`).
+            var handOff = request.Arguments.FirstOrDefault() == "run" ? new ProgramHandOff(frames) : null;
             Shell.Served = new Shell(
                 request.Directory,
                 Console.Out,
                 Console.Error,
-                ProgramIo.NewRedirected(input, new FramedStream(output), new FramedStream(error), Variables(request.Environment)));
+                ProgramIo.NewRedirected(input, new FramedStream(output), new FramedStream(error), Variables(request.Environment)))
+            {
+                HandOff = handOff
+            };
             int exitCode;
             var threw = false;
             try
@@ -188,6 +193,13 @@ internal static class CompileServer
             Console.Out.Flush();
             Console.Error.Flush();
             leaving.Unregister();
+            if (handOff is { Declined: true })
+            {
+                ServerFrames.WriteDecline(stream);
+                return !threw;
+            }
+
+            frames.Release();
             ServerFrames.WriteExit(stream, exitCode);
             return !threw;
         }
@@ -349,19 +361,58 @@ internal sealed record ServerRequest(
 
 /// <summary>
 /// What the compile server sends back for a command: frames of text its stdout or stderr was given, in the order
-/// written, then one with its exit code.
+/// written, then one with its exit code. A <c>run</c> may send, among them, the program it built, for the client to run
+/// (see <see cref="ProgramHandOff"/>); or, in place of them all, a frame that leaves the command to the client.
 /// </summary>
 internal static class ServerFrames
 {
     internal const byte Out = 1;
     internal const byte Error = 2;
     internal const byte Exit = 3;
+    internal const byte Program = 4;
+    internal const byte Decline = 5;
 
     internal static void WriteText(Stream stream, byte kind, string text)
     {
         using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
         writer.Write(kind);
         writer.Write(text);
+        writer.Flush();
+    }
+
+    /// <summary>Writes the program <paramref name="wasm"/>, with the arguments it is run with and the directories it may
+    /// read and write.</summary>
+    internal static void WriteProgram(Stream stream, IReadOnlyCollection<string> arguments, IReadOnlyCollection<string> directories, byte[] wasm)
+    {
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(Program);
+        foreach (var texts in new[] { arguments, directories })
+        {
+            writer.Write(texts.Count);
+            foreach (var text in texts)
+            {
+                writer.Write(text);
+            }
+        }
+
+        writer.Write(wasm.Length);
+        writer.Write(wasm);
+        writer.Flush();
+    }
+
+    /// <summary>What <see cref="WriteProgram"/> wrote, read after its kind.</summary>
+    internal static (string[] Arguments, string[] Directories, byte[] Wasm) ReadProgram(BinaryReader reader)
+    {
+        string[] Texts() => Enumerable.Range(0, reader.ReadInt32()).Select(_ => reader.ReadString()).ToArray();
+        var arguments = Texts();
+        var directories = Texts();
+        return (arguments, directories, reader.ReadBytes(reader.ReadInt32()));
+    }
+
+    internal static void WriteDecline(Stream stream)
+    {
+        using var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true);
+        writer.Write(Decline);
         writer.Flush();
     }
 
@@ -378,7 +429,7 @@ internal static class ServerFrames
 /// A writer whose text goes to the client as frames of <c>kind</c> (see <see cref="ServerFrames"/>), each write as it is
 /// made, under a lock its stdout and stderr share so that their frames keep the order written.
 /// </summary>
-internal sealed class FramedWriter(Stream stream, byte kind, object frames, Encoding encoding) : TextWriter
+internal sealed class FramedWriter(Stream stream, byte kind, HeldFrames frames, Encoding encoding) : TextWriter
 {
     public override Encoding Encoding => encoding;
 
@@ -393,17 +444,129 @@ internal sealed class FramedWriter(Stream stream, byte kind, object frames, Enco
             return;
         }
 
-        lock (frames)
+        frames.Write(kind, value);
+    }
+}
+
+/// <summary>
+/// The lock a command's stdout and stderr write their frames under, which can hold them: a <c>run</c> may find, once it
+/// has built its program, that the client must run the whole command itself (see <see cref="ProgramHandOff"/>), and
+/// what it wrote until then would be written twice. Held frames are sent in the order written when they are released,
+/// or dropped.
+/// </summary>
+internal sealed class HeldFrames(Stream stream)
+{
+    private List<(byte Kind, string Text)>? _held;
+
+    /// <summary>Holds the frames written from now on.</summary>
+    internal void Hold()
+    {
+        lock (this)
         {
+            _held ??= [];
+        }
+    }
+
+    /// <summary>Sends the frames held, and holds no more.</summary>
+    internal void Release()
+    {
+        lock (this)
+        {
+            var held = _held;
+            _held = null;
+            foreach (var (kind, text) in held ?? [])
+            {
+                Send(kind, text);
+            }
+        }
+    }
+
+    /// <summary>Drops the frames held, and those written from now on.</summary>
+    internal void Drop()
+    {
+        lock (this)
+        {
+            _held = [];
+        }
+    }
+
+    internal void Write(byte kind, string text)
+    {
+        lock (this)
+        {
+            if (_held is { } held)
+            {
+                held.Add((kind, text));
+            }
+            else
+            {
+                Send(kind, text);
+            }
+        }
+    }
+
+    /// <summary>Sends the program a <c>run</c> built, after the frames held.</summary>
+    internal void SendProgram(IReadOnlyCollection<string> arguments, IReadOnlyCollection<string> directories, byte[] wasm)
+    {
+        lock (this)
+        {
+            Release();
             try
             {
-                ServerFrames.WriteText(stream, kind, value);
+                ServerFrames.WriteProgram(stream, arguments, directories, wasm);
             }
             catch (IOException)
             {
-                // The client has gone, which stops the server (see CompileServer.Run).
             }
         }
+    }
+
+    private void Send(byte kind, string text)
+    {
+        try
+        {
+            ServerFrames.WriteText(stream, kind, text);
+        }
+        catch (IOException)
+        {
+            // The client has gone, which stops the server (see CompileServer.Run).
+        }
+    }
+}
+
+/// <summary>
+/// How a <c>nanyx run</c> the compile server runs for a client ends: the server builds the program, warm, and the client
+/// runs it, since the program's input, its terminal and its files are the client's. What the command writes is held
+/// until the server knows which: it gives the client the program (<see cref="Give"/>), runs something that needs no
+/// program of the client's, as a file's tests (<see cref="Settle"/>), or finds the program is one it can't hand over, as
+/// one that is served or runs in a page, and leaves the whole command to the client, with nothing written
+/// (<see cref="Decline"/>).
+/// </summary>
+internal sealed class ProgramHandOff
+{
+    private readonly HeldFrames _frames;
+
+    internal ProgramHandOff(HeldFrames frames)
+    {
+        _frames = frames;
+        frames.Hold();
+    }
+
+    /// <summary>Whether the command was left to the client.</summary>
+    internal bool Declined { get; private set; }
+
+    /// <summary>Sends what the command wrote so far: it won't be left to the client.</summary>
+    internal void Settle() => _frames.Release();
+
+    /// <summary>Gives the client the program to run, after what the command wrote so far.</summary>
+    internal void Give(IReadOnlyCollection<string> arguments, IReadOnlyCollection<string> directories, byte[] wasm) =>
+        _frames.SendProgram(arguments, directories, wasm);
+
+    /// <summary>Leaves the command to the client, which runs it as if there were no server.</summary>
+    internal void Decline()
+    {
+        Declined = true;
+        _frames.Drop();
     }
 }
 

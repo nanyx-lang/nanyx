@@ -662,6 +662,8 @@ internal static partial class CliCommands
     /// </summary>
     internal static int RunTestsOf(Shell shell, string path, string? programOption, bool timings, bool filesInMemory)
     {
+        // In the compile server, a `run` that runs tests has no program to give the client: what it writes is sent.
+        shell.HandOff?.Settle();
         if (programOption is not null)
         {
             var instead = programOption == "--debug" ? $": debug its tests with `nanyx test --debug {path}`" : "";

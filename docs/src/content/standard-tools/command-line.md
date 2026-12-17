@@ -8,7 +8,7 @@ order: 0
 and is the language server for editors. `nanyx --help` lists its commands, and `nanyx <command> --help` describes one.
 
 ```text
-nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [<file.nyx | package>] [--] [<arguments>]
+nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [--no-server] [<file.nyx | package>] [--] [<arguments>]
 nanyx check [--timings] [--host <host>] [--no-server] [<file.nyx | package>]
 nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [--host <host>] [--no-server] [<package>]
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
@@ -129,6 +129,7 @@ change how `nanyx` runs a program, such as `--debug`, `--check-memory` or `--rec
 | `--show-values` | With `--dbg-to`, writes to its file each value the program's own code binds or gives too, a line whose `kind` is `value`: each `def` that isn't a function, at the `def`, or at the value of one at the top level; each statement whose value isn't `()`, a block's last among them and a script's top-level ones; and the body of a lambda that isn't a block. A value of a type `dbg` couldn't write is written by its type, `<value of MArray(int)>`, and a sequence always is, `<sequence of int>`, so that writing it never runs it. Only the code of the script, or of the package's own files, is shown, not the library's. Before the program runs, it writes a line whose `kind` is `function` for each function of those files, a top-level def's, a local one's or a lambda, with where it starts and ends, `line`, `column`, `endLine` and `endColumn`, from 1, the end just after its last character, and the `name` of the def it is the value of, if it is one; as the program runs, a line whose `kind` is `entered`, with no `value`, the first time it enters each, where it starts. So a tool knows which functions ran, though one that ran may have shown no value. It is how the editor's [live mode](./vs-code-extension#live-mode) shows every value, and fades what didn't run, and without `--dbg-to` it is an error. |
 | `--watch` | Runs the program, and again each time a source file or the manifest of the script's directory, the package or one of its local dependencies changes, once the writes have stopped for 40 ms, in the same process, until Ctrl+C. A run still going is stopped first, but a served program's: under the HTTP host, the new build is swapped in under the server's listener, which goes on listening, and the project's pinned traces are replayed through it ([Reloading a server](./hosts#reloading-a-server)). A line on standard error marks each run off: what started it (`[watch] Run 2: src/main.nyx changed`), and how it ended and how long it took. A build with errors says so and waits for the next change. A run's input is empty, as it is at its end at once, and each run of `--files-in-memory` starts again from the real files. A program that runs once is recorded as it runs, in memory, and the next run, of the changed program, is given what the last one read, its input, files, HTTP responses and the clock, going on live where the new code asks for something the recording doesn't have, or the recording ends ([Going on live](./recording#going-on-live)); what the program writes isn't checked. A line says what that cost: `[watch] Replayed 12 recorded calls of the last run`, and where it went live, with why and the stack there. A program a recording can't hold runs afresh. It can be given with `--dbg-to`, `--show-values` and `--files-in-memory`, as the editor's live mode gives them, but not with `--debug`, `--profile`, `--check-memory`, `--memory`, `--record`, `--replay` or `--live`. The process stays warm, so a run after the first is spared the second or so a new `nanyx` takes to start. |
 | `--no-replay` | With `--watch`, starts each run afresh, reading its inputs as they are now, rather than giving it what the last run read: for a program whose run is long, which a replay would take as long to run again. Without `--watch` it is an error. |
+| `--no-server` | Builds the program in its own process rather than the [compile server](#the-compile-server). |
 | `--timings` | Writes how long each module took to check (see [Timings](#timings)). |
 
 The report of `--memory` says how many blocks of memory the program allocated and freed, how many were still in use
@@ -730,8 +731,8 @@ It exits with 1 when nothing matches, and with 2 when the query is neither a nam
 # The compile server
 
 A new `nanyx` process takes a few seconds to start compiling: the runtime compiles the compiler's code as it first runs,
-and the checked standard library and packages are read again. So `nanyx check`, `nanyx build` and `nanyx test`, run in a
-terminal, hand their work to a compile server, a `nanyx` process that stays up between commands and keeps what it has
+and the checked standard library and packages are read again. So `nanyx check`, `nanyx build`, `nanyx test` and
+`nanyx run`, run in a terminal, hand their work to a compile server, a `nanyx` process that stays up between commands and keeps what it has
 checked. In examples/tidy, `nanyx test` takes about a third of the time it takes in a process of its own.
 
 The first command finds no server, starts one in the background and runs in its own process, as it always did; the
@@ -740,6 +741,11 @@ terminal's width and colours, and writes what it would have written, as it write
 have. Pressing Ctrl+C stops the command and the server with it, and the next command starts another. The server runs one
 command at a time: a second waits for the first to end. A test marked `@test(#io)` that reads its standard input finds
 it empty there.
+
+`nanyx run` hands over only the build: the server builds the program and gives it back, and your own process runs it,
+with your keyboard and your terminal. It writes the build's messages once the build is done, not as it goes. A program
+that is served, one that runs in a web page, and a run given an option that watches the program, such as `--debug`,
+`--record`, `--profile`, `--dbg-to` or `--memory`, are built and run in your process as before.
 
 A command runs in its own process, not the server, when it is given `--no-server`, when the environment variable
 `NANYX_SERVER` is `0`, when `CI` is set, as CI services set it, or when standard error isn't a terminal, as in a script
