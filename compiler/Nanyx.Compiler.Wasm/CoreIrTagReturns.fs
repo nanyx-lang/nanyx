@@ -195,77 +195,92 @@ let private partsCalled (e: Expr) : string list =
 /// cell. Only functions that give a union of tags some of which have payloads are given one, and not those in `excluded`:
 /// a state machine (see `CoreIrSplitPoints`), whose result a caller reads only once it has carried on, nor a cached
 /// value's (see `CoreIrCachedValues`), which a call reads rather than computes.
+/// The tags with payloads each candidate gives, by its name: the functions given a second version.
+type private Candidates = Map<string, (string * IrType option) list>
+
+/// A new variable of `func`'s each time it is called, numbered past those it has.
+let private newVarIn (func: Function) =
+    let mutable next = maxVarId (func.Params |> List.fold (fun highest (var: Var) -> max highest var.Id) 0) func.Body
+    fun (name: string) (ty: IrType) ->
+        next <- next + 1
+        { Id = next; Name = $"{name}{next}"; Kind = Local; Type = ty }
+
+/// `func`, a candidate, a wrapper that calls its second version and builds the cell of what it gives.
+let private wrapper (candidates: Candidates) (func: Function) =
+    let tags = candidates.[func.Name]
+    let newVar = newVarIn func
+    let code = newVar "__code" (codesOf tags)
+    let arms =
+        tags
+        |> List.map (fun (name, payload) ->
+            match payload with
+            | None -> { Patterns = [ PTag(name, None) ]; Body = Expr.make (Atom(ATag name)) func.Result }
+            | Some payloadTy ->
+                let value = newVar "__payload" payloadTy
+                let _, take = slotHelpers payloadTy
+                { Patterns = [ PTag(name, None) ]
+                  Body = Expr.letIn value (Expr.make (CallRuntime(take, [], true)) payloadTy) (Expr.make (MakeTag(name, AVar value)) func.Result) })
+    let call = Expr.make (Call(partsName func.Name, func.Params |> List.map AVar)) code.Type
+    { func with Body = Expr.letIn code call (Expr.make (Match([ code ], arms)) func.Result) }
+
+// What `split` makes of each function, kept with it for the candidates it was made for (see `FunctionMemo`): an edit
+// that changes no function's result tags leaves the candidates as they were, so a function it didn't touch is made
+// nothing of again, and is the same object it was.
+let private seenCandidates = FunctionMemo.Interned<Candidates>()
+
+let private cannotBeBuilt =
+    FunctionMemo.MemoFor(fun (candidates: Candidates) func ->
+        try
+            returningParts candidates (newVarIn func) candidates.[func.Name] func.Body |> ignore
+            box false
+        with NotGivenAsParts -> box true)
+
+let private rewritten = FunctionMemo.MemoFor(fun (candidates: Candidates) func -> { func with Body = rewriteSites candidates (newVarIn func) func.Body })
+
+let private secondVersion =
+    FunctionMemo.MemoFor(fun (candidates: Candidates) func ->
+        let tags = candidates.[func.Name]
+        { func with Name = partsName func.Name; Result = codesOf tags; Body = returningParts candidates (newVarIn func) tags func.Body })
+
+let private wrapped = FunctionMemo.MemoFor wrapper
+
+let private partsCalledIn = FunctionMemo.Memo(fun func -> partsCalled func.Body)
+
 let split (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
-    let newVarIn (func: Function) =
-        let mutable next = maxVarId (func.Params |> List.fold (fun highest (var: Var) -> max highest var.Id) 0) func.Body
-        fun (name: string) (ty: IrType) ->
-            next <- next + 1
-            { Id = next; Name = $"{name}{next}"; Kind = Local; Type = ty }
     // Those whose second version can be built, given the others': one that can't be built is left out, which leaves
     // the tail calls to it in another's taken apart, until none is left out.
-    let rec buildable (candidates: Map<string, (string * IrType option) list>) =
+    let rec buildable (candidates: Candidates) =
         let unbuildable =
-            definitions
-            |> List.filter (fun func ->
-                match candidates |> Map.tryFind func.Name with
-                | Some tags ->
-                    try
-                        returningParts candidates (newVarIn func) tags func.Body |> ignore
-                        false
-                    with NotGivenAsParts -> true
-                | None -> false)
+            definitions |> List.filter (fun func -> candidates.ContainsKey func.Name && unbox<bool> (cannotBeBuilt.Of(candidates, func)))
         if unbuildable.IsEmpty then candidates
         else buildable (unbuildable |> List.fold (fun candidates func -> Map.remove func.Name candidates) candidates)
     let candidates =
         definitions
         |> List.choose (fun func -> if excluded.Contains func.Name then None else payloadTags func.Result |> Option.map (fun tags -> func.Name, tags))
         |> Map.ofList
+        |> seenCandidates.Of
         |> buildable
     if candidates.IsEmpty then definitions, start
     else
-        let rewritten (func: Function) = { func with Body = rewriteSites candidates (newVarIn func) func.Body }
-        let definitions = definitions |> List.map rewritten
-        let start = start |> Option.map rewritten
+        let definitions = definitions |> List.map (fun func -> rewritten.Of(candidates, func))
+        let start = start |> Option.map (fun func -> rewritten.Of(candidates, func))
         let parts =
             definitions
-            |> List.choose (fun func ->
-                candidates
-                |> Map.tryFind func.Name
-                |> Option.map (fun tags ->
-                    func.Name,
-                    { func with
-                        Name = partsName func.Name
-                        Result = codesOf tags
-                        Body = returningParts candidates (newVarIn func) tags func.Body }))
+            |> List.choose (fun func -> if candidates.ContainsKey func.Name then Some(func.Name, secondVersion.Of(candidates, func)) else None)
             |> Map.ofList
         // The second versions a call reaches, from the functions as they are and through the second versions they call.
         let wanted = HashSet<string>()
         let rec want (name: string) =
             if wanted.Add name then
                 match parts |> Map.tryFind (name.Substring(0, name.Length - partsSuffix.Length)) with
-                | Some func -> partsCalled func.Body |> List.iter want
+                | Some func -> partsCalledIn.Of func |> List.iter want
                 | None -> ()
         for func in definitions @ Option.toList start do
-            partsCalled func.Body |> List.iter want
-        let wrapper (func: Function) (tags: (string * IrType option) list) =
-            let newVar = newVarIn func
-            let code = newVar "__code" (codesOf tags)
-            let arms =
-                tags
-                |> List.map (fun (name, payload) ->
-                    match payload with
-                    | None -> { Patterns = [ PTag(name, None) ]; Body = Expr.make (Atom(ATag name)) func.Result }
-                    | Some payloadTy ->
-                        let value = newVar "__payload" payloadTy
-                        let _, take = slotHelpers payloadTy
-                        { Patterns = [ PTag(name, None) ]
-                          Body = Expr.letIn value (Expr.make (CallRuntime(take, [], true)) payloadTy) (Expr.make (MakeTag(name, AVar value)) func.Result) })
-            let call = Expr.make (Call(partsName func.Name, func.Params |> List.map AVar)) code.Type
-            { func with Body = Expr.letIn code call (Expr.make (Match([ code ], arms)) func.Result) }
+            partsCalledIn.Of func |> List.iter want
         let definitions =
             definitions
             |> List.collect (fun func ->
                 match parts |> Map.tryFind func.Name with
-                | Some second when wanted.Contains second.Name -> [ wrapper func candidates.[func.Name]; second ]
+                | Some second when wanted.Contains second.Name -> [ wrapped.Of(candidates, func); second ]
                 | _ -> [ func ])
         definitions, start

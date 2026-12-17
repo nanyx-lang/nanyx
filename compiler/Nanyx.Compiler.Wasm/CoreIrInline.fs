@@ -360,6 +360,11 @@ type private Inliner(reads: InlineCache.Reads, f: Function) =
         let result = sequence 0 body
         result, changed
 
+/// A function inlined into with its temporaries (see `CoreIrSimplify.withTemporaries`), kept with it (see `FunctionMemo`):
+/// a function the inline cache gave back is the same object, and so is this.
+let private withTemporaries =
+    FunctionMemo.Memo(fun f -> { f with Body = CoreIrSimplify.withTemporaries f.Body })
+
 /// `functions` with calls inlined into each. The start function, `start`, is never inlined itself, and nor are the
 /// functions in `kept`: a cached value's (see `CoreIrCachedValues`), which a call reads rather than computes.
 ///
@@ -432,6 +437,4 @@ let inlineCalls (start: string option) (exported: string list) (kept: Set<string
     // Only once nothing more is inlined: a temporary can be read only where it is computed, which would hide its value
     // from a caller that inlines the function.
     functions
-    |> List.map (fun f ->
-        if inlined.Contains f.Name then { current.[f.Name] with Body = CoreIrSimplify.withTemporaries current.[f.Name].Body }
-        else f)
+    |> List.map (fun f -> if inlined.Contains f.Name then withTemporaries.Of current.[f.Name] else f)

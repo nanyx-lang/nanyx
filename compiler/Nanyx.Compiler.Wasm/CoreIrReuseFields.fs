@@ -110,9 +110,12 @@ type private Rewriter(firstId: int) =
                 | _ -> from (link :: before) after
         from [] links
 
-/// `functions` with each record that dies where a record of its size is built from its fields taken apart by a match.
-let rewrite (functions: Function list) : Function list =
-    functions
-    |> List.map (fun func ->
+/// Each function rewritten, kept with it (see `FunctionMemo`).
+let private rewritten =
+    FunctionMemo.Memo(fun func ->
         let firstId = func.Params |> List.fold (fun highest (var: Var) -> max highest var.Id) (maxVarId 0 func.Body)
         { func with Body = Rewriter(firstId).Expr func.Body })
+
+/// `functions` with each record that dies where a record of its size is built from its fields taken apart by a match.
+let rewrite (functions: Function list) : Function list =
+    functions |> List.map rewritten.Of

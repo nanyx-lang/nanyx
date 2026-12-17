@@ -1,0 +1,71 @@
+[<Xunit.Collection(TranspilerWasmProcessState.collection)>]
+module TranspilerWasmTests.Features.Core.FunctionMemo
+
+open Xunit
+open Transpiler.Wasm
+open Transpiler.Wasm.Backend
+open TranspilerWasmTestHelpers
+
+/// A function `name` that gives `value`.
+let private giving (name: string) (value: int64) : CoreIr.Function =
+    { Name = name
+      Source = name
+      TypeArguments = []
+      Params = []
+      Result = CoreIr.IrInt
+      Body = CoreIr.Expr.make (CoreIr.Atom(CoreIr.AInt value)) CoreIr.IrInt
+      Place = None }
+
+[<Fact>]
+let ``A pass kept with each function makes it once, and gives back the same object for the same function`` () =
+    let mutable made = 0
+    let renamed = FunctionMemo.Memo(fun f -> made <- made + 1; { f with Name = f.Name + "_2" })
+    let f = giving "f" 1L
+    let first = renamed.Of f
+    Assert.Same(first, renamed.Of f)
+    Assert.Equal(1, made)
+    // An equal function that is another object is another function to the memo: it makes it again.
+    let again = renamed.Of(giving "f" 1L)
+    Assert.Equal(first, again)
+    Assert.NotSame(first, again)
+    Assert.Equal(2, made)
+
+[<Fact>]
+let ``A pass kept for a context makes the function again for another context, and a context that hasn't changed is the same object`` () =
+    let mutable made = 0
+    let named = FunctionMemo.MemoFor(fun (suffix: string list) f -> made <- made + 1; { f with Name = f.Name + String.concat "" suffix })
+    let interned = FunctionMemo.Interned<string list>()
+    let f = giving "f" 1L
+    let context = interned.Of [ "_a" ]
+    let first = named.Of(context, f)
+    // Worked out afresh, an equal context is given back as the one before, which finds what was made for it.
+    Assert.Same(first, named.Of(interned.Of [ "_a" ], f))
+    Assert.Equal(1, made)
+    let other = named.Of(interned.Of [ "_b" ], f)
+    Assert.Equal("f_b", other.Name)
+    Assert.Equal(2, made)
+
+[<Fact>]
+let ``A program compiled again after an edit, with each pass kept with its functions, is the program compiled afresh`` () =
+    let program (step: string) =
+        $"""def double = {{ n: int -> n * 2 }}
+
+def step = {{ n: int -> {step} }}
+
+def label = {{ n: int -> if n > 10 then #big("<{{n}}>") else #small(n) }}
+
+def describe = {{ n: int -> match label(step(double(n))) {{ #big(text) -> text; #small(k) -> "{{k}}" }} }}
+
+def main = {{ -> println(describe(3)) }}
+"""
+    let options = { WasmOptions.Default with Places = true }
+    let afresh = transpileWatWith options (program "n + 100")
+    LowerCache.Enabled <- true
+    InlineCache.Enabled <- true
+    try
+        transpileWatWith options (program "n + 1") |> ignore
+        transpileWatWith options (program "n + 1") |> ignore
+        Assert.Equal(afresh, transpileWatWith options (program "n + 100"))
+    finally
+        LowerCache.Enabled <- false
+        InlineCache.Enabled <- false
