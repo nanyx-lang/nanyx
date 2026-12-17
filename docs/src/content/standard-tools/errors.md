@@ -1557,12 +1557,14 @@ type Color = #red | #green | #blue
 def c: Color = #gren  -- error NYX0201: '#gren' is not one of the tags of 'Color': '#red', '#green' or '#blue': did you mean '#green'?
 ```
 
-A lambda with `yield` in it is a lazy sequence, and a builder such as `list.select` or `list.build` takes a function
+A block with `yield` in it is a lazy sequence, and a builder such as `list.select` or `list.build` takes a function
 that calls `emit` for each value instead ([Building a collection](../language-guide/sequences-and-queries#building-a-collection)).
-Giving it a lambda that yields is reported at the first `yield`:
+Giving it a block that yields is reported at the first `yield`:
 
 ```nanyx
-def positives = [1, -2, 3] \list.select { x -> if x > 0 then yield x }  -- error NYX0201: This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `x`, or `emit(x)`, for `yield x`
+def evens = list.build {
+  for 1..6 | n -> if n % 2 == 0 then yield n  -- error NYX0201: This `yield` makes the block a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `x`, or `emit(x)`, for `yield x`
+}
 ```
 
 A keyword call such as `start! e` is a call of the def named by the keyword, `start({ e })`, so a local, a parameter or a
@@ -1721,6 +1723,15 @@ def quarter = { n ->
 ```
 
 To fix it, put the code in a builder block, such as `proc { ... }`, or match on the value instead.
+
+`yield` is one too: only a `seq { ... }` block is a lazy sequence, so a lambda that gives one writes its body as one:
+
+```nanyx
+def countdown = { n ->
+  yield n  -- error NYX0207: `yield` can only be used inside a builder block, such as `seq { ... }`: write the lambda's body as `seq { ... }` for a lazy sequence, or `x` or `emit(x)` for `yield x` in a builder such as `list.select`
+  yield n - 1
+}
+```
 
 # NYX0208: Invalid built-in call
 

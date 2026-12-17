@@ -255,9 +255,9 @@ def list.selectOne: [c, d] list(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFoun
 ```
 
 The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the first
-yield: `f` runs on no element after the one it yields for, and the code after that `yield` doesn't
-run.
+none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this stops at
+the first yield: `f` runs on no element after the one it yields for, and the code after that
+`yield` doesn't run.
 
 ## `list.all`
 

@@ -45,9 +45,9 @@ let ``Run - Slice.select gives what the function emits and Slice.selectOne the f
     runWithSlices
         """
 println("{Slice.select(part, { x -> if x > 3 then emit(x) })} {Slice.select(none, { x -> emit(x) })}")
-println(Slice.selectOne(part, { x -> if x < 4 then yield x }))
-println(Slice.selectOne(part, { x -> if x > 100 then yield x }))
-println(Slice.selectOne(none, { x -> yield x }))
+println(Slice.selectOne(part, { x -> seq { if x < 4 then yield x } }))
+println(Slice.selectOne(part, { x -> seq { if x > 100 then yield x } }))
+println(Slice.selectOne(none, { x -> seq { yield x } }))
 """
     |> assertRan "[4, 7, 8] []\n#some(2)\n#notFound\n#notFound\n"
 

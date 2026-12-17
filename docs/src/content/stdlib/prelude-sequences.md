@@ -340,7 +340,7 @@ def seq.select: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
 ```
 
 The values `f` yields for each element in turn, in the order it yields them: [`seq.flatMap`](#sequenceflatmap) for
-a lambda with `yield` in it, which is a lazy sequence (see `Yield`). Lazy: the code after a
+a lambda that gives a `seq { ... }` block (see `Yield`). Lazy: the code after a
 `yield` runs only when the sequence is pulled that far.
 
 ## `seq.filterMap`

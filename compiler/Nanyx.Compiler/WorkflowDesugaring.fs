@@ -58,8 +58,8 @@ module WorkflowDesugaring =
     /// else in `imported`'s (the keywords of the modules it imports, see `Attributes.keywordKinds`), else `#bind`. A
     /// `#delay` keyword `k! e` is `k({ e })` wherever it is, with nothing else rewritten, so it needs no builder; a
     /// `#bindF` keyword is a `#bind` keyword whose value is passed as `{ e }`. The language's `yield` is a `#yield`
-    /// keyword: a lambda, a builder's block included, with one in it is the lazy sequence of the values it yields, and
-    /// calls no member (see `Seqs.consFunction`).
+    /// keyword: a builder's block with one in it, `seq { ... }`, is the lazy sequence of the values it yields, and calls
+    /// no member (see `Seqs.consFunction`). One anywhere else is an error.
     let desugarWithDiagnostics (imported: Map<Identifier, KeywordKind>) (module': Module) : Module * Diagnostic list * Map<NodeId, SourceSpan * Identifier> * Map<NodeId, NodeId list> * Map<SourceSpan, SourceSpan * Identifier> =
         let isReturnKeyword keyword = keyword = WorkflowSyntax.returnKeyword
         let kinds = imported |> Attributes.withKeywordKinds (Attributes.keywordKinds module')
@@ -115,6 +115,7 @@ module WorkflowDesugaring =
         let reportUnreachable (expr: Expression) (keyword: string) (builderName: string) (place: Unreachable) =
             let where, advice =
                 match place with
+                | InLambda when isYield keyword -> "inside a lambda", "give the lambda a sequence of its own, `{ x -> seq { ... } }`"
                 | InLambda -> "inside a lambda", "move it out of the lambda, or handle the value with a `match` there"
                 | InLoopBody ->
                     "in the body of a `for` loop that is part of an expression or walks several iterables",
@@ -159,6 +160,13 @@ module WorkflowDesugaring =
             let call = madeFor source (FunctionCall(keyword, None, args))
             memberPlaces <- memberPlaces |> Map.add call.Id (source.Span, builderName)
             call
+        // The error for the `#yield` keyword `keyword`, written at `source`, outside a builder's block: only a builder's
+        // block is a sequence, as only `seq { ... }` is in F#.
+        let reportYieldOutsideBuilder (source: Expression) (keyword: string) =
+            let keywordSpan = { source.Span with End = source.Span.Start + keyword.Length }
+            diagnostics.Add(
+                Diagnostics.at DiagnosticCodes.WorkflowKeywordOutsideWorkflow keywordSpan
+                    $"`{keyword}` can only be used inside a builder block, such as `seq {{ ... }}`: write the lambda's body as `seq {{ ... }}` for a lazy sequence, or `x` or `emit(x)` for `{keyword} x` in a builder such as `list.select`")
         let workflowCall (source: Expression) (keyword: string) (args: Expression list) : Expression =
             match builder with
             | Some builderName when yielding && isReturnKeyword keyword ->
@@ -167,10 +175,13 @@ module WorkflowDesugaring =
                         $"`{keyword}` can't end the `{builderName}` block, which is a sequence because it uses `yield`: the sequence ends where the block does")
                 madeFor source (FunctionCall(keyword, None, args))
             | Some builderName -> memberCall source builderName keyword args
+            | None when isYield keyword && unreachable = Some InLambda ->
+                reportYieldOutsideBuilder source keyword
+                madeFor source (FunctionCall(keyword, None, args))
             | None ->
                 if List.contains keyword WorkflowSyntax.bareKeywords || isReturnKeyword keyword then
                     let keywordSpan = { source.Span with End = source.Span.Start + keyword.Length }
-                    let where = if isYield keyword then "a lambda or a builder block, such as `seq { ... }`" else "a builder block, such as `proc { ... }`"
+                    let where = if isYield keyword then "a builder block, such as `seq { ... }`" else "a builder block, such as `proc { ... }`"
                     diagnostics.Add(
                         Diagnostics.at DiagnosticCodes.WorkflowKeywordOutsideWorkflow keywordSpan
                             $"`{keyword}` is a workflow keyword, so it can only be used inside {where}")
@@ -423,13 +434,6 @@ module WorkflowDesugaring =
                 let others' = others |> List.map desugarExpr
                 let body' = inBlockOf name (yields body) (fun () -> desugarBlockBody body)
                 FunctionCall(name, rangeOpt, others' @ [ { lambda with Kind = Lambda([], body', takesUnit) } ])
-            // A lambda with a `#yield` keyword in it is a sequence, as a builder's block with one is: `seq.delay` of its
-            // body, as `seq { ... }` is, so that none of the body runs until the sequence is pulled, and calling the
-            // lambda needs none of the contexts the sequence's steps do.
-            | Lambda(args, body, takesUnit) when yields body ->
-                let sequence = inBlockOf Seqs.alias true (fun () -> desugarBlockBody body)
-                let delayed = madeFor body (FunctionCall(Seqs.delayFunction, None, [ madeFor body (Lambda([], sequence, false)) ]))
-                Lambda(args, delayed, takesUnit)
             // A `for` loop's body is a lambda of the elements, which the loop runs once per step.
             | ForSyntax.Call(iterables, loop, parameters, body) ->
                 let body' = within InLoopBody (fun () -> desugarExpr body)
@@ -682,8 +686,14 @@ module WorkflowDesugaring =
         //
         //   seq.cons(value, { <rest of the block> })
         //   __seqLast(value)
+        //
+        // Only a builder's block is a sequence: a `yield` in a lambda of its own is an error, as `yield` in F# is
+        // outside `seq { ... }`, and the value is only run.
         and yieldCall (expr: Expression) (value: Expression) (rest: Statement list) next =
             match desugarChain rest next with
+            | restOfBlock when not yielding ->
+                reportYieldOutsideBuilder expr (match expr.Kind with Bind(keyword, _) -> keyword | _ -> WorkflowSyntax.yieldKeyword)
+                madeFor expr (Block [ Statement.from value (ExprStatement (desugarExpr value)); Statement.synthetic (ExprStatement restOfBlock) ])
             | restOfBlock when isSequenceEnd restOfBlock -> madeFor expr (FunctionCall(Seqs.lastFunction, None, [ desugarExpr value ]))
             | restOfBlock ->
                 let tail = madeFor expr (Lambda([], restOfBlock, false))

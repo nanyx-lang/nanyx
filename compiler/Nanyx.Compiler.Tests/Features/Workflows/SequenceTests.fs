@@ -5,8 +5,8 @@ open NyxCompiler
 open Parser.Program
 open Nanyx.Compiler.Tests.TestSupport
 
-// A lambda with `yield` in it, a block after `seq` included, is a lazy sequence: the `#yield` keyword kind rewrites it
-// into calls to the prelude's `seq` functions (#1699). A `yield` or a `for` loop the block ends with makes no rest
+// A block after `seq` with `yield` in it is a lazy sequence: the `#yield` keyword kind rewrites it into calls to the
+// prelude's `seq` functions (#1699). A `yield` in a lambda of its own is an error, as in F#. A `yield` or a `for` loop the block ends with makes no rest
 // (#2425).
 
 /// The value of the def `name` in `source`, desugared.
@@ -58,20 +58,36 @@ let ``A for loop whose body yields once each time round, in each branch of an if
     Assert.False(isMap (bodyOf "some" "def some = seq {\n  for 1..3 | i -> if i > 1 then yield i\n}\n"))
 
 [<Fact>]
-let ``A lambda with yield in it is a sequence without a builder, delayed as a seq block is`` () =
-    match (desugaredDef "f" "def f = { x -> yield x }\n").Kind with
-    | Lambda([ "x", None ], Kind (FunctionCall(delay, _, [ Kind (Lambda([], Kind (Block [ Kind (ExprStatement (Kind (FunctionCall(last, _, _)))) ]), _)) ])), _)
-        when delay = Seqs.delayFunction && last = Seqs.lastFunction -> ()
-    | other -> Assert.Fail $"Unexpected value: %A{other}"
+let ``yield in a lambda outside a builder block is an error`` () =
+    let code, message, text = onlyDiagnostic "def f = { x -> yield x }\n"
+    Assert.Equal(DiagnosticCodes.WorkflowKeywordOutsideWorkflow.Code, code)
+    Assert.Equal("yield", text)
+    Assert.StartsWith("`yield` can only be used inside a builder block, such as `seq { ... }`", message)
 
 [<Fact>]
-let ``Calling a lambda with yield in it needs none of the contexts its sequence's steps do`` () =
+let ``yield in a lambda inside a seq block is an error that says to give the lambda a seq block of its own`` () =
+    let source =
+        normalized """def s = seq {
+  yield 1
+  def g = { x ->
+    yield x
+  }
+}
+"""
+    let code, message, text = onlyDiagnostic source
+    Assert.Equal(DiagnosticCodes.InvalidWorkflow.Code, code)
+    Assert.Equal("yield x", text)
+    Assert.EndsWith("give the lambda a sequence of its own, `{ x -> seq { ... } }`", message)
+
+[<Fact>]
+let ``Calling a function that gives a seq block needs none of the contexts its sequence's steps do`` () =
     let source =
         normalized """def counted = { n ->
-  println("Starting")
-  yield n
-  println("Finishing")
-  yield n + 1
+  seq {
+    println("Starting")
+    yield n
+    yield n + 1
+  }
 }
 """
     let typed = compileClean source
@@ -135,7 +151,7 @@ let ``yield outside a lambda is an error`` () =
     let code, message, text = onlyDiagnostic "yield 1\n"
     Assert.Equal(DiagnosticCodes.WorkflowKeywordOutsideWorkflow.Code, code)
     Assert.Equal("yield", text)
-    Assert.Equal("`yield` is a workflow keyword, so it can only be used inside a lambda or a builder block, such as `seq { ... }`", message)
+    Assert.Equal("`yield` is a workflow keyword, so it can only be used inside a builder block, such as `seq { ... }`", message)
 
 [<Fact>]
 let ``yield written with an exclamation mark is an error that says to write it bare`` () =

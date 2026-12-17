@@ -111,13 +111,15 @@ def evens = seq {
 println(evens \seq.toList)
 ```
 
-Any lambda with a `yield` in it is a sequence, not only a block after `seq`, and none of its body runs until the sequence is pulled, as with a `seq` block. So calling it needs none of the contexts the sequence's steps do: `counted` below is `int -> [Console] seq(int)`, and calling it prints nothing. To do something when the function is called, do it before a `seq` block that the function gives back.
+Only a builder block, such as `seq { ... }`, is a sequence, as in F#: a `yield` anywhere else, in a lambda of its own included, is a compile error ([NYX0207](../standard-tools/errors#nyx0207)). A function that gives a sequence writes its body as a `seq` block, and none of the block runs until the sequence is pulled, so calling the function needs none of the contexts the sequence's steps do: `counted` below is `int -> [Console] seq(int)`, and calling it prints nothing. To do something when the function is called, do it before the `seq` block.
 
 ```nanyx
 def counted = { n ->
-  println("Counting from {n}")
-  yield n
-  yield n + 1
+  seq {
+    println("Counting from {n}")
+    yield n
+    yield n + 1
+  }
 }
 
 def numbers = counted(1)
@@ -182,7 +184,7 @@ def retrying: [c] int, ([Retry, c] () -> Attempt(a)) -> Attempt(a) = { times, bl
 | `#bind`  | `kw(e, { rest of the block })` | `try`, and `retry` in a retrying workflow: the member takes a value and the continuation, which it calls with the result |
 | `#bindF` | `kw({ e }, { rest of the block })` | `defer`, which runs `e` after the rest of the block |
 | `#delay` | `kw({ e })` | anything that takes "this computation, not its value": `start!`, a `retry!`, a `timeout!` |
-| `#yield` | `seq.cons(e, { rest of the block })` | `yield`: the lambda it is in is a lazy sequence, and no member is called |
+| `#yield` | `seq.cons(e, { rest of the block })` | `yield`: the builder block it is in is a lazy sequence, and no member is called |
 | `#collect` | no `kw!` is written: a statement `e` whose value isn't `()` becomes `kw(e)` | `emit`: a builder's block gives its items by writing them (see [Collecting statements](#collecting-statements)) |
 
 A member without the attribute is a `#bind` keyword. A `#bindF` member's first parameter is a function of no parameters, `[c] () -> a`, and its second the continuation. A `#delay` member takes only the function: its type is of the form `(() -> a) -> r`, with the lambda's contexts as usual (`[c] () -> a` where the member is generic in them). A `#collect` member takes the statement and gives `()`: its type is of the form `a -> ()`. A member whose type doesn't take a function of no parameters where its kind passes one, or a `#collect` member of another type, is a compile error at the attribute ([NYX0046](../standard-tools/errors#nyx0046)).
@@ -200,7 +202,7 @@ Like `try`, every keyword takes the whole expression after it. For a `#delay` ke
 
 A keyword's kind is the one its member's or attached def's declaration gives it, in the module or in a module it imports.
 
-A `#yield` keyword makes the lambda it is in a lazy sequence, as [above](#yield-and-sequences). The language's `yield` is one, declared by the prelude's `Yield` context, and a context of your own can declare another, used as `emit! x`. Any other kind is a compile error at the attribute ([NYX0019](../standard-tools/errors#nyx0019)), as is a kind other than `#delay` before an attached def, which needs a builder, and any kind before a def attached to no context. The attribute anywhere but before a member of a `context` declaration or a def attached to a context is an error too.
+A `#yield` keyword makes the builder block it is in a lazy sequence, as [above](#yield-and-sequences). The language's `yield` is one, declared by the prelude's `Yield` context, and a context of your own can declare another, used as `emit! x`. Any other kind is a compile error at the attribute ([NYX0019](../standard-tools/errors#nyx0019)), as is a kind other than `#delay` before an attached def, which needs a builder, and any kind before a def attached to no context. The attribute anywhere but before a member of a `context` declaration or a def attached to a context is an error too.
 
 ## Collecting statements
 

@@ -88,8 +88,8 @@ export def MStack.findIndex
   }
 
 --| The first value `f` yields, running it on the values on `stack` from the top down, or
-  `#notFound` when it yields none. A lambda with `yield` in it is a lazy sequence (see [`Yield`]),
-  so this stops at the first yield: `f` runs on no value after the one it yields for.
+  `#notFound` when it yields none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see
+  [`Yield`]), so this stops at the first yield: `f` runs on no value after the one it yields for.
 export def MStack.selectOne
   : [Memory, c, d] MStack(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
   = { MStack(items), f ->
