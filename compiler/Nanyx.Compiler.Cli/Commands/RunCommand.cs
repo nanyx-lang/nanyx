@@ -31,6 +31,7 @@ internal static partial class CliCommands
     /// <param name="step">With --debug, debug one recorded step of a browser app's timeline, in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, with its effects answered from what the step recorded, and stops where it makes a call the step doesn't have.</param>
     /// <param name="noReplay">With --watch, start each run afresh, reading its inputs as they are now, rather than answering it from the last run's recording: for a program whose run is long, which a replay would take as long to run again.</param>
     /// <param name="noServer">Build the program in this process, not in the compile server that keeps the compiler warm between commands.</param>
+    /// <param name="fresh">Build the program afresh, rather than run the one kept from its last run, which is run again while every file it was built from reads the same.</param>
     [Consolo("run")]
     public static int Run(
         [Consolo("check-memory")] bool checkMemory = false,
@@ -54,6 +55,7 @@ internal static partial class CliCommands
         [Consolo("no-replay")] bool noReplay = false,
         [Consolo("step")] string? step = null,
         [Consolo("no-server")] bool noServer = false,
+        [Consolo("fresh")] bool fresh = false,
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
@@ -77,6 +79,14 @@ internal static partial class CliCommands
         // A plain run is built by the compile server, warm, and its program run here (see `ProgramHandOff`).
         var plain = memoryCheck == MemoryCheck.Off && profile is null && dbgTo is null && !filesInMemory && !showValues && !debug && dapPort is null
             && dapPortFile is null && record is null && replay is null && !live && step is null;
+        // And one that was built before, from files that all read the same now, is not built at all (see `KeptRun`).
+        var kept = plain && !fresh;
+        if (kept && !timings && Shell.Served is null && (allowDir ?? []).All(directory => Directory.Exists(Shell.Process.FullPath(directory)))
+            && KeptRun.TryLoad(Shell.Process, path, host, !noInline, yieldAtEveryWait) is var (name, wasm))
+        {
+            return RunHandedOff([name, .. path.Skip(1)], [Shell.Process.Directory, .. (allowDir ?? []).Select(Shell.Process.FullPath)], wasm);
+        }
+
         if (plain && ServerClient.TryRun(noServer, out var served, RunHandedOff))
         {
             return served;
@@ -87,8 +97,28 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        return TellingWhyNot(Shell.Process, mode, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, record is null && replay is null && !live ? null : new RecordMode(record, replay, live), noTraces, step));
+        var recordMode = record is null && replay is null && !live ? null : new RecordMode(record, replay, live);
+        int RunWith(Shell shell) => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, mode, recordMode, noTraces, step);
+        return TellingWhyNot(Shell.Process, mode, shell => kept ? RunKeepingIn(shell, path, host, !noInline, yieldAtEveryWait, RunWith) : RunWith(shell));
     }
+
+    /// <summary>
+    /// Does <paramref name="run"/>, a plain <c>nanyx run</c> of <paramref name="path"/> in <paramref name="shell"/> with
+    /// these options, keeping the program it builds for the next run of it (see <see cref="KeptRun"/>).
+    /// </summary>
+    internal static int RunKeepingIn(Shell shell, string[] path, string? host, bool inlineCalls, bool yieldAtEveryWait, Func<Shell, int> run)
+    {
+        using var keeping = KeptRun.For(shell, path, host, inlineCalls, yieldAtEveryWait, () => KeptRoots(shell, path.FirstOrDefault(), host));
+        return run(shell with { Kept = keeping });
+    }
+
+    /// <summary>
+    /// The directories whose every source file and manifest a kept run of what <paramref name="single"/> names counts
+    /// (see <see cref="KeptRun"/>): those <c>--watch</c> watches for it (see <see cref="WatchedRoots(Shell, string?, string?)"/>),
+    /// but none for a script that is no package's file, which is built from the files it reads alone.
+    /// </summary>
+    private static IEnumerable<string> KeptRoots(Shell shell, string? single, string? host) =>
+        single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is null ? [] : WatchedRoots(shell, single, host);
 
     /// <summary>
     /// What <c>nanyx run</c> does, run in <paramref name="shell"/>. The program may read and write the shell's directory
@@ -205,6 +235,12 @@ internal static partial class CliCommands
         using var box = RunBox.For(shell, $"run {package.Manifest.Name}");
         var compiling = box is null ? shell : shell with { Error = box.Lines };
         var build = BuildPackage(compiling, package, timings);
+        // A build that says something is not kept: the kept program would not say it again.
+        if (!build.Diagnostics.IsEmpty)
+        {
+            shell.Kept?.Drop();
+        }
+
         PrintDiagnostics(compiling, WorthStoppingFor(build.Diagnostics), compiling.Error);
         var deferred = ErrorsDeferred(build);
         if (HasErrors(build.Diagnostics) && !deferred)

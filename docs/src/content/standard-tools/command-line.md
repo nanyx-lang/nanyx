@@ -8,7 +8,7 @@ order: 0
 and is the language server for editors. `nanyx --help` lists its commands, and `nanyx <command> --help` describes one.
 
 ```text
-nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [--no-server] [<file.nyx | package>] [--] [<arguments>]
+nanyx run [--check-memory | --memory | --profile <file> | --debug [--dap-port <port> [--dap-port-file <file>]] [--step <file>] | --record <file> | --replay <file> [--live]] [--timings] [--host <host>] [--dbg-to <file> [--show-values]] [--files-in-memory] [--watch [--no-replay]] [--no-server] [--fresh] [<file.nyx | package>] [--] [<arguments>]
 nanyx check [--timings] [--host <host>] [--no-server] [<file.nyx | package>]
 nanyx build [--out <path>] [--release] [--core] [--wat] [--locked] [--timings] [--host <host>] [--no-server] [<package>]
 nanyx wasm <file.nyx> [--out <path>] [--release] [--wat]
@@ -130,6 +130,7 @@ change how `nanyx` runs a program, such as `--debug`, `--check-memory` or `--rec
 | `--watch` | Runs the program, and again each time a source file or the manifest of the script's directory, the package or one of its local dependencies changes, once the writes have stopped for 40 ms, in the same process, until Ctrl+C. A run still going is stopped first, but a served program's: under the HTTP host, the new build is swapped in under the server's listener, which goes on listening, and the project's pinned traces are replayed through it ([Reloading a server](./hosts#reloading-a-server)). A line on standard error marks each run off: what started it (`[watch] Run 2: src/main.nyx changed`), and how it ended and how long it took. A build with errors says so and waits for the next change. A run's input is empty, as it is at its end at once, and each run of `--files-in-memory` starts again from the real files. A program that runs once is recorded as it runs, in memory, and the next run, of the changed program, is given what the last one read, its input, files, HTTP responses and the clock, going on live where the new code asks for something the recording doesn't have, or the recording ends ([Going on live](./recording#going-on-live)); what the program writes isn't checked. A line says what that cost: `[watch] Replayed 12 recorded calls of the last run`, and where it went live, with why and the stack there. A program a recording can't hold runs afresh. It can be given with `--dbg-to`, `--show-values` and `--files-in-memory`, as the editor's live mode gives them, but not with `--debug`, `--profile`, `--check-memory`, `--memory`, `--record`, `--replay` or `--live`. The process stays warm, so a run after the first is spared the second or so a new `nanyx` takes to start. |
 | `--no-replay` | With `--watch`, starts each run afresh, reading its inputs as they are now, rather than giving it what the last run read: for a program whose run is long, which a replay would take as long to run again. Without `--watch` it is an error. |
 | `--no-server` | Builds the program in its own process rather than the [compile server](#the-compile-server). |
+| `--fresh` | Builds the program afresh rather than run the one kept from its last run ([A run that builds nothing](#a-run-that-builds-nothing)). |
 | `--timings` | Writes how long each module took to check (see [Timings](#timings)). |
 
 The report of `--memory` says how many blocks of memory the program allocated and freed, how many were still in use
@@ -156,6 +157,20 @@ request goes to, so only its newest 20 requests are kept in all: pin one to keep
 starts serving, since a request may hold secrets, such as a token in a header. `--no-traces` keeps none, and neither
 does a run where the `CI` environment variable is `true`, nor one with `--debug`, `--record` or `--replay`. A program
 `nanyx build` writes never keeps traces.
+
+### A run that builds nothing
+
+A plain `nanyx run`, of a script or a package's program, keeps the program it built, in the package cache's `.runs`,
+with the text of every file the build read. The next run of it reads those files again, and if each reads the same,
+runs the kept program and compiles nothing: it starts in a fraction of a second, with or without the
+[compile server](#the-compile-server). Anything else builds it again, and keeps that: a change to a file the build
+read, a source file or manifest added to or taken from the package or a local package it depends on, a change to its
+`nanyx.lock`, a manifest that appears in a directory above it, another compiler, or other options.
+
+Only a program whose build said nothing is kept, since the kept program would not say it again: one with a warning or
+a linter's finding is built each time. Nor is a program that is served or runs in a web page kept, or a run given an
+option that watches the program, such as `--debug`, `--record`, `--profile`, `--dbg-to` or `--memory`, or `--watch`.
+`--timings` builds the program, so that there is something to time, and `--fresh` builds it whatever is kept.
 
 ## `nanyx check`
 

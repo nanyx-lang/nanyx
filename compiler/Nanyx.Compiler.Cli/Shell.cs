@@ -34,6 +34,10 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// leaves the command to it (see <see cref="ProgramHandOff"/>): none otherwise.</summary>
     internal ProgramHandOff? HandOff { get; init; }
 
+    /// <summary>The run a plain `nanyx run` is keeping for the next one, which is told what the build read and given
+    /// the program it built (see <see cref="KeptRun"/>): none otherwise.</summary>
+    internal KeptRun? Kept { get; init; }
+
     /// <summary>The shell of the command the compile server is running for a client (see <see cref="CompileServer"/>):
     /// none in a process that runs its own commands.</summary>
     internal static Shell? Served { get; set; }
