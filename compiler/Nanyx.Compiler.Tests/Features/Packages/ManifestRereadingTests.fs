@@ -13,6 +13,7 @@ let private readOk (path: string) =
 
 [<Fact>]
 let ``A manifest read again with the same text isn't parsed again`` () =
+    // The type check of a manifest is kept as ManifestTypes keeps it (see PlaygroundHostTests).
     use package = new TempPackage([ "demo.nyxp", """(package = (name = "demo", version = "0.1.0"))""" ])
     let path = Path.Combine(package.Root, "demo.nyxp")
     let first = readOk path

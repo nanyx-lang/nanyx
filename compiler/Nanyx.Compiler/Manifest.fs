@@ -700,21 +700,24 @@ module Manifest =
                 None
         | _ -> None
 
-    /// The last manifest read at each full path, with its text, as it parsed and with its type errors (see
-    /// `ManifestTypes`). Both depend on the text alone, and a build reads every manifest of its packages again, so a
-    /// process that builds again and again, as `--watch` and the compile server do, parses and type-checks only one
-    /// whose text changed.
-    let private parsed = System.Collections.Concurrent.ConcurrentDictionary<string, string * Result<DataValue, DataError list> * Diagnostic list>()
+    /// The last manifest read at each full path, with its text, as it parsed, which depends on the text alone. A build
+    /// reads every manifest of its packages again, so a process that builds again and again, as `--watch` and the
+    /// compile server do, parses only one whose text changed; its type errors are kept as `ManifestTypes.check` keeps
+    /// them.
+    let private parsed = System.Collections.Concurrent.ConcurrentDictionary<string, string * Result<DataValue, DataError list>>()
 
-    /// The manifest at `path`, whose text is `text`, as it parses, with its type errors if it does, as `parsed` keeps it.
+    /// How many manifests are kept in `parsed` before it is emptied, as `ManifestTypes` keeps as many.
+    let private kept = 256
+
+    /// The manifest at `path`, whose text is `text`, as it parses, as `parsed` keeps it.
     let private parse (path: string) (text: string) =
         match parsed.TryGetValue path with
-        | true, (read, value, typeErrors) when read = text -> value, typeErrors
+        | true, (read, value) when read = text -> value
         | _ ->
             let value = DataValue.read path text
-            let typeErrors = match value with Result.Ok manifest -> ManifestTypes.check path text manifest | Result.Error _ -> []
-            parsed.[path] <- (text, value, typeErrors)
-            value, typeErrors
+            if parsed.Count >= kept then parsed.Clear()
+            parsed.[path] <- (text, value)
+            value
 
     /// The manifest at `path`, whose text is `text`, or every problem with it, each at the field it is about. One in
     /// the old TOML form has the one error that says so. A GitHub reference that is not pinned to a commit has a fix
@@ -722,14 +725,14 @@ module Manifest =
     let checkPinning (pin: Pin) (path: string) (text: string) : Result<Manifest, Diagnostic list> =
         let path = Path.GetFullPath path
         match parse path text with
-        | Result.Error errors, _ ->
+        | Result.Error errors ->
             match tomlError path text with
             | Some error -> Result.Error [ error ]
             | None -> Result.Error(dataErrors errors)
-        | Result.Ok manifest, typeErrors ->
+        | Result.Ok manifest ->
         // Its shape is checked as a literal of `nanyx/manifest`'s `Manifest` (see `ManifestTypes`); what a type can't
         // say is checked here, of a manifest of that shape.
-        match typeErrors with
+        match ManifestTypes.check path text manifest with
         | _ :: _ as typeErrors -> Result.Error typeErrors
         | [] ->
             let problems = Problems()
