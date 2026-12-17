@@ -114,8 +114,8 @@ and the live view is drawn inside the box.
 
 # The compile server
 
-`nanyx check`, `build` and `test` first ask `ServerClient.TryRun` (`ServerClient.cs`) to run them in the compile
-server, and run in their own process when it says no: when the server isn't wanted (`ServerClient.Wanted`: not
+`nanyx check`, `build`, `test` and a plain `run` first ask `ServerClient.TryRun` (`ServerClient.cs`) to run them in the
+compile server, and run in their own process when it says no: when the server isn't wanted (`ServerClient.Wanted`: not
 `--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal, or a CLI run by `dotnet` rather than as `nanyx`,
 as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
 streams redirected so that it holds nothing of the terminal, and the next command finds it.
@@ -139,6 +139,17 @@ while it is set, whose program streams go to the client too. It then calls Conso
 arguments, so the command is read and run as it is in its own process. What the command writes goes back as frames of
 stdout or stderr text, in the order written, and then a frame with the exit code (`ServerFrames`); the client copies
 them to its own streams.
+
+`nanyx run` asks the server too, for a plain run: one with none of the options that watch the program, which need the
+typed module in the process that runs it. The server can build the program but not run it, since its input, its terminal
+and its files are the client's. So its `Shell` has a `ProgramHandOff` (`CompileServer.cs`), and `RunProgram`, once it
+has assembled the program, gives it to the hand-off in place of running it: a `Program` frame carries the arguments, the
+directories the program may use and the WebAssembly, and the client runs it as it reads the frame
+(`CliCommands.RunHandedOff`), then ends with the program's exit code. A program the server can't hand over, one that is
+served (`WasmServer.serves`) or runs in a page, is declined: the server sends one `Decline` frame and the client runs
+the whole command itself. What the command wrote must not be written twice then, so a `run`'s frames are held
+(`HeldFrames`) until the server knows which it is, and sent in the order written or dropped. A `run` that runs a
+file's tests has nothing to hand over and sends what it holds as it starts them (`ProgramHandOff.Settle`).
 
 Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
 again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a

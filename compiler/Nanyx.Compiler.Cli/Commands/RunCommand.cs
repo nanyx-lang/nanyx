@@ -30,6 +30,7 @@ internal static partial class CliCommands
     /// <param name="watch">Run the program, and again each time a source file or manifest of it or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, a line on stderr marks each run off, and a run's input is empty. A program that runs once is recorded as it runs, and the next run, of the changed program, is given what the last one read, its input, files, HTTP responses and the clock, going on live where the new code asks for something else; a line says how many recorded calls it replayed, and where it went live.</param>
     /// <param name="step">With --debug, debug one recorded step of a browser app's timeline, in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, with its effects answered from what the step recorded, and stops where it makes a call the step doesn't have.</param>
     /// <param name="noReplay">With --watch, start each run afresh, reading its inputs as they are now, rather than answering it from the last run's recording: for a program whose run is long, which a replay would take as long to run again.</param>
+    /// <param name="noServer">Build the program in this process, not in the compile server that keeps the compiler warm between commands.</param>
     [Consolo("run")]
     public static int Run(
         [Consolo("check-memory")] bool checkMemory = false,
@@ -52,6 +53,7 @@ internal static partial class CliCommands
         [Consolo("watch")] bool watch = false,
         [Consolo("no-replay")] bool noReplay = false,
         [Consolo("step")] string? step = null,
+        [Consolo("no-server")] bool noServer = false,
         params string[] path)
     {
         var memoryCheck = memory ? MemoryCheck.Report : checkMemory ? MemoryCheck.Check : MemoryCheck.Off;
@@ -70,6 +72,14 @@ internal static partial class CliCommands
         {
             return Unwatched(Shell.Process, (debug, "--debug"), (profile is not null, "--profile"), (memoryCheck != MemoryCheck.Off, "--check-memory or --memory"), (record is not null || replay is not null || live, "--record, --replay or --live"))
                 ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, host, shell => RunIn(shell, memoryCheck, path, timings, host, !noInline, allowDir ?? [], null, yieldAtEveryWait, dbgTo, filesInMemory, showValues, noTraces: noTraces), replaysInputs: !noReplay);
+        }
+
+        // A plain run is built by the compile server, warm, and its program run here (see `ProgramHandOff`).
+        var plain = memoryCheck == MemoryCheck.Off && profile is null && dbgTo is null && !filesInMemory && !showValues && !debug && dapPort is null
+            && dapPortFile is null && record is null && replay is null && !live && step is null;
+        if (plain && ServerClient.TryRun(noServer, out var served, RunHandedOff))
+        {
+            return served;
         }
 
         if (!TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode))
@@ -156,6 +166,13 @@ internal static partial class CliCommands
         // debugged.
         if (package.Host is { } pageHost && pageHost.Value.RunsInPage)
         {
+            // Served from this process, which the compile server is not the one to do.
+            if (shell.HandOff is { } handOff)
+            {
+                handOff.Decline();
+                return 0;
+            }
+
             if (step is not null && debug is not null)
             {
                 return DebugStep(shell, package, step, debug, timings);

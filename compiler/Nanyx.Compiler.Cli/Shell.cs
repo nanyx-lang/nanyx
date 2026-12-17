@@ -30,6 +30,10 @@ internal sealed record Shell(string Directory, TextWriter Out, TextWriter Error,
     /// run is answered from (see <see cref="WatchedReplays"/>): none otherwise, or with `--no-replay`.</summary>
     public WatchedReplays? Replays { get; init; }
 
+    /// <summary>In the compile server, how a `nanyx run` it runs for a client gives the client the program it built, or
+    /// leaves the command to it (see <see cref="ProgramHandOff"/>): none otherwise.</summary>
+    internal ProgramHandOff? HandOff { get; init; }
+
     /// <summary>The shell of the command the compile server is running for a client (see <see cref="CompileServer"/>):
     /// none in a process that runs its own commands.</summary>
     internal static Shell? Served { get; set; }
