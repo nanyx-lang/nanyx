@@ -33,3 +33,33 @@ let ``A workflow keyword in an argument on a line of its own is written without 
 let ``A workflow keyword an operator follows keeps its brackets`` () =
     unchanged "def f = proc { return [(try a) + 1, b] }\n"
     unchanged "def f = proc { return g((try a) \\h, b) }\n"
+
+[<Fact>]
+let ``A workflow keyword that is an arm's body is written without brackets, as it ends at the arm's line break`` () =
+    let source (fizz: string) (buzz: string) =
+        lines [
+            "def fizzbuzz = seq {"
+            "  for 1..100"
+            $"    | #DivisibleBy(3) & #DivisibleBy(5) -> {fizz}"
+            $"    | #DivisibleBy(5) -> {buzz}"
+            "    | i -> yield \"{i}\""
+            "}"
+        ]
+        |> _.TrimEnd('\n')
+    formatsTo (source "yield \"fizzbuzz\"" "return 5") (source "(yield \"fizzbuzz\")" "(return 5)")
+    unchanged "def f = proc {\n  match x\n    | 1 -> try a\n    | _ -> try b\n}\n"
+
+[<Fact>]
+let ``A workflow keyword's value that takes the arms after it is bracketed in an arm that is not the last`` () =
+    let source (open': string) (close: string) =
+        lines [
+            "def f = seq {"
+            "  for xs"
+            $"    | 1 -> {open'}match b"
+            "      | true -> 1"
+            $"      | false -> 2{close}"
+            "    | i -> yield i"
+            "}"
+        ]
+        |> _.TrimEnd('\n')
+    formatsTo (source "yield (" ")") (source "(yield " ")")

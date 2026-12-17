@@ -242,9 +242,9 @@ export def Expr.evaluate: Expr, Map(Cell, Value) -> #some(Quantity) | CellError 
       def b = try Expr.evaluate(r, values)
 
       match operator
-        | #add -> (return try Quantity.plus(a, b))
-        | #subtract -> (return try Quantity.minus(a, b))
-        | #multiply -> (return Quantity.times(a, b))
+        | #add -> return try Quantity.plus(a, b)
+        | #subtract -> return try Quantity.minus(a, b)
+        | #multiply -> return Quantity.times(a, b)
         | #divide -> return try Quantity.over(a, b)
     }
     | #call(name, args) -> proc {

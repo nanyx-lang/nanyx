@@ -202,7 +202,7 @@ line up:
 ```nanyx fragment
 def checkOrder = { products, lines -> proc {
     match lines
-      | [] -> (return [])
+      | [] -> return []
       | [first, ...rest] -> ...
   }
 }

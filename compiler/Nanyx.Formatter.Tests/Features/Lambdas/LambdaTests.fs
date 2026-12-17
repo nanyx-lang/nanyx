@@ -122,7 +122,7 @@ let ``A body moved to its own line needs no parentheses for its operators`` () =
 [<Fact>]
 let ``A lambda body that spans lines is indented, with the closing braces on different lines`` () =
     Assert.Equal(
-        lines [ "def checkOrder = { products, lines -> proc {"; "    match lines"; "      | [] -> (return [])"; "      | [first, ...rest] ->"; "        def line = try parseLine(first)"; "        return [line]"; "  }"; "}" ],
+        lines [ "def checkOrder = { products, lines -> proc {"; "    match lines"; "      | [] -> return []"; "      | [first, ...rest] ->"; "        def line = try parseLine(first)"; "        return [line]"; "  }"; "}" ],
         format (lines [ "def checkOrder = { products, lines -> proc {"; "  match lines"; "    | [] -> (return [])"; "    | [first, ...rest] ->"; "      def line = try parseLine(first)"; "      return [line]"; "}"; "}" ]))
     Assert.Equal(
         lines [ "def f = { x -> match x"; "    | 1 -> a"; "    | _ -> b"; "}" ],
