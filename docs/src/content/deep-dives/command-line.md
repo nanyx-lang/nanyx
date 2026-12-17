@@ -248,6 +248,25 @@ other versions of a function of its name it holds. On a 10,000-line copy of exam
 edit of a file nothing imports, these passes take about 117 ms rather than 305, and emitting the functions about 33 ms
 rather than 41.
 
+`nanyx test --watch` uses the same objects to run, after a change, only the tests it reaches
+([Watching tests](../standard-tools/command-line#watching-tests)). A test build that is kept numbers itself, and gives
+each of its functions, as lowering made them, before any pass, the number of the first build that had the function as
+it is: the same object as the build before had under its name, or an equal one, which a function lowered again where
+its lines moved is, since a place is no part of a function's equality (`TestChanges.fs`). A test runs the function its
+def was lowered to and whatever that names, a function it calls or makes a closure over, and so on
+(`CoreIrReach.namedBy`), and the passes after lowering keep what each function does. So a test none of whose functions
+is new to this build does what it did, and keeps its stamp, the number of the last build that changed one; any other
+test is stamped with this build. The functions that reach a changed one are found by walking the names backwards from
+those that changed, once for the build, and a build that changed none walks nothing. What runs a test and is no part of
+one is told apart: the test host's code around the tests, a change to which stamps every test, and the start function
+and the dispatchers that choose a test by its index, which the compiler writes from the list of tests, so that a test
+added or taken away stamps no other. A test of rows is also stamped by what calls its def with a row's values, which
+holds the rows. The command keeps the stamp each test last ran to its end with, and whether it passed
+(`WatchedTests.cs`), and runs a test whose stamp is another now, one that didn't pass, and one marked `@test(#io)`; with
+no test to run it compiles nothing for Wasmtime. Nothing is kept on disk: a watch's first run runs every test. On the
+10,000-line copy of examples/thaw, 223 tests, from a save to the results takes about 1.7 s after an edit of a function
+13 tests reach and 1.2 s after one no test reaches, against 2.1 s for every test.
+
 On examples/tidy, a warm `nanyx test` after an edit takes 1.64 s, from 2.2 s with none of these caches, 2.0 s with only
 the emit cache and 1.75 s without the lowering's. The server stops when:
 

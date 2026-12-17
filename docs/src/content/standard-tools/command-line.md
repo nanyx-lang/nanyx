@@ -330,7 +330,8 @@ project's files as they were.
 | `--list` | Lists the tests that would run, each with where it is written, and runs none. A row of a test marked `#cases` is listed with its values. |
 | `--seed <number>` | Seeds each test's `Random` with the number. Without it, the seed is chosen at random, and printed when a test fails. |
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
-| `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. Its linters run while the tests do, so what they report is written after the tests' results, and a rule set as an error fails the run without stopping its tests; with `--format json` they run first, as they do without `--watch`. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. |
+| `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. Its linters run while the tests do, so what they report is written after the tests' results, and a rule set as an error fails the run without stopping its tests; with `--format json` they run first, as they do without `--watch`. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. A run after the first runs only the tests the change reaches ([Watching tests](#watching-tests)). |
+| `--all` | With `--watch`, runs every test after each change, and not only those the change reaches. |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
 | `--no-server` | Runs the tests in their own process rather than the [compile server](#the-compile-server). |
 | `--fresh` | Builds the tests afresh rather than run them from the build the last run kept ([Commands that build nothing](#commands-that-build-nothing)). |
@@ -341,7 +342,32 @@ project's files as they were.
 | `--dap-port <port>` | With `--debug`, speaks the protocol on this port of 127.0.0.1 instead, 0 for one the system chooses, and writes the report to standard output, as the editor's Testing view runs it. |
 | `--dap-port-file <file>` | With `--dap-port`, writes the port to this file too, or, if the tests don't build, `error: ` and the first error. |
 
-### Coverage
+### Watching tests
+
+`nanyx test --watch` runs every test once, and after each change only the tests the change reaches:
+
+```text
+Running 1 test in stowage, and not 21 other tests, which no change reaches
+
+PASS pieces.`seven loads are four crates, the corner three`
+
+1 passed
+```
+
+A change reaches a test when it changes the code of a function the test can call, or of one that function can call,
+and so on: a function it names, makes a function value of, or reads as a top-level value, in the package or in one it
+depends on. A comment, a line moved, or a change to a function no test can call reaches none, and the run says so and
+ends. Three more kinds of test run after every change:
+
+- a test that didn't pass the last time it ran, so that each run's report has every failure;
+- a test marked `@test(#io)`, whose result can change with what is outside the program;
+- a new test.
+
+A test that is left out keeps the trace of its last run. `--all` runs every test each time. So does `--format json`,
+which gives a tool every test's result, and `--coverage`; `--impacted` chooses the tests from what each one ran instead
+([Coverage](#coverage)), which is narrower, and costs a build that records it.
+
+## Coverage
 
 With `--coverage`, the report ends with how many of the project's coverage points the tests ran between them, in all
 and in each file:
