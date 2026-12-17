@@ -201,8 +201,8 @@ def array.selectOne: [c, d] array(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFo
 ```
 
 The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the first
-yield: `f` runs on no element after the one it yields for.
+none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this stops at
+the first yield: `f` runs on no element after the one it yields for.
 
 ## `array.find`
 

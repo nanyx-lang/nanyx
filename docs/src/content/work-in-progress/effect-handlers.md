@@ -32,8 +32,8 @@ What a handler can do with `k` is a ladder, each rung needing more of the compil
 
 # Why
 
-Today `yield` has one meaning. Any lambda with a `yield` in it is rewritten, before type inference, into a lazy
-sequence: `yield x` with the rest `k` is `seq.cons(x, { k })` ([Lazy sequences](../deep-dives/lazy-sequences#yield)).
+Today `yield` has one meaning. A builder's block with a `yield` in it, `seq { ... }`, is rewritten, before type
+inference, into a lazy sequence: `yield x` with the rest `k` is `seq.cons(x, { k })` ([Lazy sequences](../deep-dives/lazy-sequences#yield)).
 That has three costs:
 
 - **Builders paid for laziness they never used.** `list.build`, `list.select`, `Array.build` and the others pulled
@@ -229,7 +229,8 @@ keeps those of its own today ([Async](../deep-dives/async#tasks-and-scopes)).
 ## What `yield` becomes
 
 - **A lambda with `yield` in it is not a sequence by itself:** it requires `Yield(a)`, and `seq { }`, a library
-  function, makes it a sequence. Builders that took a lambda that yields take one that emits
+  function, makes it a sequence. A `yield` outside a builder's block is already an error, so code written today keeps
+  working. Builders that took a lambda that yields take one that emits
   ([#2566](https://github.com/nanyx-lang/nanyx/issues/2566)).
 - **It works from any depth,** so a recursive walk yields from inside its recursion.
 - **The rewrite's limits go:** a `yield` in a `while` loop, and a `return` in a sequence's block.

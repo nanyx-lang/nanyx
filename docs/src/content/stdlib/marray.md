@@ -192,8 +192,8 @@ def MArray.selectOne: [Memory, c, d] MArray(a), ([c] a -> [d] seq(b)) -> #some(b
 ```
 
 The first value `f` yields, running it on the elements of `xs` in turn, or `#notFound` when it
-yields none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the
-first yield: `f` runs on no element after the one it yields for.
+yields none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this
+stops at the first yield: `f` runs on no element after the one it yields for.
 
 ## `MArray.any`
 

@@ -416,7 +416,7 @@ let ``Run - Map.find and Map.selectOne give an entry that passes, or #notFound``
         [ """def m = ["a" => 1, "b" => 2, "c" => 3]"""
           """println(m \Map.find { key, value -> value > 2 })"""
           """println(m \Map.find { key, value -> key == "z" })"""
-          """println(m \Map.selectOne { entry -> if entry.0 == "b" then yield entry.1 * 10 })"""
-          """println(m \Map.selectOne { entry -> if entry.1 > 5 then yield entry.0 })""" ]
+          """println(m \Map.selectOne { entry -> seq { if entry.0 == "b" then yield entry.1 * 10 } })"""
+          """println(m \Map.selectOne { entry -> seq { if entry.1 > 5 then yield entry.0 } })""" ]
     |> runSource
     |> assertRan "#some(c, 3)\n#notFound\n#some(20)\n#notFound\n"

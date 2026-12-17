@@ -3,7 +3,7 @@ module TranspilerWasmTests.Features.Workflows.RunSequences
 open Xunit
 open TranspilerWasmTestHelpers
 
-// A lambda with `yield` in it, a block after `seq` included, is a lazy sequence of the values it yields (#1699).
+// A block after `seq` with `yield` in it is a lazy sequence of the values it yields (#1699).
 
 [<Fact>]
 let ``Run - a seq block is the sequence of the values it yields`` () =
@@ -64,13 +64,15 @@ def main = {
     runSource (source.ReplaceLineEndings "\n") |> assertRan "[2, 4, 6, 8, 10]\n[0, 1, 10, 2, 20, 3, 30, 99]\n"
 
 [<Fact>]
-let ``Run - none of a function's body that yields runs until the sequence is pulled`` () =
+let ``Run - none of a seq block a function gives runs until the sequence is pulled`` () =
     let source =
         """def counted = { n ->
-  println("Starting")
-  yield n
-  println("Finishing")
-  yield n + 1
+  seq {
+    println("Starting")
+    yield n
+    println("Finishing")
+    yield n + 1
+  }
 }
 
 @entry

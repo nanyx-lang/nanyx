@@ -145,8 +145,8 @@ let ``Run - Set.find and Set.selectOne give an element that passes, or #notFound
         [ "def s = Set.fromList([3, 8, 5])"
           """println(s \Set.find { n -> n % 2 == 0 })"""
           """println(s \Set.find { n -> n > 10 })"""
-          """println(s \Set.selectOne { n -> if n > 6 then yield n * 2 })"""
-          """println(s \Set.selectOne { n -> if n > 10 then yield n })""" ]
+          """println(s \Set.selectOne { n -> seq { if n > 6 then yield n * 2 } })"""
+          """println(s \Set.selectOne { n -> seq { if n > 10 then yield n } })""" ]
     |> runSource
     |> assertRan "#some(8)\n#notFound\n#some(16)\n#notFound\n"
 [<Fact>]

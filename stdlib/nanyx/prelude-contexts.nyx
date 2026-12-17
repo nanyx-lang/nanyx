@@ -539,12 +539,14 @@ export def __noneDefault: #some(a) | #none = #none
 
 -- Yielding --------------------------------------------------------------------------------------
 
---| The keyword `yield`, of kind `#yield`: a block or lambda with `yield x` in it is a lazy sequence of
-  the values it yields, and the code after a `yield` runs only when the sequence is pulled that far.
-  `seq { yield 1  yield 2 }` gives `1` and `2`. Nothing loads this context: the compiler rewrites the
-  block into calls to [`seq.cons`] and [`seq.empty`], so the sequence needs no context of its own. A
-  builder that takes every value at once, such as [`list.build`] or [`list.select`], takes a function
-  that calls [`Emit`]'s `emit` instead, which pushes each value as it comes and makes no sequence.
+--| The keyword `yield`, of kind `#yield`: a `seq { ... }` block with `yield x` in it is a lazy
+  sequence of the values it yields, and none of the block runs until the sequence is pulled that
+  far. `seq { yield 1  yield 2 }` gives `1` and `2`. A `yield` anywhere else, in a lambda of its own
+  included, is an error: a function that gives a sequence is `{ x -> seq { ... } }`. Nothing loads
+  this context: the compiler rewrites the block into calls to [`seq.cons`] and [`seq.empty`], so the
+  sequence needs no context of its own. A builder that takes every value at once, such as
+  [`list.build`] or [`list.select`], takes a function that calls [`Emit`]'s `emit` instead, which
+  pushes each value as it comes and makes no sequence.
 export context Yield(a) = (
   @customKeywordType(#yield)
   yield: a -> seq(a)
