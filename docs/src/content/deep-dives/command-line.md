@@ -116,7 +116,7 @@ and the live view is drawn inside the box.
 
 `nanyx check`, `build`, `test` and a plain `run` first ask `ServerClient.TryRun` (`ServerClient.cs`) to run them in the
 compile server, and run in their own process when it says no: when the server isn't wanted (`ServerClient.Wanted`: not
-`--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal, or a CLI run by `dotnet` rather than as `nanyx`,
+`--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal unless `NANYX_SERVER=1`, or a CLI run by `dotnet` rather than as `nanyx`,
 as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
 streams redirected so that it holds nothing of the terminal, and the next command finds it.
 
@@ -151,7 +151,8 @@ the whole command itself. What the command wrote must not be written twice then,
 (`HeldFrames`) until the server knows which it is, and sent in the order written or dropped. A `run` that runs a
 file's tests has nothing to hand over and sends what it holds as it starts them (`ProgramHandOff.Settle`).
 
-Before it asks the server, a plain run looks for the program its last run kept (`KeptRun.cs`). A `KeptRun` is made as
+Before it asks the server, a plain run looks for the program its last run kept (`KeptRun.cs`;
+[Commands that build nothing](../standard-tools/command-line#commands-that-build-nothing) is its user's side). A `KeptRun` is made as
 the command starts, in the server or in the command's own process, and until it is disposed it is told of every file
 `SharedFiles.readText` reads for the command, on its own thread or one it started, with a hash of the text read
 (`SharedFiles.recording`): the script, the files it imports, manifests, lockfiles and the sources of packages. `RunProgram` gives it the assembled program at the same point it gives
@@ -165,6 +166,16 @@ one does. A hash is taken of the text as the build read it, so a file that chang
 next time, not a stale program. A package's file that the warm server didn't read again is hashed when the program is
 kept, and if it was written within two seconds of the build's start, the program isn't kept. The directory holds 256
 programs at most: past that, the older half is deleted.
+
+`test`, `check` and `build` keep what they made the same way (`KeptCommands.cs`), under the same key with the command's
+name in it. A test run keeps its `TestProgram`, what `BuildTests` gives `TestIn` to run, but for the root's typed
+module, which only a run that isn't kept reads; `Test` reads it back before it asks the server and has `TestIn` run it.
+A check or a build keeps what it wrote to standard output, which a `Tee` over the shell's writer collects
+(`KeepingOutputIn`), and the next writes it again (`WroteKept`). A build also tells its `KeptRun` the directory it
+wrote (`Wrote`) and the package's static files (`Reads`): such a directory is kept as one hash of its files' names
+and bytes, and must hash the same for the kept build to stand. The key also holds the number, sizes and newest date
+of the files beside the compiler, where the packages it ships and their checks are, so that a compiler built again
+from a changed package is another compiler.
 
 Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
 again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
@@ -213,9 +224,12 @@ the emit cache and 1.75 s without the lowering's. The server stops when:
 
 - its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
   then runs the command itself and starts a server of the new binary.
-- the client goes away while the command runs, as a client stopped with Ctrl+C does: nothing can stop the command, so
-  the process exits. A server ignores `SIGINT`, `SIGQUIT` and `SIGHUP` itself, which the terminal it was started from
-  would send it with the client.
+- the client goes away and its command doesn't end within 30 seconds (`CompileServer.AbandonedLimit`). A client goes
+  away when it is stopped with Ctrl+C, or killed, as the editor stops a test run. The served shell's `Stop` token is
+  cancelled then, which ends a test run at once, and what the command writes from then on goes nowhere. A compile
+  doesn't take the token, so it runs to its end and the next request waits for it. Past the limit the process exits,
+  since nothing else can stop the command. A server ignores `SIGINT`, `SIGQUIT` and `SIGHUP` itself, which the
+  terminal it was started from would send it with the client.
 - the command throws: the exception goes to the client as a process's own would, with the exit code a process gives,
   and the server exits, since a cache may be half-written.
 - it has been idle for 3 hours, or the command left its working set over 2 GB, or `nanyx server stop` asks.

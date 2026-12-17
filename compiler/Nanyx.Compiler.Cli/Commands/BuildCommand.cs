@@ -20,6 +20,7 @@ internal static partial class CliCommands
     /// <param name="noInline">Compile every call as a call, without inlining: for working on the compiler, to tell whether a misbehaving program is the inliner's doing.</param>
     /// <param name="locked">Refuse to change nanyx.lock: a manifest that asks for something it doesn't lock is an error, as CI wants. Without it, the build chooses versions again and updates nanyx.lock, as nanyx pull does.</param>
     /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
+    /// <param name="fresh">Build afresh, rather than leave the output of the last build as it is, which is done while that build said nothing, every file it read reads the same and its output is as it left it.</param>
     [Consolo("build")]
     public static int Build(
         [Consolo("out", Alias = "o")] string? outputPath = null,
@@ -31,9 +32,22 @@ internal static partial class CliCommands
         [Consolo("wat")] bool wat = false,
         [Consolo("core")] bool core = false,
         [Consolo("no-server")] bool noServer = false,
+        [Consolo("fresh")] bool fresh = false,
         params string[] path)
     {
-        return ServerClient.TryRun(noServer, out var served) ? served : BuildIn(Shell.Process, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core);
+        // A build that said nothing, of files that all read the same now, whose output is as it left it, is not made
+        // again (see `KeptRun`).
+        var keeps = !timings && !fresh;
+        var options = $"{outputPath}\n{release}\n{locked}\n{host}\n{noInline}\n{wat}\n{core}";
+        if (keeps && WroteKept("build", path, options))
+        {
+            return 0;
+        }
+
+        int BuildWith(Shell shell) => BuildIn(shell, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core);
+        return ServerClient.TryRun(noServer, out var served) ? served
+            : keeps ? KeepingOutputIn(Shell.Process, "build", path, options, host, BuildWith)
+            : BuildWith(Shell.Process);
     }
 
     /// <summary>What <c>nanyx build</c> does, run in <paramref name="shell"/>.</summary>
@@ -45,8 +59,9 @@ internal static partial class CliCommands
         }
 
         var refused = outputPath is not null ? "--out" : host is not null ? "--host" : null;
-        if (ForEachMember(shell, single, "Built", member => BuildIn(shell, null, release, [member], timings, null, inlineCalls, format, locked, core, development), refused) is { } project)
+        if (ForEachMember(shell, single, "Built", member => BuildIn(shell with { Kept = null }, null, release, [member], timings, null, inlineCalls, format, locked, core, development), refused) is { } project)
         {
+            shell.Kept?.Drop();
             return project;
         }
 
@@ -69,6 +84,14 @@ internal static partial class CliCommands
         }
 
         var build = BuildPackage(shell, package, timings);
+        // Only a build that says nothing is kept (see `KeptRun`), and only under a host the compiler ships, whose
+        // runner and WIT are the compiler's: another host's are files of its own. A server's client is a second build.
+        if (!build.Diagnostics.IsEmpty || ClientOf(package) is not null
+            || (package.Host is { } built && ShippedPackages.tryDisplay(built.Value.Directory) is null))
+        {
+            shell.Kept?.Drop();
+        }
+
         PrintDiagnostics(shell, build.Diagnostics, shell.Out);
         var deferred = !release && ErrorsDeferred(build);
         if (HasErrors(build.Diagnostics) && !deferred)
@@ -144,8 +167,11 @@ internal static partial class CliCommands
             if (programHost.Value.Runner is not null)
             {
                 HostPackages.writeStatic(package.Manifest.Root, directory);
+                shell.Kept?.Reads(Path.Combine(package.Manifest.Root, HostPackages.staticDirectory));
             }
         }
+
+        shell.Kept?.Wrote(Path.GetDirectoryName(shell.FullPath(outputFile))!);
 
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));
         var kind = world is null ? "" : $", a component of {world}";

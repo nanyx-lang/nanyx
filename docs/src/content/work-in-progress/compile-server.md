@@ -42,8 +42,10 @@ ReadyToRun; a release, which is, takes about 5.3 s in its own process.
     but for places in the source, which move with every edit above them.
 - **The first command in a new server is cold.** The server could check the prelude and the standard library's
   modules once it has started, before its first request comes.
-- **Stopping a command without stopping the server.** Ctrl+C in the client ends the server, since a command can't be
-  stopped from outside; a command that took the shell's `Stop` token throughout could be stopped and the server kept.
+- **Stopping a compile.** When its client goes away, a command is told to stop through the shell's `Stop` token, which
+  ends a test run, but a compile doesn't take it: it runs to its end, and one still going after 30 seconds ends the
+  server. A compile that took the token between phases or files could stop sooner, and the server would never need to
+  exit for it.
 - **A second command waits.** Two terminals' commands are run one after the other, silently. The second could say it is
   waiting, or a second server could take it.
 

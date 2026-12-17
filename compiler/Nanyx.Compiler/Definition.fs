@@ -106,10 +106,11 @@ let internal typeKeyword (info: TypeDefInfo) =
 /// `context Name = ...` or `scoped context Name = ...`), with `protected` or `private` before the type a nominal one
 /// stands for, written by `writeShape`, after the scoped context whose scope it belongs to, if any (`[Memory] private
 /// box(a)`), and a note for a nominal type that says its kind and the module that declares it. `isHome` says whether it
-/// is read in that module: a private type's shape is left out anywhere else. Its fields' defaults and `?` are written
-/// as its definition writes them, each default cut to `…` past `cutAt` characters if given (see
+/// is read in that module, which the note names. `hidesPrivateShape` writes a private type's shape as `...`, as hover
+/// does in every module, its own included: `type UserId = private ...`. Its fields' defaults and `?` are written as its
+/// definition writes them, each default cut to `…` past `cutAt` characters if given (see
 /// `FieldDefaults.shownWithDefaults`).
-let internal writtenTypeDefinition (cutAt: int option) (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) : string * string option =
+let internal writtenTypeDefinition (cutAt: int option) (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) (hidesPrivateShape: bool) : string * string option =
     let writeShape (shape: Ty) =
         let shape, spliced = FieldDefaults.shownWithDefaults info.DefaultTexts info.OptionalFields cutAt shape
         spliced (writeShape shape)
@@ -133,9 +134,8 @@ let internal writtenTypeDefinition (cutAt: int option) (writeShape: Ty -> string
         | None, Some contexts -> $"[{contexts}] {kind}"
         | None, None -> kind
     let declared = if isHome then "this module" else Unifier.moduleText info.Home
-    // A private type's shape is its home module's to know.
     let definition =
-        if info.IsPrivate && not isHome then $"{keyword} {symbol.Name}{parameters}"
+        if info.IsPrivate && hidesPrivateShape then $"{keyword} {symbol.Name}{parameters} = {scopedKind} ..."
         elif info.IsNominal then
             // One that names itself is written with its own name there (see `RecursiveNominals`), and without the
             // contexts it carries there, which are its own.
@@ -160,9 +160,10 @@ let internal typeDefsBesides (info: TypeDefInfo) (typeDefs: Map<string, TypeDefI
     typeDefs |> Map.filter (fun _ other -> TypeDefInfo.nominalId other <> TypeDefInfo.nominalId info)
 
 /// The definition of the type `symbol` names, `info`, in the compiled root module, compiled as `file`, as hover writes it
-/// (see `writtenTypeDefinition`), with made-up type variables named by `names`, and the note after it.
+/// (see `writtenTypeDefinition`), with made-up type variables named by `names`, and the note after it. A private type's
+/// shape is left out, in its own module too.
 let internal typeDefinitionWritten (names: TypeNotation) (file: string) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) : string * string option =
-    writtenTypeDefinition (Some Hover.defaultCut) (Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names) symbol info (symbol.Declaration.File = file)
+    writtenTypeDefinition (Some Hover.defaultCut) (Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names) symbol info (symbol.Declaration.File = file) true
 
 /// What hovering a type's name shows: its definition, as `writtenTypeDefinition` writes it, with made-up type
 /// variables named by `names`, over the span of the name. The name can be in an annotation, a type definition (its

@@ -4,6 +4,7 @@ import * as fs from "fs";
 import * as os from "os";
 import { LanguageClient } from "vscode-languageclient/node";
 import * as path from "path";
+import { env } from "process";
 import * as vscode from "vscode";
 import { PointRange } from "./testCoverage";
 import { CoverageView } from "./coverageView";
@@ -39,6 +40,7 @@ import {
   rootId,
   rowLabel,
   runArguments,
+  runEnvironment,
   selectionOf,
   testId,
   TestRunEvent,
@@ -665,7 +667,8 @@ export class TestExplorer implements vscode.Disposable, vscode.CodeLensProvider 
     const state: RunState = { run, root, items, counts, dbgRun: this.dbg.beginRun(), diagnostics: [], ended: new Set(), covered: new Set() };
     const portFile = path.join(os.tmpdir(), `nanyx-debug-${randomUUID()}.port`);
     const process = spawn(executable, debug ? debugRunArguments(root.target, selection, portFile) : runArguments(root.target, selection, filesInMemory, coverage), {
-      cwd: root.directory
+      cwd: root.directory,
+      env: runEnvironment(env)
     });
     const cancelled = token.onCancellationRequested(() => process.kill());
     const splitter = new LineSplitter();

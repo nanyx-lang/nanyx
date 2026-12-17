@@ -378,6 +378,15 @@ export function runArguments(target: string, selection: Selection, filesInMemory
 }
 
 /**
+ * The environment of a `nanyx test` that `runArguments` runs: `environment`, with `NANYX_SERVER` set to `1` unless the
+ * user has set it, so that the run is sent to the compile server, which has the compiler warm, though its standard error
+ * is a pipe and not a terminal (see "The compile server" on the docs' Command line page).
+ */
+export function runEnvironment(environment: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...environment, NANYX_SERVER: environment.NANYX_SERVER ?? "1" };
+}
+
+/**
  * The arguments of `nanyx test` that debug `selection` of `target`, as `runArguments` runs it, under a debugger that
  * listens on a port of 127.0.0.1 the system chooses, which `nanyx` writes to `portFile`.
  */

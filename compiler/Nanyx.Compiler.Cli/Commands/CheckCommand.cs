@@ -10,14 +10,25 @@ internal static partial class CliCommands
     /// <param name="timings">Write how long each module took to check to stderr, as a tree of the modules each one imported. On a terminal, the tree is shown live while the compile runs.</param>
     /// <param name="host">The host to run the package's @entry under, in place of its manifest's host: a host package the compiler ships, such as nanyx.cli.host, or the directory of one. A script names its host with a ::host directive.</param>
     /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
+    /// <param name="fresh">Check afresh, rather than write what the last check wrote, which is written again while it found nothing and every file it read reads the same.</param>
     [Consolo("check")]
     public static int Check(
         [Consolo("timings")] bool timings = false,
         [Consolo("host")] string? host = null,
         [Consolo("no-server")] bool noServer = false,
+        [Consolo("fresh")] bool fresh = false,
         params string[] path)
     {
-        return ServerClient.TryRun(noServer, out var served) ? served : CheckIn(Shell.Process, path, timings, host);
+        // A check that found nothing, of files that all read the same now, is not made again (see `KeptRun`).
+        var kept = !timings && !fresh;
+        if (kept && WroteKept("check", path, host ?? ""))
+        {
+            return 0;
+        }
+
+        return ServerClient.TryRun(noServer, out var served) ? served
+            : kept ? KeepingOutputIn(Shell.Process, "check", path, host ?? "", host, shell => CheckIn(shell, path, timings, host))
+            : CheckIn(Shell.Process, path, timings, host);
     }
 
     /// <summary>What <c>nanyx check</c> does, run in <paramref name="shell"/>.</summary>
@@ -28,8 +39,10 @@ internal static partial class CliCommands
             return UsageError;
         }
 
-        if (ForEachMember(shell, single, "Checked", member => CheckIn(shell, [member], timings), host is null ? null : "--host") is { } project)
+        // A project's check is its members', each kept on its own when it is checked alone.
+        if (ForEachMember(shell, single, "Checked", member => CheckIn(shell with { Kept = null }, [member], timings), host is null ? null : "--host") is { } project)
         {
+            shell.Kept?.Drop();
             return project;
         }
 
@@ -61,6 +74,12 @@ internal static partial class CliCommands
         }
 
         var build = BuildPackage(shell, package, timings);
+        // A check that says something is not kept: what it said is to be found again, where it is now.
+        if (!build.Diagnostics.IsEmpty || !resolved)
+        {
+            shell.Kept?.Drop();
+        }
+
         PrintDiagnostics(shell, build.Diagnostics, shell.Out);
         shell.Out.WriteLine($"{Checked(package)}.");
         return HasErrors(build.Diagnostics) || !resolved ? 1 : 0;

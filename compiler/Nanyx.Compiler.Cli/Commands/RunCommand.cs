@@ -82,7 +82,7 @@ internal static partial class CliCommands
         // And one that was built before, from files that all read the same now, is not built at all (see `KeptRun`).
         var kept = plain && !fresh;
         if (kept && !timings && Shell.Served is null && (allowDir ?? []).All(directory => Directory.Exists(Shell.Process.FullPath(directory)))
-            && KeptRun.TryLoad(Shell.Process, path, host, !noInline, yieldAtEveryWait) is var (name, wasm))
+            && KeptRun.TryLoad(Shell.Process, "run", path, RunOptions(host, !noInline, yieldAtEveryWait)) is var (name, wasm))
         {
             return RunHandedOff([name, .. path.Skip(1)], [Shell.Process.Directory, .. (allowDir ?? []).Select(Shell.Process.FullPath)], wasm);
         }
@@ -106,19 +106,11 @@ internal static partial class CliCommands
     /// Does <paramref name="run"/>, a plain <c>nanyx run</c> of <paramref name="path"/> in <paramref name="shell"/> with
     /// these options, keeping the program it builds for the next run of it (see <see cref="KeptRun"/>).
     /// </summary>
-    internal static int RunKeepingIn(Shell shell, string[] path, string? host, bool inlineCalls, bool yieldAtEveryWait, Func<Shell, int> run)
-    {
-        using var keeping = KeptRun.For(shell, path, host, inlineCalls, yieldAtEveryWait, () => KeptRoots(shell, path.FirstOrDefault(), host));
-        return run(shell with { Kept = keeping });
-    }
+    internal static int RunKeepingIn(Shell shell, string[] path, string? host, bool inlineCalls, bool yieldAtEveryWait, Func<Shell, int> run) =>
+        KeepingIn(shell, "run", path, RunOptions(host, inlineCalls, yieldAtEveryWait), host, run);
 
-    /// <summary>
-    /// The directories whose every source file and manifest a kept run of what <paramref name="single"/> names counts
-    /// (see <see cref="KeptRun"/>): those <c>--watch</c> watches for it (see <see cref="WatchedRoots(Shell, string?, string?)"/>),
-    /// but none for a script that is no package's file, which is built from the files it reads alone.
-    /// </summary>
-    private static IEnumerable<string> KeptRoots(Shell shell, string? single, string? host) =>
-        single is not null && !IsPackagePath(shell, single) && PackageModule.fileOf(shell.FullPath(single)) is null ? [] : WatchedRoots(shell, single, host);
+    /// <summary>The options that change what a plain run builds, for <see cref="KeptRun"/>.</summary>
+    internal static string RunOptions(string? host, bool inlineCalls, bool yieldAtEveryWait) => $"{host}\n{inlineCalls}\n{yieldAtEveryWait}";
 
     /// <summary>
     /// What <c>nanyx run</c> does, run in <paramref name="shell"/>. The program may read and write the shell's directory
