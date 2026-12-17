@@ -7,4 +7,4 @@ formatter = (lineWidth = 100)
 
 -- nanyx.fs, which the compiler ships, at the compiler's version: the console host provides its FileSystem, and Tidy
 -- calls its file, dir and path modules and its in-memory and overlay handlers.
-dependencies = [(package = "nanyx.fs", from = #version("0.83.0"))]
+dependencies = [(package = "nanyx.fs", from = #version("0.84.0"))]

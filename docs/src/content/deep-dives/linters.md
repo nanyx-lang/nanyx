@@ -43,7 +43,7 @@ root and prelude (how to write one is on [Linters](../standard-tools/linters#wri
 package = (
   name = "acme.lint"
   version = "1.0.0"
-  nanyx = "0.83"
+  nanyx = "0.84"
   sources = ["src/**/*.nyx"]
   linter = (
     root = "acme.lint"
