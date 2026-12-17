@@ -219,12 +219,17 @@ they require, and so on. A module the server didn't check again keeps its nodes'
 touch reads the same nodes. A module it did check again, the edited file and those that import it, has new ids for
 the same code, so the next compile pairs them: when a definition's read finds the same code at the same places, its
 nodes' ids then and now are paired as the two are walked side by side, and a later read by one of the old ids reads by
-the new (`LowerReads.replayed`). Code that moved, below an edit that added a line, is lowered again, since its places
-changed; and a read by an id that nothing paired must find a node the build has, or the function is lowered again.
+the new (`LowerReads.replayed`). The pairing is shared by every function a compile replays (`LowerReads.Pairings`), so
+each definition read anew is compared and walked side by side once, however many functions read it. Code that moved,
+below an edit that added a line, is lowered again, since its places changed; and a read by an id that nothing paired
+must find a node the build has, or the function is lowered again.
 Lowering also asks for the functions it calls and numbers the types its `Type` values stand for, and those are written
 down in order. The next compile asks for the same functions again, in order, reads the rest again, and uses the
-function if every answer is the same. What every lowering reads of the module as a whole, its contexts' layouts among
-it, empties the cache when it changes. The start function and `__describe` are lowered afresh. On examples/thaw under
+function if every answer is the same. What every lowering reads of the module as a whole, its contexts' layouts and
+its units of measure among it, empties the cache when it changes; the units are given to it without the symbols of
+their names, which lowering never reads, and which a module checked again numbers anew, so that an edit of the file
+that declares a package's units, which every file imports, doesn't empty it. The start function and `__describe` are
+lowered afresh. On examples/thaw under
 `nanyx test --watch`, after a one-line edit of `game.nyx` 253 of 257 functions come from the cache, against 184
 before the ids were paired, and lowering takes about 22 ms rather than 27; most of what is left is the module as a
 whole, its lambdas lifted and its contexts laid out, and replaying the reads.
