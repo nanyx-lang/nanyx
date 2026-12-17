@@ -1418,7 +1418,7 @@ module Compiler =
                     imported
                     |> List.tryPick (fun read ->
                         match read.Value with
-                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, Unifier.apply m.Subst ty)
+                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, InlinedTypes.resolve m ty)
                         | Result.Error _ -> None))
                 |> Map.ofSeq
             let typed =

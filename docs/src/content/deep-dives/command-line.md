@@ -146,7 +146,11 @@ warm build checks only the files that changed and those that import them, and li
 ([Linters](linters#running-them)); and the package store reads the lockfile and
 the cache as they are. A file whose check is reused is given the compile made of it before, its types resolved and
 its linters run (`KeptCompiles.fs`), so a build of a program nobody edited has the very typed module the build before
-compiled. The server, and `--watch`, keep what that module was compiled to, its WebAssembly text by the options it was
+compiled. After an edit, a file the edit didn't reach is given its compile too, though other files' checks are new: a
+compile reads the modules it inlines definitions from, which are as they were, and of every other module only the
+contexts it declares, which are compared. A file that is compiled again inlines the definitions of the modules it
+imports, and reads the types of their nodes resolved once for each module, however many files import it and however many
+builds compile them (`InlinedTypes.fs`). The server, and `--watch`, keep what that module was compiled to, its WebAssembly text by the options it was
 compiled with and the binary by the text (`LastBuild.fs`), and give it again: a `build`, `run` or `test` with no edit
 since the last does no work in the backend. A test build's root, which is no file of the package's and so has no kept
 check, is kept with the compiles of the modules it tests (`Package.testResult`), and its binary with it
