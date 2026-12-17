@@ -175,8 +175,16 @@ let internal emitContext
       CheckMemory = options.CheckMemory
       ShownFile =
         if options.Places then
+            // Asked of each place of each function, and again of each a cached emit replays, so each file once.
+            let shownFiles = Dictionary<string, string>()
             Some(fun file ->
-                let shown = PackageModules.shownFile options.SourceRoot file
+                let shown =
+                    match shownFiles.TryGetValue file with
+                    | true, shown -> shown
+                    | false, _ ->
+                        let shown = PackageModules.shownFile options.SourceRoot file
+                        shownFiles[file] <- shown
+                        shown
                 if CoreIrEmit.isLibraryFile file then libraryFiles.Add shown |> ignore
                 shown)
         else None
