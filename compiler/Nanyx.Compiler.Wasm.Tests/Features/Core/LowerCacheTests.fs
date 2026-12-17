@@ -65,6 +65,24 @@ let ``Lower cache - a program checked again with no edit to its code has each of
     Assert.Equal(afresh, cached)
 
 [<Fact>]
+let ``Lower cache - a program that declares a unit, checked again with no edit to its code, keeps its functions in the cache`` () =
+    // The units are what every lowering reads of the module as a whole: a check that numbers its unit's symbol anew must
+    // not empty the cache.
+    let original =
+        """dimension Distance(float)
+
+@baseUnit unit px: Distance
+
+def double = { n: int -> n * 2 }
+
+def main = { -> println("<{double(3)}> {2.5px}") }
+"""
+    let cached, afresh, hits, misses = cachedAndAfreshCounting original (original + "\n-- a comment at the end\n")
+    Assert.True(hits > 0, "No function came from the cache")
+    Assert.Equal(0, misses)
+    Assert.Equal(afresh, cached)
+
+[<Fact>]
 let ``Lower cache - an edit to a function lowers it again, with what it calls, and leaves those above it in the cache`` () =
     let cached, afresh, hits, misses = cachedAndAfreshCounting (ownFunctions "n + 1") (ownFunctions "n + 100")
     Assert.True(hits > 0, "No function came from the cache")
