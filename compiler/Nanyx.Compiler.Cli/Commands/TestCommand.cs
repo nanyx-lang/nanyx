@@ -38,6 +38,7 @@ internal static partial class CliCommands
     /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
     /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
+    /// <param name="fresh">Build the tests afresh, rather than run them from the build the last run kept, which is used while that build said nothing and every file it read reads the same.</param>
     [Consolo("test")]
     public static int Test(
         [Consolo("filter")] string? filter = null,
@@ -60,15 +61,29 @@ internal static partial class CliCommands
         [Consolo("stdlib")] bool stdlib = false,
         [Consolo("watch")] bool watch = false,
         [Consolo("no-server")] bool noServer = false,
-        params string[] path) =>
-        !watch && !debug && !list && ServerClient.TryRun(noServer, out var served)
+        [Consolo("fresh")] bool fresh = false,
+        params string[] path)
+    {
+        // A test build that said nothing, of files that all read the same now, is not built again: its tests are run
+        // from the build the last run kept (see `KeptRun`).
+        var keeps = !watch && !debug && !list && !coverage && !impacted && !stdlib && !timings && !fresh && dapPort is null && dapPortFile is null;
+        var kept = $"{release}\n{filesInMemory}\n{noTraces}";
+        if (keeps && Shell.Served is null && KeptRun.TryLoad(Shell.Process, "test", path, kept) is var (_, made) && TestProgram.Read(made) is { } program)
+        {
+            return TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, kept: program);
+        }
+
+        return !watch && !debug && !list && ServerClient.TryRun(noServer, out var served)
             ? served
             : watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
                 ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => LintingLater(shell, lints => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted, lintsLater: lints)))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
-            ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
+            ? TellingWhyNot(Shell.Process, mode, shell => keeps
+                ? KeepingIn(shell, "test", path, kept, null, keeping => TestIn(keeping, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces))
+                : TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : UsageError;
+    }
 
     /// <summary>
     /// Runs <paramref name="run"/>, a test run whose build puts its linters' runs off (see <see cref="LaterLints"/>), and
@@ -89,7 +104,7 @@ internal static partial class CliCommands
     }
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null, TestProgram? kept = null)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -111,7 +126,7 @@ internal static partial class CliCommands
         var json = format == JsonFormat;
         var refused = json ? "--format json" : debug is not null ? "--debug" : replaying is not null ? "--replay" : dbgTo is not null ? "--dbg-to" : list ? "--list" : null;
         // Each member of a project keeps its own coverage, so --impacted runs what a change reaches in each.
-        if (ForEachMember(shell, single, "Tested", member => TestIn(shell, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, impacted: impacted), refused) is { } project)
+        if (kept is null && ForEachMember(shell, single, "Tested", member => TestIn(shell with { Kept = null }, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, impacted: impacted), refused) is { } project)
         {
             return project;
         }
@@ -149,7 +164,8 @@ internal static partial class CliCommands
             limit = TimeSpan.FromSeconds(seconds);
         }
 
-        if (BuildTests(shell, single, json, release, timings, filesInMemory, noTraces, replaying, debug, coverage, stdlib, lintsLater, out var notBuilt) is not { } program)
+        var notBuilt = 0;
+        if ((kept ?? BuildTests(shell, single, json, release, timings, filesInMemory, noTraces, replaying, debug, coverage, stdlib, lintsLater, out notBuilt)) is not { } program)
         {
             return notBuilt;
         }
@@ -165,8 +181,8 @@ internal static partial class CliCommands
         var keepsCoverage = replaying is null && !stdlib && !EnvironmentOf(shell).Any(variable => variable.Item1 == "CI" && variable.Item2 == "true");
         var session = coverage
             ? new CoverageSession(
-                CoveragePointsOf(coveredFiles, root.Typed.Value, packageRoot),
-                DependenciesOf(root.Typed.Value, coveredFiles, packageRoot),
+                CoveragePointsOf(coveredFiles, root!.Typed.Value, packageRoot),
+                DependenciesOf(root!.Typed.Value, coveredFiles, packageRoot),
                 keepsCoverage ? tracesIn : null,
                 packageRoot is not null)
             : null;
@@ -220,11 +236,11 @@ internal static partial class CliCommands
         if (debug is not null)
         {
             var deferredErrors = HasErrors(diagnostics) ? diagnostics.Count(diagnostic => diagnostic.Severity.IsError) : 0;
-            return DebugTests(shell, root, wasm, selected, json, name, deferredErrors, chosenSeed, directory, packageRoot, packageRoot is null ? shell.FullPath(single!) : name, debug);
+            return DebugTests(shell, root!, wasm, selected, json, name, deferredErrors, chosenSeed, directory, packageRoot, packageRoot is null ? shell.FullPath(single!) : name, debug);
         }
 
         // The functions a replay may enter, for an editor to fade those it didn't.
-        var shownFunctions = ShownFunctionsOf(options.ShowValuesIn, root.Typed.Value).ToList();
+        var shownFunctions = root is null ? [] : ShownFunctionsOf(options.ShowValuesIn, root.Typed.Value).ToList();
         var points = session?.Points;
         var ran = new List<TestRun>();
         if (json)
@@ -248,7 +264,7 @@ internal static partial class CliCommands
         }
 
         var passed = 0;
-        using var channel = dbgTo is null ? null : DbgChannel.Open(shell.FullPath(dbgTo), root, packageRoot, shell.Error);
+        using var channel = dbgTo is null ? null : DbgChannel.Open(shell.FullPath(dbgTo), root!, packageRoot, shell.Error);
         if (dbgTo is not null && channel is null)
         {
             return 1;
@@ -353,7 +369,52 @@ internal static partial class CliCommands
     /// The tests of what <paramref name="single"/> names, built for <see cref="TestIn"/> to run: a script's, a package's,
     /// one file of a package's, or with <paramref name="stdlib"/> the standard library's.
     /// </summary>
-    private sealed record TestProgram(string Name, string? PackageRoot, string Directory, string? Single, string? OnlyFile, FSharpList<Diagnostic> Diagnostics, CompileResult Root, bool Traced, FSharpList<string> CoveredFiles, Backend.WasmOptions Options, byte[] Wasm);
+    internal sealed record TestProgram(string Name, string? PackageRoot, string Directory, string? Single, string? OnlyFile, FSharpList<Diagnostic> Diagnostics, CompileResult? Root, bool Traced, FSharpList<string> CoveredFiles, Backend.WasmOptions Options, byte[] Wasm)
+    {
+        /// <summary>This test build as the next run keeps it (see <see cref="KeptRun"/>): all but its root's result,
+        /// which only a run that isn't kept reads, to debug the tests or record what they cover.</summary>
+        public byte[] Written(bool release)
+        {
+            using var written = new MemoryStream();
+            using (var writer = new BinaryWriter(written, System.Text.Encoding.UTF8))
+            {
+                writer.Write(Name);
+                writer.Write(PackageRoot ?? "");
+                writer.Write(Directory);
+                writer.Write(Single ?? "");
+                writer.Write(OnlyFile ?? "");
+                writer.Write(Traced);
+                writer.Write(release);
+                writer.Write(Wasm.Length);
+                writer.Write(Wasm);
+            }
+
+            return written.ToArray();
+        }
+
+        /// <summary>The test build <see cref="Written"/> wrote as <paramref name="written"/>, with no diagnostics,
+        /// as only a build that has none is kept; none if it doesn't read.</summary>
+        public static TestProgram? Read(byte[] written)
+        {
+            try
+            {
+                using var reader = new BinaryReader(new MemoryStream(written), System.Text.Encoding.UTF8);
+                string? Given(string text) => text.Length == 0 ? null : text;
+                var (name, packageRoot, directory, single, onlyFile, traced, release) = (reader.ReadString(), Given(reader.ReadString()), reader.ReadString(), Given(reader.ReadString()), Given(reader.ReadString()), reader.ReadBoolean(), reader.ReadBoolean());
+                var wasm = reader.ReadBytes(reader.ReadInt32());
+                return new TestProgram(name, packageRoot, directory, single, onlyFile, FSharpList<Diagnostic>.Empty, null, traced, FSharpList<string>.Empty, TestOptions(release, packageRoot, debug: false, exportStart: traced, [], FSharpList<string>.Empty), wasm);
+            }
+            catch (Exception error) when (error is IOException or ArgumentException or FormatException)
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>How a test build is compiled: as <c>nanyx run</c> compiles a program, giving its dbgs and crashes to
+    /// the runtime (see <c>TestBuild.assemble</c>).</summary>
+    private static Backend.WasmOptions TestOptions(bool release, string? packageRoot, bool debug, bool exportStart, IEnumerable<string> shownFiles, FSharpList<string> coveredFiles) =>
+        new(false, true, release, SourceRoot(packageRoot), true, debug, crashToRuntime: true, dbgToEmbedder: true, exportStart: exportStart, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
 
     /// <summary>
     /// Builds the tests <see cref="TestIn"/> runs, reporting the build's diagnostics as it does; none, with the
@@ -538,7 +599,7 @@ internal static partial class CliCommands
         // A build that records coverage points runs each test from its exported start function, so that the runner reads
         // what a test ran from its instance however the test ended (see `WasmTester`).
         var coveredFiles = ListModule.OfSeq(coverage ? OwnFiles(root.Value, packageRoot ?? shell.FullPath(single!)) : []);
-        var options = new Backend.WasmOptions(false, true, release, SourceRoot(packageRoot), true, debug is not null, crashToRuntime: true, dbgToEmbedder: true, exportStart: traced || replaying is not null || coverage, component: null, componentExports: FSharpList<Tuple<string, ComponentFunction>>.Empty, yieldAtEveryWait: false, frameDrops: false, showValuesIn: ListModule.OfSeq(shownFiles), coverageIn: coveredFiles);
+        var options = TestOptions(release, packageRoot, debug is not null, traced || replaying is not null || coverage, shownFiles, coveredFiles);
         FSharpResult<byte[], Diagnostic> assembled;
         using (var generating = CompileProgress.Start(shell.Error, $"{name} tests", shell.DisplayPath, doing: "Generating WebAssembly for", done: "Generated WebAssembly for"))
         {
@@ -562,7 +623,14 @@ internal static partial class CliCommands
             return null;
         }
 
-        return new TestProgram(name, packageRoot, directory, single, onlyFile, diagnostics, root.Value, traced, coveredFiles, options, assembled.ResultValue);
+        var program = new TestProgram(name, packageRoot, directory, single, onlyFile, diagnostics, root.Value, traced, coveredFiles, options, assembled.ResultValue);
+        // A build that said nothing, built as a plain `nanyx test` builds it, is one the next run needn't build.
+        if (diagnostics.IsEmpty && !deferred && replaying is null && debug is null && !coverage && !stdlib)
+        {
+            shell.Kept?.Keep("", program.Written(release));
+        }
+
+        return program;
     }
 
     /// <summary>"1 test", "3 tests".</summary>
