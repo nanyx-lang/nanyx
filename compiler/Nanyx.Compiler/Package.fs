@@ -946,6 +946,12 @@ module Package =
             | _ -> Result.Ok underTest)
         |> Result.map (withDocTests >> buildReporting listener >> docTestsPlaced)
 
+    /// `testBuildReporting`, with the linters' runs put off (see `Linters.puttingOff`): the build, whose diagnostics have
+    /// none of the linters' reports, and what gives those, as the build's diagnostics would have had them.
+    let testBuildLintingLater (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> * (unit -> Diagnostic list) =
+        let build, lints = Linters.puttingOff (fun () -> testBuildReporting store listener filesInMemory package)
+        build, fun () -> Nanyx.LargeStack.run (fun () -> lints () |> List.map Diagnostics.inItsModule |> List.distinct |> placed |> List.distinct)
+
     /// `testBuildReporting`, telling nobody.
     let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
         testBuildReporting store CompileListener.none filesInMemory package

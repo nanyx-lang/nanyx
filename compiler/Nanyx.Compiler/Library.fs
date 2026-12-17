@@ -1475,7 +1475,7 @@ module Compiler =
                 if not syntaxErrors.IsEmpty then syntaxErrors
                 elif checkedModule.Errors.IsEmpty && imported.IsEmpty then
                     checkedModule.Warnings
-                    @ Linters.runKept checkedModule options source (fun () -> SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments checkedModule.RedundantTypeNames checkedModule.Collected typed)
+                    @ Linters.runKeptOrLater checkedModule options source (fun () -> SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments checkedModule.RedundantTypeNames checkedModule.Collected typed)
                 else
                     // A name another module of the package, or of a package it depends on, exports gets its import too.
                     let packageExports =

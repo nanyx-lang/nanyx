@@ -7,7 +7,15 @@ namespace NyxCompiler
 /// only to a compilation that has the same checks of the modules it imports, so what it takes from them is as it was.
 module internal KeptCompiles =
     /// What is kept of a compile: what it was made with, and what it gave.
-    type private Kept = { Options: LinterOptions; Source: string; File: string; Imported: obj list; Result: CompileResult }
+    type private Kept =
+        { Options: LinterOptions
+          Source: string
+          File: string
+          Imported: obj list
+          /// The linters' runs the compile put off, in a build that puts them off (see `Linters.puttingOff`): what it gave
+          /// has none of their reports, and each build given it puts them off again.
+          PutOff: Linters.Later list option
+          Result: CompileResult }
 
     /// The compiles kept, by the check each was of, for as long as that check is kept.
     let private kept = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Kept>()
@@ -31,17 +39,28 @@ module internal KeptCompiles =
         match checked with
         | Ok checkedModule when checkedModule.Errors.IsEmpty && checkedModule.ImportedErrors.IsEmpty ->
             let checks = checksOf imported
+            let puttingOff = Linters.puttingOffNow ()
             let same (earlier: Kept) =
-                Linters.sameOptions earlier.Options options
+                earlier.PutOff.IsSome = puttingOff
+                && Linters.sameOptions earlier.Options options
                 && earlier.File = file
                 && System.String.Equals(earlier.Source, source)
                 && sameChecks earlier.Imported checks
             match kept.TryGetValue checkedModule with
-            | true, earlier when same earlier -> earlier.Result
+            | true, earlier when same earlier ->
+                earlier.PutOff |> Option.iter Linters.putOffToo
+                earlier.Result
             | _ ->
-                let result = afresh ()
+                let result, putOff = Linters.puttingOffIn afresh
                 // The checks the compile read, which it asks for as it goes: a module that a check offered and nothing
                 // had asked for yet is asked for now, and a later build, which finds it asked for, has the same.
-                kept.AddOrUpdate(checkedModule, { Options = options; Source = source; File = file; Imported = checksOf imported; Result = result })
+                kept.AddOrUpdate(
+                    checkedModule,
+                    { Options = options
+                      Source = source
+                      File = file
+                      Imported = checksOf imported
+                      PutOff = (if puttingOff then Some putOff else None)
+                      Result = result })
                 result
         | _ -> afresh ()

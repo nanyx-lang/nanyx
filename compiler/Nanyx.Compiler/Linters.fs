@@ -197,3 +197,55 @@ module Linters =
             let diagnostics = run options (model ())
             kept.AddOrUpdate(check, { Options = options; Source = source; Diagnostics = diagnostics })
             diagnostics
+
+    /// A run of the linters over a module, put off (see `puttingOff`).
+    type Later = unit -> Diagnostic list
+
+    /// The runs put off by the build this thread, or one that started it, is making; none when a build runs its linters
+    /// as it compiles each module.
+    let private putOff = System.Threading.AsyncLocal<ResizeArray<Later>>()
+
+    /// Whether the build being made puts its linters' runs off.
+    let puttingOffNow () = not (isNull putOff.Value)
+
+    /// Puts `runs` off, in a build that puts its linters' runs off.
+    let putOffToo (runs: Later list) =
+        match putOff.Value with
+        | null -> ()
+        | queue -> lock queue (fun () -> queue.AddRange runs)
+
+    /// What `work` gives, and the runs it put off while it ran, which stay put off.
+    let puttingOffIn (work: unit -> 'T) : 'T * Later list =
+        match putOff.Value with
+        | null -> work (), []
+        | outer ->
+            let own = ResizeArray<Later>()
+            putOff.Value <- own
+            try
+                let result = work ()
+                let runs = lock own (fun () -> List.ofSeq own)
+                lock outer (fun () -> outer.AddRange runs)
+                result, runs
+            finally
+                putOff.Value <- outer
+
+    /// What `build` gives, with its linters' runs put off, and those runs as one, which gives what they would have given
+    /// the build's modules, in order: for a caller that has something to show before the linters have run, as
+    /// `nanyx test --watch` has its tests' results. A linter's rule set as an error doesn't stop such a build.
+    let puttingOff (build: unit -> 'T) : 'T * Later =
+        let outer = putOff.Value
+        let queue = ResizeArray<Later>()
+        putOff.Value <- queue
+        try
+            let result = build ()
+            result, fun () -> lock queue (fun () -> List.ofSeq queue) |> List.collect (fun run -> run ())
+        finally
+            putOff.Value <- outer
+
+    /// `runKept`, now, or put off in a build that puts its linters' runs off, which is given nothing for now.
+    let runKeptOrLater (check: obj) (options: LinterOptions) (source: string) (model: unit -> SemanticModel) : Diagnostic list =
+        match putOff.Value with
+        | null -> runKept check options source model
+        | queue ->
+            lock queue (fun () -> queue.Add(fun () -> runKept check options source model))
+            []

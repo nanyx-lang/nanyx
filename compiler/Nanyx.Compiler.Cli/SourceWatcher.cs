@@ -10,7 +10,7 @@ using NyxCompiler;
 internal sealed class SourceWatcher : IDisposable
 {
     /// <summary>How long writes must have stopped for before a change is given: an editor's save is often more than one write.</summary>
-    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(40);
 
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _changed = new(0);

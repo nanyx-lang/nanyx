@@ -65,13 +65,31 @@ internal static partial class CliCommands
             ? served
             : watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
-                ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted))
+                ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => LintingLater(shell, lints => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted, lintsLater: lints)))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
             ? TellingWhyNot(Shell.Process, mode, shell => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
             : UsageError;
 
+    /// <summary>
+    /// Runs <paramref name="run"/>, a test run whose build puts its linters' runs off (see <see cref="LaterLints"/>), and
+    /// then writes what the linters said: the run's exit code, or 1 when it passed and a linter's rule set as an error
+    /// didn't.
+    /// </summary>
+    private static int LintingLater(Shell shell, Func<LaterLints, int> run)
+    {
+        var lints = new LaterLints();
+        var exitCode = run(lints);
+        var reports = WorthStoppingFor(lints.Reports());
+        if (!reports.IsEmpty)
+        {
+            PrintDiagnostics(shell, reports, shell.Error);
+        }
+
+        return exitCode == 0 && HasErrors(reports) ? 1 : exitCode;
+    }
+
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -222,7 +240,15 @@ internal static partial class CliCommands
             FSharpResult<PackageBuild, string> built;
             using (var checking = CompileProgress.Start(shell.Error, $"{package.Manifest.Name} ({FileCount(package)})", shell.DisplayPath, timings, "Checking", "Checked"))
             {
-                built = PackageModule.testBuildReporting(shell.Packages, checking.Listener, filesInMemory, package);
+                if (lintsLater is not null && !json)
+                {
+                    (built, var lints) = PackageModule.testBuildLintingLater(shell.Packages, checking.Listener, filesInMemory, package);
+                    lintsLater.Start(lints);
+                }
+                else
+                {
+                    built = PackageModule.testBuildReporting(shell.Packages, checking.Listener, filesInMemory, package);
+                }
             }
 
             if (built.IsError)
