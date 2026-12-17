@@ -189,14 +189,15 @@ internal static class ServerClient
 
     /// <summary>
     /// Whether to use the compile server: not in the server itself, nor when <c>NANYX_SERVER</c> is <c>0</c>, nor when
-    /// <c>CI</c> is set, as CI services set it, nor when stderr is not a terminal, as a script's or an editor's run of
-    /// <c>nanyx</c> is not, nor when the CLI runs under <c>dotnet</c> rather than as <c>nanyx</c>.
+    /// <c>CI</c> is set, as CI services set it, nor when stderr is not a terminal, as a script's run of <c>nanyx</c> is
+    /// not, unless <c>NANYX_SERVER</c> is <c>1</c>, as an editor that reads the command's output sets it, nor when the CLI
+    /// runs under <c>dotnet</c> rather than as <c>nanyx</c>.
     /// </summary>
     internal static bool Wanted() =>
         !CompileServer.IsServing
-        && Environment.GetEnvironmentVariable("NANYX_SERVER") != "0"
+        && Environment.GetEnvironmentVariable("NANYX_SERVER") is var setting && setting != "0"
         && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"))
-        && Terminal.IsTerminal(Console.Error)
+        && (setting == "1" || Terminal.IsTerminal(Console.Error))
         && ServerSocket.Binary() is not null;
 
     /// <summary>

@@ -26,6 +26,7 @@ import {
   rootId,
   rowLabel,
   runArguments,
+  runEnvironment,
   selectionOf,
   testId,
   TestRunEvent,
@@ -349,4 +350,9 @@ test("a continuous run includes a test by the IDs of what it asked for, among th
   assert.equal(isUnder(adds, new Set([adds.id])), true);
   assert.equal(isUnder(adds, new Set(["/work/app|module|shapes"])), false);
   assert.equal(isUnder(undefined, new Set([root.id])), false);
+});
+
+test("a run of tests asks for the compile server, unless the user has said otherwise", () => {
+  assert.deepEqual(runEnvironment({ PATH: "/bin" }), { PATH: "/bin", NANYX_SERVER: "1" });
+  assert.deepEqual(runEnvironment({ NANYX_SERVER: "0" }), { NANYX_SERVER: "0" });
 });

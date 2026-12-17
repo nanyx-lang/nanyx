@@ -116,7 +116,7 @@ and the live view is drawn inside the box.
 
 `nanyx check`, `build`, `test` and a plain `run` first ask `ServerClient.TryRun` (`ServerClient.cs`) to run them in the
 compile server, and run in their own process when it says no: when the server isn't wanted (`ServerClient.Wanted`: not
-`--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal, or a CLI run by `dotnet` rather than as `nanyx`,
+`--no-server`, `NANYX_SERVER=0`, `CI`, a stderr that isn't a terminal unless `NANYX_SERVER=1`, or a CLI run by `dotnet` rather than as `nanyx`,
 as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
 streams redirected so that it holds nothing of the terminal, and the next command finds it.
 
@@ -213,9 +213,12 @@ the emit cache and 1.75 s without the lowering's. The server stops when:
 
 - its binary's last write time changes, before it runs the next request, closing the connection unanswered. The client
   then runs the command itself and starts a server of the new binary.
-- the client goes away while the command runs, as a client stopped with Ctrl+C does: nothing can stop the command, so
-  the process exits. A server ignores `SIGINT`, `SIGQUIT` and `SIGHUP` itself, which the terminal it was started from
-  would send it with the client.
+- the client goes away and its command doesn't end within 30 seconds (`CompileServer.AbandonedLimit`). A client goes
+  away when it is stopped with Ctrl+C, or killed, as the editor stops a test run. The served shell's `Stop` token is
+  cancelled then, which ends a test run at once, and what the command writes from then on goes nowhere. A compile
+  doesn't take the token, so it runs to its end and the next request waits for it. Past the limit the process exits,
+  since nothing else can stop the command. A server ignores `SIGINT`, `SIGQUIT` and `SIGHUP` itself, which the
+  terminal it was started from would send it with the client.
 - the command throws: the exception goes to the client as a process's own would, with the exit code a process gives,
   and the server exits, since a cache may be half-written.
 - it has been idle for 3 hours, or the command left its working set over 2 GB, or `nanyx server stop` asks.

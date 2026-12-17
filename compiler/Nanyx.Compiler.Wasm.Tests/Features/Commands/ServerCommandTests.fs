@@ -53,6 +53,22 @@ let private run (directory: string) (arguments: string list) =
 
 let private stop = ServerRequest(ServerRequestKind.Stop, [||], "", Dictionary<string, string>(), null, null, UTF8Encoding(false))
 
+/// Starts a compile server whose socket goes under `runtime`, and waits for it to listen.
+let private startServer (runtime: string) =
+    let start = dotnetNanyx AppContext.BaseDirectory
+    start.ArgumentList.Add "server"
+    start.ArgumentList.Add "start"
+    start.RedirectStandardInput <- true
+    start.RedirectStandardOutput <- true
+    start.RedirectStandardError <- true
+    start.Environment["XDG_RUNTIME_DIR"] <- runtime
+    let server = startChild start
+    let socketDirectory = Path.Combine(runtime, "nanyx")
+    let deadline = DateTime.UtcNow.AddSeconds 60.0
+    while not (File.Exists(ServerSocket.SocketPath socketDirectory)) && DateTime.UtcNow < deadline && not server.HasExited do
+        Threading.Thread.Sleep 50
+    server
+
 [<Fact>]
 let ``Server - runs commands in the client's directory, gives their exit codes, and stops when asked`` () =
     // Where the socket goes is read from XDG_RUNTIME_DIR on Linux and macOS; Windows has no variable for it.
@@ -63,18 +79,8 @@ let ``Server - runs commands in the client's directory, gives their exit codes, 
         project.Write "bad.nyx" "def main() =\n  1\n"
         project.Write "hello.nyx" "@entry\ndef main = {\n  println(\"hi\")\n}\n"
         project.Write "served.nyx" "::host nanyx.http.host\n\n@entry\ndef main: Request -> Response = { request -> Response.text(200, \"hi\") }\n"
-        let start = dotnetNanyx AppContext.BaseDirectory
-        start.ArgumentList.Add "server"
-        start.ArgumentList.Add "start"
-        start.RedirectStandardInput <- true
-        start.RedirectStandardOutput <- true
-        start.RedirectStandardError <- true
-        start.Environment["XDG_RUNTIME_DIR"] <- runtime.Path
-        use server = startChild start
+        use server = startServer runtime.Path
         let socketDirectory = Path.Combine(runtime.Path, "nanyx")
-        let deadline = DateTime.UtcNow.AddSeconds 60.0
-        while not (File.Exists(ServerSocket.SocketPath socketDirectory)) && DateTime.UtcNow < deadline && not server.HasExited do
-            Threading.Thread.Sleep 50
         let bad = send socketDirectory (run project.Path [ "check"; "bad.nyx" ])
         Assert.Equal(1, bad.ExitCode)
         Assert.Contains("error NYX0001: Syntax error\n  --> bad.nyx:1:5", bad.Output.ReplaceLineEndings "\n")
@@ -105,3 +111,33 @@ let ``Server - runs commands in the client's directory, gives their exit codes, 
         Assert.Equal(0, (send socketDirectory stop).ExitCode)
         Assert.True(server.WaitForExit 30000, "The server didn't stop")
         Assert.False(File.Exists(ServerSocket.SocketPath socketDirectory), "The server left its socket")
+
+[<Fact>]
+let ``Server - a client that goes away stops its command, and the server serves the next`` () =
+    // An editor stops a test run by killing the `nanyx` it started, whose connection to the server then closes.
+    if not (OperatingSystem.IsWindows()) then
+        use runtime = new TempDirectory()
+        use project = new TempDirectory()
+        project.Write "good.nyx" "def main = { -> println(\"hi\") }\n"
+        project.Write
+            "spins.nyx"
+            "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\ndef spin: int -> int = { n -> spin(n + 1) }\n\n@test(#io)\ndef `never ends` = {\n  assert(file.write(path.of(\"started.txt\"), \"started\") == #ok)\n  assert(spin(0) == 0)\n}\n"
+        use server = startServer runtime.Path
+        let socketDirectory = Path.Combine(runtime.Path, "nanyx")
+        do
+            use socket = ServerSocket.Connect socketDirectory
+            use stream = new NetworkStream(socket, false)
+            (run project.Path [ "test"; "--timeout"; "600"; "spins.nyx" ]).Write stream
+            let started = Path.Combine(project.Path, "started.txt")
+            let deadline = DateTime.UtcNow.AddMinutes 3.0
+            while not (File.Exists started) && DateTime.UtcNow < deadline do
+                Threading.Thread.Sleep 50
+            Assert.True(File.Exists started, "The test never started")
+        // The test is stopped well before the server's limit for a command whose client has gone.
+        let watch = Diagnostics.Stopwatch.StartNew()
+        let good = send socketDirectory (run project.Path [ "check"; "good.nyx" ])
+        Assert.Equal(0, good.ExitCode)
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds 20.0, $"The next command waited {watch.Elapsed}")
+        Assert.False(server.HasExited, "The server stopped with its client")
+        Assert.Equal(0, (send socketDirectory stop).ExitCode)
+        Assert.True(server.WaitForExit 30000, "The server didn't stop")
