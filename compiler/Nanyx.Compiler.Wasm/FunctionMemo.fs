@@ -40,6 +40,22 @@ type MemoFor<'context, 'out when 'context: not struct and 'out: not struct>(make
             made.AddOrUpdate(func, (context, out))
             out
 
+/// What a pass makes of each function given the facts it reads of the module, `facts` (what it reads of the functions
+/// it calls, say), kept with the function for the facts it was last made with: asked again with equal facts, what it
+/// made is given back, and otherwise it is made again.
+[<Sealed>]
+type MemoWhen<'facts, 'out when 'facts: equality and 'out: not struct>() =
+    let made = ConditionalWeakTable<Function, 'facts * 'out>()
+
+    /// What `make` makes of `func`, which reads `facts`: made the first time it is asked for with these facts.
+    member _.Of(func: Function, facts: 'facts, make: unit -> 'out) : 'out =
+        match made.TryGetValue func with
+        | true, (seen, out) when seen = facts -> out
+        | _ ->
+            let out = make ()
+            made.AddOrUpdate(func, (facts, out))
+            out
+
 /// A value a pass works out afresh each build, given back as the object it was given back as last time when it is
 /// equal to that, so that a `MemoFor` of it finds what it made for it.
 [<Sealed>]

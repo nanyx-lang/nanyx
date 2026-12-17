@@ -59,6 +59,11 @@ type private Entry =
 
 let private entries = ConcurrentDictionary<Key, Entry>()
 
+/// The entry of each function emitted with no export, by the function itself, with the settings it was emitted with: a
+/// function the passes before gave back is the same object (see `FunctionMemo`), which is found here without hashing
+/// its key into `entries`, whose other versions of a function of the same name it would be compared with, body and all.
+let private byFunction = System.Runtime.CompilerServices.ConditionalWeakTable<Function, Key * Entry>()
+
 /// How many emits the cache has answered, for the tests.
 let mutable internal Hits = 0
 let mutable private build = 0
@@ -127,11 +132,19 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
             | Some name -> keyOf context { func with Name = func.Name + " " + name }
             | None -> keyOf context func
         let current = Volatile.Read &build
-        match entries.TryGetValue key with
+        let found =
+            match exportName, byFunction.TryGetValue func with
+            | None, (true, (seen, entry)) when seen.Settings = key.Settings -> Some entry
+            | _ ->
+                match entries.TryGetValue key with
+                | true, entry -> Some entry
+                | false, _ -> None
+        match found with
         // A question whose answer differs stops the replay, so the questions after it are asked again by the emit itself.
         // Those before it were asked as the emit asks them, so numbering them again is harmless.
-        | true, entry when answersSame context func entry.Asked ->
+        | Some entry when answersSame context func entry.Asked ->
             entry.Used <- current
+            if exportName.IsNone then byFunction.AddOrUpdate(func, (key, entry))
             Interlocked.Increment &Hits |> ignore
             entry.Emitted
         | _ ->
@@ -139,5 +152,7 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
             let emitted = CoreIrEmit.emitFunction (recording context asked) func exportName
             // A probe's number is the next in the module, so a function with probes is emitted afresh each time.
             if not (asked |> Seq.exists (function ProbeId _ -> true | _ -> false)) then
-                entries[key] <- { Asked = List.ofSeq asked; Emitted = emitted; Used = current }
+                let entry = { Asked = List.ofSeq asked; Emitted = emitted; Used = current }
+                entries[key] <- entry
+                if exportName.IsNone then byFunction.AddOrUpdate(func, (key, entry))
             emitted

@@ -323,7 +323,11 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               Dbg = if options.Release then CoreIrLowerInput.Stripped else CoreIrLowerInput.PrintedFrom options.SourceRoot
               Probes = options.Probes
               Units =
-                if defs |> List.exists (fun (name, _, _) -> name = MeasuredText.intFunction) then Some (typed.Units |> Map.toList |> List.map snd)
+                // Without the symbols of their names, which lowering never reads and a module checked again gives anew: the
+                // units are what every lowering reads of the module as a whole, which a cache of it keeps nothing past a
+                // change to (see `CoreIrLowerInput.settings`).
+                if defs |> List.exists (fun (name, _, _) -> name = MeasuredText.intFunction) then
+                    Some (typed.Units |> Map.toList |> List.map (fun (_, unit) -> { unit with Symbol = None }))
                 else None
               DimensionPrinters =
                 MeasuredText.attachedPrinters typed.Types

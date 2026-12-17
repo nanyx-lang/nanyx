@@ -76,6 +76,8 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
         |> Map.add definitionsRead.Name definitionsRead.Reread
         |> Map.add "NamedVariables" (fun name -> box (moduleLowering.NamedVariables(unbox<string> name)))
         |> Map.add "TypeId" (fun read -> let ty, view = unbox<Ty * string> read in box (input.TypeIds.Of(ty, view)))
+    // The code the cache's replays read anew, paired once for all of them (see `LowerReads.Pairings`).
+    let pairings = Pairings()
     let names = System.Collections.Generic.Dictionary<SpecKey, string>()
     let usedNames = System.Collections.Generic.HashSet<string>(input.Definitions |> Seq.map (fst >> sanitizeIdentifier))
     let specialisationNames = NameSupply(usedNames)
@@ -144,7 +146,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
         let lowered () =
             match cacheKey with
             | Some cacheKey ->
-                match LowerCache.tryReplay cacheKey (replayed rereads) with
+                match LowerCache.tryReplay cacheKey (replayed pairings rereads) with
                 | Some func -> func
                 | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
             | None -> lowering.Function how key.Definition functionName key.TypeArguments

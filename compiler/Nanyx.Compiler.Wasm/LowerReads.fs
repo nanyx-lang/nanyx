@@ -123,7 +123,23 @@ let sameAnswer (answer: obj) (other: obj) =
 /// The ids a module's nodes had when reads were written down, each with the id the same node has now, when a build has
 /// checked the module again: its definitions are new objects, the same code at the same places, whose nodes have new
 /// ids. They are paired as a definition read then and now is walked side by side (see `pair`).
-type private Renumbering = Dictionary<Parser.Program.NodeId, Parser.Program.NodeId>
+type internal Renumbering = Dictionary<Parser.Program.NodeId, Parser.Program.NodeId>
+
+/// Two objects told apart by what they are, not by what they hold.
+type private ReferencePairs() =
+    interface IEqualityComparer<struct (obj * obj)> with
+        member _.Equals(struct (a, b), struct (c, d)) = obj.ReferenceEquals(a, c) && obj.ReferenceEquals(b, d)
+        member _.GetHashCode(struct (a, b)) =
+            System.HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode a, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode b)
+
+/// The pairing of a build's replays (see `replayed`), shared by every function the build replays: the ids of the code
+/// it read anew paired with those that code had (see `Renumbering`), for code that was the same code at the same places
+/// only, and, for each piece of code read then and now, by the objects, whether it was. Each definition of a module checked again is then
+/// compared and walked side by side once a build, however many functions read it.
+[<Sealed>]
+type Pairings() =
+    member val internal Ids = Renumbering()
+    member val internal Outcomes = Dictionary<struct (obj * obj), bool>(ReferencePairs())
 
 /// Pairs the ids of `before`'s nodes with those of `now`'s, the same code, in `ids`: whether every node is at the same
 /// place too. A node at another place, as one after an edit above it is, is code lowered with other places, so a
@@ -246,13 +262,33 @@ let private renumbered (ids: Renumbering) (key: obj) : obj =
 
 /// Reads `reads` again from `tables`, in order: the reads as they read now, if each answer is the same, or none, stopping
 /// at the first that isn't. A read of code of a module a build checked again, a definition's, pairs its nodes' ids then
-/// and now, and a later read by one of those ids reads by the id it has now (see `Renumbering`). Once code has been read
-/// anew, a read by a node id it hasn't paired must be by the id of a node the build has, one with a type, or the function
-/// is lowered again: the id may be one of a node that is gone, which no table has, as no table had the node it stood for.
-let replayed (tables: Tables) (reads: Read list) : Read list option =
-    let ids = Renumbering()
+/// and now, in `pairings`, and a later read by one of those ids reads by the id it has now (see `Renumbering`). Once
+/// code has been read anew, a read by a node id nothing paired must be by the id of a node the build has, one with a
+/// type, or the function is lowered again: the id may be one of a node that is gone, which no table has, as no table had
+/// the node it stood for.
+let replayed (pairings: Pairings) (tables: Tables) (reads: Read list) : Read list option =
+    let ids = pairings.Ids
+    // Whether this replay has read code anew, which its later reads by node id are then read through `ids` for.
+    let mutable anew = false
     let typed = tables.TryFind "ExprTypes"
     let live (id: Parser.Program.NodeId) = ids.ContainsKey id || typed |> Option.exists (fun reread -> not (isNull (reread (box id))))
+    let sameCode (before: obj) (now: obj) =
+        if obj.ReferenceEquals(before, now) then true
+        else
+            anew <- true
+            let pairing = struct (before, now)
+            match pairings.Outcomes.TryGetValue pairing with
+            | true, same -> same
+            | false, _ ->
+                // Paired apart first, and kept only when it is the same code at the same places: a walk that stops at a
+                // node at another place leaves nothing behind, for another function's read to be renumbered through.
+                let paired = Renumbering()
+                let same = sameAnswer before now && pairWithin paired before now
+                if same then
+                    for pair in paired do
+                        ids[pair.Key] <- pair.Value
+                pairings.Outcomes[pairing] <- same
+                same
     let rec go (now: Read list) (reads: Read list) =
         match reads with
         | [] -> Some(List.rev now)
@@ -260,11 +296,10 @@ let replayed (tables: Tables) (reads: Read list) : Read list option =
             match tables.TryFind read.Table with
             | None -> None
             | Some reread ->
-                let key = if ids.Count = 0 then read.Key else renumbered ids read.Key
+                let key = if anew then renumbered ids read.Key else read.Key
                 let answer = reread key
-                if sameAnswer read.Answer answer
-                   && (not (codeTables.Contains read.Table) || pairWithin ids read.Answer answer)
-                   && (ids.Count = 0 || Seq.forall live (nodeIdsOf read.Key)) then
+                let same = if codeTables.Contains read.Table then sameCode read.Answer answer else sameAnswer read.Answer answer
+                if same && (not anew || Seq.forall live (nodeIdsOf read.Key)) then
                     go ({ read with Key = key; Answer = answer } :: now) rest
                 else
                     None
