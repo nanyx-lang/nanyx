@@ -47,7 +47,7 @@ let private assembledInTurn (texts: string list) : (int * int) list =
         ||> List.map2 (fun text expected ->
             let fields, bodies = WatSyntax.FieldsKept, WasmBinary.BodiesKept
             // A copy, as the binary of a text assembled before, the same object, is kept whole.
-            Assert.Equal<byte>(expected, WasmBinary.assemble (System.String(text.ToCharArray())))
+            Assert.Equal<byte array>(expected, WasmBinary.assemble (System.String(text.ToCharArray())))
             WatSyntax.FieldsKept - fields, WasmBinary.BodiesKept - bodies)
     finally
         LastBuild.Enabled <- false
