@@ -8,6 +8,42 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.85.0
+
+*17 December 2026*
+
+`nanyx run`, `test`, `check` and `build` use what the last run of the same command kept when nothing it was built from
+has changed, so a repeated command takes a fraction of a second, and `nanyx run` builds in the compile server. `yield`
+now belongs inside a builder's block, such as `seq { ... }`, as in F#.
+
+**Language**
+
+- **This breaks code** that writes `yield` in a lambda outside a builder's block, as `{ n -> yield n }`: a lambda
+  with `yield` in it is no longer a sequence on its own, and that `yield` is the error
+  [`NYX0207`](../standard-tools/errors#nyx0207-workflow-keyword-outside-a-workflow). Write the body as
+  `{ n -> seq { yield n } }`, whose whole block runs only when the sequence is pulled
+  ([Yield and sequences](../language-guide/workflows#yield-and-sequences)).
+
+**Tools**
+
+- `nanyx run`, `test`, `check` and `build` keep what they made, and the next run of the same command, when every file
+  it read reads the same, uses it and compiles nothing: an unchanged `nanyx test` takes about 0.4 s rather than 4 s,
+  and an unchanged `nanyx run` of a script about 0.1 s. Every test still runs. `--fresh` builds whatever is kept
+  ([Commands that build nothing](../standard-tools/command-line#commands-that-build-nothing)).
+- `nanyx run` on a terminal builds in the compile server and runs the program it sends back, so a run after an edit
+  no longer pays for the compiler starting ([The compile server](../standard-tools/command-line#the-compile-server)).
+- `NANYX_SERVER=1` sends a command to the compile server when its output isn't a terminal, as the VS Code extension's
+  Testing view now does, and a client that goes away mid-run no longer stops the server.
+- Hover on a private type writes its shape as `...`, in its own module too: `type UserId = private ...`.
+
+**Performance**
+
+- The official linter, compiled for Wasmtime, is kept in the package cache, which saves about 0.4 s of a cold `check`
+  or `test`.
+- After an edit, a file the edit didn't reach keeps its compile, the functions of a re-checked module come from the
+  lowering cache when their code didn't move, manifests are parsed again only when their text changed, and the type
+  checker copies fewer types.
+
 # 0.84.0
 
 *17 December 2026*
