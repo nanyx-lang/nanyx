@@ -396,7 +396,7 @@ export def seq.append: ([c] seq(a)), ([d] seq(a)) -> [c, d] seq(a) = { s, t ->
 --| The elements of the sequences `f` gives for each element of `s`, one after another, when it is
   pulled: `seq[1..3] \seq.flatMap { n -> seq.range(1, n) }` gives `1`, `1`, `2`, `1`, `2` and `3`. Lazy:
   `f` runs on an element only when the sequence is pulled that far.
-export def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = { s, f ->
+export def seq.flatMap: ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b) = { s, f ->
   Sequence(next = { flatMapNext(s, f) })
 }
 
@@ -404,7 +404,7 @@ export def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = {
 -- of `s` that gives one. Each inner sequence is walked here, not appended to the rest, so its elements
 -- cost one step each (see "What a step costs" in docs/src/content/deep-dives/lazy-sequences.md).
 def flatMapNext
-  : [c, d] ([c] seq(a)), ([d] a -> [d] seq(b)) -> #next(b, ([c, d] seq(b))) | #done
+  : [c, d, e] ([c] seq(a)), ([d] a -> [e] seq(b)) -> #next(b, ([c, d, e] seq(b))) | #done
   = { s, f ->
     match s.next()
       | #next(x, rest) -> flatMapInner(f(x), rest, f)
@@ -413,7 +413,8 @@ def flatMapNext
 
 -- The next element of `inner`, then of the sequences `f` gives for the elements of `rest`.
 def flatMapInner
-  : [c, d] ([d] seq(b)), ([c] seq(a)), ([d] a -> [d] seq(b)) -> #next(b, ([c, d] seq(b))) | #done
+  : [c, d, e]
+    ([e] seq(b)), ([c] seq(a)), ([d] a -> [e] seq(b)) -> #next(b, ([c, d, e] seq(b))) | #done
   = { inner, rest, f ->
     match inner.next()
       | #next(y, more) -> #next(y, flatMapFrom(more, rest, f))
@@ -422,7 +423,7 @@ def flatMapInner
 
 -- The elements of `inner`, then those of the sequences `f` gives for the elements of `rest`.
 def flatMapFrom
-  : ([d] seq(b)), ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
+  : ([e] seq(b)), ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b)
   = { inner, rest, f ->
     Sequence(next = { flatMapInner(inner, rest, f) })
   }

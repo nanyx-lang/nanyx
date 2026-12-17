@@ -111,7 +111,21 @@ def evens = seq {
 println(evens \seq.toList)
 ```
 
-Any lambda with a `yield` in it is a sequence, not only a block after `seq`. The builders that take every value at once, such as `list.build` and `list.select`, don't take a sequence: their lambda calls `emit`, which pushes each value as it comes, so nothing is lazy and nothing is made per value but the result ([Building a collection](./sequences-and-queries#building-a-collection)).
+Any lambda with a `yield` in it is a sequence, not only a block after `seq`, and none of its body runs until the sequence is pulled, as with a `seq` block. So calling it needs none of the contexts the sequence's steps do: `counted` below is `int -> [Console] seq(int)`, and calling it prints nothing. To do something when the function is called, do it before a `seq` block that the function gives back.
+
+```nanyx
+def counted = { n ->
+  println("Counting from {n}")
+  yield n
+  yield n + 1
+}
+
+def numbers = counted(1)
+println("Made")
+println(numbers \seq.toList)
+```
+
+The builders that take every value at once, such as `list.build` and `list.select`, don't take a sequence: their lambda calls `emit`, which pushes each value as it comes, so nothing is lazy and nothing is made per value but the result ([Building a collection](./sequences-and-queries#building-a-collection)).
 
 A sequence has no `return`: it ends where its block does. `yield` gives no value, so it's a statement of its own, never bound with `def`. And it can't be in a `while` loop, whose body runs again each time round: walk a sequence with a `for` loop instead, or make the sequence with `seq.unfold`.
 

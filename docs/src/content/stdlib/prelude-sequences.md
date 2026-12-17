@@ -317,7 +317,7 @@ The elements of `s`, then those of `t`.
 ## `seq.flatMap`
 
 ```nanyx fragment
-def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
+def seq.flatMap: ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b)
 ```
 
 The elements of the sequences `f` gives for each element of `s`, one after another, when it is
