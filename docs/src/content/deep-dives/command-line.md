@@ -151,6 +151,21 @@ the whole command itself. What the command wrote must not be written twice then,
 (`HeldFrames`) until the server knows which it is, and sent in the order written or dropped. A `run` that runs a
 file's tests has nothing to hand over and sends what it holds as it starts them (`ProgramHandOff.Settle`).
 
+Before it asks the server, a plain run looks for the program its last run kept (`KeptRun.cs`). A `KeptRun` is made as
+the command starts, in the server or in the command's own process, and until it is disposed it is told of every file
+`SharedFiles.readText` reads for the command, on its own thread or one it started, with a hash of the text read
+(`SharedFiles.recording`): the script, the files it imports, manifests, lockfiles and the sources of packages. `RunProgram` gives it the assembled program at the same point it gives
+the hand-off one, if the build's diagnostics are empty, and it writes `<cache>/.runs/<hash of the key>.run`: the key, the
+manifests above where the run started, each package directory with a hash of the names of its source files, manifests
+and lockfile (`KeptRoots`, the directories `--watch` watches; none for a script that is no package's file), each file
+read with its hash, and the WebAssembly. The key is everything else that decides what is built: the compiler's
+assemblies' ids, the machine's kind, the file or package asked for, the options, and the package cache and index.
+`KeptRun.TryLoad` checks all of it again before `Run` does anything else, and the kept program runs as a handed-off
+one does. A hash is taken of the text as the build read it, so a file that changes while the build runs is a miss the
+next time, not a stale program. A package's file that the warm server didn't read again is hashed when the program is
+kept, and if it was written within two seconds of the build's start, the program isn't kept. The directory holds 256
+programs at most: past that, the older half is deleted.
+
 Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
 again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
 warm build checks only the files that changed and those that import them, and lints only those

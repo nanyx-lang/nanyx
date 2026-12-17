@@ -25,12 +25,36 @@ module SharedFiles =
         | true, text -> Some text
         | _ -> None
 
+    /// What is told of each read made in this flow of control, if it is recorded (see `recording`).
+    let private recorded = System.Threading.AsyncLocal<(string -> string option -> unit) option>()
+
+    /// Has `record` told of each file `readText` reads from now on, with its text, or none for one that couldn't be
+    /// read, until what it gives is disposed: how a build finds out which files it was built from (see the CLI's
+    /// `KeptRun`). Only the reads of the caller's own work are told, on this thread and on the threads and tasks it
+    /// starts, not those of another build going on beside it in the process. A thread it started may outlive the
+    /// recording and tell of a read after it is disposed, which is `record`'s to ignore.
+    let recording (record: string -> string option -> unit) : System.IDisposable =
+        let before = recorded.Value
+        recorded.Value <- Some record
+        { new System.IDisposable with
+            member _.Dispose() = recorded.Value <- before }
+
     /// The text of `path`, as `File.ReadAllText` reads it (UTF-8 unless a byte order mark says otherwise), letting
     /// another process write or delete it meanwhile; or of the file a build made up at `path` (see `generate`).
     let readText (path: string) : string =
         match tryGenerated path with
         | Some text -> text
         | None ->
-        use stream = openRead path
-        use reader = new StreamReader(stream, Encoding.UTF8, true)
-        reader.ReadToEnd()
+        let told (text: string option) =
+            match recorded.Value with
+            | Some record -> record path text
+            | None -> ()
+        try
+            use stream = openRead path
+            use reader = new StreamReader(stream, Encoding.UTF8, true)
+            let text = reader.ReadToEnd()
+            told (Some text)
+            text
+        with _ ->
+            told None
+            reraise ()

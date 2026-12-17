@@ -47,11 +47,19 @@ internal static partial class CliCommands
             return 1;
         }
 
-        // In the compile server, a program that runs once, with nothing watching it, is the client's to run. Any other
-        // is left to the client, with the whole command.
+        // A program that runs once, with nothing watching it, is one the compile server gives its client to run, and
+        // one the next run can run again without building it, if its build said nothing (see `KeptRun`).
+        var watched = debugFrom is not null || record is not null || profile is not null || dbgTo is not null || memoryCheck != MemoryCheck.Off || WasmServer.serves(wat);
+        if (!watched && !errorsDeferred && result.Diagnostics.IsEmpty && replays is null)
+        {
+            shell.Kept?.Keep(programArguments.Head, wasm);
+        }
+
+        // In the compile server, such a program is the client's to run. Any other is left to the client, with the whole
+        // command.
         if (shell.HandOff is { } handOff)
         {
-            if (debugFrom is not null || record is not null || profile is not null || dbgTo is not null || memoryCheck != MemoryCheck.Off || WasmServer.serves(wat))
+            if (watched)
             {
                 handOff.Decline();
                 return 0;

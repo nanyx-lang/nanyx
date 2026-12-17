@@ -136,7 +136,7 @@ internal sealed class SourceWatcher : IDisposable
     /// again: a source file or a manifest, but none of what a build writes, in <c>out</c> and <c>.nanyx</c>; and, with
     /// <paramref name="staticFiles"/>, any file of its <c>static</c> directory.
     /// </summary>
-    private static bool IsSource(string root, string file, bool staticFiles)
+    internal static bool IsSource(string root, string file, bool staticFiles)
     {
         var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
         var extension = Path.GetExtension(file);
