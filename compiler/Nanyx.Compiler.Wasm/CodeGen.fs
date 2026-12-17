@@ -118,6 +118,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let prepared = prepared options typed
     let functionContextRequirements = prepared.Lowered.ContextRequirements
     let lowered = prepared.Lowered.Lowered
+    // Which tests this build's changes reach, for a test build that is built again and again (see `TestChanges`).
+    TestChanges.note options typed (fun name -> lowered.Roots |> Map.tryFind name |> Option.map fst) prepared.DefinitionFunctions prepared.StartFunction
     let cachedNames = prepared.CachedNames
     let exportTargets = prepared.ExportTargets
 

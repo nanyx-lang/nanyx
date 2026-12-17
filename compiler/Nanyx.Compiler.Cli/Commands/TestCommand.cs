@@ -36,7 +36,8 @@ internal static partial class CliCommands
     /// <param name="coverage">Record which places in the project's own files each test runs, its statements, the arms of its matches, the branches of its ifs and the bodies of its functions, and report how many of each file's the tests ran between them; with --format json, each test's, and where a failing test failed, for an editor to mark. Not with --debug.</param>
     /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
     /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
-    /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off.</param>
+    /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off. A run after the first runs only the tests the change reaches, those that didn't pass and those marked @test(#io), unless --all is given.</param>
+    /// <param name="all">With --watch, run every test after each change, not only those the change reaches.</param>
     /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
     /// <param name="fresh">Build the tests afresh, rather than run them from the build the last run kept, which is used while that build said nothing and every file it read reads the same.</param>
     [Consolo("test")]
@@ -60,6 +61,7 @@ internal static partial class CliCommands
         [Consolo("impacted")] bool impacted = false,
         [Consolo("stdlib")] bool stdlib = false,
         [Consolo("watch")] bool watch = false,
+        [Consolo("all")] bool all = false,
         [Consolo("no-server")] bool noServer = false,
         [Consolo("fresh")] bool fresh = false,
         params string[] path)
@@ -73,11 +75,20 @@ internal static partial class CliCommands
             return TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, kept: program);
         }
 
+        if (all && !watch)
+        {
+            Shell.Process.Error.WriteLine("error: --all is for --watch, whose runs after the first leave out the tests no change reaches: without --watch, every test runs");
+            return UsageError;
+        }
+
+        // What a watch keeps of its tests between its runs: none for one that runs every test each time, or that
+        // chooses its tests from their coverage, or reports to a tool, which is given every test's result.
+        var watched = watch && !all && !coverage && !impacted && format is null or "text" ? new WatchedTests() : null;
         return !watch && !debug && !list && ServerClient.TryRun(noServer, out var served)
             ? served
             : watch
             ? Unwatched(Shell.Process, (debug, "--debug"), (list, "--list"), (stdlib, "--stdlib"))
-                ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => LintingLater(shell, lints => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted, lintsLater: lints)))
+                ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => LintingLater(shell, lints => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted, lintsLater: lints, watched: watched)))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
             ? TellingWhyNot(Shell.Process, mode, shell => keeps
                 ? KeepingIn(shell, "test", path, kept, null, keeping => TestIn(keeping, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces))
@@ -104,7 +115,7 @@ internal static partial class CliCommands
     }
 
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null, TestProgram? kept = null)
+    internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null, TestProgram? kept = null, WatchedTests? watched = null)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
@@ -126,7 +137,7 @@ internal static partial class CliCommands
         var json = format == JsonFormat;
         var refused = json ? "--format json" : debug is not null ? "--debug" : replaying is not null ? "--replay" : dbgTo is not null ? "--dbg-to" : list ? "--list" : null;
         // Each member of a project keeps its own coverage, so --impacted runs what a change reaches in each.
-        if (kept is null && ForEachMember(shell, single, "Tested", member => TestIn(shell with { Kept = null }, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, impacted: impacted), refused) is { } project)
+        if (kept is null && ForEachMember(shell, single, "Tested", member => TestIn(shell with { Kept = null }, [member], filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, impacted: impacted, watched: watched), refused) is { } project)
         {
             return project;
         }
@@ -208,7 +219,23 @@ internal static partial class CliCommands
             .Where(listed => (named.Count == 0 && module is null) || IsNamed(listed) || listed.Module == module)
             .Where(listed => filter is null || Shown(listed).Contains(filter, StringComparison.Ordinal))
             .ToList();
-        var selected = impacted ? chosen.Where(session!.Impacted).ToList() : chosen;
+        // A watch's run after its first runs the tests its build's changes reach (see `WatchedTests`), told from the
+        // build's stamp of each test, in the order the build lists them, which is the module's.
+        var stamps = new Dictionary<ListedTest, long>();
+        if (watched is not null && root is not null && TestBuild.stamps(options, root.Typed.Value) is { } stamped && stamped.Value.Length == tests.Length)
+        {
+            foreach (var (listed, stamp) in tests.Zip(stamped.Value))
+            {
+                stamps[listed] = stamp;
+            }
+        }
+
+        var reached = impacted || stamps.Count > 0;
+        var selected = impacted
+            ? chosen.Where(session!.Impacted).ToList()
+            : stamps.Count > 0
+            ? chosen.Where(listed => watched!.Due(name, Shown(listed), stamps[listed], listed.Io)).ToList()
+            : chosen;
         var notImpacted = chosen.Count - selected.Count;
         if (list)
         {
@@ -258,7 +285,7 @@ internal static partial class CliCommands
         }
         else
         {
-            var notRun = impacted && notImpacted > 0 ? $", and not {Count(notImpacted, "other test")}, which no change reaches" : "";
+            var notRun = reached && notImpacted > 0 ? $", and not {Count(notImpacted, "other test")}, which no change reaches" : "";
             shell.Out.WriteLine($"Running {Count(selected.Count, "test")} in {name}{notRun}{WithDeferred(HasErrors(diagnostics), diagnostics)}");
             shell.Out.WriteLine();
         }
@@ -273,7 +300,10 @@ internal static partial class CliCommands
         channel?.WriteFunctions(shownFunctions);
 
         var recording = replaying is not null ? TestRecording.NewReplayedFrom(replaying.Entries) : traced ? TestRecording.Recorded : TestRecording.Unrecorded;
-        var runs = WasmTester.run(
+        // A watch's run that no change reaches a test of has no test to run, and no module to compile for one.
+        var runs = stamps.Count > 0 && selected.Count == 0
+            ? FSharpResult<FSharpList<TestRun>, RunError>.NewOk(FSharpList<TestRun>.Empty)
+            : WasmTester.run(
             wasm,
             directory,
             EnvironmentOf(shell),
@@ -305,6 +335,11 @@ internal static partial class CliCommands
                 }
 
                 ran.Add(run);
+                if (stamps.TryGetValue(run.Test, out var stamp))
+                {
+                    watched!.Ran(name, Shown(run.Test), stamp, run.Outcome.IsPassed);
+                }
+
                 session?.Record(run);
                 if (json)
                 {

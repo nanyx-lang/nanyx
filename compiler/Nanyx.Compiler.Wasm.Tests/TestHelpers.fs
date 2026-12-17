@@ -196,7 +196,7 @@ let private packagesForTests =
 let testStore () : PackageStore = packagesForTests.Value
 
 /// `inProcessWith` the tests' package store (see `testStore`).
-let private inProcess (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
+let inProcess (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
     inProcessWith (Some(testStore ())) None Threading.CancellationToken.None workingDirectory standardInput variables command
 
 /// The `nanyx` command `arguments` names, with its options, as a call of what the CLI runs for it (see `CliCommands`).
