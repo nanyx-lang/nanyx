@@ -7,9 +7,10 @@ on:
   # here because a session can rewrite the description as it merges. The edit this job makes is
   # made with GITHUB_TOKEN, which starts no workflow, so it doesn't run itself again.
   #
-  # pull_request_target, so it gets a token that can edit pull requests from forks too. It never
-  # checks out or runs anything from the pull request.
-  pull_request_target:
+  # pull_request, not pull_request_target, which GitHub blocks on public repositories by default.
+  # A pull request from a fork gets a token that can't edit it, so the job skips those; the
+  # sessions push their branches here.
+  pull_request:
     types: [opened, edited, reopened, closed]
 
 permissions:
@@ -22,6 +23,7 @@ concurrency:
 jobs:
   strip:
     name: Strip Claude Code markers
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v7
