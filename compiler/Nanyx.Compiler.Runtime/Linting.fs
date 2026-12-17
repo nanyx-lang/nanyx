@@ -85,16 +85,61 @@ module WasmLinter =
             | Ok (), None -> Error(Trapped("it finished without reporting", []))
             | Error error, _ -> Error error
 
+    /// The file in `directory` that keeps the lint build `wasm` as Wasmtime compiled it: named by the build's SHA-256, this
+    /// Wasmtime's version and the machine's kind, since a compiled module is only another Wasmtime's or another machine's
+    /// to refuse.
+    let compiledFile (directory: string) (wasm: byte array) : string =
+        let sha = Convert.ToHexString(Security.Cryptography.SHA256.HashData wasm).ToLowerInvariant()
+        let wasmtime = typeof<Engine>.Assembly.GetName().Version
+        IO.Path.Combine(directory, $"{sha}-{wasmtime}-{Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier}.cwasm")
+
+    /// The lint build `wasm` compiled for `engine`: read from `compiledFile` in `kept`, if a directory is given and the
+    /// file is there and this engine's to read, or else compiled now, and written there for the next process. Compiling a
+    /// linter is most of what a command's first lint costs. A file that can't be read or written is no error: the build
+    /// is compiled as it would have been.
+    let private compiledFor (engine: Engine) (kept: string option) (wasm: byte array) : Result<Module, RunError> =
+        let read (file: string) =
+            try
+                if IO.File.Exists file then Some(Module.DeserializeFile(engine, "nanyx", file)) else None
+            with
+            | :? WasmtimeException
+            | :? IO.IOException
+            | :? UnauthorizedAccessException -> None
+        let write (file: string) (module': Module) =
+            try
+                IO.Directory.CreateDirectory(IO.Path.GetDirectoryName file) |> ignore
+                // Written beside it first, so that another process never reads half of it.
+                let partial = $"{file}.{Guid.NewGuid():N}"
+                IO.File.WriteAllBytes(partial, module'.Serialize())
+                IO.File.Move(partial, file, true)
+            with
+            | :? WasmtimeException
+            | :? IO.IOException
+            | :? UnauthorizedAccessException -> ()
+        match kept |> Option.map (fun directory -> compiledFile directory wasm) with
+        | None -> WasmRunner.compile engine (Binary wasm)
+        | Some file ->
+            match read file with
+            | Some module' -> Ok module'
+            | None ->
+                WasmRunner.compile engine (Binary wasm)
+                |> Result.map (fun module' ->
+                    write file module'
+                    module')
+
     /// The lint build `wasm`, which exports its start as `start`, compiled once, as a function that lints a module: given
     /// the answers to its questions, it runs the build in an instance of its own, as `runIn` does, with `defaultTimeout`.
-    /// Or why the build can't be run.
-    let compile (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, RunError>, RunError> =
+    /// Or why the build can't be run. With `kept`, a directory, the compiled build is kept there (see `compiledFor`).
+    let compileKeptIn (kept: string option) (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, RunError>, RunError> =
         let engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
-        match WasmRunner.compile engine (Binary wasm) with
+        match compiledFor engine kept wasm with
         | Error error -> Error error
         | Ok module' ->
             let table = SpanTable.read wasm
             Ok(fun answer -> runIn engine module' table defaultTimeout start answer)
+
+    /// `compileKeptIn`, keeping nothing.
+    let compile (start: string) (wasm: byte array) = compileKeptIn None start wasm
 
     /// Why a lint build gave no reports, as the `linterFailed` it is reported as says it, after "failed: ".
     let describe (error: RunError) =
@@ -112,7 +157,10 @@ module WasmLinter =
         | ReplayDiverged(message, _) -> $"its replay diverged: {message}"
         | Stopped -> "it was stopped"
 
-    /// `compile`, with why it failed, or why a run did, as `describe` says it: how the CLI loads a linter package's lint
-    /// build (see `NyxCompiler.LintRunner`).
-    let load (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, string>, string> =
-        compile start wasm |> Result.map (fun run answer -> run answer |> Result.mapError describe) |> Result.mapError describe
+    /// `compileKeptIn`, with why it failed, or why a run did, as `describe` says it: how the CLI loads a linter package's
+    /// lint build (see `NyxCompiler.LintRunner`), keeping it compiled in `kept`.
+    let loadKeptIn (kept: string option) (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, string>, string> =
+        compileKeptIn kept start wasm |> Result.map (fun run answer -> run answer |> Result.mapError describe) |> Result.mapError describe
+
+    /// `loadKeptIn`, keeping nothing.
+    let load (start: string) (wasm: byte array) = loadKeptIn None start wasm
