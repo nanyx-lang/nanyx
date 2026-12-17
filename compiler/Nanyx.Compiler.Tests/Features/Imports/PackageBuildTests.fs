@@ -186,8 +186,8 @@ let ``A second build in the process gives the typed module it made of each file 
         [ for file in [ "a.nyx"; "lone.nyx"; "shared.nyx" ] do if obj.ReferenceEquals(one[file].Typed.Value, other[file].Typed.Value) then file ]
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same first second)
     System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
-    // An edit changes the checks the compilation has, and a compile reads every one of them for the contexts they
-    // declare, so no file's compile is given back until a build with no edit.
+    // An edit changes the check of the file and of those that import it. A file it didn't reach inlines nothing from
+    // them, and reads only their contexts, which are as they were: its compile is given back.
     let third = compiles ()
-    Assert.Equal<string list>([], same second third)
+    Assert.Equal<string list>([ "lone.nyx" ], same second third)
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same third (compiles ()))

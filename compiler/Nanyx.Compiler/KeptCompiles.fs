@@ -4,7 +4,8 @@ namespace NyxCompiler
 /// and what the linters said of it. A build that reuses a file's check, as a compile server's does for each file an edit
 /// didn't reach, is given the compile it made of it before, rather than resolving the types of every node of every file
 /// of the package again. A check is reused only while every file it read is as it was, and the compile is given back
-/// only to a compilation that has the same checks of the modules it imports, so what it takes from them is as it was.
+/// only to a compilation that has the same checks of the modules it inlines definitions from, and the same contexts in
+/// every other, so what it takes from them is as it was.
 module internal KeptCompiles =
     /// What is kept of a compile: what it was made with, and what it gave.
     type private Kept =
@@ -12,6 +13,8 @@ module internal KeptCompiles =
           Source: string
           File: string
           Imported: obj list
+          /// Those of `Imported` its inlined definitions are from (see `inlinedFrom`).
+          InlinedFrom: obj list
           /// The linters' runs the compile put off, in a build that puts them off (see `Linters.puttingOff`): what it gave
           /// has none of their reports, and each build given it puts them off again.
           PutOff: Linters.Later list option
@@ -28,8 +31,35 @@ module internal KeptCompiles =
             | check when not check.IsValueCreated -> null
             | check -> (match check.Value with Ok checkedModule -> box checkedModule | Error _ -> null))
 
-    let private sameChecks (one: obj list) (other: obj list) =
-        one.Length = other.Length && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) one other
+    /// The modules among `checks` that an inlined definition of `checkedModule` is from, which its compile reads the
+    /// types of that definition's nodes from.
+    let private inlinedFrom (checkedModule: CheckedModule) (checks: obj list) : obj list =
+        let modules = checks |> List.choose (function :? CheckedModule as imported -> Some imported | _ -> None)
+        let from = System.Collections.Generic.HashSet<obj>(HashIdentity.Reference)
+        for item in checkedModule.Inlined do
+            match item.Kind with
+            | Parser.Program.Def (Parser.Program.ValueDef(_, _, _, value)) ->
+                modules |> List.tryFind (fun imported -> imported.RawExprTypes.ContainsKey value.Id) |> Option.iter (fun imported -> from.Add imported |> ignore)
+            | _ -> ()
+        List.ofSeq from
+
+    /// The contexts a module's types have, which every compile of the compilation reads (`InlinedTypeDefs`).
+    let private contextsOf (check: obj) : (string * TypeDefInfo) list =
+        match check with
+        | :? CheckedModule as imported -> imported.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext)
+        | _ -> []
+
+    /// Whether a compilation whose checks are `now` gives a compile what one whose checks were `earlier` gave it: each
+    /// module is the same check, or is one the compile inlined nothing from, none of `inlined`, whose contexts are as they
+    /// were. A file an edit didn't reach, in a package another of whose files was checked again, keeps its compile so.
+    let private sameChecks (inlined: obj list) (earlier: obj list) (now: obj list) =
+        earlier.Length = now.Length
+        && List.forall2
+            (fun (before: obj) (after: obj) ->
+                obj.ReferenceEquals(before, after)
+                || (not (inlined |> List.exists (fun from -> obj.ReferenceEquals(from, before))) && contextsOf before = contextsOf after))
+            earlier
+            now
 
     /// The compile `afresh` makes of the module whose check is `checked`, compiled as `file` from `source` with the linters
     /// of `options` by a compilation that has `imported`; or the one kept of the same check, made with the same. Only a module with no errors of its own or of
@@ -45,7 +75,7 @@ module internal KeptCompiles =
                 && Linters.sameOptions earlier.Options options
                 && earlier.File = file
                 && System.String.Equals(earlier.Source, source)
-                && sameChecks earlier.Imported checks
+                && sameChecks earlier.InlinedFrom earlier.Imported checks
             match kept.TryGetValue checkedModule with
             | true, earlier when same earlier ->
                 earlier.PutOff |> Option.iter Linters.putOffToo
@@ -54,12 +84,14 @@ module internal KeptCompiles =
                 let result, putOff = Linters.puttingOffIn afresh
                 // The checks the compile read, which it asks for as it goes: a module that a check offered and nothing
                 // had asked for yet is asked for now, and a later build, which finds it asked for, has the same.
+                let read = checksOf imported
                 kept.AddOrUpdate(
                     checkedModule,
                     { Options = options
                       Source = source
                       File = file
-                      Imported = checksOf imported
+                      Imported = read
+                      InlinedFrom = inlinedFrom checkedModule read
                       PutOff = (if puttingOff then Some putOff else None)
                       Result = result })
                 result
