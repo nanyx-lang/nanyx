@@ -326,9 +326,30 @@ module internal ImportMerging =
     let private addAll (pairs: ('k * 'v) list) (map: Map<'k, 'v>) =
         pairs |> List.fold (fun acc (key, value) -> acc |> Map.add key value) map
 
-    /// `into` with each entry of `from` added, taking the place of one of its key.
-    let private addEntries (from: Map<'k, 'v>) (into: Map<'k, 'v>) =
-        from |> Map.fold (fun acc key value -> acc |> Map.add key value) into
+    /// `map` without the entries of `keys`: each one it has is removed, rather than the whole map filtered into a new one.
+    let private without (keys: Set<'k>) (map: Map<'k, 'v>) =
+        if map.IsEmpty then map
+        else keys |> Set.fold (fun acc key -> if acc.ContainsKey key then acc |> Map.remove key else acc) map
+
+    /// Whether `existing` is `value` already, the same object, or the same text: adding it again would change nothing.
+    let private alreadyIs (existing: 'v) (value: 'v) =
+        obj.ReferenceEquals(existing, value) || (box existing :? string && existing.Equals value)
+
+    /// `into` with each entry of `from` added, taking the place of one of its key. The smaller of the two is added to
+    /// the larger, which is kept as it is, rather than the larger copied entry by entry: the prelude's import, the first
+    /// of every module's, brings in tables of every node of the prelude. An entry `into` has already, as each module of
+    /// the standard library gives again the names the prelude's definitions are written by, is left as it is.
+    let internal addEntries (from: Map<'k, 'v>) (into: Map<'k, 'v>) =
+        if into.IsEmpty then from
+        elif from.IsEmpty then into
+        elif from.Count > into.Count then
+            into |> Map.fold (fun acc key value -> if acc.ContainsKey key then acc else acc |> Map.add key value) from
+        else
+            from
+            |> Map.fold (fun acc key value ->
+                match acc.TryFind key with
+                | Some existing when alreadyIs existing value -> acc
+                | _ -> acc |> Map.add key value) into
 
     /// Merges the import `item` of `imported` into `merged`, and gives back the import's symbol, if it has one. A
     /// made-up import has none; what it brings in is used through `through`, if given, as a re-export's names are
@@ -425,10 +446,8 @@ module internal ImportMerging =
         // A function that requires a context requires it wherever it is called, under the name it is imported as. A
         // value the import brings in replaces one of its name brought in before, the prelude's as the module's imports
         // replace it, and so do the contexts it requires, or that it requires none (#3173).
-        let contextRequirements =
-            state.ContextRequirements |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextRequirements
-        let contextSignatures =
-            state.ContextSignatures |> Map.filter (fun name _ -> not (contribution.Replaced.Contains name)) |> addAll contribution.ContextSignatures
+        let contextRequirements = state.ContextRequirements |> without contribution.Replaced |> addAll contribution.ContextRequirements
+        let contextSignatures = state.ContextSignatures |> without contribution.Replaced |> addAll contribution.ContextSignatures
         let typeDefs = ModuleLinking.mergeTypeDefs typeDefs exportedTypeDefs |> ReachedTypes.addTo contribution.ReachedTypeDefs
         // A unit is written unqualified, as in `500ms`, under an alias too: an import brings in the units its module
         // exports, or those it selects. Two units of one name are ambiguous where the name is written (see `Units`), but

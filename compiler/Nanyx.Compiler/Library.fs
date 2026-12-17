@@ -835,7 +835,7 @@ module Compiler =
                     | StandardLibraryModule _ -> written |> Set.union state.ScriptEntryValues
                     | SourceFile _
                     | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
-                let instances = merged.InlinedInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) state.ContextInstances
+                let instances = state.ContextInstances |> ImportMerging.addEntries merged.InlinedInstances
                 // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
                 // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
                 // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
@@ -906,9 +906,9 @@ module Compiler =
                           DefaultHints = state.DefaultHints
                           NamedLiterals = state.NamedLiterals
                           MissingFields = state.MissingFields
-                          ContextInstances = ContextInstances.settledVariableInstances state subst |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
+                          ContextInstances = merged.InlinedInstances |> ImportMerging.addEntries (ContextInstances.settledVariableInstances state subst)
                           ContextProviders = state.ContextProviders
-                          UseContexts = ContextInstances.settledUseContexts state subst |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts
+                          UseContexts = merged.InlinedUseContexts |> ImportMerging.addEntries (ContextInstances.settledUseContexts state subst)
                           AssociatedArguments =
                             state.AssociatedArguments
                             |> Map.fold (fun acc id named -> acc |> Map.add id (named |> Map.map (fun _ ty -> Unifier.apply subst ty))) merged.InlinedAssociatedArguments

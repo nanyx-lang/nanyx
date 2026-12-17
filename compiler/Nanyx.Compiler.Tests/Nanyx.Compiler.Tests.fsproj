@@ -180,6 +180,7 @@
     <Compile Include="Features\Imports\ImportedGenericTypeTests.fs" />
     <Compile Include="Features\Imports\SelectiveImportTests.fs" />
     <Compile Include="Features\Imports\ReExportTests.fs" />
+    <Compile Include="Features\Imports\MergedImportTableTests.fs" />
     <Compile Include="Features\Inference\ErrorRecoveryTests.fs" />
     <Compile Include="Features\Inference\OneErrorPerMistakeTests.fs" />
     <Compile Include="Features\Inference\FailedCallTypeTests.fs" />
