@@ -8,6 +8,35 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.84.0
+
+*17 December 2026*
+
+A release about speed. A build, check or test with nothing changed gives back what the last one made, a one-off
+command starts and compiles sooner, and `nanyx test --watch` shows results sooner after a save.
+
+**Tools**
+
+- **This changes** `nanyx test --watch`: a linter's rule set as `#error` no longer stops the tests from running. The
+  linters run beside the tests, what they report is written after the results, and an error among it makes the run's
+  exit code 1. A one-off `nanyx test`, and `--watch --format json`, lint first as before
+  ([`nanyx test`](../standard-tools/command-line#nanyx-test)).
+- `--watch`, for `nanyx run` and `nanyx test`, and the browser host's rebuild start once the writes have stopped for
+  40 ms rather than 200 ms ([`nanyx run`](../standard-tools/command-line#nanyx-run)).
+
+**Performance**
+
+- In the compile server and under `--watch`, a `build`, `check` or `test` with nothing changed gives back the last
+  one's compile, WebAssembly and binary: a `build` of a browser example that took 1.3 s takes 0.1 s, and a `test` 0.12 s
+  rather than 0.25 s ([The compile server](../standard-tools/command-line#the-compile-server)).
+- A one-off command runs with .NET's tiered compilation off, which makes a cold `check` or `build` about 15% faster;
+  the compile server, `--watch` and `nanyx lsp` keep it on
+  ([The compile server](../deep-dives/command-line#the-compile-server)).
+- The checked standard library holds every shipped host's packages, so the first build of a browser program no longer
+  checks the host's modules from source.
+- A build lints only the files it checked again, emits each function once rather than twice, and spends less time in
+  the backend's whole-program passes and in checking a module's imports.
+
 # 0.83.0
 
 *15 December 2026*
