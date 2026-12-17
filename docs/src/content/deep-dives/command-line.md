@@ -181,7 +181,9 @@ Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with t
 again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
 warm build checks only the files that changed and those that import them, and lints only those
 ([Linters](linters#running-them)); and the package store reads the lockfile and
-the cache as they are. A file whose check is reused is given the compile made of it before, its types resolved and
+the cache as they are. Every build reads the manifests of its packages, its host and its linters again, but a manifest
+whose text is the same as last time isn't parsed again (`Manifest.parse`), nor type-checked again
+(`ManifestTypes.check`): the official linter's manifest alone took about 4 ms to parse on every edit under `--watch`. A file whose check is reused is given the compile made of it before, its types resolved and
 its linters run (`KeptCompiles.fs`), so a build of a program nobody edited has the very typed module the build before
 compiled. After an edit, a file the edit didn't reach is given its compile too, though other files' checks are new: a
 compile reads the modules it inlines definitions from, which are as they were, and of every other module only the

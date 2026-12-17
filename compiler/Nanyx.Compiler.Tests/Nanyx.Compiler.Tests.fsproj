@@ -274,6 +274,7 @@
     <Compile Include="Features\Packages\LockfileAndCacheTests.fs" />
     <Compile Include="Features\Packages\CheckedPackageIdTests.fs" />
     <Compile Include="Features\Packages\ManifestTests.fs" />
+    <Compile Include="Features\Packages\ManifestRereadingTests.fs" />
     <Compile Include="Features\Packages\LinterManifestTests.fs" />
     <Compile Include="Features\Packages\PackageDescriptionTests.fs" />
     <Compile Include="Features\Packages\PackageTests.fs" />

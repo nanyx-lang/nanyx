@@ -700,12 +700,31 @@ module Manifest =
                 None
         | _ -> None
 
+    /// The last manifest read at each full path, with its text, as it parsed, which depends on the text alone. A build
+    /// reads every manifest of its packages again, so a process that builds again and again, as `--watch` and the
+    /// compile server do, parses only one whose text changed; its type errors are kept as `ManifestTypes.check` keeps
+    /// them.
+    let private parsed = System.Collections.Concurrent.ConcurrentDictionary<string, string * Result<DataValue, DataError list>>()
+
+    /// How many manifests are kept in `parsed` before it is emptied, as `ManifestTypes` keeps as many.
+    let private kept = 256
+
+    /// The manifest at `path`, whose text is `text`, as it parses, as `parsed` keeps it.
+    let private parse (path: string) (text: string) =
+        match parsed.TryGetValue path with
+        | true, (read, value) when read = text -> value
+        | _ ->
+            let value = DataValue.read path text
+            if parsed.Count >= kept then parsed.Clear()
+            parsed.[path] <- (text, value)
+            value
+
     /// The manifest at `path`, whose text is `text`, or every problem with it, each at the field it is about. One in
     /// the old TOML form has the one error that says so. A GitHub reference that is not pinned to a commit has a fix
     /// that pins it to the commit `pin` finds, if it finds one.
     let checkPinning (pin: Pin) (path: string) (text: string) : Result<Manifest, Diagnostic list> =
         let path = Path.GetFullPath path
-        match DataValue.read path text with
+        match parse path text with
         | Result.Error errors ->
             match tomlError path text with
             | Some error -> Result.Error [ error ]
