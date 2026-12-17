@@ -141,6 +141,12 @@ solution to a type gives back the type itself, the same object, when it changes 
 changes nothing in is kept rather than copied (`Ty.map`, `Ty.mapList`): most of the types the checker reads hold no
 variable the solution has solved, and copying each of them was about a twentieth of what a warm check allocates.
 
+Merging an import adds the tables it brings in, the names its definitions are written by and the instances of its
+contexts' calls among them, to the importer's (`ImportMerging.addEntries`). The smaller table is added to the larger,
+which is kept as it is, and an entry the importer has already is left alone: every module of the standard library
+gives again the names the prelude's definitions are written by. Added entry by entry the other way, these tables were
+about a fourteenth of what a warm check of `examples/thaw` allocates after an edit.
+
 Each local def is generalised against what is in scope, and in a function that writes no type, each of its parameters'
 variables and each of its locals' is in scope. `TypeEnv.UnquantifiedVars` counts how many names have each such
 variable, so the def looks at each variable once, not once for each local that has it. The number literals nothing has
