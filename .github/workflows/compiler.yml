@@ -461,12 +461,13 @@ jobs:
           output="$(./publish/linux-x64/nanyx run smoke)"
           echo "$output"
           [ "$output" = "Hello, World!" ]
-          # The official linter's lint build is beside the binary, and its first lint loads it: nothing is built into
-          # the package cache (see LintBuilds.fs).
+          # The official linter's lint build is beside the binary, and its first lint loads it: none is built into the
+          # package cache (see LintBuilds.fs), which keeps only the build as Wasmtime compiled it (.lint/compiled).
           ls publish/linux-x64/lint-builds/*.wasm publish/linux-x64/lint-builds/build
           printf '::linter nanyx.lint\n\nprintln("linted")\n' > linted.nyx
           NANYX_PACKAGES="$RUNNER_TEMP/smoke-packages" ./publish/linux-x64/nanyx check linted.nyx
-          [ ! -d "$RUNNER_TEMP/smoke-packages/.lint" ]
+          [ -z "$(find "$RUNNER_TEMP/smoke-packages/.lint" -name '*.wasm')" ]
+          ls "$RUNNER_TEMP"/smoke-packages/.lint/compiled/*.cwasm
 
       # The packages the compiler ships, each packed as the release publishes it to the package index: the release
       # carries <name>-<version>.nyxpkg beside the binaries, and the index's sync records it from there, as it does any
