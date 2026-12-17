@@ -133,8 +133,8 @@ type private ReferencePairs() =
             System.HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode a, System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode b)
 
 /// The pairing of a build's replays (see `replayed`), shared by every function the build replays: the ids of the code
-/// it read anew paired with those that code had (see `Renumbering`), and, for each piece of code read then and now, by
-/// the objects, whether it was the same code at the same places. Each definition of a module checked again is then
+/// it read anew paired with those that code had (see `Renumbering`), for code that was the same code at the same places
+/// only, and, for each piece of code read then and now, by the objects, whether it was. Each definition of a module checked again is then
 /// compared and walked side by side once a build, however many functions read it.
 [<Sealed>]
 type Pairings() =
@@ -280,7 +280,13 @@ let replayed (pairings: Pairings) (tables: Tables) (reads: Read list) : Read lis
             match pairings.Outcomes.TryGetValue pairing with
             | true, same -> same
             | false, _ ->
-                let same = sameAnswer before now && pairWithin ids before now
+                // Paired apart first, and kept only when it is the same code at the same places: a walk that stops at a
+                // node at another place leaves nothing behind, for another function's read to be renumbered through.
+                let paired = Renumbering()
+                let same = sameAnswer before now && pairWithin paired before now
+                if same then
+                    for pair in paired do
+                        ids[pair.Key] <- pair.Value
                 pairings.Outcomes[pairing] <- same
                 same
     let rec go (now: Read list) (reads: Read list) =
