@@ -5,9 +5,8 @@ open System.Text
 open Xunit
 open TranspilerWasmTestHelpers
 
-/// Does a plain `nanyx run <path>` in `directory` with the packages of `store`, keeping the program it builds as
-/// the command does; what it wrote.
-let private run (store: NyxCompiler.PackageStore) (directory: string) (path: string list) : RunOutcome =
+/// Does `command` in a shell in `directory` with the packages of `store`; what it wrote.
+let private inShell (store: NyxCompiler.PackageStore) (directory: string) (command: Shell -> int) : RunOutcome =
     use input = new TempDirectory()
     input.Write "input.txt" ""
     use output = new MemoryStream()
@@ -15,17 +14,32 @@ let private run (store: NyxCompiler.PackageStore) (directory: string) (path: str
     use outputs = new StreamWriter(output, UTF8Encoding(false), AutoFlush = true)
     use errors = new StreamWriter(error, UTF8Encoding(false), AutoFlush = true)
     let shell = Shell(directory, outputs, errors, Nanyx.Runtime.ProgramIo.Redirected(Path.Combine(input.Path, "input.txt"), output, error, []), Packages = store)
-    let exitCode =
-        CliCommands.RunKeepingIn(shell, Array.ofList path, null, true, false, (fun shell -> CliCommands.RunIn(shell, MemoryCheck.Off, Array.ofList path)))
+    let exitCode = command shell
     { ExitCode = exitCode
-      StandardOutput = Encoding.UTF8.GetString(output.ToArray())
-      StandardError = Encoding.UTF8.GetString(error.ToArray()) }
+      StandardOutput = Encoding.UTF8.GetString(output.ToArray()).ReplaceLineEndings "\n"
+      StandardError = Encoding.UTF8.GetString(error.ToArray()).ReplaceLineEndings "\n" }
+
+/// Does a plain `nanyx run <path>` in `directory` with the packages of `store`, keeping the program it builds as
+/// the command does; what it wrote.
+let private run (store: NyxCompiler.PackageStore) (directory: string) (path: string list) : RunOutcome =
+    inShell store directory (fun shell ->
+        CliCommands.RunKeepingIn(shell, Array.ofList path, null, true, false, (fun shell -> CliCommands.RunIn(shell, MemoryCheck.Off, Array.ofList path))))
+
+/// What `nanyx <command> <path>` with `options` kept in `directory`, if what it was made from reads the same.
+let private keptOf (store: NyxCompiler.PackageStore) (directory: string) (command: string) (path: string list) (options: string) : byte array option =
+    let shell = Shell(directory, TextWriter.Null, TextWriter.Null, Nanyx.Runtime.ProgramIo.Inherited, Packages = store)
+    let found = KeptRun.TryLoad(shell, command, Array.ofList path, options)
+    if found.HasValue then (let struct (_, made) = found.Value in Some made) else None
+
+/// What the last `nanyx <command> <path>` wrote to standard output, if it was kept and still stands.
+let private keptOutput (store: NyxCompiler.PackageStore) (directory: string) (command: string) (path: string list) : string option =
+    keptOf store directory command path "" |> Option.map (fun said -> (Encoding.UTF8.GetString said).ReplaceLineEndings "\n")
 
 /// What the program kept for `nanyx run <path>` in `directory` prints, with the name its arguments start with; none
 /// when no program is kept, or what its build read has changed.
 let private kept (store: NyxCompiler.PackageStore) (directory: string) (path: string list) : (string * string) option =
     let shell = Shell(directory, TextWriter.Null, TextWriter.Null, Nanyx.Runtime.ProgramIo.Inherited, Packages = store)
-    let found = KeptRun.TryLoad(shell, Array.ofList path, null, true, false)
+    let found = KeptRun.TryLoad(shell, "run", Array.ofList path, CliCommands.RunOptions(null, true, false))
     if not found.HasValue then
         None
     else
@@ -124,3 +138,80 @@ let ``A manifest that appears above a script ends its kept program`` () =
     Assert.True((kept store project [ Path.Combine("scripts", "main.nyx") ]).IsSome)
     directory.Write "project/app.nyxp" "package = (name = \"app\", version = \"0.1.0\", sources = [\"scripts/*.nyx\"])\nhost = (package = \"nanyx.cli.host\")\n"
     Assert.Equal(None, kept store project [ Path.Combine("scripts", "main.nyx") ])
+
+let private greeter (directory: TempDirectory) =
+    directory.Write "greeter/greeter.nyxp" "package = (name = \"greeter\", version = \"0.1.0\", sources = [\"src/**/*.nyx\"])\nhost = (package = \"nanyx.cli.host\")\n"
+    directory.Write "greeter/src/main.nyx" "module main\n\nimport util as util\n\n@entry\ndef main = {\n  println(util.greeting)\n}\n"
+    directory.Write "greeter/src/util.nyx" (util "one")
+    Path.Combine(directory.Path, "greeter")
+
+[<Fact>]
+let ``A check that found nothing is kept until a file it read changes`` () =
+    use directory = new TempDirectory()
+    let store = storeIn directory
+    let package = greeter directory
+    let check () = inShell store package (fun shell -> CliCommands.KeepingOutputIn(shell, "check", [||], "", null, (fun shell -> CliCommands.CheckIn(shell, [||]))))
+    let checkedOnce = check ()
+    Assert.Equal((0, "No diagnostics.\nChecked greeter (2 files).\n"), (checkedOnce.ExitCode, checkedOnce.StandardOutput))
+    Assert.Equal(Some checkedOnce.StandardOutput, keptOutput store package "check" [])
+    // What a run of it keeps is another thing, kept apart.
+    Assert.Equal(None, kept store package [])
+    directory.Write "greeter/src/util.nyx" (util "two")
+    Assert.Equal(None, keptOutput store package "check" [])
+    // A check that finds something is not kept: what it found is to be found again.
+    directory.Write "greeter/src/util.nyx" "module util\n\nexport def greeting: int = \"one\"\n"
+    Assert.Equal(1, (check ()).ExitCode)
+    Assert.Equal(None, keptOutput store package "check" [])
+
+[<Fact>]
+let ``A build that said nothing is kept until a file it read or its output changes`` () =
+    use directory = new TempDirectory()
+    let store = storeIn directory
+    let package = greeter directory
+    let options = "\nFalse\nFalse\n\nFalse\nFalse\nTrue"
+    let build () =
+        inShell store package (fun shell ->
+            CliCommands.KeepingOutputIn(shell, "build", [||], options, null, (fun shell -> CliCommands.BuildIn(shell, null, false, [||], core = true))))
+    let built = build ()
+    Assert.Equal(0, built.ExitCode)
+    Assert.Contains("Built greeter (2 files)", built.StandardOutput)
+    let said () = keptOf store package "build" [] options |> Option.map (fun said -> (Encoding.UTF8.GetString said).ReplaceLineEndings "\n")
+    Assert.Equal(Some built.StandardOutput, said ())
+    // Its output is gone, or is not what it wrote: there is a build to do.
+    let output = Path.Combine(package, "out", "greeter.wasm")
+    let wasm = File.ReadAllBytes output
+    File.Delete output
+    Assert.Equal(None, said ())
+    File.WriteAllBytes(output, Array.append wasm [| 0uy |])
+    Assert.Equal(None, said ())
+    File.WriteAllBytes(output, wasm)
+    Assert.Equal(Some built.StandardOutput, said ())
+    // A source file changes.
+    directory.Write "greeter/src/util.nyx" (util "two")
+    Assert.Equal(None, said ())
+
+[<Fact>]
+let ``A test build that said nothing is kept, and its tests run from it`` () =
+    use directory = new TempDirectory()
+    let store = storeIn directory
+    let package = greeter directory
+    let tests (answer: int) = $"module checks\n\n@test\ndef adds = {{\n  assert(1 + 1 == {answer})\n}}\n"
+    directory.Write "greeter/src/checks.nyx" (tests 2)
+    let options = "False\nFalse\nTrue"
+    let test () =
+        inShell store package (fun shell ->
+            CliCommands.KeepingIn(shell, "test", [||], options, null, (fun shell -> CliCommands.TestIn(shell, [||], noTraces = true))))
+    let ran = test ()
+    Assert.Equal(0, ran.ExitCode)
+    Assert.EndsWith("\n1 passed\n", ran.StandardOutput)
+    // The kept build's tests run as the build's own did, and write the same.
+    let program = keptOf store package "test" [] options |> Option.bind (CliCommands.TestProgram.Read >> Option.ofObj)
+    Assert.True(program.IsSome, "no test build was kept")
+    let again = inShell store package (fun shell -> CliCommands.TestIn(shell, [||], noTraces = true, kept = program.Value))
+    Assert.Equal((ran.ExitCode, ran.StandardOutput), (again.ExitCode, again.StandardOutput))
+    // A test changes: the kept build is not its build.
+    directory.Write "greeter/src/checks.nyx" (tests 3)
+    Assert.Equal(None, keptOf store package "test" [] options)
+    Assert.Equal(1, (test ()).ExitCode)
+    // A failing test is the tests' result, not the build's: the build said nothing, and is kept.
+    Assert.True((keptOf store package "test" [] options).IsSome)

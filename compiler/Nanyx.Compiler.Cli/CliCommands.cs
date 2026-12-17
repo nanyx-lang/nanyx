@@ -245,6 +245,12 @@ internal static partial class CliCommands
 
         var result = CompileScript(shell, inputFile, timings);
 
+        // A check or a build that says something is not kept (see `KeptRun`).
+        if (!result.Diagnostics.IsEmpty)
+        {
+            shell.Kept?.Drop();
+        }
+
         shell.Out.WriteLine($"Phase: {result.Phase}");
         PrintDiagnostics(shell, result.Diagnostics, shell.Out);
 
