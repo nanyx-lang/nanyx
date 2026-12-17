@@ -246,10 +246,13 @@ builder's instance: a block of statements one after another is lazy that way
 ([Effect handlers](../work-in-progress/effect-handlers#declared-continuations)). But in a loop's body `rest` is the
 rest of the body, which gives the builder's `for` member `#__nextItem`, not the rest of the sequence, so a loop can't
 stop at a `yield` and carry on when pulled. So the
-prelude's `Yield` context declares `yield` as a keyword of kind `#yield`, and any lambda with one in it, a block after
-`seq` included, is rewritten into the sequence itself (`WorkflowDesugaring`): `yield x` with the rest `k` is
+prelude's `Yield` context declares `yield` as a keyword of kind `#yield`, and a builder's block with one in it, `seq { ... }`,
+is rewritten into the sequence itself (`WorkflowDesugaring`): `yield x` with the rest `k` is
 `seq.cons(x, { k })`, the end of the block `seq.empty()`, and a `for` loop whose body yields
-`seq.append(seq.flatMap(__toSeq(items), body), seq.delay({ k }))`. A `yield` or a loop the sequence ends after makes no
+`seq.append(seq.flatMap(__toSeq(items), body), seq.delay({ k }))`. A `yield` in a lambda of its own is an error, as it is
+outside `seq { ... }` in F#: a function that gives a sequence writes its body as a `seq` block, which `seq.delay`s it,
+so none of it runs until the sequence is pulled and calling the function needs none of the contexts its steps do.
+A `yield` or a loop the sequence ends after makes no
 rest: the last `yield x` is `__seqLast(x)`, the sequence of `x` alone, and the loop is the `seq.flatMap` alone. A loop
 whose body gives exactly one value each time round, one `yield e`, or an `if` or a `match` each of whose branches is
 one, is `__seqMap(__toSeq(items), { item -> e })` instead, the prelude's `seq.map` under a name `EmitLambdas` reads
@@ -316,12 +319,12 @@ given into one buffer that doubles when it is full, and makes the string of the 
 ([#2597](https://github.com/nanyx-lang/nanyx/issues/2597)). The handler's cells are captured inside the builder's own
 `memory` block, which is allowed, and can't leave it ([Memory](../language-guide/memory#values-cannot-escape-memory-scope)).
 
-`Emit` is the pushing counterpart of `Yield`. Where `yield` makes the lambda it is in a sequence, and the code after it
+`Emit` is the pushing counterpart of `Yield`. Where `yield` makes the builder block it is in a sequence, and the code after it
 waits to be pulled, `emit` hands the value over and runs on. `seq { ... }` and the `selectOne` functions, which stop
 at the first value, keep taking a sequence. Nothing else about `Emit` is special: a function that requires it can be
 passed around and called through other functions, and a user's own `use Emit(int)(emit = ...) in ...` handles it. A
-lambda that yields given where a builder's function is expected would be a mismatch between a sequence's record and
-`()`; the checker reports it at the lambda's first `yield` instead, saying to write `x` or `emit(x)` (`EmitLambdas`,
+builder's block that yields, `list.build { yield x }`, would be a mismatch between a sequence's record and
+`()`; the checker reports it at the block's first `yield` instead, saying to write `x` or `emit(x)` (`EmitLambdas`,
 called from `InferCalls` before the lambda is inferred against its parameter, #2571).
 
 ## Collected statements

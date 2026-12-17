@@ -165,9 +165,9 @@ The position of the first element of `items` that `matches` holds for, counting 
 def MList.selectOne: [Memory, c, d] MList(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
 ```
 
-The first value `f` yields, running it on the elements of `items` in turn, or `#notFound` when it
-yields none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the
-first yield: `f` runs on no element after the one it yields for.
+The first value `f` yields, running it on the elements of `items` in turn, or `#notFound` when
+it yields none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this
+stops at the first yield: `f` runs on no element after the one it yields for.
 
 ## `MList.any`
 

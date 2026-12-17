@@ -317,7 +317,7 @@ The elements of `s`, then those of `t`.
 ## `seq.flatMap`
 
 ```nanyx fragment
-def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
+def seq.flatMap: ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b)
 ```
 
 The elements of the sequences `f` gives for each element of `s`, one after another, when it is
@@ -340,7 +340,7 @@ def seq.select: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
 ```
 
 The values `f` yields for each element in turn, in the order it yields them: [`seq.flatMap`](#sequenceflatmap) for
-a lambda with `yield` in it, which is a lazy sequence (see `Yield`). Lazy: the code after a
+a lambda that gives a `seq { ... }` block (see `Yield`). Lazy: the code after a
 `yield` runs only when the sequence is pulled that far.
 
 ## `seq.filterMap`

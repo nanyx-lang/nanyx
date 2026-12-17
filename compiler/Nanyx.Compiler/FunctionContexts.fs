@@ -145,6 +145,15 @@ module FunctionContexts =
             | context -> [ context ])
         |> List.distinct
 
+    /// Whether `flatten` gives `contexts` back as they are: none is a union, and none is there twice.
+    let isFlat (contexts: Ty list) : bool =
+        let rec go (seen: Ty list) (rest: Ty list) =
+            match rest with
+            | [] -> true
+            | TyUnion _ :: _ -> false
+            | context :: more -> not (List.contains context seen) && go (context :: seen) more
+        go [] contexts
+
     /// The contexts of `left` and `right` paired by name and number of arguments, those of each that have no partner,
     /// and the variables of each that the other does not have too. A context both have exactly is paired first, so
     /// `Show(a)` meets `Show(a)` before it can meet `Show(b)`.

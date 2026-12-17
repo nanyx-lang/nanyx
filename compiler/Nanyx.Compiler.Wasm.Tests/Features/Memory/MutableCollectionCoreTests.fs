@@ -16,11 +16,11 @@ def main = {{
     def xs = {kind}.fromList([3, 1, 4, 1, 5])
     println((xs \fold(0, {{ a, x -> a * 10 + x }}), xs \find {{ x -> x > 3 }}, xs \findIndex {{ x -> x > 3 }}))
     println((xs \any {{ x -> x > 4 }}, xs \all {{ x -> x > 0 }}, xs \contains(9), xs \isEmpty))
-    println(xs \selectOne {{ x -> if x > 3 then yield x * 10 }})
+    println(xs \selectOne {{ x -> seq {{ if x > 3 then yield x * 10 }} }})
     def empty: {kind}(int) = {kind}.fromArray(Array[])
     println((empty \fold(7, {{ a, x -> a + x }}), empty \find {{ x -> true }}, empty \findIndex {{ x -> true }}))
     println((empty \any {{ x -> true }}, empty \all {{ x -> false }}, empty \contains(1), empty \isEmpty))
-    println(empty \selectOne {{ x -> yield x }})
+    println(empty \selectOne {{ x -> seq {{ yield x }} }})
   }}
 }}
 """

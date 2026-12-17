@@ -4,7 +4,7 @@ open Xunit
 open TranspilerWasmTestHelpers
 
 // `list.select` takes a lambda that emits, through the prelude's `Emit` (#2566), and gives back the values it emits for
-// each element. `list.selectOne` takes a lambda that yields, which is a lazy sequence (#1699), and gives back the first.
+// each element. `list.selectOne` takes a function that gives a lazy sequence, `{ x -> seq { ... } }` (#1699), and gives back the first.
 
 [<Fact>]
 let ``Run - list.select gives the values the function emits, in order`` () =
@@ -39,8 +39,8 @@ let ``Run - list.selectOne gives the first value the function yields`` () =
 
 @entry
 def main = {
-  println(items \list.selectOne { item -> if item is #other(v) then yield v })
-  println([1, 2] \list.selectOne { x -> if x > 5 then yield x })
+  println(items \list.selectOne { item -> seq { if item is #other(v) then yield v } })
+  println([1, 2] \list.selectOne { x -> seq { if x > 5 then yield x } })
 }
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "#some(1)\n#notFound\n"
@@ -50,10 +50,12 @@ let ``Run - list.selectOne stops at the first yield`` () =
     let source =
         """def firstOver: [Console] int, list(int) -> #some(string) | #notFound = { limit, xs ->
   xs \list.selectOne { x ->
-    println("at {x}")
-    if x > limit then
-      yield "{x}"
-      yield "again"
+    seq {
+      println("at {x}")
+      if x > limit then
+        yield "{x}"
+        yield "again"
+    }
   }
 }
 
