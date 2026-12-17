@@ -45,10 +45,8 @@ let rec private withoutBindings (unread: Set<int>) (e: Expr) : Expr =
             | _ -> Chain.relink link following)
         <| last
 
-/// `func` without the bindings of static closures that nothing reads: a `use` binds each of its members, and a call
-/// specialised on a member it knows (see `CoreIrLowerKnown`) never reads the binding, which would otherwise keep the
-/// function the closure is over.
-let withoutUnreadClosures (func: Function) : Function =
+/// `func` without the bindings of static closures that nothing reads (see `withoutUnreadClosures`).
+let private withoutUnreadClosuresAfresh (func: Function) : Function =
     let bound = HashSet<int>()
     let pending = Stack<Expr>()
     pending.Push func.Body
@@ -65,6 +63,13 @@ let withoutUnreadClosures (func: Function) : Function =
         let ids = Set.ofSeq bound
         let unread = Set.difference ids (CoreIrLowerKnown.usedOf ids func.Body)
         if unread.IsEmpty then func else { func with Body = withoutBindings unread func.Body }
+
+let private unreadClosuresLeftOut = FunctionMemo.Memo withoutUnreadClosuresAfresh
+
+/// `func` without the bindings of static closures that nothing reads: a `use` binds each of its members, and a call
+/// specialised on a member it knows (see `CoreIrLowerKnown`) never reads the binding, which would otherwise keep the
+/// function the closure is over. Kept with `func` (see `FunctionMemo`).
+let withoutUnreadClosures (func: Function) : Function = unreadClosuresLeftOut.Of func
 
 /// The functions of `functions` that `start` reaches, in their order, through the functions each calls or makes a
 /// closure over, and those `exported` names, which a component exports, and what they reach. Without a start or an

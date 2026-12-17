@@ -32,6 +32,7 @@
     <Compile Include="Features\Core\LastBuildTests.fs" />
     <Compile Include="Features\Core\InlineCacheTests.fs" />
     <Compile Include="Features\Core\LowerCacheTests.fs" />
+    <Compile Include="Features\Core\FunctionMemoTests.fs" />
     <Compile Include="Features\Core\AllocatorTests.fs" />
     <Compile Include="Features\Core\CoreIrTests.fs" />
     <Compile Include="Features\Core\InliningTests.fs" />

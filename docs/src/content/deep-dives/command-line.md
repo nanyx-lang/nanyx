@@ -229,6 +229,16 @@ it, empties the cache when it changes. The start function and `__describe` are l
 before the ids were paired, and lowering takes about 22 ms rather than 27; most of what is left is the module as a
 whole, its lambdas lifted and its contexts laid out, and replaying the reads.
 
+A function the lowering or inlining cache gives back is the very object it gave before, so the passes after inlining
+keep what they make of each function with the function itself (`FunctionMemo.fs`): giving a function its temporaries,
+leaving out its unread closures and its unused regions, its owning entry, taking records apart to reuse their fields,
+and drop specialisation and reuse, each of which reads the function alone; and splitting tag returns, which reads the
+functions' result tags too, so it keeps what it made for the candidates it made it for, and those are the same object
+from one compile to the next while they are equal (`FunctionMemo.Interned`). A function an edit didn't touch is then
+made nothing of again, and is the same object after each of these passes up to reference counting, which reads what
+its callees own and is still done afresh, so drop specialisation and reuse after it are too. On a 10,000-line copy of examples/thaw, 21 files, after a one-line edit of a file
+nothing imports, these passes take about 176 ms rather than 305.
+
 On examples/tidy, a warm `nanyx test` after an edit takes 1.64 s, from 2.2 s with none of these caches, 2.0 s with only
 the emit cache and 1.75 s without the lowering's. The server stops when:
 

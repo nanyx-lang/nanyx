@@ -60,6 +60,9 @@ let capturesNothing (func: Function) =
     | environment :: _ -> environment.Type = IrRecord [ "0", IrWord ]
     | [] -> true
 
+/// Each function's owning entry, its copy under the owning name, kept with it (see `FunctionMemo`).
+let private owningEntry = FunctionMemo.Memo(fun func -> { func with Name = owningName func.Name })
+
 /// `functions` with each of them a closure is over, one of `over`, followed by its owning entry, unless it is its own: a
 /// function whose closures capture nothing, and that is called with no context members (`members`), which the function
 /// borrows and its owning entry owns.
@@ -67,7 +70,7 @@ let withOwningEntries (over: Set<string>) (members: Map<string, int>) (functions
     functions
     |> List.collect (fun func ->
         let called = members |> Map.tryFind func.Name |> Option.defaultValue 0
-        if over.Contains func.Name && (not (capturesNothing func) || called > 0) then [ func; { func with Name = owningName func.Name } ]
+        if over.Contains func.Name && (not (capturesNothing func) || called > 0) then [ func; owningEntry.Of func ]
         else [ func ])
 
 /// The owning entry of each function in `functions` a closure is over that has one among them: its copy, or the

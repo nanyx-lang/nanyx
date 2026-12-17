@@ -74,6 +74,7 @@
     <Compile Include="CoreIrArrays.fs" />
     <Compile Include="CoreIrRewrite.fs" />
     <Compile Include="FunctionSnapshots.fs" />
+    <Compile Include="FunctionMemo.fs" />
     <Compile Include="CoreIrSimplify.fs" />
     <Compile Include="InlineCache.fs" />
     <Compile Include="CoreIrInline.fs" />
