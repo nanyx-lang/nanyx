@@ -423,9 +423,13 @@ module WorkflowDesugaring =
                 let others' = others |> List.map desugarExpr
                 let body' = inBlockOf name (yields body) (fun () -> desugarBlockBody body)
                 FunctionCall(name, rangeOpt, others' @ [ { lambda with Kind = Lambda([], body', takesUnit) } ])
-            // A lambda with a `#yield` keyword in it is a sequence, as a builder's block with one is.
+            // A lambda with a `#yield` keyword in it is a sequence, as a builder's block with one is: `seq.delay` of its
+            // body, as `seq { ... }` is, so that none of the body runs until the sequence is pulled, and calling the
+            // lambda needs none of the contexts the sequence's steps do.
             | Lambda(args, body, takesUnit) when yields body ->
-                Lambda(args, inBlockOf Seqs.alias true (fun () -> desugarBlockBody body), takesUnit)
+                let sequence = inBlockOf Seqs.alias true (fun () -> desugarBlockBody body)
+                let delayed = madeFor body (FunctionCall(Seqs.delayFunction, None, [ madeFor body (Lambda([], sequence, false)) ]))
+                Lambda(args, delayed, takesUnit)
             // A `for` loop's body is a lambda of the elements, which the loop runs once per step.
             | ForSyntax.Call(iterables, loop, parameters, body) ->
                 let body' = within InLoopBody (fun () -> desugarExpr body)

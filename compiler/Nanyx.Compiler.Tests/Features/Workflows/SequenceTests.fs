@@ -58,10 +58,24 @@ let ``A for loop whose body yields once each time round, in each branch of an if
     Assert.False(isMap (bodyOf "some" "def some = seq {\n  for 1..3 | i -> if i > 1 then yield i\n}\n"))
 
 [<Fact>]
-let ``A lambda with yield in it is a sequence without a builder`` () =
+let ``A lambda with yield in it is a sequence without a builder, delayed as a seq block is`` () =
     match (desugaredDef "f" "def f = { x -> yield x }\n").Kind with
-    | Lambda([ "x", None ], Kind (Block [ Kind (ExprStatement (Kind (FunctionCall(last, _, _)))) ]), _) when last = Seqs.lastFunction -> ()
+    | Lambda([ "x", None ], Kind (FunctionCall(delay, _, [ Kind (Lambda([], Kind (Block [ Kind (ExprStatement (Kind (FunctionCall(last, _, _)))) ]), _)) ])), _)
+        when delay = Seqs.delayFunction && last = Seqs.lastFunction -> ()
     | other -> Assert.Fail $"Unexpected value: %A{other}"
+
+[<Fact>]
+let ``Calling a lambda with yield in it needs none of the contexts its sequence's steps do`` () =
+    let source =
+        normalized """def counted = { n ->
+  println("Starting")
+  yield n
+  println("Finishing")
+  yield n + 1
+}
+"""
+    let typed = compileClean source
+    Assert.Equal("int -> [Console] seq(int)", Unifier.tyToString typed.Types.["counted"])
 
 [<Fact>]
 let ``A seq block checks as a sequence of what it yields`` () =

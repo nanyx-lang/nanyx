@@ -249,7 +249,10 @@ stop at a `yield` and carry on when pulled. So the
 prelude's `Yield` context declares `yield` as a keyword of kind `#yield`, and any lambda with one in it, a block after
 `seq` included, is rewritten into the sequence itself (`WorkflowDesugaring`): `yield x` with the rest `k` is
 `seq.cons(x, { k })`, the end of the block `seq.empty()`, and a `for` loop whose body yields
-`seq.append(seq.flatMap(__toSeq(items), body), seq.delay({ k }))`. A `yield` or a loop the sequence ends after makes no
+`seq.append(seq.flatMap(__toSeq(items), body), seq.delay({ k }))`. A lambda with a `yield` in it that isn't a block
+after a builder is `seq.delay` of its rewritten body, as `seq { ... }` is, so none of it runs until the sequence is
+pulled, and calling it needs none of the contexts the sequence's steps do: `{ n -> println("a")  yield n }` is an
+`int -> [Console] seq(int)`. A `yield` or a loop the sequence ends after makes no
 rest: the last `yield x` is `__seqLast(x)`, the sequence of `x` alone, and the loop is the `seq.flatMap` alone. A loop
 whose body gives exactly one value each time round, one `yield e`, or an `if` or a `match` each of whose branches is
 one, is `__seqMap(__toSeq(items), { item -> e })` instead, the prelude's `seq.map` under a name `EmitLambdas` reads

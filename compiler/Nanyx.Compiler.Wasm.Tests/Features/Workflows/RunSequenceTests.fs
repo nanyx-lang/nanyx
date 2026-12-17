@@ -64,6 +64,25 @@ def main = {
     runSource (source.ReplaceLineEndings "\n") |> assertRan "[2, 4, 6, 8, 10]\n[0, 1, 10, 2, 20, 3, 30, 99]\n"
 
 [<Fact>]
+let ``Run - none of a function's body that yields runs until the sequence is pulled`` () =
+    let source =
+        """def counted = { n ->
+  println("Starting")
+  yield n
+  println("Finishing")
+  yield n + 1
+}
+
+@entry
+def main = {
+  def items = counted(1)
+  println("made")
+  println(items \seq.take(1) \seq.toList)
+}
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "made\nStarting\n[1]\n"
+
+[<Fact>]
 let ``Run - a sequence can be recursive`` () =
     let source =
         """def countdown: int -> seq(int) = { n ->
