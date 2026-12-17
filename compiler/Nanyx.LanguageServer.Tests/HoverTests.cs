@@ -343,7 +343,7 @@ public sealed class HoverTests : LanguageServerTestBase
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
         File.WriteAllText(TempPath("ids.nyx"), "module ids\nexport type UserId = private int\nexport def first: UserId = UserId(1)\n");
-        Open(uri, "module main\nimport ids\ntype Email = protected string\ndef e: Email = Email(\"a\")\ndef u: UserId = first\n");
+        Open(uri, "module main\nimport ids\ntype Email = protected string\ndef e: Email = Email(\"a\")\ndef u: UserId = first\ntype Token = private int\ndef t: Token = Token(1)\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         var email = await HoverAt(uri, 3, 8);
@@ -351,9 +351,11 @@ public sealed class HoverTests : LanguageServerTestBase
             "```nanyx\ntype Email = protected string\n```\n\nA protected type, declared in this module.",
             email?.Contents.MarkupContent?.Value);
 
-        // A private type's shape is its own module's.
+        // A private type's shape is left out, in another module and in its own.
         var userId = await HoverAt(uri, 4, 8);
-        Assert.Equal("```nanyx\ntype UserId\n```\n\nA private type, declared in 'ids.nyx'.", userId?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\ntype UserId = private ...\n```\n\nA private type, declared in 'ids.nyx'.", userId?.Contents.MarkupContent?.Value);
+        var token = await HoverAt(uri, 6, 8);
+        Assert.Equal("```nanyx\ntype Token = private ...\n```\n\nA private type, declared in this module.", token?.Contents.MarkupContent?.Value);
     }
 
     [Fact]
