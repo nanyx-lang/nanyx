@@ -4,7 +4,8 @@
 ///
 /// Lowering a function reads the typed module through tables that write each read down (see `LowerReads`): its
 /// definition and others', the types of their nodes, the contexts they require, and so on. A module that a build doesn't
-/// check again keeps its nodes' ids, so a definition it didn't touch reads the same nodes. Lowering also asks for the
+/// check again keeps its nodes' ids, so a definition it didn't touch reads the same nodes; one it did gives the same code
+/// at the same places new ids, which a replay pairs with the old (see `LowerReads.replayed`). Lowering also asks for the
 /// functions it calls, by the specialisation each needs, and numbers the types its `Type` values stand for; those are
 /// written down in order. The cache keeps each function with what its lowering read. A later build that lowers the
 /// same function asks for the same functions again, in order, as the lowering would have, and reads the rest again; if
@@ -34,8 +35,9 @@ let private entries = ConcurrentDictionary<Key, Entry>()
 /// What every lowering read of the module as a whole in the last build (see `CoreIrLowerInput.settings`).
 let mutable private settings: obj = null
 
-/// How many functions the cache has given back, for the tests.
+/// How many functions the cache has given back, and how many it had and couldn't, for the tests.
 let mutable internal Hits = 0
+let mutable internal Misses = 0
 let mutable private build = 0
 
 /// Whether lowering is cached: off unless a process that compiles the same program again turns it on (see
@@ -52,14 +54,19 @@ let startBuild (current: obj) =
         for pair in entries do
             if pair.Value.Used < now - 2 then entries.TryRemove pair.Key |> ignore
 
-/// The function `key` lowered to, from the cache, if it has it and `sameReads` says the reads its lowering made, read
-/// again in order, have the same answers.
-let tryReplay (key: Key) (sameReads: Read list -> bool) : Function option =
+/// The function `key` lowered to, from the cache, if it has it and `replay` reads the reads its lowering made again, in
+/// order, with the same answers: the entry then keeps the reads as they read now (see `LowerReads.replayed`).
+let tryReplay (key: Key) (replay: Read list -> Read list option) : Function option =
     match entries.TryGetValue key with
-    | true, entry when sameReads entry.Reads ->
-        entry.Used <- Volatile.Read &build
-        Interlocked.Increment &Hits |> ignore
-        Some entry.Lowered
+    | true, entry ->
+        match replay entry.Reads with
+        | Some reads ->
+            entries[key] <- { entry with Reads = reads; Used = Volatile.Read &build }
+            Interlocked.Increment &Hits |> ignore
+            Some entry.Lowered
+        | None ->
+            Interlocked.Increment &Misses |> ignore
+            None
     | _ -> None
 
 /// `lower ()`, with the reads it makes written down and kept in the cache with the function it gives.
