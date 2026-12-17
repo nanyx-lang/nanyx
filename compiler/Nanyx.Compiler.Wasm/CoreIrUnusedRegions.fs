@@ -50,12 +50,18 @@ let rec private withoutRegions (e: Expr) : Expr =
         Chain.rebuild Chain.relink links (withoutRegions last)
     | _ -> Expr.map withoutRegions e
 
+/// Whether each function makes a box itself, and the functions it calls, kept with it (see `FunctionMemo`).
+let private facts = FunctionMemo.Memo(fun f -> makesBoxes f.Body, callees f.Body)
+
+/// Each function without its regions, kept with it (see `FunctionMemo`).
+let private regionsLeftOut = FunctionMemo.Memo(fun f -> { f with Body = withoutRegions f.Body })
+
 /// `functions`, a whole module's once inlining is done, each without the regions of its blocks when nothing it runs can
 /// make a box. A function that calls one not among `functions` keeps its own.
 let withoutUnused (functions: Function list) : Function list =
     let known = functions |> List.map _.Name |> HashSet
-    let boxing = HashSet<string>(functions |> List.filter (fun f -> makesBoxes f.Body) |> List.map _.Name)
-    let calls = functions |> List.map (fun f -> f.Name, callees f.Body)
+    let boxing = HashSet<string>(functions |> List.filter (fun f -> fst (facts.Of f)) |> List.map _.Name)
+    let calls = functions |> List.map (fun f -> f.Name, snd (facts.Of f))
     let mutable changed = true
     while changed do
         changed <- false
@@ -63,4 +69,4 @@ let withoutUnused (functions: Function list) : Function list =
             if not (boxing.Contains name) && called |> Set.exists (fun callee -> boxing.Contains callee || not (known.Contains callee)) then
                 boxing.Add name |> ignore
                 changed <- true
-    functions |> List.map (fun f -> if boxing.Contains f.Name then f else { f with Body = withoutRegions f.Body })
+    functions |> List.map (fun f -> if boxing.Contains f.Name then f else regionsLeftOut.Of f)
