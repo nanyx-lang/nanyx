@@ -18,6 +18,12 @@ internal static class CompileServer
     /// <summary>How long the server waits for a command before it exits.</summary>
     internal static readonly TimeSpan IdleLimit = TimeSpan.FromHours(3);
 
+    /// <summary>
+    /// How long a command may go on after its client has gone before the server exits, as it can't stop the command
+    /// otherwise: the command is told to stop, which ends a test run, but a compile runs to its end.
+    /// </summary>
+    internal static readonly TimeSpan AbandonedLimit = TimeSpan.FromSeconds(30);
+
     /// <summary>The working set past which the server exits after the command it ran, rather than keep a compile's peak.</summary>
     internal const long MemoryLimit = 2L * 1024 * 1024 * 1024;
 
@@ -119,8 +125,10 @@ internal static class CompileServer
 
     /// <summary>
     /// Runs <paramref name="request"/>'s command as the CLI would in the client's process, sending what it writes and
-    /// its exit code on <paramref name="stream"/>; false when the server must stop after it: the client went away while
-    /// the command ran, which nothing here can stop, or the command threw, which may have left a cache half-written.
+    /// its exit code on <paramref name="stream"/>; false when the server must stop after it, as the command threw, which
+    /// may have left a cache half-written. A client that goes away, as one stopped with Ctrl+C or killed by an editor
+    /// does, stops the command through its shell's <see cref="Shell.Stop"/>, and what it writes from then on goes
+    /// nowhere; one that doesn't end within <see cref="AbandonedLimit"/> ends the server.
     /// </summary>
     private static bool Run(ServerRequest request, Socket connection, NetworkStream stream)
     {
@@ -129,8 +137,8 @@ internal static class CompileServer
         using var error = new FramedWriter(stream, ServerFrames.Error, frames, request.Encoding);
         var input = Path.GetTempFileName();
         var (savedOut, savedError, savedDirectory) = (Console.Out, Console.Error, Environment.CurrentDirectory);
-        // A client that goes away, as one stopped with Ctrl+C does, stops the server: its command may never end.
         using var gone = new CancellationTokenSource();
+        using var abandoned = new CancellationTokenSource();
         var watching = Task.Run(() =>
         {
             try
@@ -151,7 +159,8 @@ internal static class CompileServer
             {
             }
         });
-        using var leaving = gone.Token.Register(() => Environment.Exit(130));
+        using var stopping = gone.Token.Register(() => abandoned.CancelAfter(AbandonedLimit));
+        using var leaving = abandoned.Token.Register(() => Environment.Exit(130));
         try
         {
             SetEnvironment(request.Environment);
@@ -174,7 +183,8 @@ internal static class CompileServer
                 Console.Error,
                 ProgramIo.NewRedirected(input, new FramedStream(output), new FramedStream(error), Variables(request.Environment)))
             {
-                HandOff = handOff
+                HandOff = handOff,
+                Stop = gone.Token
             };
             int exitCode;
             var threw = false;
@@ -193,14 +203,23 @@ internal static class CompileServer
             Console.Out.Flush();
             Console.Error.Flush();
             leaving.Unregister();
-            if (handOff is { Declined: true })
+            try
             {
-                ServerFrames.WriteDecline(stream);
-                return !threw;
+                if (handOff is { Declined: true })
+                {
+                    ServerFrames.WriteDecline(stream);
+                }
+                else
+                {
+                    frames.Release();
+                    ServerFrames.WriteExit(stream, exitCode);
+                }
+            }
+            catch (IOException)
+            {
+                // The client has gone, and with it what the command would have told it.
             }
 
-            frames.Release();
-            ServerFrames.WriteExit(stream, exitCode);
             return !threw;
         }
         finally
@@ -529,7 +548,7 @@ internal sealed class HeldFrames(Stream stream)
         }
         catch (IOException)
         {
-            // The client has gone, which stops the server (see CompileServer.Run).
+            // The client has gone, which stops the command (see CompileServer.Run).
         }
     }
 }

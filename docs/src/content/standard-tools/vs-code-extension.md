@@ -622,7 +622,10 @@ expected beside what came back as a diff in the peek, from the failure's `expect
 or later; with an older one, the message alone). One that ran too long, finished when
 it was meant to crash, or crashed with another message says that. What a test printed is in the **Test Results**
 panel, under the test, and the run's seed is at the top, for `nanyx test --seed`. When the tests can't be built, every
-test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`.
+test the run would have run is marked errored, with the build's errors. Stopping the run stops `nanyx test`. A run is
+sent to the [compile server](./command-line#the-compile-server), which keeps the compiler warm between runs, as a
+`nanyx test` in a terminal is: the first run starts it, and the runs after it are quicker. Set `NANYX_SERVER` to `0` in
+VS Code's environment to run each in a process of its own.
 
 ## Running continuously
 

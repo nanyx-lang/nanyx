@@ -753,7 +753,9 @@ checked. In examples/tidy, `nanyx test` takes about a third of the time it takes
 The first command finds no server, starts one in the background and runs in its own process, as it always did; the
 next is run by the server. The command runs there in your directory, with your environment variables and your
 terminal's width and colours, and writes what it would have written, as it writes it, then exits with the code it would
-have. Pressing Ctrl+C stops the command and the server with it, and the next command starts another. The server runs one
+have. Pressing Ctrl+C stops the command: a test run stops at once, and a build goes on to its end in the server, which
+the next command waits for. A command still going 30 seconds after Ctrl+C stops the server too, and the next command
+starts another. The server runs one
 command at a time: a second waits for the first to end. A test marked `@test(#io)` that reads its standard input finds
 it empty there.
 
@@ -764,7 +766,7 @@ that is served, one that runs in a web page, and a run given an option that watc
 
 A command runs in its own process, not the server, when it is given `--no-server`, when the environment variable
 `NANYX_SERVER` is `0`, when `CI` is set, as CI services set it, or when standard error isn't a terminal, as in a script
-or an editor's task; and `--watch`, `--debug` and `--list` keep their own process. A server serves one compiler: it
+or an editor's task, unless `NANYX_SERVER` is `1`, as the VS Code extension sets it for the Testing view's runs; and `--watch`, `--debug` and `--list` keep their own process. A server serves one compiler: it
 stops when it has been idle for 3 hours, after a command that leaves it using more than 2 GB, and when its binary is
 replaced, as an upgrade replaces it, and a build of a different version has a server of its own.
 
