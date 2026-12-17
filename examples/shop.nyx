@@ -89,7 +89,7 @@ def priceLine
 -- Every line of an order read and priced. The first line that fails stops the order.
 def checkOrder = { products, lines -> proc {
     match lines
-      | [] -> (return [])
+      | [] -> return []
       | [first, ...rest] ->
         def line = try parseLine(first)
         def priced = try priceLine(products, line)
@@ -220,7 +220,7 @@ def step: list(int), string -> Calc(list(int)) = { stack, token ->
 def run: list(int), list(string) -> Calc(list(int)) = { stack, tokens ->
   proc {
     match tokens
-      | [] -> (return stack)
+      | [] -> return stack
       | [token, ...rest] ->
         def next = try step(stack, token)
         return try run(next, rest)

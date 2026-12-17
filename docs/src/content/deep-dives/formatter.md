@@ -75,7 +75,10 @@ construct are written once, as documents, and the printer decides where to break
   `if` or a `match` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
   workflow keyword applied to a value, `try x`, `yield x` or `return x`, that is an item in brackets (an argument, a
   field, an element or an entry) is not, since the parser ends it at the item's `,` or line break
-  (`Position.endsWithItsItem`, [#2411](https://github.com/nanyx-lang/nanyx/issues/2411)).
+  (`Position.endsWithItsItem`, [#2411](https://github.com/nanyx-lang/nanyx/issues/2411)). Nor is one that is a match
+  arm's body, as the parser ends it at the arm's line break: `| 3 -> yield "fizz"` above another arm. Its value is
+  bracketed instead when that takes the arms after it, as in `| 3 -> yield (match x ...)`
+  (`Formatter.workflowValuePosition`).
 - A tuple is bracketed but for a def's value, after the `=` of a `def`, a destructuring def or a `mut`, where the
   parser reads it the same without: `def point = 3, 4`, `def x, y = 1, 2` (`Formatter.defValueDoc`). It is bracketed
   there too when it is broken over lines, or when an item is an `if`, a `match` or a block, which would take in the

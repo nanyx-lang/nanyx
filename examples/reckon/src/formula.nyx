@@ -169,8 +169,8 @@ def arguments: list(Token), list(Expr) -> #some(list(Expr), list(Token)) | Bad =
     def all = list.append(done, arg.expr)
 
     match arg.rest
-      | [#symbol(","), ...rest] -> (return try arguments(rest, all))
-      | [#symbol(")"), ...rest] -> (return (all, rest))
+      | [#symbol(","), ...rest] -> return try arguments(rest, all)
+      | [#symbol(")"), ...rest] -> return (all, rest)
       | rest -> return try unexpected(rest)
   }
 }
@@ -198,7 +198,7 @@ def atom: list(Token) -> #some(Parsed) | Bad = { tokens ->
       def inner = try expression(rest)
 
       match inner.rest
-        | [#symbol(")"), ...after] -> (return inner with (rest = after))
+        | [#symbol(")"), ...after] -> return inner with (rest = after)
         | after -> return try unexpected(after)
     }
     | _ -> unexpected(tokens)
@@ -212,7 +212,7 @@ def power: list(Token) -> #some(Parsed) | Bad = { tokens ->
     match base.rest
       | [#symbol("^"), ...after] ->
         match wholePower(after)
-          | #some(n, rest) -> (return Parsed(expr = #power(base.expr, n), rest = rest))
+          | #some(n, rest) -> return Parsed(expr = #power(base.expr, n), rest = rest)
           | #none -> return try #bad("a power is a whole number")
       | _ -> return base
   }
@@ -271,13 +271,13 @@ export def Expr.parse: string -> #some(Expr) | Bad = { text ->
     def read = try expression(tokens)
 
     match read.rest
-      | [] -> (return read.expr)
+      | [] -> return read.expr
       | [#word("to"), ...rest] ->
         def target = unitsOf(rest)
 
         match target.units, target.rest
-          | [], _ -> (return try #bad("to needs units after it"))
-          | units, [] -> (return #convert(read.expr, units))
+          | [], _ -> return try #bad("to needs units after it")
+          | units, [] -> return #convert(read.expr, units)
           | _, after -> return try unexpected(after)
       | rest -> return try unexpected(rest)
   }

@@ -82,6 +82,10 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         // A test binds as `is` does, and one with an `and` chain after it as `and` does.
         | IsSyntax.Test(_, _, None) -> isOperator.Precedence < position.Prec
         | IsSyntax.Test(_, _, Some _) -> precedence "and" < position.Prec
+        // `yield x`, `try x` and `return x` end at the line break, so an arm's body, which is on a line of its own, needs no
+        // brackets around one; its value is bracketed instead if it takes the arms after it (see `workflowValuePosition`).
+        | WorkflowBindExpr _
+        | WorkflowReturnExpr _ when position.Inline -> position.Prec >= prefixPrecedence
         | _ when isOpenEnded e -> not position.Tail || position.Prec >= prefixPrecedence
         | _ -> false
 
@@ -98,6 +102,16 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | WhileSyntax.Call _
         | AssignSyntax.Call _ -> true
         | _ -> false
+
+    /// Where the value of `yield x`, `try x` or `return x` printed at `position` goes: anything goes, but on a statement's
+    /// spine, where the keyword is not bracketed, a value that takes everything after it is bracketed unless nothing
+    /// follows, as in `| a -> yield (match x ...)` before another arm. A keyword there ends at the line break as its
+    /// value does, so `| a -> return try b` keeps the spine's position.
+    and workflowValuePosition (position: Position) (value: Expression) =
+        match value.Kind with
+        | WorkflowBindExpr _
+        | WorkflowReturnExpr _ when position.Inline -> position
+        | _ -> { full with Tail = position.Tail || not position.Inline }
 
     and exprBare (position: Position) (e: Expression) : Doc =
         match e.Kind with
@@ -194,8 +208,8 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | WorkflowBindExpr(n, value) ->
             let bare = n = WorkflowSyntax.yieldKeyword || (n = WorkflowSyntax.tryKeyword && not (sourceText.StartsWith e.Span (n + "!")))
             let keyword = if bare then n + " " else n + "! "
-            cat [ text keyword; expr full value ]
-        | WorkflowReturnExpr value -> cat [ text (WorkflowSyntax.returnKeyword + " "); expr full value ]
+            cat [ text keyword; expr (workflowValuePosition position value) value ]
+        | WorkflowReturnExpr value -> cat [ text (WorkflowSyntax.returnKeyword + " "); expr (workflowValuePosition position value) value ]
         | InterpolatedString parts ->
             // A spec is kept as it is written.
             let hole (inner: Expression) =
