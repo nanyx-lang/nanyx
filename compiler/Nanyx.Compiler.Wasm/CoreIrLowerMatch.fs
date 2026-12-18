@@ -108,7 +108,9 @@ let lowerMatch (tools: MatchTools) (scope: Scope) (expr: Expression) (values: Ex
                 match payload, payloadTy with
                 | Some inner, Some innerTy -> PTag(name, Some (lowerPattern false scrutinee innerTy inner))
                 | None, _ -> PTag(name, None)
-                | Some _, None -> cannot $"a payload pattern on `#{name}`, which has none"
+                // A unit payload, which the tag's code stands for, is taken off the pattern once the function is lowered
+                // (see `CoreIrUnitPayloads`).
+                | Some inner, None -> PTag(name, Some (lowerPattern false scrutinee IrUnit inner))
             // `(a, b)`, or `(a, ...)`, which leaves the other fields out.
             | TuplePattern(elements, hasRest) ->
                 let fields =

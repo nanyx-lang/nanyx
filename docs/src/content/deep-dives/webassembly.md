@@ -55,8 +55,8 @@ Every value is a WebAssembly number, at its own width, and nothing is boxed behi
 | `Int8` to `Int32`, `UInt8` to `UInt32` | `i32`, sign- or zero-extended |
 | everything else | `i32`: a pointer into linear memory, or a tag's code |
 
-A tag without a payload is its own code, an odd number, so it is never on the heap. Everything else on the heap
-(strings, lists, records, tuples, tags with payloads, arrays and closures) is a block of linear memory with a
+A tag without a payload is its own code, an odd number, so it is never on the heap, and so is a tag whose payload is
+unit, `#some()`. Everything else on the heap (strings, lists, records, tuples, tags with payloads, arrays and closures) is a block of linear memory with a
 reference count in front of it. Memory is `memory32`. A 64-bit address space only matters past 4 GB of heap, and it
 would double the size of every pointer.
 

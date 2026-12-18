@@ -73,6 +73,7 @@
     <Compile Include="CoreIrHashing.fs" />
     <Compile Include="CoreIrArrays.fs" />
     <Compile Include="CoreIrRewrite.fs" />
+    <Compile Include="CoreIrUnitPayloads.fs" />
     <Compile Include="FunctionSnapshots.fs" />
     <Compile Include="FunctionMemo.fs" />
     <Compile Include="CoreIrSimplify.fs" />
