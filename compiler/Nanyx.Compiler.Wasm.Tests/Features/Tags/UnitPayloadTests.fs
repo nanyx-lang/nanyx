@@ -47,7 +47,7 @@ let ``A function that gives #some() makes its code, and has no second version`` 
     Assert.DoesNotContain("$step__parts", wat)
 
 [<Fact>]
-let ``Run - #some() is matched, compared and printed as before`` () =
+let ``Run - #some() is matched and compared as before, and printed as ok`` () =
     let source =
         normalized """def opt = { (n: int) -> if n > 2 then #some() else #none }
 
@@ -67,4 +67,4 @@ match opt(4)
 dbg(opt(7))
 """
     runSource source
-    |> assertRanWithDbg "saved\nrejected: no\ntrue\nfalse\n[#some(), #none, #some()]\ntrue\n" "[main.nyx:16] #some()\n"
+    |> assertRanWithDbg "saved\nrejected: no\ntrue\nfalse\n[ok, #none, ok]\ntrue\n" "[main.nyx:16] #some()\n"

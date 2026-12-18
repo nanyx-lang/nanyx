@@ -51,16 +51,16 @@ println(dir.list(work))
 """
     runIn directory.Path [] source
     |> assertPrinted
-        """#ok
-#ok
-#ok
-#ok
+        """ok
+ok
+ok
+ok
 #some(first line
 second line
 )
 true
 #some([work/notes.txt, work/todo.txt])
-#ok
+ok
 false
 #some([work/todo.txt])
 """
@@ -80,7 +80,7 @@ println(file.readBytes(greeting))
 println(file.readBytes(path.of("given.txt")))
 """
     runIn directory.Path [] source
-    |> assertPrinted "#ok\n#some(héllo)\n#some([104, 195, 169, 108, 108, 111])\n#some([0, 255, 10])\n"
+    |> assertPrinted "ok\n#some(héllo)\n#some([104, 195, 169, 108, 108, 111])\n#some([0, 255, 10])\n"
     Assert.Equal<byte array>([| 104uy; 195uy; 169uy; 108uy; 108uy; 111uy |], File.ReadAllBytes(Path.Combine(directory.Path, "greeting.txt")))
 
 [<Fact>]
@@ -144,10 +144,10 @@ println(file.write(path.join(inside, "here.txt"), "here"))
 println(file.read(path.of("here.txt")))
 """
     runIn directory.Path [] source
-    |> assertPrinted "#permissionDenied\n#permissionDenied\nfalse\n#permissionDenied\n#ok\n#some(here)\n"
+    |> assertPrinted "#permissionDenied\n#permissionDenied\nfalse\n#permissionDenied\nok\n#some(here)\n"
     Assert.False(File.Exists(Path.Combine(other.Path, "new.txt")))
     runIn directory.Path [ "--allow-dir"; other.Path ] source
-    |> assertPrinted "#some(secret)\n#ok\ntrue\n#permissionDenied\n#ok\n#some(here)\n"
+    |> assertPrinted "#some(secret)\nok\ntrue\n#permissionDenied\nok\n#some(here)\n"
     Assert.Equal("x", File.ReadAllText(Path.Combine(other.Path, "new.txt")))
 
 [<Fact>]

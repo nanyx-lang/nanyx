@@ -108,7 +108,7 @@ let ``Pulling only the first line leaves the file closed, and a read that fails 
   | _ -> println("error")
 """
     let outcome = runIn directory.Path [] source
-    Assert.Equal("[line 0]\n#ok\n", outcome.StandardOutput)
+    Assert.Equal("[line 0]\nok\n", outcome.StandardOutput)
     Assert.Contains("crash: Couldn't read the rest of 'log.txt': it is no longer there", outcome.StandardError)
     Assert.Equal(1, outcome.ExitCode)
     Assert.False(File.Exists(Path.Combine(directory.Path, "log.txt")))
@@ -126,7 +126,7 @@ let ``A file cut short while it is read crashes, rather than seeming to end`` ()
   | _ -> println("error")
 """
     let outcome = runIn directory.Path [] source
-    Assert.Equal("[line 0]\n#ok\n", outcome.StandardOutput)
+    Assert.Equal("[line 0]\nok\n", outcome.StandardOutput)
     Assert.Contains("crash: Couldn't read the rest of 'log.txt': it is shorter than it was", outcome.StandardError)
     Assert.Equal(1, outcome.ExitCode)
 

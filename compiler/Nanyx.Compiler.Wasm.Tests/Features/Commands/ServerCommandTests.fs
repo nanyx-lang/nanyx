@@ -121,7 +121,7 @@ let ``Server - a client that goes away stops its command, and the server serves 
         project.Write "good.nyx" "def main = { -> println(\"hi\") }\n"
         project.Write
             "spins.nyx"
-            "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\ndef spin: int -> int = { n -> spin(n + 1) }\n\n@test(#io)\ndef `never ends` = {\n  assert(file.write(path.of(\"started.txt\"), \"started\") == #ok)\n  assert(spin(0) == 0)\n}\n"
+            "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\ndef spin: int -> int = { n -> spin(n + 1) }\n\n@test(#io)\ndef `never ends` = {\n  assert(file.write(path.of(\"started.txt\"), \"started\") == ok)\n  assert(spin(0) == 0)\n}\n"
         use server = startServer runtime.Path
         let socketDirectory = Path.Combine(runtime.Path, "nanyx")
         do
