@@ -192,16 +192,23 @@ const pagesAtOnce = 4;
 
 /**
  * The problems `each` finds, given a playground page and one of `items`, with `items` split over `pagesAtOnce` pages
- * that each load the playground and go through their share in turn.
+ * that each load the playground and go through their share in turn. The pages load one after another: pages that fetch
+ * the compiler's `.wasm` at once share one write of it to the browser's cache, which can fail
+ * (`ERR_CACHE_WRITE_FAILURE`), and a page whose compiler didn't download never gets ready.
  */
 const onPages = async (items, each) => {
   const shares = Array.from({ length: pagesAtOnce }, (_, share) => items.filter((_, index) => index % pagesAtOnce === share));
+  const targets = [];
+  for (const _ of shares) {
+    const target = await context.newPage();
+    watch(target);
+    await target.goto(`${origin}/playground`);
+    await readyOn(target);
+    targets.push(target);
+  }
   const found = await Promise.all(
-    shares.map(async (share) => {
-      const target = await context.newPage();
-      watch(target);
-      await target.goto(`${origin}/playground`);
-      await readyOn(target);
+    shares.map(async (share, index) => {
+      const target = targets[index];
       const problems = [];
       for (const item of share) {
         const problem = await each(target, item);
