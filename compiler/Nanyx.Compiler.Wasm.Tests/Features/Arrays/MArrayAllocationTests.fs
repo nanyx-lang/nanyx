@@ -93,15 +93,15 @@ let ``MArray - init and create make one block for the array`` () =
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]
-let ``MArray - fromArray and toArray each make one block for the array`` () =
+let ``MArray - fromArray makes one block for the array, and toArray at its last use hands it over`` () =
     use program = instantiateWasm program []
     let liveBefore = program.LiveBlocks
     let sourceAllocations, _ = allocationsOf program "sourced" 1000
     let copiedAllocations, result = allocationsOf program "copied" 1000
     Assert.Equal(7 + 0 + 1000, result)
-    // The source array, then a block for the mutable array's array and one for its box, one for the array copied back,
-    // and the region of the `memory` block.
-    Assert.Equal(4, copiedAllocations - sourceAllocations)
+    // The source array, then a block for the mutable array's array and one for its box, and the region of the `memory`
+    // block. `toArray` hands over the mutable array's array, which nothing uses afterwards, rather than copying it.
+    Assert.Equal(3, copiedAllocations - sourceAllocations)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]

@@ -4,7 +4,7 @@ description: Mutable arrays that grow at the end
 order: 10.555
 ---
 
-Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MVector` when you want an array whose length you don't know up front: `add` puts an element at the end in constant time on average, and `at` and `set` reach any element in constant time, as an [`MArray`](marray)'s do. Like an `MArray`, it belongs to the `memory` block it was made in, and can't leave it, so give back `MVector.toList` or `MVector.toArray` of it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MVector` when you want an array whose length you don't know up front: `add` puts an element at the end in constant time on average, and `at` and `set` reach any element in constant time, as an [`MArray`](marray)'s do. Like an `MArray`, it belongs to the `memory` block it was made in, and can't leave it, so give back `MVector.toList` or `MVector.toArray` of it. `toArray` at the vector's last use copies nothing: the `Array` is the block the elements are in.
 
 ```nanyx
 import nanyx/collections.mutable
@@ -29,7 +29,8 @@ puts an element at the end in constant time but when the room runs out, when it 
 array twice as long: adding `n` elements copies fewer than `2 * n` of them in all.
 [`MVector.at`](#mvectorat) and [`MVector.set`](#mvectorset) reach any element in the same time, as an `MArray`'s do. It
 belongs to the `memory` block it was made in: every operation requires that block's `Memory`, and
-the vector can't leave the block, so give back [`MVector.toList`](#mvectortolist) or [`MVector.toArray`](#mvectortoarray) of it.
+the vector can't leave the block, so give back [`MVector.toList`](#mvectortolist) or [`MVector.toArray`](#mvectortoarray) of it,
+which takes no time when the `MVector` isn't used afterwards.
 
 An `MArray` keeps the length it was made with, and an [`MSlice`](mslice) of one views its storage
 directly; an `MVector` is the one to use when the length isn't known up front. An
@@ -312,8 +313,9 @@ The elements of `items` now, in order, as a list, which later changes to `items`
 def MVector.toArray: [Memory] MVector(a) -> array(a)
 ```
 
-A copy of the elements of `items` now, in order, as an `Array`, which later changes to `items`
-leave as it is.
+The elements of `items` now, in order, as an `Array`. When `items` isn't used afterwards, this
+takes no time but to let go of the room it had to spare: the `Array` is the block the elements are
+in. Otherwise it copies them, so that later changes to `items` leave the `Array` as it is.
 
 ## `MVector.toSeq`
 

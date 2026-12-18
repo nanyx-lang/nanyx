@@ -581,6 +581,10 @@ allocation `reusing` a token.
   what makes the answer mean something: a caller that uses the value afterwards keeps a reference of its own, which
   counting adds before the check, inlined or not, and a function that checks a parameter owns it. `MList.toList`
   checks its record of references this way, and hands over the cells the `MList` built when it holds the only reference, or copies them.
+  `MArray.toArray` reads the array out of the `MArray`'s box with `__nanyx_marray_held`, which gives it a reference of
+  its own, and checks the box: when the box was the only reference, giving it up leaves the array with one, which it
+  hands over, and otherwise `__nanyx_array_exclusive` copies it. `MVector.toArray` checks its record of references
+  first, then hands its `MArray` to `MArray.toArray` and truncates the array to its length (`__nanyx_array_truncate`).
   `__nanyx_list_set_tail` changes a cell's tail in place, giving up the old one and taking the new one over: what
   builds a list front to back, in cells nothing else sees yet (`MList.add`). `__nanyx_list_set_head` changes a
   cell's element the same way, which is how `MList.set` changes an element of its own cells without copying them.

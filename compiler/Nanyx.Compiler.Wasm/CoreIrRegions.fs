@@ -125,7 +125,8 @@ let tracked (newLocal: IrType -> Var) (held: IrType) (value: Atom) (k: Atom -> E
 /// the box, and reads the array it holds with no reference of its own (see `CoreIrEmit.ArrayIntrinsic`): the box lives
 /// until the intrinsic is done, and nothing puts another array in it. Counting a read of the array gave every
 /// `MArray.at` and `MArray.set` a dup and a drop (#2417). `marraySet`, which changes an element, promotes the value onto
-/// the box's region first (see `withBarrier`), and changes the element of the array in place.
+/// the box's region first (see `withBarrier`), and changes the element of the array in place. `marrayHeld` reads the
+/// array out of the box as `MRef.get` reads a box's value, with a reference of its own, so that it outlives the box.
 let mutableArray (newLocal: IrType -> Var) (name: string) (atoms: Atom list) (resultTy: IrType) (k: Expr -> Expr) : Expr =
     let intrinsic = NyxCompiler.Intrinsics.asArrayIntrinsic name
     let returns = not (NyxCompiler.Intrinsics.returnsUnit name)
@@ -135,6 +136,13 @@ let mutableArray (newLocal: IrType -> Var) (name: string) (atoms: Atom list) (re
         let array = newLocal arrayTy
         let body = tracked newLocal arrayTy (AVar array) (fun box -> k (Expr.make (Atom box) (atomType box)))
         Expr.make (Let(array, call intrinsic atoms arrayTy, body)) body.Type
+    elif name = NyxCompiler.Intrinsics.marrayHeld then
+        match atoms with
+        | [ box ] ->
+            let held = newLocal resultTy
+            let body = k (Expr.make (Atom(AVar held)) resultTy)
+            Expr.make (Let(held, Expr.make (Field(box, boxValueSlot)) resultTy, body)) body.Type
+        | _ -> internalError $"'{name}' given {atoms.Length} arguments rather than the mutable array"
     else
         let apply (atoms: Atom list) = k (call intrinsic atoms resultTy)
         if name = NyxCompiler.Intrinsics.marraySet then withBarrier newLocal WasmRegions.Names.regionStore atoms apply else apply atoms
@@ -154,5 +162,6 @@ let isMutableArrayIntrinsic (name: string) =
       NyxCompiler.Intrinsics.marrayGet
       NyxCompiler.Intrinsics.marraySet
       NyxCompiler.Intrinsics.marrayNew
-      NyxCompiler.Intrinsics.marrayWrite ]
+      NyxCompiler.Intrinsics.marrayWrite
+      NyxCompiler.Intrinsics.marrayHeld ]
     |> List.contains name
