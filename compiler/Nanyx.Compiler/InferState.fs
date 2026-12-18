@@ -130,6 +130,16 @@ type BlockImport =
       /// `Visibility.blockAliases`): none until inference finds them.
       Names: Map<string, string> }
 
+/// A definition a module an import brings in keeps private: what the error for its name, written as the import would
+/// bring it in, says instead of that the name is not in scope (see `Visibility.unexported`).
+type UnexportedName =
+    { /// The definition's own name, `sayHello` for `sub.sayHello`.
+      Name: Identifier
+      /// The module as the import names it: `sub`, or the path `"sub.nyx"`.
+      Module: string
+      /// Where it is defined.
+      Declaration: SourceSpan }
+
 /// An unannotated local def whose value is being inferred, which may call itself (see `LambdaContexts.enterSelf`).
 type SelfDef =
     { /// How many lambdas are being inferred once the def's own is.
@@ -360,6 +370,9 @@ type InferState =
             /// and each candidate written as `module.name`. A reference that still resolves to that symbol is
             /// ambiguous; one to a definition of the module's own, or to a local, is not.
             AmbiguousImports: Map<string, SymbolId * string list>;
+            /// The definitions the modules imported keep private, by the name an import would bring each in under were
+            /// it exported: `sub.sayHello` for `import "sub.nyx" as sub`.
+            UnexportedImports: Map<string, UnexportedName>;
             /// The attached definition each pipe calls, by the pipe's node, where that is not the name written:
             /// `x \trim` on a string calls `string.trim`. So is the type each constructor call written through an
             /// import's alias makes, by its own name: `q.Pt(x = 1)` makes a `Pt` (#3510).
@@ -693,6 +706,7 @@ let emptyState =
             ImportedThrough = Map.empty;
             ImportReferences = Map.empty;
             AmbiguousImports = Map.empty;
+            UnexportedImports = Map.empty;
             PipeTargets = Map.empty;
             RedundantTypeNames = Set.empty;
             StandardLibraryExports = lazy Map.empty;

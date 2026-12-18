@@ -1166,6 +1166,19 @@ module money =
 def leaked = money.secret  -- error NYX0104: 'money.secret' is not exported from module 'money'
 ```
 
+The same goes for an imported module's definitions: a name it defines without `export` is not one an import brings in.
+
+```nanyx
+-- file: main.nyx
+import greetings as g
+
+def greeting = g.hello  -- error NYX0104: 'greetings' defines 'hello' but does not export it: ...
+-- file: greetings.nyx
+module greetings
+
+def hello = "hello"
+```
+
 To fix it, mark the definition `export` in its module, or use something the module exports.
 
 # NYX0105: Ambiguous name

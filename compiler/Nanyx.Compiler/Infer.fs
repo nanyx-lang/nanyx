@@ -314,7 +314,10 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match AttachedContextDefs.qualifiedFor env state name expr.Span with
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
-            | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
+            | None ->
+                match Visibility.unexportedImport state expr.Span name with
+                | Some error -> Error [ error ]
+                | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
     // A call of the function that gives a parameter's default, which a direct call fills in (see `FieldDefaults`).
     | FunctionCall(_, _, []) when state.DefaultCalls.Contains expr.Id ->
         let ty, next = FieldDefaults.defaultCallType state expr
@@ -583,7 +586,14 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     | Some written -> ContextVariables.ofNamedValue written scheme.Type ty next
                     | None -> ty, next
                 Ok (mkTypedExpr expr ty None None None, next)
-            | None -> readMember env state expr baseExpr (Some baseName) memberName memberSpan
+            | None ->
+                // `sub.helper`, where `sub` is an import's alias and its module keeps `helper` private.
+                let unexported =
+                    if (TypeEnv.tryFind baseName env).IsNone then Visibility.unexportedImport state expr.Span $"{baseName}.{memberName}"
+                    else None
+                match unexported with
+                | Some error -> Error [ error ]
+                | None -> readMember env state expr baseExpr (Some baseName) memberName memberSpan
         // `t.Encoder.string` names the definition attached to `Encoder` through the import's alias `t`: it is read as
         // the member `string` of `t.Encoder`, as `Encoder.string` is of `Encoder` (#1833).
         | MemberAccess _ when (SyntaxTree.dottedName baseExpr |> Option.bind (fun qualifier -> qualifiedDefinition env state qualifier memberName)).IsSome ->

@@ -153,7 +153,10 @@ module internal ImportMerging =
           ComponentExports: ComponentExport list
           Tests: Test list
           HoldsMeasured: bool
-          WrittenNames: Map<string, string> }
+          WrittenNames: Map<string, string>
+          /// The definitions the module keeps private, by the names the import would bring them in under: none for
+          /// an import that selects names, whose selection of one is an error of its own (see `unexportedSelections`).
+          Unexported: (string * InferState.UnexportedName) list }
 
     /// What an import is told apart by for `contributionOf`: whether its definitions are inlined qualified, what it
     /// imports, under which alias, the names it selects, and whether the importer's host provides its contexts.
@@ -162,6 +165,33 @@ module internal ImportMerging =
     /// The contributions worked out so far, for each checked module and each way of importing it.
     let private contributions =
         System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>>()
+
+    /// The definitions and types `imported` keeps private, as the import `item` would bring each in were it exported
+    /// (see `ImportContribution.Unexported`), given the names of the values and types it exports.
+    let private unexportedOf (item: ImportItem) (imported: CheckedModule) (exportedValues: Set<string>) (exportedTypes: Set<string>) =
+        if item.Selection.IsSome then []
+        else
+            let qualifier = ModuleLinking.importQualifier item
+            let shown =
+                match item.Source with
+                | ModuleImport name -> name
+                | PathImport path -> path
+            let declarations =
+                imported.Typed.Symbols.Values
+                |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue || symbol.Kind = TypeDefinition)
+                |> Seq.map (fun symbol -> symbol.Name, symbol.Declaration)
+                |> Map.ofSeq
+            imported.Own
+            |> List.choose (fun own ->
+                match own.Kind with
+                // A definition attached to a type, `Point.show`, is reached through the type, not by its name.
+                | Def (ValueDef(_, name, _, _)) when not (exportedValues.Contains name) && not (name.Contains '.') -> Some name
+                | Def (TypeDef(name, _, _, _)) when not (exportedTypes.Contains name) -> Some name
+                | _ -> None)
+            |> List.map (fun name ->
+                let declaration = declarations |> Map.tryFind name |> Option.defaultValue SourceSpan.none
+                let unexported: InferState.UnexportedName = { Name = name; Module = shown; Declaration = declaration }
+                ModuleLinking.importedName qualifier name, unexported)
 
     /// What the import `item` of `imported` brings in, worked out from the module alone (see `ImportContribution`).
     /// `qualifies` says whether its definitions are inlined under qualified names, and `providesContexts` whether the
@@ -311,7 +341,8 @@ module internal ImportMerging =
           ComponentExports = ModuleLinking.componentExportsForImport qualifies item imported
           Tests = tests
           HoldsMeasured = not tests.IsEmpty && MeasuredText.holdMeasured imported.Subst imported.RawExprTypes.Values
-          WrittenNames = ModuleLinking.writtenNamesForImport qualifies item imported }
+          WrittenNames = ModuleLinking.writtenNamesForImport qualifies item imported
+          Unexported = unexportedOf item imported exportedValues exportedTypes }
 
     /// `contributionOf` the import `item` of `imported`, worked out once for the module and the way it is imported, and
     /// reused by every importer after: the checked library's modules, and any other a warm process keeps checked, are
@@ -528,7 +559,12 @@ module internal ImportMerging =
                 CheckedRests = state.CheckedRests |> addAll contribution.CheckedRests
                 ParameterDefaults = state.ParameterDefaults |> addAll contribution.ParameterDefaults
                 // A call to an imported function points back at the types it writes for its parameters, in its file.
-                ParameterTypes = state.ParameterTypes |> addAll contribution.ParameterTypes }
+                ParameterTypes = state.ParameterTypes |> addAll contribution.ParameterTypes
+                // What an import written here keeps private, for the error that names one, which says to export it: not
+                // the standard library's, which a program cannot change, nor what a re-export brings in.
+                UnexportedImports =
+                    if not qualifies || SourceSpan.isNone item.Span then state.UnexportedImports
+                    else state.UnexportedImports |> addAll contribution.Unexported }
         let inlinedItems = contribution.InlinedItems
         { merged with
             Env = env

@@ -194,13 +194,20 @@ def a = "x" \ shout""")
 [<Fact>]
 let ``Import does not bring private definitions into scope`` () =
     let result = compileImporting "module mod\nexport def foo = 1\ndef bar = 2" "module main\nimport mod\ndef value = bar"
-    assertReports DiagnosticCodes.UnknownIdentifier result
-    Assert.Contains("is not in scope", (result.Diagnostics |> List.head).Message)
+    assertReports DiagnosticCodes.NotExported result
+
+/// The one error `result` reports, as its code and message.
+let private onlyError (result: CompileResult) =
+    match result.Diagnostics with
+    | [ diagnostic ] -> diagnostic.Code, diagnostic.Message
+    | diagnostics -> failwith $"Expected one diagnostic: %A{diagnostics}"
 
 [<Fact>]
 let ``Import with alias does not expose private definitions`` () =
     let result = compileImporting "module mod\nexport def foo = 1\ndef bar = 2" "module main\nimport mod as m1\ndef value = m1.bar"
-    assertReports DiagnosticCodes.UnknownIdentifier result
+    Assert.Equal(
+        (DiagnosticCodes.NotExported.Code, "'mod' defines 'bar' but does not export it: mark its definition `export` to use it here"),
+        onlyError result)
 
 [<Fact>]
 let ``Private definitions of an import cannot be reached by the module's name`` () =
@@ -208,15 +215,27 @@ let ``Private definitions of an import cannot be reached by the module's name`` 
     assertReports DiagnosticCodes.UnknownIdentifier result
 
 [<Fact>]
-let ``Exported definitions of an import can use its private ones`` () =
-    let result = compileImporting "module mod\nexport def foo = { bar + 1 }\ndef bar = 2" "module main\nimport mod\ndef value = foo()"
-    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
-    Assert.Equal(TyPrimitive "int", result.Typed.Value.Types.["value"])
+let ``A call of an import's private function says it is not exported`` () =
+    let result = compileImporting "def sayHello = { println(\"hi\") }" "import \"mod.nyx\" as sub\n\nsub.sayHello()"
+    Assert.Equal(
+        (DiagnosticCodes.NotExported.Code, "'mod.nyx' defines 'sayHello' but does not export it: mark its definition `export` to use it here"),
+        onlyError result)
+    Assert.Equal<(string * int) list>([ "mod.nyx", 0 ], result.Diagnostics.Head.Related |> List.map (fun (span, _) -> Path.GetFileName span.File, span.StartLine))
+
+[<Fact>]
+let ``A call of an import's private function by its bare name says it is not exported`` () =
+    let result = compileImporting "module mod\nexport def foo = 1\ndef bar = { 2 }" "module main\nimport mod\ndef value = bar()"
+    Assert.Equal(DiagnosticCodes.NotExported.Code, fst (onlyError result))
+
+[<Fact>]
+let ``A name an import's module does not define is still unknown`` () =
+    let result = compileImporting "def sayHello = { println(\"hi\") }" "import \"mod.nyx\" as sub\n\nsub.sayGoodbye()"
+    Assert.Equal(DiagnosticCodes.UnknownFunction.Code, fst (onlyError result))
 
 [<Fact>]
 let ``Import does not bring private types into scope`` () =
     let result = compileImporting "module mod\ntype Secret = int\nexport def foo = 1" "module main\nimport mod\ndef value: Secret = 1"
-    assertReports DiagnosticCodes.UnknownType result
+    Assert.Equal(DiagnosticCodes.NotExported.Code, fst (onlyError result))
 
 [<Fact>]
 let ``Private definitions of a nested module are not visible outside it`` () =
