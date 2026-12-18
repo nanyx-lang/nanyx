@@ -388,7 +388,8 @@ jobs:
       - name: Build the greeter example as a component
         run: |
           dotnet build Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release
-          nanyx() { dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --no-build --configuration Release -- "$@"; }
+          project="$PWD/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj"
+          nanyx() { dotnet run --project "$project" --no-build --configuration Release -- "$@"; }
           mkdir -p "$RUNNER_TEMP/sample"
           nanyx build ../examples/greeter --no-server --out "$RUNNER_TEMP/sample/greeter.wasm"
           (cd ../examples/greeter && nanyx run --no-server < /dev/null) > "$RUNNER_TEMP/sample/expected.txt"
