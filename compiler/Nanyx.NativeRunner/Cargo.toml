@@ -1,0 +1,16 @@
+[package]
+name = "nanyx-native-runner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+wasmtime = "=51.0.0"
+wasmtime-wasi = { version = "=51.0.0", features = ["p3"] }
+wasmtime-wasi-http = { version = "=51.0.0", features = ["p3"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

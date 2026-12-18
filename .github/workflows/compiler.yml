@@ -195,6 +195,39 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: ComponentInterop/run.sh "$RUNNER_TEMP/interop"
 
+      # `nanyx build --native` appends a program's component, compiled ahead of time, to the native runner, a Wasmtime of
+      # its own (compiler/Nanyx.NativeRunner). Each example package that prints is built so and run, and must print what
+      # nanyx run does (see docs/src/content/work-in-progress/native-executables.md).
+      - name: Cache the native runner's dependencies and build
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            compiler/Nanyx.NativeRunner/target
+          key: native-runner-${{ runner.os }}-${{ hashFiles('compiler/Nanyx.NativeRunner/Cargo.lock') }}
+
+      - name: Run the example packages as native executables
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          (cd Nanyx.NativeRunner && cargo build --release --locked)
+          cp Nanyx.NativeRunner/target/release/nanyx-native-runner Nanyx.Compiler.Cli/bin/Release/net10.0/
+          project="$PWD/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj"
+          nanyx() { dotnet run --project "$project" --no-build --configuration Release -- "$@"; }
+          for manifest in ../examples/*/*.nyxp; do
+            if grep -q '"nanyx.http.host"\|"nanyx.browser.host"' "$manifest"; then continue; fi
+            package=$(dirname "$manifest")
+            executable="$RUNNER_TEMP/native/$(basename "$package")"
+            nanyx build "$package" --native --no-server --out "$executable"
+            expected=$(cd "$package" && nanyx run < /dev/null)
+            actual=$(cd "$package" && "$executable" < /dev/null)
+            if [ "$expected" != "$actual" ]; then
+              echo "::error::$package prints something else as a native executable"
+              diff <(echo "$expected") <(echo "$actual")
+              exit 1
+            fi
+          done
+
   # The Wasm tests take the longest by far (most of them compile and run a program), so they get runners to themselves
   # rather than share their cores with the other test projects: 3 shards per OS, each with some of the test project's
   # areas, its directories under Features/ and E2E. .github/scripts/wasm-shards.py says which shard each area is in: to
