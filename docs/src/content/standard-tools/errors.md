@@ -710,12 +710,12 @@ To fix it, depend on a published version of the package, or copy the file into t
 # NYX0040: File referenced from GitHub that breaks a file's rules
 
 A file a manifest's `modules` lists, `(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", ...))`, breaks a
-rule for such a file. It declares a module name of its own, which it can't, since the manifest names it and no package can
-export it; or it imports something other than the standard library, which it can't, since it has no manifest to say
-what it depends on.
+rule for such a file. It imports something other than the standard library, which it can't, since it has no manifest to
+say what it depends on; or it declares a module name of its own, which makes it a package of one file named by its
+entry, and that name isn't a package's, lower case with words separated by dots.
 
-To fix it, depend on a version of the file without its `module` line or its other imports, or, if it needs more than
-the standard library, on the package it comes from.
+To fix it, depend on a version of the file without its other imports, or, if it needs more than the standard library,
+on the package it comes from. For a file that declares a module name, name its entry as a package is named, `px.units`.
 # NYX0041: Locked package not in the package cache
 
 A dependency named by its version is the version `nanyx.lock` locks, unpacked in the package cache, and that version

@@ -335,7 +335,9 @@ is never fetched again, and a run with everything in the cache asks GitHub nothi
 commit, not a checksum of the file, since a commit identifies the repository's whole state, which a whole-package
 reference needs, and a file at a commit can't change; the idea for single files comes from
 [Paket](https://fsprojects.github.io/Paket/github-dependencies.html). A GitHub dependency never touches the index, so
-its ownership rules don't apply to it. It is for trying a fork or a fix that has not been released, not a second way
+its ownership rules don't apply to it. A file that declares a module name of its own is a package of one file
+(`Package.filePackages`): a directory in the cache, under `github-file-packages`, holding a copy of the file and a
+manifest that gives it the entry's name, depended on by its path. It is for trying a fork or a fix that has not been released, not a second way
 to distribute packages, so `nanyx publish` refuses a package that has one (`NYX0039`).
 
 Choosing versions is `Resolution.resolve`. It gathers the dependencies named by

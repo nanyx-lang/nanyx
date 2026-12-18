@@ -14,7 +14,7 @@ let private commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
 /// The repositories: a file of snippets, and a package, each at `commit`. Their tag `v1.0` points at `commit`.
 let private repositories =
     [ $"github/acme/snippets/{commit}/retry.nyx", withFinalNewline """export def twice = { n: int -> n * 2 }"""
-      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """module named
+      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """export module named
 
 export def three = 3"""
       $"github/acme/snippets/{commit}/importing.nyx",
@@ -146,13 +146,33 @@ let ``A package from GitHub is imported as a path dependency is`` () =
     Assert.Empty((Package.build found).Diagnostics)
 
 [<Fact>]
-let ``A file from GitHub must declare no module name`` () =
-    let entry = $"""(name = "named", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
-    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "named" "ignore(three)" ])
-    let errors = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
-    let error = errors |> List.exactlyOne
+let ``A file from GitHub that declares a module name is a package of one file, which its entry names`` () =
+    let entry = $"""(name = "snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "snippets/named" "ignore(three)" ])
+    let found = okOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
+    Assert.Empty((Package.build found).Diagnostics)
+
+[<Fact>]
+let ``A file from GitHub that declares a module name is named as a package is`` () =
+    let entry = $"""(name = "Snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "Snippets/named" "ignore(three)" ])
+    let error = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp")) |> List.exactlyOne
     Assert.Contains(DiagnosticCodes.InvalidReferencedFile.Code, error)
-    Assert.Contains("declares the module name 'named', but a file from GitHub declares none", error)
+    Assert.Contains("so it is a package of one file, named 'Snippets', but a package's name must be lower case", error)
+
+[<Fact>]
+let ``A script imports a file from GitHub that declares a module name from the package its install names`` () =
+    let source = withFinalNewline $"""::install snippets github:acme/snippets/named.nyx@{commit}
+
+import snippets/named
+
+println(three)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let directives = Script.readFrom (storeFor package) (package.Path "script.nyx") source
+    Assert.Empty(directives.Diagnostics)
+    let result =
+        Script.compileSourceReading (SeededPackages.user ()) CompileListener.none System.IO.File.ReadAllText directives Linters.none (package.Path "script.nyx") source
+    Assert.Empty(result.Diagnostics)
 
 [<Fact>]
 let ``A file from GitHub imports only the standard library`` () =
