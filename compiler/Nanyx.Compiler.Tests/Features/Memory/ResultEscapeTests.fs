@@ -1,5 +1,6 @@
 /// A `memory` block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported
-/// at that value, naming its type and what to give back instead (#2894).
+/// at that value, naming its type and what to give back instead (#2894). One that gives back a name whose def holds what
+/// requires the block's `Memory` is reported at the name, where it leaves the block, with what the def holds.
 module Nanyx.Compiler.Tests.Features.Memory.ResultEscape
 
 open Xunit
@@ -24,6 +25,27 @@ let private errorOf (source: string) =
     diagnostic.Code, textAt source (spanOf diagnostic), diagnostic.Message
 
 let private escapes = DiagnosticCodes.ScopedContextEscapes.Code
+
+/// The text each related location of `source`'s one diagnostic is at, with its note.
+let private relatedOf (source: string) =
+    let source = source.ReplaceLineEndings "\n"
+    let diagnostic = single (Compiler.compile source)
+    diagnostic.Related |> List.map (fun (span, note) -> textAt source span, note)
+
+let private boxOfArray =
+    """import nanyx/collections.mutable
+
+type Box(a) = (val: a)
+
+def c = {
+  memory {
+    def marray = MArray.init(3, { i -> i })
+    def box = Box(val = marray)
+    dbg(box)
+    box
+  }
+}
+"""
 
 [<Fact>]
 let ``A reference given back is reported at it, with MRef.get`` () =
@@ -68,4 +90,49 @@ let ``A lambda over a cell given back names the cell`` () =
 """
     Assert.Equal(
         (escapes, "total", "The result of this 'memory' call requires its 'Memory' through the cell 'total', so it cannot leave the call: return what the cells hold instead"),
+        errorOf source)
+
+[<Fact>]
+let ``A name given back whose def holds the block's value is reported where it leaves`` () =
+    Assert.Equal(
+        (escapes, "box", "'box' holds 'marray', which requires this 'memory' call's 'Memory', so 'box' cannot leave the call: return what 'marray' holds instead"),
+        errorOf boxOfArray)
+
+[<Fact>]
+let ``A name given back points at where its def takes the block's value`` () =
+    Assert.Equal<(string * string) list>(
+        [ "marray", "'box' takes it here"
+          "memory {\n    def marray = MArray.init(3, { i -> i })\n    def box = Box(val = marray)\n    dbg(box)\n    box\n  }", "the call that supplies it" ],
+        relatedOf boxOfArray)
+
+[<Fact>]
+let ``A name given back whose def is a lambda over a cell names the cell`` () =
+    let source =
+        """def outer = {
+  memory {
+    mut total = 0
+    def add = { x -> total := total + x }
+    add
+  }
+}
+"""
+    Assert.Equal(
+        (escapes, "add", "'add' holds the cell 'total', which requires this 'memory' call's 'Memory', so 'add' cannot leave the call: return what the cell 'total' holds instead"),
+        errorOf source)
+
+[<Fact>]
+let ``A name in a tuple given back is reported at the name`` () =
+    let source =
+        """import nanyx/collections.mutable
+
+def c = {
+  memory {
+    def marray = MArray.init(3, { i -> i })
+    def kept = { marray }
+    (kept, 1)
+  }
+}
+"""
+    Assert.Equal(
+        (escapes, "kept", "'kept' holds 'marray', which requires this 'memory' call's 'Memory', so 'kept' cannot leave the call: return what 'marray' holds instead"),
         errorOf source)

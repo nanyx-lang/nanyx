@@ -2119,6 +2119,17 @@ def leak = memory {
 
 To fix it, give back what the cells hold, rather than the cells or a function over them.
 
+A block that gives back a name whose def holds what requires the context is reported at the name, where it leaves the
+block, with a note at what the def takes:
+
+```nanyx
+def leak = memory {
+  mut count = 0
+  def read = { count }
+  read  -- error NYX0233: 'read' holds the cell 'count', which requires this 'memory' call's 'Memory', so 'read' cannot leave the call: ...
+}
+```
+
 A block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported at that
 value, with its type, and for a reference the call that reads it:
 

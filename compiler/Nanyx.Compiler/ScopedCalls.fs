@@ -230,14 +230,10 @@ let private outlivingHolder (state: InferState) (resolve: Ty -> Ty) (scope: Ty) 
             |> Option.exists (fun cellScope -> resolve cellScope <> scope)
         (isDefsValue && mentions scope ty) || (isCellOfOther && mentions scope ty) || holds resolve scope ty)
 
-/// What inside the call `call` makes it require its scope `scope`, as `resolve` resolves types, if anything does, and
-/// how to name it: a use of a cell of that scope or, failing that, the first value and then the first call whose type
+/// What among `nodes` makes a call require its scope `scope`, as `resolve` resolves types, if anything does, and how to
+/// name it: a use of a cell of that scope or, failing that, the first value and then the first call whose type
 /// mentions the scope and that `isCandidate` picks.
-let private introducer (state: InferState) (resolve: Ty -> Ty) (call: Expression) (scope: Ty) (isCandidate: SymbolId -> bool) =
-    let nodes =
-        match call.Kind with
-        | FunctionCall(_, _, args) -> args |> List.collect SyntaxTree.expressionsWithin
-        | _ -> []
+let private introducerAmong (state: InferState) (resolve: Ty -> Ty) (nodes: Expression list) (scope: Ty) (isCandidate: SymbolId -> bool) =
     let named (node: Expression) =
         match node.Kind, state.References |> Map.tryFind node.Id with
         | IdentifierExpr name, Some symbol -> Some (name, symbol, state.ExprTypes |> Map.tryFind node.Id)
@@ -259,6 +255,51 @@ let private introducer (state: InferState) (resolve: Ty -> Ty) (call: Expression
             | _ -> None)
     cellUse |> Option.orElse (mentioning true) |> Option.orElse (mentioning false)
 
+/// What inside the call `call` makes it require its scope `scope` (see `introducerAmong`).
+let private introducer (state: InferState) (resolve: Ty -> Ty) (call: Expression) (scope: Ty) (isCandidate: SymbolId -> bool) =
+    let nodes =
+        match call.Kind with
+        | FunctionCall(_, _, args) -> args |> List.collect SyntaxTree.expressionsWithin
+        | _ -> []
+    introducerAmong state resolve nodes scope isCandidate
+
+/// The statements of the block the call `call` is given as its last argument, as `memory { ... }` is, and the
+/// expression it ends with, its value.
+let private blockOf (call: Expression) : (Statement list * Expression) option =
+    match call.Kind with
+    | FunctionCall(_, _, args) ->
+        match List.tryLast args with
+        | Some (Kind (Lambda(_, body, _))) ->
+            match body.Kind with
+            | Block statements ->
+                match List.tryLast statements with
+                | Some { Kind = ExprStatement result } -> Some (statements, result)
+                | _ -> None
+            | _ -> Some ([], body)
+        | _ -> None
+    | _ -> None
+
+/// What in the value the call `call` gives back makes it require its scope `scope`, as `resolve` resolves types: found
+/// as `introducerAmong` finds it in the block's last expression, the place where the scope leaves the call. Where that
+/// is a name a def of the block binds, as `box` in `def box = Box(val = marray)`, what in the def's value makes it
+/// require the scope comes with it, `marray`.
+let private leaving (state: InferState) (resolve: Ty -> Ty) (call: Expression) (scope: Ty) =
+    blockOf call
+    |> Option.bind (fun (statements, result) ->
+        introducerAmong state resolve (SyntaxTree.expressionsWithin result) scope (fun _ -> true)
+        |> Option.map (fun (node, what) ->
+            let held =
+                match node.Kind with
+                | IdentifierExpr name ->
+                    statements
+                    |> List.tryFindBack (fun statement -> match statement.Kind with DefStatement(_, bound, _, _) -> bound = name | _ -> false)
+                    |> Option.bind (fun statement ->
+                        match statement.Kind with
+                        | DefStatement(_, _, _, value) -> introducerAmong state resolve (SyntaxTree.expressionsWithin value) scope (fun _ -> true)
+                        | _ -> None)
+                | _ -> None
+            node, what, held))
+
 /// Whether `ty` is the standard library's reference to one value, `MRef(a)`: a nominal type over a box (see `Boxes`),
 /// which its `get` reads.
 let private isReference (ty: Ty) =
@@ -270,19 +311,9 @@ let private isReference (ty: Ty) =
 /// that is a value of a type in the block's scope `scope`, a reference or a type declared in `Memory`'s scope: not a
 /// lambda over a cell or a structure that holds one, which what it uses names (see `introducer`).
 let private escapingResult (state: InferState) (resolve: Ty -> Ty) (call: Expression) (scope: Ty) : (Expression * Ty) option =
-    match call.Kind with
-    | FunctionCall(_, _, [ Kind (Lambda(_, body, _)) ]) ->
-        let last =
-            match body.Kind with
-            | Block statements ->
-                match List.tryLast statements with
-                | Some { Kind = ExprStatement result } -> Some result
-                | _ -> None
-            | _ -> Some body
-        last
-        |> Option.bind (fun result -> state.ExprTypes |> Map.tryFind result.Id |> Option.map (fun ty -> result, resolve ty))
-        |> Option.filter (fun (_, ty) -> match ty with TyNominal _ -> mentions scope ty | _ -> false)
-    | _ -> None
+    blockOf call
+    |> Option.bind (fun (_, result) -> state.ExprTypes |> Map.tryFind result.Id |> Option.map (fun ty -> result, resolve ty))
+    |> Option.filter (fun (_, ty) -> match ty with TyNominal _ -> mentions scope ty | _ -> false)
 
 /// The error for a `memory` block `call` whose value, `result` of the type `ty`, is what leaves it: at `result`, naming
 /// its type, and saying to give back what it holds, with `MRef.get` for a reference that is named (#2894).
@@ -307,6 +338,21 @@ let private escape (call: Expression) (found: (Expression * string) option) (mes
         Diagnostics.at DiagnosticCodes.ScopedContextEscapes node.Span (message $" through {what}")
         |> Diagnostics.withRelated call.Span "the call that supplies it"
     | None -> Diagnostics.at DiagnosticCodes.ScopedContextEscapes call.Span (message "")
+
+/// The error for the scoped context `context` of the call `callee` (`call`) leaving it through `what`, the name `node`
+/// the block ends with, which holds `heldWhat`, `held` in the def that binds the name: reported where it leaves, at
+/// `node`, with where the name takes what requires the context, and the call, as related spans.
+let private heldEscape (call: Expression) (callee: Identifier) (context: Identifier) (node: Expression, what: string) (held: Expression, heldWhat: string) =
+    // What a call in the def gives back is held, not the function it calls.
+    let heldWhat, ofHeld =
+        match held.Kind with
+        | FunctionCall _ -> $"what {heldWhat} gives back", "that"
+        | _ -> heldWhat, heldWhat
+    let instead = if context = MemoryCells.context then $": return what {ofHeld} holds instead" else ""
+    Diagnostics.at DiagnosticCodes.ScopedContextEscapes node.Span
+        $"{what} holds {heldWhat}, which requires this '{callee}' call's '{context}', so {what} cannot leave the call{instead}"
+    |> Diagnostics.withRelated held.Span $"{what} takes it here"
+    |> Diagnostics.withRelated call.Span "the call that supplies it"
 
 /// `state` once the call `call` is checked, with the scopes it opened closed (see `enter`), and with the errors, if one
 /// of them leaves the call: it became a scope around the call or one a signature writes, or the call's result mentions
@@ -343,10 +389,18 @@ let leave (call: Expression) (state: InferState) : InferState =
                 elif mentions scope result && context = MemoryCells.context && (escapingResult state resolve call scope).IsSome then
                     Some (resultEscape state call (escapingResult state resolve call scope).Value)
                 elif mentions scope result then
-                    let found = introducer state resolve call scope (fun _ -> true)
-                    let instead = if context = MemoryCells.context then ": return what the cells hold instead" else ""
-                    Some (escape call found (tasks (fun through ->
-                        $"The result of this '{callee}' call requires its '{context}'{through}, so it cannot leave the call{instead}")))
+                    // Reported where the scope leaves the call, the value the block ends with, and failing that at what
+                    // in the call requires it.
+                    match leaving state resolve call scope with
+                    | Some (node, what, Some held) when callee <> TaskScopeSyntax.scopeCall -> Some (heldEscape call callee context (node, what) held)
+                    | leaves ->
+                        let found =
+                            match leaves with
+                            | Some (node, what, _) -> Some (node, what)
+                            | None -> introducer state resolve call scope (fun _ -> true)
+                        let instead = if context = MemoryCells.context then ": return what the cells hold instead" else ""
+                        Some (escape call found (tasks (fun through ->
+                            $"The result of this '{callee}' call requires its '{context}'{through}, so it cannot leave the call{instead}")))
                 else
                     match outlivingHolder state resolve scope bound with
                     | Some (name, scheme) ->

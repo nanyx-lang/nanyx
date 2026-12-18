@@ -96,7 +96,7 @@ def row = transaction {
 
 def leaks = transaction {
   def c = open("select")
-  c                -- error NYX0233: the result of this 'transaction' call requires its 'Tx' through 'c'
+  c                -- error NYX0233: 'c' holds what 'open' gives back, which requires this 'transaction' call's 'Tx'
 }
 ```
 
