@@ -275,3 +275,49 @@ let ``A seeded host is resolved with the shipped packages it was built with, tho
         lockedOf "app" |> List.sort)
     // A library, which no host runs, takes the newest.
     Assert.Equal<(string * string) list>([ "nanyx.cli", newer ], lockedOf "library")
+
+/// This compiler's version with its minor version one less, as the release before it, if it has one.
+let private olderMinor =
+    if shippedVersion.Minor > 0 then Some $"{shippedVersion.Major}.{shippedVersion.Minor - 1}" else None
+
+[<Fact>]
+let ``A requirement on a shipped package accepts the compiler's own copy at a later minor version, but no other package's`` () =
+    match olderMinor |> Option.bind VersionRequirement.tryParse with
+    | None -> ()
+    | Some older ->
+        Assert.True(VersionRequirement.acceptsOf "nanyx.http" older shippedVersion)
+        // Another package at the same version is read as semantic versioning says.
+        Assert.Equal(VersionRequirement.accepts older shippedVersion, VersionRequirement.acceptsOf "acme.http" older shippedVersion)
+        // A version other than the compiler's is read so too, as is a requirement for exactly one version.
+        let later = SemanticVersion.nextMinor shippedVersion
+        Assert.Equal(VersionRequirement.accepts older later, VersionRequirement.acceptsOf "nanyx.http" older later)
+        Assert.False(VersionRequirement.acceptsOf "nanyx.http" (VersionRequirement.exactly older.Minimum) shippedVersion)
+        // A newer major version, or a requirement newer than the compiler's copy, it doesn't accept.
+        Assert.False(VersionRequirement.acceptsOf "nanyx.http" (VersionRequirement.at (SemanticVersion.nextMajor shippedVersion)) shippedVersion)
+        Assert.False(VersionRequirement.acceptsOf "nanyx.http" (VersionRequirement.at later) shippedVersion)
+
+[<Fact>]
+let ``A package under the console host that asks for an older shipped library gets the copy the host runs against`` () =
+    // As nanyx.surrealdb 0.1.1, published for compiler 0.84 and asking for nanyx.http 0.84, did under 0.85.0: it locked
+    // the index's nanyx.http 0.84.0 beside the host's own 0.85.0, and the build reached nanyx.http by two paths.
+    match olderMinor with
+    | None -> ()
+    | Some older ->
+        let http = $"""dependencies = [(package = "nanyx.http", from = #version("{older}"))]"""
+        use package =
+            new TempPackage(
+                [ "app/app.nyxp", $"""(package = (name = "app", version = "0.1.0"), {consoleHostEntry}, {http})"""
+                  "app/src/main.nyx", "module main\n\n@entry\ndef main = {\n  println(\"Hello, World!\")\n}\n" ])
+        let store = storeOf package
+        indexListing package "nanyx.http" [ $"{older}.0", String.replicate 64 "c" ]
+        let manifest = (Manifest.tryReadIn (package.Path "app")).Value
+        let resolved =
+            match Resolution.resolve store manifest Lockfile.empty with
+            | Result.Ok resolved -> resolved.Lockfile
+            | Result.Error error -> failwith $"%A{error}"
+        Assert.Equal(Some Toolchain.version, Lockfile.tryFind "nanyx.http" resolved |> Option.map (fun locked -> string locked.Version))
+        Assert.Empty(Resolution.unsatisfied (Resolution.requirements store manifest) resolved)
+        File.WriteAllText(Lockfile.pathIn (package.Path "app"), Lockfile.write resolved)
+        let found = okOf (Package.findIn store (package.Path "app"))
+        let http = found.Dependencies |> List.find (fun dependency -> dependency.Manifest.Name = "nanyx.http")
+        Assert.Equal(ShippedPackages.directoryOf "nanyx.http", http.Manifest.Root)

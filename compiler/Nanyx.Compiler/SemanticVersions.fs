@@ -146,6 +146,24 @@ module VersionRequirement =
             || (not minimum.PreRelease.IsEmpty && (version.Major, version.Minor, version.Patch) = (minimum.Major, minimum.Minor, minimum.Patch))
         if requirement.Exact then version = minimum else compatible && version >= minimum && preRelease
 
+    /// This compiler's version, if it is a semantic version.
+    let private running = lazy (SemanticVersion.tryParse Toolchain.version)
+
+    /// Whether `version` of the package `package` satisfies `requirement`: as `accepts` says, or, for a package this
+    /// compiler ships at its own version, when `version` is that one, of the same major version as the requirement and
+    /// no older. A shipped package's version moves with the compiler's at every release, changed or not, so a library
+    /// that asks for `nanyx.http` `0.84` builds with the copy compiler 0.85.0 ships, as its `nanyx` `0.84` says it builds
+    /// with that compiler; read strictly, below 1.0.0, it would ask for a second `nanyx.http` beside the one the console
+    /// host runs against, and the build would reach the package by two paths. One that asks for exactly one version
+    /// still gets only that one.
+    let acceptsOf (package: string) (requirement: VersionRequirement) (version: SemanticVersion) : bool =
+        accepts requirement version
+        || (not requirement.Exact
+            && running.Value = Some version
+            && version.Major = requirement.Minimum.Major
+            && version >= requirement.Minimum
+            && List.contains package (ShippedPackages.names ()))
+
 module CompilerRequirement =
     /// What a package's `nanyx` must be, to finish "must be ...".
     let rule = "a version, `0.43.0`, or its first numbers, `0.43`, for that compiler or a later one; or `=` and a whole version, `=0.43.0`, for that compiler only"
