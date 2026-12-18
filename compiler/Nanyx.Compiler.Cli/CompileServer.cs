@@ -24,6 +24,10 @@ internal static class CompileServer
     /// </summary>
     internal static readonly TimeSpan AbandonedLimit = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a server that is stopping waits for its clients to read what it sent them and close their
+    /// connections.</summary>
+    internal static readonly TimeSpan ClosingLimit = TimeSpan.FromSeconds(10);
+
     /// <summary>The working set past which the server exits after the command it ran, rather than keep a compile's peak.</summary>
     internal const long MemoryLimit = 2L * 1024 * 1024 * 1024;
 
@@ -56,9 +60,12 @@ internal static class CompileServer
             return 0;
         }
 
+        AppDomain.CurrentDomain.UnhandledException += (_, crashed) => LogCrash(crashed.ExceptionObject);
         var binary = ServerSocket.BinaryStamp();
         var started = DateTime.UtcNow;
         var removed = false;
+        // The connections their clients have not closed yet, which the server waits for before it exits.
+        var open = new List<Task>();
         try
         {
             while (true)
@@ -74,35 +81,44 @@ internal static class CompileServer
                     return 0;
                 }
 
-                using (connection)
-                using (var stream = new NetworkStream(connection, ownsSocket: false))
+                // The connection is closed by its client, once it has read what the server sent: closed by the
+                // server, it can lose the end of it on Windows.
+                using var client = new ClientWatch(connection);
+                using var stream = new NetworkStream(connection, ownsSocket: false);
+                // A rebuilt compiler is a different compiler: the client runs the command itself and starts a server
+                // of the new build, so the socket goes before the client is let go.
+                if (ServerSocket.BinaryStamp() != binary)
                 {
-                    // A rebuilt compiler is a different compiler: the client runs the command itself and starts a
-                    // server of the new build, so the socket goes before the client is let go.
-                    if (ServerSocket.BinaryStamp() != binary)
-                    {
-                        ServerSocket.Remove();
-                        listener.Dispose();
-                        removed = true;
-                        return 0;
-                    }
+                    ServerSocket.Remove();
+                    listener.Dispose();
+                    removed = true;
+                    return 0;
+                }
 
-                    var request = ServerRequest.Read(stream);
-                    switch (request.Kind)
-                    {
-                        case ServerRequestKind.Stop:
-                            ServerFrames.WriteExit(stream, 0);
-                            return 0;
-                        case ServerRequestKind.Status:
-                            ServerFrames.WriteText(stream, ServerFrames.Out, Status(started));
-                            ServerFrames.WriteExit(stream, 0);
-                            continue;
-                    }
+                // A connection that asks nothing, as another server's check that this one listens is, is closed.
+                if (ServerRequest.TryRead(stream) is not { } request)
+                {
+                    continue;
+                }
 
-                    if (!Run(request, connection, stream) || Process.GetCurrentProcess().WorkingSet64 > MemoryLimit)
-                    {
+                client.Watch();
+                open.RemoveAll(closed => closed.IsCompleted);
+                open.Add(client.Closed);
+
+                switch (request.Kind)
+                {
+                    case ServerRequestKind.Stop:
+                        ServerFrames.WriteExit(stream, 0);
                         return 0;
-                    }
+                    case ServerRequestKind.Status:
+                        ServerFrames.WriteText(stream, ServerFrames.Out, Status(started));
+                        ServerFrames.WriteExit(stream, 0);
+                        continue;
+                }
+
+                if (!Run(request, client, stream) || Process.GetCurrentProcess().WorkingSet64 > MemoryLimit)
+                {
+                    return 0;
                 }
             }
         }
@@ -112,6 +128,24 @@ internal static class CompileServer
             {
                 ServerSocket.Remove();
             }
+
+            // The clients read what the server sent them before it goes.
+            Task.WaitAll([.. open], ClosingLimit);
+        }
+    }
+
+    /// <summary>Writes <paramref name="crash"/>, which ends the server, to <see cref="ServerSocket.CrashLog"/>, as the
+    /// server has no terminal to write it to.</summary>
+    private static void LogCrash(object crash)
+    {
+        try
+        {
+            File.AppendAllText(
+                ServerSocket.CrashLog(),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} The compile server {Toolchain.version} (process {Environment.ProcessId}) stopped: {crash}\n\n");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
         }
     }
 
@@ -130,36 +164,15 @@ internal static class CompileServer
     /// does, stops the command through its shell's <see cref="Shell.Stop"/>, and what it writes from then on goes
     /// nowhere; one that doesn't end within <see cref="AbandonedLimit"/> ends the server.
     /// </summary>
-    private static bool Run(ServerRequest request, Socket connection, NetworkStream stream)
+    private static bool Run(ServerRequest request, ClientWatch client, NetworkStream stream)
     {
         var frames = new HeldFrames(stream);
         using var output = new FramedWriter(stream, ServerFrames.Out, frames, request.Encoding);
         using var error = new FramedWriter(stream, ServerFrames.Error, frames, request.Encoding);
         var input = Path.GetTempFileName();
         var (savedOut, savedError, savedDirectory) = (Console.Out, Console.Error, Environment.CurrentDirectory);
-        using var gone = new CancellationTokenSource();
         using var abandoned = new CancellationTokenSource();
-        var watching = Task.Run(() =>
-        {
-            try
-            {
-                while (connection.Receive(new byte[1]) > 0)
-                {
-                }
-            }
-            catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
-            {
-            }
-
-            try
-            {
-                gone.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-        });
-        using var stopping = gone.Token.Register(() => abandoned.CancelAfter(AbandonedLimit));
+        using var stopping = client.Gone.Register(() => abandoned.CancelAfter(AbandonedLimit));
         using var leaving = abandoned.Token.Register(() => Environment.Exit(130));
         try
         {
@@ -184,7 +197,7 @@ internal static class CompileServer
                 ProgramIo.NewRedirected(input, new FramedStream(output), new FramedStream(error), Variables(request.Environment)))
             {
                 HandOff = handOff,
-                Stop = gone.Token
+                Stop = client.Gone
             };
             int exitCode;
             var threw = false;
@@ -254,6 +267,72 @@ internal static class CompileServer
         Microsoft.FSharp.Collections.ListModule.OfSeq(variables.Select(pair => Tuple.Create(pair.Key, pair.Value)));
 }
 
+/// <summary>
+/// A client's connection to the compile server, watched, once its request has been read, for the client closing it, as
+/// one that has read all the server sent does, and one stopped with Ctrl+C or killed by an editor does mid-command (see
+/// <see cref="Gone"/>). Disposed, the server is done with it: a watched connection is sent the end of the stream, and
+/// closed once the client has closed it, rather than at once. A connection closed while what it sent is unread can lose
+/// it on Windows, so a client reads all the server sent before the connection goes, even one still running the program a
+/// <c>run</c> gave it, after which it reads the command's end.
+/// </summary>
+internal sealed class ClientWatch : IDisposable
+{
+    private readonly Socket _connection;
+    private readonly CancellationTokenSource _gone = new();
+
+    internal ClientWatch(Socket connection) => _connection = connection;
+
+    /// <summary>Cancelled when the client closes the connection.</summary>
+    internal CancellationToken Gone => _gone.Token;
+
+    /// <summary>Done when the client has closed the connection and the server has closed its end.</summary>
+    internal Task Closed { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Starts watching, once the request has been read: what the watch reads, the request can't.</summary>
+    internal void Watch() => Closed = Task.Run(Watching);
+
+    private void Watching()
+    {
+        try
+        {
+            while (_connection.Receive(new byte[1]) > 0)
+            {
+            }
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+        }
+
+        try
+        {
+            _gone.Cancel();
+        }
+        finally
+        {
+            _connection.Dispose();
+        }
+    }
+
+    /// <summary>Sends the end of the stream, which the client reads after the server's last frame; or closes a connection
+    /// that isn't watched.</summary>
+    public void Dispose()
+    {
+        if (Closed.IsCompleted)
+        {
+            _connection.Dispose();
+            return;
+        }
+
+        try
+        {
+            _connection.Shutdown(SocketShutdown.Send);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+        }
+    }
+}
+
 /// <summary>What a client asks the compile server to do.</summary>
 internal enum ServerRequestKind : byte
 {
@@ -305,6 +384,19 @@ internal sealed record ServerRequest(
         WriteScreen(writer, ErrorScreen);
         writer.Write(Encoding.WebName);
         writer.Flush();
+    }
+
+    /// <summary>A request read from <paramref name="stream"/>, or none when the connection closed before it was whole.</summary>
+    internal static ServerRequest? TryRead(Stream stream)
+    {
+        try
+        {
+            return Read(stream);
+        }
+        catch (Exception ex) when (ex is EndOfStreamException or IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Reads a request from <paramref name="stream"/>; one of another protocol is read as a request to stop.</summary>

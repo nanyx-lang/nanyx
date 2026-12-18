@@ -113,6 +113,9 @@ internal static class ServerSocket
         }
     }
 
+    /// <summary>Where a server that crashes says why, as it has no terminal: <c>server.log</c>, beside its socket.</summary>
+    internal static string CrashLog() => Path.Combine(Directory(), "server.log");
+
     /// <summary>Removes the socket's file, as the server stops.</summary>
     internal static void Remove()
     {
@@ -244,7 +247,8 @@ internal static class ServerClient
     /// stderr, until the exit code; false when the server closed the connection before its first frame, as one that has
     /// stopped for a new build does, or left the command to this process (<paramref name="declined"/> is told), so the
     /// command runs here. A program the server built for a <c>run</c> is run by <paramref name="program"/>, given its
-    /// arguments, the directories it may use and its WebAssembly.
+    /// arguments, the directories it may use and its WebAssembly; the command is the program's from then on, and ends
+    /// with its exit code even if the connection doesn't last until the server's.
     /// </summary>
     internal static bool Copy(Stream stream, TextWriter output, TextWriter error, out int exitCode, Func<string[], string[], byte[], int>? program = null, Action? declined = null)
     {
@@ -252,6 +256,7 @@ internal static class ServerClient
         var ran = 0;
         using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
         var begun = false;
+        var handedOver = false;
         while (true)
         {
             byte kind;
@@ -261,13 +266,19 @@ internal static class ServerClient
             }
             catch (Exception ex) when (ex is EndOfStreamException or IOException)
             {
-                if (begun)
+                if (!begun)
                 {
-                    error.WriteLine("The compile server stopped before the command ended: run it again, or with --no-server.");
+                    return false;
+                }
+
+                if (handedOver)
+                {
+                    exitCode = ran;
                     return true;
                 }
 
-                return false;
+                error.WriteLine($"The compile server stopped before the command ended: run it again, or with --no-server.{CrashSaid()}");
+                return true;
             }
 
             begun = true;
@@ -286,6 +297,7 @@ internal static class ServerClient
                 case ServerFrames.Program:
                     var (arguments, directories, wasm) = ServerFrames.ReadProgram(reader);
                     ran = program?.Invoke(arguments, directories, wasm) ?? 0;
+                    handedOver = true;
                     break;
                 // The server wrote nothing, and the command runs here.
                 case ServerFrames.Decline:
@@ -297,6 +309,18 @@ internal static class ServerClient
                     return true;
             }
         }
+    }
+
+    /// <summary>
+    /// Where the log is that says why the server stopped, when it crashed in the last minute; nothing when it didn't, as
+    /// one that is stopped from outside doesn't.
+    /// </summary>
+    private static string CrashSaid()
+    {
+        var log = ServerSocket.CrashLog();
+        return File.Exists(log) && DateTime.UtcNow - File.GetLastWriteTimeUtc(log) < TimeSpan.FromMinutes(1)
+            ? $" It said why in {log}."
+            : "";
     }
 
     /// <summary>This process's environment variables.</summary>

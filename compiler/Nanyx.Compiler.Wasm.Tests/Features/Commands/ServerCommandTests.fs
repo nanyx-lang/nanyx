@@ -141,3 +141,34 @@ let ``Server - a client that goes away stops its command, and the server serves 
         Assert.False(server.HasExited, "The server stopped with its client")
         Assert.Equal(0, (send socketDirectory stop).ExitCode)
         Assert.True(server.WaitForExit 30000, "The server didn't stop")
+
+[<Fact>]
+let ``Server - a connection that asks nothing is closed, and the server serves the next`` () =
+    // Another server checks that this one listens by connecting and closing at once.
+    if not (OperatingSystem.IsWindows()) then
+        use runtime = new TempDirectory()
+        use project = new TempDirectory()
+        project.Write "good.nyx" "def main = { -> println(\"hi\") }\n"
+        use server = startServer runtime.Path
+        let socketDirectory = Path.Combine(runtime.Path, "nanyx")
+        do
+            use _ = ServerSocket.Connect socketDirectory
+            ()
+        Assert.Equal(0, (send socketDirectory (run project.Path [ "check"; "good.nyx" ])).ExitCode)
+        Assert.False(server.HasExited, "The server stopped for a connection that asked nothing")
+        Assert.Equal(0, (send socketDirectory stop).ExitCode)
+        Assert.True(server.WaitForExit 30000, "The server didn't stop")
+
+[<Fact>]
+let ``Server - a run whose connection ends after the server gave it its program ends with the program's exit code`` () =
+    // On Windows a connection can end without the frames sent last, while the client runs its program.
+    use frames = new MemoryStream()
+    ServerFrames.WriteProgram(frames, [| "main.nyx" |], [||], [| 0uy |])
+    frames.Position <- 0L
+    use output = new StringWriter()
+    use error = new StringWriter()
+    let mutable exitCode = 0
+    let program = Func<string array, string array, byte array, int>(fun _ _ _ -> 3)
+    Assert.True(ServerClient.Copy(frames, output, error, &exitCode, program))
+    Assert.Equal(3, exitCode)
+    Assert.Equal("", error.ToString())

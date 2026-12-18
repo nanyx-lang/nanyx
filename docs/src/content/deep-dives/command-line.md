@@ -282,6 +282,17 @@ the emit cache and 1.75 s without the lowering's. The server stops when:
   and the server exits, since a cache may be half-written.
 - it has been idle for 3 hours, or the command left its working set over 2 GB, or `nanyx server stop` asks.
 
+The client closes the connection, not the server (`ClientWatch`): once the server has sent a command's exit code, it
+shuts down its sending side and closes its end only when the client has closed its own, and a server that stops waits
+up to 10 seconds (`CompileServer.ClosingLimit`) for its clients to do so. On Windows a Unix socket closed by the server
+can lose what the server sent last, and the client of a `nanyx run` reads the exit code only after its program ends,
+long after the server sent it. That client ends with its program's exit code even if the connection ends before the
+server's does: once the program is handed over, the command is the client's. The server watches a connection for the
+client going away only after reading its request, since what the watch reads the request can't, and closes one that
+ends before a whole request, as another server's check that one listens does. A server that crashes, as an exception on
+a thread of its own crashes it, writes why to `server.log` beside its socket, and a client whose command it was names
+the log.
+
 `ServerCommandTests.fs` starts a server with its socket in a directory of its own and sends it requests.
 
 # Packages
