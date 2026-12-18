@@ -32,7 +32,10 @@ On the heap, after each object's header:
 
 String literals live in the data segment, with a header of their own. A tag without a payload is not on the heap: it is its code,
 `(id << 1) | 1`. Codes are odd and allocations are 4-byte aligned, so a tag value is a code exactly when its low
-bit is set ([#181](https://github.com/nanyx-lang/nanyx/issues/181)).
+bit is set ([#181](https://github.com/nanyx-lang/nanyx/issues/181)). A tag whose payload is unit, `#some()`, is its code
+too, the same value `#some` would be: its payload has only one value, so there is nothing to keep. Its type gives it no
+payload (`IrType.heldPayload`), and once a function is lowered, the tags it makes with a unit payload are made as codes
+and the patterns on such a payload are taken off, the names they bind bound to unit (`CoreIrUnitPayloads`).
 
 Code generation goes from the typed module through the [core IR](#core-ir) to WebAssembly text.
 
@@ -581,6 +584,10 @@ allocation `reusing` a token.
   what makes the answer mean something: a caller that uses the value afterwards keeps a reference of its own, which
   counting adds before the check, inlined or not, and a function that checks a parameter owns it. `MList.toList`
   checks its record of references this way, and hands over the cells the `MList` built when it holds the only reference, or copies them.
+  `MArray.toArray` reads the array out of the `MArray`'s box with `__nanyx_marray_held`, which gives it a reference of
+  its own, and checks the box: when the box was the only reference, giving it up leaves the array with one, which it
+  hands over, and otherwise `__nanyx_array_exclusive` copies it. `MVector.toArray` checks its record of references
+  first, then hands its `MArray` to `MArray.toArray` and truncates the array to its length (`__nanyx_array_truncate`).
   `__nanyx_list_set_tail` changes a cell's tail in place, giving up the old one and taking the new one over: what
   builds a list front to back, in cells nothing else sees yet (`MList.add`). `__nanyx_list_set_head` changes a
   cell's element the same way, which is how `MList.set` changes an element of its own cells without copying them.

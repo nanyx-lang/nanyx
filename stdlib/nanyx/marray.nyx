@@ -5,8 +5,8 @@
   with for good. It belongs to the `memory` block it was made in: every operation requires that
   block's `Memory`, and the array can't leave the block, so give back [`MArray.toArray`] of it.
 
-  [`MArray.fromArray`] and [`MArray.toArray`] copy, so an `Array` never changes, whatever happens
-  to the `MArray` it was copied into or from. An index out of range is `#notFound` or `#outOfRange`,
+  [`MArray.fromArray`] copies, and [`MArray.toArray`] copies unless nothing uses the `MArray`
+  afterwards, so an `Array` never changes, whatever happens to the `MArray` it came from or went into. An index out of range is `#notFound` or `#outOfRange`,
   never a trap. A mutable array has no `==`, order, hash or `toString`: compare or write what
   [`MArray.toArray`] gives instead.
 
@@ -57,15 +57,6 @@ def copyFrom: array(a), marray(a), int -> marray(a) = { xs, made, index ->
   else made
 }
 
--- `made`, a new array as long as `xs`, once each element of `xs` from `index` on is written into
--- it.
-def copyOutFrom: marray(a), array(a), int -> array(a) = { xs, made, index ->
-  if index < __nanyx_array_length(made) then
-    __nanyx_array_write(made, index, __nanyx_marray_get(xs, index))
-    copyOutFrom(xs, made, index + 1)
-  else made
-}
-
 --| A new array of the elements of `xs`, in order.
 export def MArray.fromList: [Memory] list(a) -> MArray(a) = { xs ->
   MArray(__nanyx_marray_of_list(xs))
@@ -87,10 +78,12 @@ export def MArray.fromArray: [Memory] Array(a) -> MArray(a) = { xs ->
   MArray(copyFrom(xs, __nanyx_marray_new(__nanyx_array_length(xs)), 0))
 }
 
---| A copy of the elements of `xs` now, in order, as an `Array`, which later changes to `xs` leave
-  as it is.
+--| The elements of `xs` now, in order, as an `Array`. When `xs` isn't used afterwards, this takes no
+  time: the `Array` is the block the elements are in. Otherwise it copies them, so that later changes
+  to `xs` leave the `Array` as it is.
 export def MArray.toArray: [Memory] MArray(a) -> Array(a) = { MArray(xs) ->
-  copyOutFrom(xs, __nanyx_array_new(__nanyx_marray_length(xs)), 0)
+  def held = __nanyx_marray_held(xs)
+  if __nanyx_is_exclusive(xs) then held else __nanyx_array_exclusive(held)
 }
 
 --| The elements of `xs` now, in order, as a sequence: changing `xs` later doesn't change it.

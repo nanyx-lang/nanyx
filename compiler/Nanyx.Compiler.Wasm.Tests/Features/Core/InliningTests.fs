@@ -338,11 +338,11 @@ def run: int -> int = { n -> go(n, 0) }
     let notInlinedAllocations, notInlinedResult = allocationsOf notInlined "run" 100
     Assert.Equal(15450, inlinedResult)
     Assert.Equal(notInlinedResult, inlinedResult)
-    // Not inlined, the block makes 29 allocations. Inlined, `proc`, the block, the members and the continuations are
+    // Not inlined, the block makes 28 allocations. Inlined, `proc`, the block, the members and the continuations are
     // inlined, no closure is made for any of them, and each `try`'s match is copied into both branches of `getA`'s `if`,
     // where the payload is known, so nothing is boxed. The block is inlined into `go` as well, whose match on the
     // `#some` it returns is copied in the same way, so not even that is made.
-    Assert.Equal(2900, notInlinedAllocations)
+    Assert.Equal(2800, notInlinedAllocations)
     Assert.Equal(0, inlinedAllocations)
     let go = functionText "go" (transpileWat source)
     Assert.DoesNotContain("$__box_", go)

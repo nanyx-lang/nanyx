@@ -8,6 +8,70 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.86.0
+
+*18 December 2026*
+
+HTTP bodies are bytes, so a program can send and receive CBOR, images or any other data, not only text. An `import`
+can be written inside a function, a module import names only a module, a script can install a single file from GitHub
+as a package, and `nanyx build --native` writes a program as one executable.
+
+**Language**
+
+- An `import` written in a function's body, or any block, brings its names into scope from there to the end of the
+  block. Using one of them elsewhere is the new error
+  [`NYX0121`](../standard-tools/errors#nyx0121-name-imported-only-in-a-block)
+  ([Importing in a block](../tour/modules#importing-in-a-block)).
+- **This breaks code** that imports a file by a module name: `import helpers` names only a module, from the standard
+  library or a package, and never falls back to `helpers.nyx`. Import a file by its path, `import "./helpers" as
+  helpers` ([`NYX0003`](../standard-tools/errors#nyx0003-import-not-found)).
+- A `yield`, `try` or `return` that is a match arm's whole body is written without brackets in every arm, as it was
+  already in the last.
+
+**Standard library**
+
+- **This breaks code** that reads or writes an HTTP body as a string: a [`Request`](../stdlib/request)'s and a
+  [`Response`](../stdlib/response)'s `body` is an `Array(UInt8)`. `Request.withText` and `Response.text` write text,
+  `Request.bodyText` and `Response.bodyText` read it back, or `#invalidUtf8` when it isn't UTF-8, and `client.post`
+  still posts text.
+- [`MVector`](../stdlib/mvector), in `nanyx/collections.mutable`, is a mutable array that grows at the end, as .NET's
+  `List<T>` or Rust's `Vec<T>` does.
+- Arrays join with `++`.
+- A library that asks for a shipped package, such as `nanyx.http`, at an older compiler's version builds with the
+  compiler's own copy, rather than failing with `NYX0028` at each release
+  ([Package dependencies](../tour/packages#package-dependencies)).
+
+**Tools**
+
+- `nanyx build --native` writes a command-line program as one executable that runs without `nanyx`, .NET or
+  Wasmtime, as sandboxed as under `nanyx run`. Each release ships the runner it needs beside `nanyx`
+  ([`nanyx build`](../standard-tools/command-line#nanyx-build)).
+- `nanyx test --watch` runs only the tests a change reaches after its first run; `--all` runs every test
+  ([Watching tests](../standard-tools/command-line#watching-tests)).
+- A script's `::install` line can name a file on GitHub that declares a module: it is a package of one file, named by
+  the line. `nanyx pull` fetches what a script's GitHub `::install` lines name, and `run`, `build`, `check` and `test`
+  fetch it before they build ([Dependencies on GitHub](../tour/packages#dependencies-on-github)).
+- The editor completes a package's name on a `::install` or `::host` line, then its version.
+- The editor's live `dbg` values start with `⦚`, which the `nanyx.live.dbgMarker` setting changes
+  ([dbg values](../standard-tools/vs-code-extension#dbg-values)).
+- Hover on a definition of a `module name =` block names it as it is declared.
+- An entry point that writes no type and calls something needing a context its host doesn't provide is told so at the
+  call. A scoped context's escape (`NYX0233`) is reported where the value leaves the call. Calling an imported
+  module's private definition says it isn't exported. A square-bracket literal of a type not in scope, as `MArray[0]`,
+  says the type is unknown and offers its import, as an unknown type anywhere now does at its name.
+
+**Performance**
+
+- After an edit, the compile server and `--watch` redo less: functions the edit didn't touch keep what inlining,
+  reference counting and assembly made of them, an edit of a package's units no longer empties the lowering cache, and
+  merging an import copies fewer tables.
+- `MArray.toArray` and `MVector.toArray` hand over their array rather than copy it when it is the collection's last
+  use.
+
+**Fixes**
+
+- `nanyx run` on Windows no longer reports that the compile server stopped after a build it did.
+
 # 0.85.0
 
 *17 December 2026*

@@ -12,6 +12,9 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let checkedAfter (pass: string) (definitionFunctions: CoreIr.Function list, startFunction: CoreIr.Function option) =
         CoreIrCheck.after pass (definitionFunctions @ Option.toList startFunction) |> ignore
         definitionFunctions, startFunction
+    // A tag with a unit payload is its code (see `CoreIrUnitPayloads`).
+    let definitionFunctions = definitionFunctions |> List.map CoreIrUnitPayloads.eraseIn
+    let startFunction = startFunction |> Option.map CoreIrUnitPayloads.eraseIn
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.

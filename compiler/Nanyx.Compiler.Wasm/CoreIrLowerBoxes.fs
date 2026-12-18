@@ -31,7 +31,10 @@ let rec private needsConversionSeen (seen: Set<IrType * IrType>) (given: IrType)
         |> List.exists (fun (name, payload) ->
             match payload, expectedTags |> List.tryFind (fst >> (=) name) |> Option.bind snd with
             | Some givenPayload, Some expectedPayload -> needsConversion givenPayload expectedPayload
-            | _ -> false)
+            // A unit payload is the tag's code (see `CoreIrUnitPayloads`), and a boxed one is in a cell.
+            | Some _, None
+            | None, Some _ -> expectedTags |> List.exists (fst >> (=) name)
+            | None, None -> false)
     | IrRecord givenFields, IrRecord expectedFields when List.map fst givenFields = List.map fst expectedFields ->
         List.exists2 (fun (_, givenTy) (_, expectedTy) -> needsConversion givenTy expectedTy) givenFields expectedFields
     | IrList givenElement, IrList expectedElement
@@ -107,6 +110,14 @@ let rec convert (tools: BoxTools) (atom: Atom) (expected: IrType) (k: Atom -> Ex
                             tools.Convert (AVar bound) expectedPayload (fun payload ->
                                 Expr.make (MakeTag(name, payload)) expected)
                         Some { Patterns = [ PTag(name, Some (PBind bound)) ]; Body = body }
+                    // A boxed unit, given in a cell, is expected as the tag's code (see `CoreIrUnitPayloads`).
+                    | Some givenPayload, None when expectedTags |> List.exists (fst >> (=) name) ->
+                        let bound = tools.NewLocal "__payload" givenPayload
+                        Some { Patterns = [ PTag(name, Some (PBind bound)) ]; Body = Expr.make (Atom(ATag name)) expected }
+                    // The tag's code, a unit, is expected boxed in a cell.
+                    | None, Some expectedPayload ->
+                        let body = tools.Convert AUnit expectedPayload (fun payload -> Expr.make (MakeTag(name, payload)) expected)
+                        Some { Patterns = [ PTag(name, None) ]; Body = body }
                     | _ -> None)
             let others = { Patterns = [ PWildcard ]; Body = Expr.make (Atom(AVar value)) expected }
             bindLocal tools "__converted" (Expr.make (Match([ value ], converted @ [ others ])) expected) (AVar >> k))

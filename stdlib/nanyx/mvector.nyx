@@ -5,7 +5,8 @@
   array twice as long: adding `n` elements copies fewer than `2 * n` of them in all.
   [`MVector.at`] and [`MVector.set`] reach any element in the same time, as an `MArray`'s do. It
   belongs to the `memory` block it was made in: every operation requires that block's `Memory`, and
-  the vector can't leave the block, so give back [`MVector.toList`] or [`MVector.toArray`] of it.
+  the vector can't leave the block, so give back [`MVector.toList`] or [`MVector.toArray`] of it,
+  which takes no time when the `MVector` isn't used afterwards.
 
   An `MArray` keeps the length it was made with, and an [`MSlice`](mslice) of one views its storage
   directly; an `MVector` is the one to use when the length isn't known up front. An
@@ -277,10 +278,18 @@ export def MVector.toList: [Memory] MVector(a) -> list(a) = { items ->
   MSlice.toList(elements(items))
 }
 
---| A copy of the elements of `items` now, in order, as an `Array`, which later changes to `items`
-  leave as it is.
-export def MVector.toArray: [Memory] MVector(a) -> Array(a) = { items ->
-  MSlice.toArray(elements(items))
+--| The elements of `items` now, in order, as an `Array`. When `items` isn't used afterwards, this
+  takes no time but to let go of the room it had to spare: the `Array` is the block the elements are
+  in. Otherwise it copies them, so that later changes to `items` leave the `Array` as it is.
+export def MVector.toArray: [Memory] MVector(a) -> Array(a) = { MVector(state) ->
+  def count = MRef.get(state.count)
+  def items = MRef.get(state.items)
+
+  if __nanyx_is_exclusive(state) then
+    def array = MArray.toArray(items)
+    __nanyx_array_truncate(array, count)
+    array
+  else MSlice.toArray(MArray.slice(items, 0..<count))
 }
 
 --| The elements of `items` now, in order, as a sequence: changing `items` later doesn't change it.

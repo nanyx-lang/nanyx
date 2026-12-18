@@ -170,6 +170,9 @@ module Intrinsics =
     /// one block.
     let marrayNew = prefix + "marray_new"
     let marrayWrite = prefix + "marray_write"
+    /// The array a mutable array's box holds, as an array, with a reference of its own: how `MArray.toArray` hands the
+    /// array over, when `isExclusive` says the box was the only reference to it, rather than copying it.
+    let marrayHeld = prefix + "marray_held"
     /// The start and the end of a `memory` block, which is given the block's result. Each block running has a region,
     /// which every mutable object made while it is the innermost is on, and when it ends, its result is promoted onto the
     /// region of the block around it and the region drops what each object still on it holds and frees it (see
@@ -375,6 +378,7 @@ module Intrinsics =
           marraySet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ MutableArrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           marrayNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(intTy, MutableArrays.ofType element, []); Symbol = None; ProvidedBy = None }
           marrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ MutableArrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          marrayHeld, { Quantified = set [ elementVar.Id ]; Type = TyFunc(MutableArrays.ofType element, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
           arrayNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(intTy, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
           arrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           arrayExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(Arrays.ofType element, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }

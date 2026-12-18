@@ -48,7 +48,8 @@ exports.COMMAND_PIN_TRACE = "nanyx.traces.pin";
 exports.COMMAND_UNPIN_TRACE = "nanyx.traces.unpin";
 exports.COMMAND_REFRESH_TRACES = "nanyx.traces.refresh";
 /**
- * The Traces view (#3199): the traces each workspace folder's project keeps, by function, newest first. Picking one
+ * The Traces view (#3199): the traces each project in the workspace keeps, a package's or a script's directory's at any
+ * depth of its folders, by function, newest first. Picking one
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
  * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
  * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
@@ -79,7 +80,10 @@ class TracesView {
     getTreeItem(item) {
         if (item.kind === "function") {
             const row = new vscode.TreeItem(item.traced.function, vscode.TreeItemCollapsibleState.Expanded);
-            row.description = `${item.traced.traces.length}`;
+            // With traces of more than one project, each function says whose it is, from its workspace folder.
+            const projects = new Set(this.functions.map((traced) => traced.project));
+            row.description =
+                projects.size > 1 ? `${item.traced.traces.length} · ${vscode.workspace.asRelativePath(item.traced.project)}` : `${item.traced.traces.length}`;
             row.iconPath = new vscode.ThemeIcon("symbol-function");
             return row;
         }
@@ -98,14 +102,17 @@ class TracesView {
         }
         return item.kind === "function" ? item.traced.traces.map((trace) => ({ kind: "trace", trace })) : [];
     }
-    /** Lists each workspace folder's traces again. */
+    /** Lists again the traces of each project in the workspace that keeps any, at any depth of its folders. */
     async refresh() {
         const executable = this.compiler();
-        const folders = vscode.workspace.workspaceFolders ?? [];
         if (!executable) {
             return;
         }
-        const lines = await Promise.all(folders.map((folder) => this.run(executable, (0, traces_1.listArguments)(), folder.uri.fsPath)));
+        const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+        // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
+        const traces = await vscode.workspace.findFiles("**/.nanyx/traces/**/*.nyxtrace");
+        const projects = (0, traces_1.traceProjects)(traces.map((trace) => trace.fsPath), folders);
+        const lines = await Promise.all(projects.map((project) => this.run(executable, (0, traces_1.listArguments)(), project)));
         this.functions = (0, traces_1.tracedFunctions)(lines.flatMap((output) => output.split(/\r?\n/)));
         this.changed.fire(undefined);
     }

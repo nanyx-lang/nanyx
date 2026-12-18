@@ -431,11 +431,16 @@ module RecordedImports =
                     if recorded <> Some called then
                         let recordedName = recorded |> Option.map shownName |> Option.defaultValue "?"
                         Some $"the program called '{name}' as its call {made}, where the recording has '{recordedName}'"
-                    elif values call.Arguments <> values args then
-                        Some $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
                     else
-                        match List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read) with
+                        // What the call reads is told first: a file's name says more than its length, an argument of its own.
+                        // Ranges the arguments count may differ in number, which the arguments then tell.
+                        let differing =
+                            if List.length call.Inputs = List.length inputs then List.zip call.Inputs inputs |> List.tryFind (fun (recorded, read) -> recorded <> read)
+                            else None
+                        match differing with
                         | Some (recorded, read) -> Some $"the program called '{name}' as its call {made} with {shown read}, where the recording has {shown recorded}"
+                        | None when values call.Arguments <> values args ->
+                            Some $"the program called '{name}' as its call {made} with ({written args}), where the recording has ({written call.Arguments})"
                         | None when step <> 0L && call.Step <> 0L && step <> call.Step ->
                             Some $"the program called '{name}' as its call {made} at step {step}, where the recording has it at step {call.Step}"
                         | None -> None

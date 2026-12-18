@@ -236,7 +236,7 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 | `--out <path>`, `-o <path>` | Writes the program to another file, making its directory if need be. |
 | `--release` | Refuses any error, and leaves out every [`dbg`](../stdlib/console#dbg): `dbg(x)` compiles to `x`. Without it, a build is a debug build: type and name errors are deferred, and the program is written all the same. |
 | `--core` | Writes a core module, rather than the component that a host with a component root otherwise has written. |
-| `--native` | Writes a native executable for this machine, to `out/<package name>` (`.exe` on Windows), with the component beside it. It needs no `nanyx` or Wasmtime to run, starts at once, and is as sandboxed as under `nanyx run`, with the current directory the only one it reaches. Only a command can be one yet, not a server or a library, and a release of `nanyx` doesn't ship the runner it needs yet ([Native executables](../work-in-progress/native-executables)). `--out` names the executable. |
+| `--native` | Writes a native executable for this machine, to `out/<package name>` (`.exe` on Windows), with the component beside it. It needs no `nanyx` or Wasmtime to run, starts at once, and is as sandboxed as under `nanyx run`, with the current directory the only one it reaches. Only a command can be one yet, not a server or a library ([Native executables](../work-in-progress/native-executables)). `--out` names the executable. |
 | `--wat` | Writes WebAssembly text, to `out/<package name>.wat`, rather than the binary format: the same program, for reading. For a component, it is the core module the component wraps. |
 | `--locked` | Leaves `nanyx.lock` as it is: a manifest that asks for something it doesn't lock is an error, naming what. Use it in CI, so that a manifest change pushed without its lockfile fails rather than resolving something new. |
 | `--timings`, `--host <host>` | As for `run`. |
@@ -591,7 +591,7 @@ See [Formatter](./formatter) for the style, the settings and what happens to a f
 `nanyx new acme.demo` makes a package in a new directory, named for the last part of the package's name, `demo`,
 unless you give another: `nanyx new acme.demo tools/demo`. The directory must be new or empty. The package has a
 manifest, `acme.demo.nyxp`, with the official linter on and the console host, neither naming a version, so each is the copy whichever compiler builds it ships, the
-compiler's minor version as the oldest the package builds with, `nanyx = "0.85"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
+compiler's minor version as the oldest the package builds with, `nanyx = "0.86"`, and `src/main.nyx`, whose `@entry` prints "Hello, World!". A package's name is lower case, with words separated by dots.
 
 `--host` names another host the compiler ships to make the package on. `nanyx new my_server --host nanyx.http.host`
 makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,

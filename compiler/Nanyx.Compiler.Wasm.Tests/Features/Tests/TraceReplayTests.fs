@@ -85,3 +85,18 @@ let ``A replay reports as nanyx test --format json does, its values and where it
     Assert.Contains(("greets", 13), frames)
     let values = test.GetProperty("dbg").EnumerateArray() |> Seq.map (fun hit -> hit.GetProperty("kind").GetString(), hit.GetProperty("value").GetString()) |> List.ofSeq
     Assert.Contains(("value", "#some(\"Ada\")"), values)
+
+[<Fact>]
+let ``A replay that opens a file of a name of another length names both files, not the call's numbers`` () =
+    use directory = new TempDirectory()
+    let reads (file: string) =
+        $"::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\n@test(#io)\ndef `reads` = {{\n  assert(file.read(path.of(\"{file}\")) != #notFound)\n}}\n"
+    directory.Write "data.txt" "hello"
+    directory.Write "checks.nyx" (reads "data.txt")
+    Assert.Equal(0, (nanyxIn directory.Path [ "test"; "checks.nyx" ]).ExitCode)
+    let trace = (TraceStore.list directory.Path None |> List.exactlyOne).Path
+    // The name's length is an argument of its own, which differs too: the names say more than the numbers.
+    directory.Write "checks.nyx" (reads "other-data.txt")
+    let output = (nanyxIn directory.Path [ "traces"; "replay"; trace ]).StandardOutput
+    Assert.Contains("error NYX0321: Replay that diverged", output)
+    Assert.Contains("with 'other-data.txt', where the recording has 'data.txt'", output)
