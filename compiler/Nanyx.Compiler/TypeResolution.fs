@@ -588,6 +588,8 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
         |> List.filter (fun (name, _) -> (tryFindTypeDef name state).IsNone)
         |> List.distinctBy fst
         |> List.map (fun (typeName, span) ->
+            // The name only, not the type's arguments, so that the language server's import fix reads the name there.
+            let span = { span with End = min span.End (span.Start + typeName.Length) }
             let own = typeName.Substring(typeName.LastIndexOf '.' + 1)
             if own.Length > 1 && System.Char.IsLower own[0] then
                 Diagnostics.at DiagnosticCodes.InvalidTypeName span
