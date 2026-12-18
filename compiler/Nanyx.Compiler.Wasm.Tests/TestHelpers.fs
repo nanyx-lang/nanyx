@@ -278,8 +278,9 @@ let private command (arguments: string list) : Shell -> int =
         let wat, rest = takeFlag "--wat" rest
         let locked, rest = takeFlag "--locked" rest
         let core, rest = takeFlag "--core" rest
+        let native, rest = takeFlag "--native" rest
         let outputPath, release, timings, host, path = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core)
+        fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core, native = native)
     | "wasm" :: inputFile :: rest ->
         let wat, rest = takeFlag "--wat" rest
         let ir, rest = takeFlag "--ir" rest

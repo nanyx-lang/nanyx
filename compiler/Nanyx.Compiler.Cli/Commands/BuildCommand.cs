@@ -66,6 +66,14 @@ internal static partial class CliCommands
             return UsageError;
         }
 
+        // --out names the executable, and the component goes beside it with the extension .wasm, so the two can't share
+        // that name.
+        if (native && outputPath is not null && Path.GetExtension(outputPath).Equals(".wasm", StringComparison.OrdinalIgnoreCase))
+        {
+            shell.Error.WriteLine($"With --native, --out names the executable, and its component is written beside it as .wasm: give a name without .wasm, such as {Path.ChangeExtension(outputPath, null)}.");
+            return UsageError;
+        }
+
         var refused = outputPath is not null ? "--out" : host is not null ? "--host" : null;
         if (ForEachMember(shell, single, "Built", member => BuildIn(shell with { Kept = null }, null, release, [member], timings, null, inlineCalls, format, locked, core, development, native), refused) is { } project)
         {
