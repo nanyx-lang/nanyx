@@ -106,4 +106,24 @@
 
   <Import Project="..\CheckedLibrary.targets" />
 
+  <!--
+    The native runner (NativeExecutable.cs) is Wasmtime in a Rust executable of its own, from the crate in
+    ../Nanyx.NativeRunner, which a native build (nanyx build with its native flag) appends a program to. It is a native binary for each platform,
+    so it isn't committed: `dotnet build -p:BuildNativeRunner=true` (which needs Rust) builds it, and a runner built
+    there is copied beside nanyx.
+  -->
+  <PropertyGroup>
+    <NativeRunnerDirectory>$(MSBuildThisFileDirectory)../Nanyx.NativeRunner/</NativeRunnerDirectory>
+    <NativeRunnerFile Condition="$([MSBuild]::IsOSPlatform('Windows'))">nanyx-native-runner.exe</NativeRunnerFile>
+    <NativeRunnerFile Condition="!$([MSBuild]::IsOSPlatform('Windows'))">nanyx-native-runner</NativeRunnerFile>
+  </PropertyGroup>
+
+  <Target Name="BuildNativeRunner" BeforeTargets="Build" Condition="'$(BuildNativeRunner)' == 'true'">
+    <Exec Command="cargo build --release --locked" WorkingDirectory="$(NativeRunnerDirectory)" />
+  </Target>
+
+  <Target Name="CopyNativeRunner" AfterTargets="Build" Condition="Exists('$(NativeRunnerDirectory)target/release/$(NativeRunnerFile)')">
+    <Copy SourceFiles="$(NativeRunnerDirectory)target/release/$(NativeRunnerFile)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

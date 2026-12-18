@@ -25,6 +25,7 @@ compiler/
 ├── Nanyx.Compiler.Wasm.Tests/ # Backend fixture, end-to-end and execution tests
 ├── Nanyx.Compiler.Runtime/    # Runs emitted modules on an embedded Wasmtime engine (F#)
 ├── Nanyx.Componentizer/       # wit-component as a WASI command (Rust), which the runtime embeds
+├── Nanyx.NativeRunner/        # Wasmtime in an executable of its own (Rust), for `nanyx build --native`
 ├── Nanyx.LanguageServer/      # The language server (C#, OmniSharp LSP), run by `nanyx lsp`
 ├── Nanyx.LanguageServer.Tests/# Drives the server through a real LSP client in-process
 ├── Nanyx.Compiler.Cli/        # The `nanyx` executable (C#, Consolo)
@@ -50,6 +51,8 @@ install is needed. Rust is not needed either: the runtime embeds the componentiz
 WebAssembly from the crate in `Nanyx.Componentizer/`, from the `.wasm` committed beside it. Only a change to that crate
 needs [Rust](https://rustup.rs) with the `wasm32-wasip1` target, to rebuild it with
 `dotnet build -p:BuildComponentizer=true` and then run `.github/scripts/componentizer-sources.sh --write`.
+`nanyx build --native` needs the native runner, from the crate in `Nanyx.NativeRunner/`, beside `nanyx`:
+`dotnet build -p:BuildNativeRunner=true` builds it with Rust and copies it there.
 
 ## Building
 

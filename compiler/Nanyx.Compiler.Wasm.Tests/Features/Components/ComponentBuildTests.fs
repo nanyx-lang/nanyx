@@ -9,7 +9,7 @@ open NyxCompiler
 open TranspilerWasmTestHelpers
 
 /// A package, `app`, under the console host, whose `main.nyx` is `main`, written to a new directory.
-let private consoleApp (main: string) =
+let internal consoleApp (main: string) =
     let app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry})"""
@@ -17,7 +17,7 @@ let private consoleApp (main: string) =
     File.WriteAllText(Path.Combine(app.Path, "src", "main.nyx"), main.ReplaceLineEndings "\n")
     app
 
-let private hello = "module main\n\n@entry\ndef main = { println(\"hello\") }\n"
+let internal hello = "module main\n\n@entry\ndef main = { println(\"hello\") }\n"
 
 /// What a binary starts with: a component's preamble differs from a core module's in its version and layer.
 let private preamble (path: string) = File.ReadAllBytes(path).[.. 7]

@@ -142,6 +142,7 @@ Recording a run, replaying a trace, and the debugger's probes all hook in at thi
 | The [playground](./playground) | The browser's own WebAssembly engine. The compiler runs there too, as .NET compiled to WebAssembly (`browser-wasm`) |
 | `nanyx build`, `nanyx wasm` | Whatever runtime you give the `.wasm` file to. It has no debug probes, and writes `dbg` itself |
 | A component | Any WASI 0.3 runtime, such as `wasmtime run` and `wasmtime serve` |
+| `nanyx build --native` | The native runner, a Wasmtime of its own that the component, compiled ahead of time, is appended to ([Native executables](../work-in-progress/native-executables)) |
 
 A component starts as the same core module with a component root, and the componentizer, a Rust crate compiled to
 WebAssembly and run on the Wasmtime the runtime already embeds, wraps it. So building a component needs no Rust

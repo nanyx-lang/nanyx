@@ -13,6 +13,7 @@ internal static partial class CliCommands
     /// <param name="path">The package's directory or .nyxp manifest; none means the package the current directory is in.</param>
     /// <param name="outputPath">Where to write the program; the default is out/&lt;package name&gt;.wasm (or .wat) beside the manifest.</param>
     /// <param name="wat">Write WebAssembly text (.wat) rather than the binary format (.wasm): the core module, which a component wraps.</param>
+    /// <param name="native">Write a native executable for this machine: the program's component compiled ahead of time, with a Wasmtime of its own to run it. It starts at once and needs nothing installed, and runs as sandboxed as under nanyx run, with the current directory as the only directory it can reach. --out names the executable; the component is written beside it.</param>
     /// <param name="core">Write a core module, as nanyx run runs, rather than the WASI 0.3 component that a host with a component root otherwise has written.</param>
     /// <param name="release">Refuse any error. Without it, type and name errors are deferred: the program is written, and reports one if it reaches it.</param>
     /// <param name="timings">Write how long each module took to check to stderr, as a tree of the modules each one imported, and how long the program took to emit. On a terminal, the tree is shown live while the compile runs.</param>
@@ -31,6 +32,7 @@ internal static partial class CliCommands
         [Consolo("no-inline")] bool noInline = false,
         [Consolo("wat")] bool wat = false,
         [Consolo("core")] bool core = false,
+        [Consolo("native")] bool native = false,
         [Consolo("no-server")] bool noServer = false,
         [Consolo("fresh")] bool fresh = false,
         params string[] path)
@@ -38,28 +40,42 @@ internal static partial class CliCommands
         // A build that said nothing, of files that all read the same now, whose output is as it left it, is not made
         // again (see `KeptRun`).
         var keeps = !timings && !fresh;
-        var options = $"{outputPath}\n{release}\n{locked}\n{host}\n{noInline}\n{wat}\n{core}";
+        var options = $"{outputPath}\n{release}\n{locked}\n{host}\n{noInline}\n{wat}\n{core}\n{native}";
         if (keeps && WroteKept("build", path, options))
         {
             return 0;
         }
 
-        int BuildWith(Shell shell) => BuildIn(shell, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core);
+        int BuildWith(Shell shell) => BuildIn(shell, outputPath, release, path, timings, host, !noInline, wat ? ProgramFormat.Text : ProgramFormat.Binary, locked, core, native: native);
         return ServerClient.TryRun(noServer, out var served) ? served
             : keeps ? KeepingOutputIn(Shell.Process, "build", path, options, host, BuildWith)
             : BuildWith(Shell.Process);
     }
 
     /// <summary>What <c>nanyx build</c> does, run in <paramref name="shell"/>.</summary>
-    internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false, bool development = false)
+    internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false, bool development = false, bool native = false)
     {
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;
         }
 
+        if (native && (core || format == ProgramFormat.Text))
+        {
+            shell.Error.WriteLine($"--native writes a component compiled to native code, so it can't be given with {(core ? "--core" : "--wat")}.");
+            return UsageError;
+        }
+
+        // --out names the executable, and the component goes beside it with the extension .wasm, so the two can't share
+        // that name.
+        if (native && outputPath is not null && Path.GetExtension(outputPath).Equals(".wasm", StringComparison.OrdinalIgnoreCase))
+        {
+            shell.Error.WriteLine($"With --native, --out names the executable, and its component is written beside it as .wasm: give a name without .wasm, such as {Path.ChangeExtension(outputPath, null)}.");
+            return UsageError;
+        }
+
         var refused = outputPath is not null ? "--out" : host is not null ? "--host" : null;
-        if (ForEachMember(shell, single, "Built", member => BuildIn(shell with { Kept = null }, null, release, [member], timings, null, inlineCalls, format, locked, core, development), refused) is { } project)
+        if (ForEachMember(shell, single, "Built", member => BuildIn(shell with { Kept = null }, null, release, [member], timings, null, inlineCalls, format, locked, core, development, native), refused) is { } project)
         {
             shell.Kept?.Drop();
             return project;
@@ -147,7 +163,18 @@ internal static partial class CliCommands
             return 1;
         }
 
-        var outputFile = string.IsNullOrWhiteSpace(outputPath)
+        if (native && (component is null || library is not null))
+        {
+            shell.Error.WriteLine(component is null
+                ? $"--native needs a host with a component root, and {package.Host?.Value.Package ?? package.Manifest.Name} has none."
+                : $"{package.Manifest.Name} is a library component, with no @entry, so it can't be a native executable.");
+            return 1;
+        }
+
+        // A native build's --out names the executable, and its component is written beside it.
+        var outputFile = native && !string.IsNullOrWhiteSpace(outputPath)
+            ? Path.ChangeExtension(outputPath!, Extension(format))
+            : string.IsNullOrWhiteSpace(outputPath)
             ? Path.Combine(package.Manifest.Root, "out", package.Manifest.Name + Extension(format))
             : outputPath!;
         var written = component is null || format == ProgramFormat.Text
@@ -156,6 +183,17 @@ internal static partial class CliCommands
         if (written is null)
         {
             return 1;
+        }
+
+        if (native)
+        {
+            var executable = string.IsNullOrWhiteSpace(outputPath) ? NativeExecutable.PathFor(shell.FullPath(outputFile)) : shell.FullPath(outputPath!);
+            if (!NativeExecutable.TryWrite(shell, shell.FullPath(outputFile), executable))
+            {
+                return 1;
+            }
+
+            written = shell.DisplayPath(executable);
         }
 
         // The files that run a program built for the host, such as a page and its scripts, go beside the module, and so
@@ -174,7 +212,7 @@ internal static partial class CliCommands
         shell.Kept?.Wrote(Path.GetDirectoryName(shell.FullPath(outputFile))!);
 
         var world = component is null ? null : functions.IsEmpty && imports.IsEmpty && library is null ? component.World : ComponentInterface.qualified(witPackage, ComponentInterface.worldName(functions));
-        var kind = world is null ? "" : $", a component of {world}";
+        var kind = world is null ? "" : native ? $", a native executable of {world}" : $", a component of {world}";
         shell.Out.WriteLine($"Built {package.Manifest.Name} ({FileCount(package)}){WithDeferred(deferred, build.Diagnostics)}{kind}: {written}");
         // A server's client is built into its `out` too (see `ServeClient`).
         return library is null && ClientOf(package) is { } client ? BuildClient(shell, package, client) : 0;

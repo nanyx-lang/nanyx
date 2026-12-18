@@ -140,6 +140,7 @@
     <Compile Include="Features\Recording\TraceStoreTests.fs" />
     <Compile Include="Features\Components\ComponentTests.fs" />
     <Compile Include="Features\Components\ComponentBuildTests.fs" />
+    <Compile Include="Features\Components\NativeBuildTests.fs" />
     <Compile Include="Features\Components\LibraryComponentTests.fs" />
     <Compile Include="Features\Components\ComponentExportTests.fs" />
     <Compile Include="Features\Components\ComponentImportTests.fs" />
