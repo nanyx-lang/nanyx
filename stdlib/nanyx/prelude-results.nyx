@@ -6,6 +6,8 @@
 --
 -- A function that can fail gives `#some` on success and a tag of its own for each way it
 -- fails, `#some(Config) | #notFound | #invalid(string)`, and the option helpers below work on it.
+-- One that is run for what it does, and has nothing to give, gives `ok`, which is `#some()`:
+-- `ok | #outOfRange`, so `try` and the helpers work on it too.
 
 --| The context of the result workflow, which `proc` runs its block under: a `try`, `return` or
   `for` in a `proc { ... }` block calls the member of that name, and a block that ends without
@@ -17,7 +19,7 @@ export context Proc = (
   --| Wraps the value in `#some`.
   return: a -> #some(a) | r
   --| The value of a block that ends without `return`.
-  zero: #some() | r
+  zero: ok | r
   --| Runs a loop whose body uses a keyword (see `procFor`): the body gives back `#__nextItem` to go
     on to the next item.
   for: [d] (list(x), ([d] x -> #__nextItem | #some(y) | s), ([d] () -> #some(y) | s)) -> #some(y) | s
@@ -39,8 +41,9 @@ export context Proc = (
   call `proc({ ... })`, and in the block each `try x` (and each `try x` nested inside an
   expression) is a call to the context's `try` member, with the rest of the block as its
   continuation, and each `return x` a call to its `return` member. A block that ends without
-  `return` has `zero` as its value, `#some()`, so a `proc` that is only run for what it does
-  needs no `return`.
+  `return` has `zero` as its value, `ok`, so a `proc` that is only run for what it does
+  needs no `return`, and a `try` on a function that gives `ok`, such as `file.write`, goes on
+  with `()`.
 
   Every tag other than `#some` is a failure, and the block collects them: a `try` on a
   `#some(string) | #nil` and another on a `#some(int) | #notFound` make the block a
@@ -60,7 +63,7 @@ export def proc: [c] ([Proc, c] () -> #some(b) | r) -> #some(b) | r = { block ->
       | failure, _ -> failure
     }
     return = { value -> #some(value) }
-    zero = #some()
+    zero = ok
     for = { items, body, rest -> procFor(items, body, rest) }
   ) in block()
 }

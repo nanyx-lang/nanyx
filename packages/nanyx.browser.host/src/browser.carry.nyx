@@ -319,7 +319,7 @@ export def read: Type(a), Written, string -> #some(a) | #mismatch(Mismatch) = { 
         | _ -> wrong("a char")
     | #unit ->
       match written
-        | #fields([]) -> #some()
+        | #fields([]) -> ok
         | _ -> wrong("()")
     | #list(elem) ->
       match written

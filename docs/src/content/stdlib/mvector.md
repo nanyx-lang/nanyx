@@ -12,7 +12,7 @@ import nanyx/collections.mutable
 def squares = memory {
   def items: MVector(int) = MVector.empty()
   for 1..4 | n -> items += n * n
-  def changed = items \set(0, 0) -- #ok
+  def changed = items \set(0, 0) -- ok
   def last = items \pop -- #some(16)
   MVector.toArray(items) -- [0, 4, 9]
 }
@@ -153,19 +153,19 @@ past the end. It takes the same time for any `index`.
 ## `MVector.set`
 
 ```nanyx fragment
-def MVector.set: [Memory] MVector(a), int, a -> #ok | #outOfRange
+def MVector.set: [Memory] MVector(a), int, a -> ok | #outOfRange
 ```
 
-Changes the element of `items` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+Changes the element of `items` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
 when `index` is negative or past the end, and `items` is left as it was.
 
 ## `MVector.swap`
 
 ```nanyx fragment
-def MVector.swap: [Memory] MVector(a), int, int -> #ok | #outOfRange
+def MVector.swap: [Memory] MVector(a), int, int -> ok | #outOfRange
 ```
 
-Swaps the elements of `items` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or
+Swaps the elements of `items` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or
 past the end, and `items` is left as it was.
 
 ## `MVector.length`

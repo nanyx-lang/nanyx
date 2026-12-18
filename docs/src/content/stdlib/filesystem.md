@@ -66,12 +66,12 @@ context FileSystem = (
   readFile: [Async] Path -> #some(string) | FsError
   readFileBytes: [Async] Path -> #some(array(UInt8)) | FsError
   readFileChunk: [Async] Path, int, int -> #some(string) | FsError
-  writeFile: [Async] Path, string -> #ok | FsError
-  appendFile: [Async] Path, string -> #ok | FsError
+  writeFile: [Async] Path, string -> ok | FsError
+  appendFile: [Async] Path, string -> ok | FsError
   pathExists: [Async] Path -> bool
-  deleteFile: [Async] Path -> #ok | FsError
+  deleteFile: [Async] Path -> ok | FsError
   listDirectory: [Async] Path -> #some(list(string)) | FsError
-  createDirectory: [Async] Path -> #ok | FsError
+  createDirectory: [Async] Path -> ok | FsError
 )
 ```
 

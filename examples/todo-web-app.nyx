@@ -47,7 +47,7 @@ context TodoStore = (
   find: TodoId -> #some(Todo) | #notFound
   insert: Todo -> #some(Todo) | #insertNotSuccessful
   update: Todo -> #some(Todo) | #updateNotSuccessful
-  delete: TodoId -> #some() | #deleteNotSuccessful
+  delete: TodoId -> ok | #deleteNotSuccessful
 )
 
 -- The store assigns the id
@@ -76,7 +76,7 @@ def remove: [TodoStore] TodoId -> DeleteResult = { id ->
     try delete(id)
     return ()
   }
-    | #some() -> #deleted
+    | ok -> #deleted
     | #todoDoesNotExist -> #deleteError(#todoDoesNotExist)
     | #deleteNotSuccessful -> #deleteError(#deleteNotSuccessful)
 }
@@ -145,7 +145,7 @@ def main = {
       }
       delete = { id ->
         todos := todos \Map.remove(id)
-        #some()
+        ok
       }
     ) in serve()
   }

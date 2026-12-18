@@ -89,10 +89,10 @@ If any step fails, the block immediately gives back that failure.
 
 The steps' failures are joined: one that fails with `#notFound | #databaseError` and one that fails with `#noOrders` make the block fail with all three, and a match on the result must handle each. [`bindSome`](../stdlib/prelude-results#bindsome) chains steps the same way. Two failures with the same tag must carry the same type, unless both payloads are tags, which are joined too.
 
-A `proc` block that is only run for what it does doesn't need a `return`. A block that ends without one is `#some()`, the `proc` workflow's `zero`:
+A `proc` block that is only run for what it does doesn't need a `return`. A block that ends without one is [`ok`](./tags#payloads), which is `#some()`, the `proc` workflow's `zero`. A function that only does something, such as `file.write`, gives `ok` too, so `try` goes on past it as it does past any `#some`:
 
 ```nanyx fragment
-def greet: [Console] string -> #some() | #invalidName = { name -> proc {
+def greet: [Console] string -> ok | #invalidName = { name -> proc {
   def person = try Person.new(name)
   println("Hello, {person.name}!")
 } }

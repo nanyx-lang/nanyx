@@ -289,7 +289,7 @@ def main = {
 }
 ```
 
-The block above never calls `return`, so its value is the context's `zero`. A builder whose context has no `zero` can only be used for blocks that always end in `return`: one that can end without it is a compile error, which says to add a `return` or give the context a `zero`. The standard library's `proc` has one, `#some()`. A keyword the context has no member for is a compile error at the keyword.
+The block above never calls `return`, so its value is the context's `zero`. A builder whose context has no `zero` can only be used for blocks that always end in `return`: one that can end without it is a compile error, which says to add a `return` or give the context a `zero`. The standard library's `proc` has one, `ok`, which is `#some()`. A keyword the context has no member for is a compile error at the keyword.
 
 A block that uses no keyword is still the call of its builder: `proc { #some(1) }` is `proc({ #some(1) })`, and its value is what the block's lambda returns.
 # Error and option chaining

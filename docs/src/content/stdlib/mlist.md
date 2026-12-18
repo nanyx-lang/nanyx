@@ -12,7 +12,7 @@ import nanyx/collections.mutable
 def squares = memory {
   def items: MList(int) = MList.empty()
   for 1..4 | n -> items \add(n * n)
-  def changed = items \set(0, 0) -- #ok
+  def changed = items \set(0, 0) -- ok
   MList.toList(items) -- [0, 4, 9, 16]
 }
 ```
@@ -111,10 +111,10 @@ often.
 ## `MList.set`
 
 ```nanyx fragment
-def MList.set: [Memory] MList(a), int, a -> #ok | #outOfRange
+def MList.set: [Memory] MList(a), int, a -> ok | #outOfRange
 ```
 
-Changes the element of `items` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+Changes the element of `items` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
 when `index` is negative or past the end, and `items` is left as it was.
 
 ## `MList.length`

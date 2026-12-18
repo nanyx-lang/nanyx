@@ -177,7 +177,7 @@ export def fromData: Type(a), Data -> #some(a) | #error(string) = { t, data ->
       match data
         | #bool(b) -> #some(b)
         | _ -> mismatch(data)
-    | #unit -> #some()
+    | #unit -> ok
     | #list(elem) ->
       match data
         | #list(items) -> fromItems(elem, items, [])

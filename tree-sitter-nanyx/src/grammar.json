@@ -2099,6 +2099,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "ok"
+        },
+        {
+          "type": "SYMBOL",
           "name": "record_type"
         },
         {
@@ -2810,6 +2814,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "ok"
+        },
+        {
+          "type": "SYMBOL",
           "name": "wildcard"
         },
         {
@@ -3104,6 +3112,10 @@
           "value": "false"
         }
       ]
+    },
+    "ok": {
+      "type": "STRING",
+      "value": "ok"
     },
     "placeholder": {
       "type": "STRING",

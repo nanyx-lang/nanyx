@@ -85,14 +85,14 @@ export def MList.at: [Memory] MList(a), int -> #some(a) | #notFound = { MList(st
   list.at(MRef.get(state.first), index)
 }
 
---| Changes the element of `items` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+--| Changes the element of `items` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
   when `index` is negative or past the end, and `items` is left as it was.
 export def MList.set
-  : [Memory] MList(a), int, a -> #ok | #outOfRange
+  : [Memory] MList(a), int, a -> ok | #outOfRange
   = { MList(state), index, value ->
     if index >= 0 and index < MRef.get(state.count) then
       setHeadAt(MRef.get(state.first), index, value)
-      #ok
+      ok
     else #outOfRange
   }
 

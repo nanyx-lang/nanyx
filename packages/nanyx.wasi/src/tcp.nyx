@@ -100,9 +100,9 @@ export def connectOnRuntime
             | #cancelled -> #cancelled
   }
 
---| Writes `bytes` to `connection` through `nanyx:tcp`, and gives `#ok` once they are sent.
+--| Writes `bytes` to `connection` through `nanyx:tcp`, and gives `ok` once they are sent.
 export def writeOnRuntime
-  : [Async, HostRuntime] Connection, Array(UInt8) -> #ok | TcpError
+  : [Async, HostRuntime] Connection, Array(UInt8) -> ok | TcpError
   = { connection, bytes ->
     if cancelled() then #cancelled else
       def count = array.length(bytes)
@@ -113,7 +113,7 @@ export def writeOnRuntime
       free(buffer)
 
       match answerOf(handle)
-        | #some(0, _) -> #ok
+        | #some(0, _) -> ok
         | #some(kind, message) -> failure(kind, message)
         | #cancelled -> #cancelled
   }

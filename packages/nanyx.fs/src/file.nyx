@@ -24,12 +24,12 @@ export def readBytes: [Async, FileSystem] Path -> #some(Array(UInt8)) | FsError 
 
 --| Writes `text` to the file at `at` in UTF-8, in place of what it held, and makes the file when
   there is none. Its directory must be there already.
-export def write: [Async, FileSystem] Path, string -> #ok | FsError = { at, text ->
+export def write: [Async, FileSystem] Path, string -> ok | FsError = { at, text ->
   writeFile(at, text)
 }
 
 --| Writes `text` to the end of the file at `at` in UTF-8, and makes the file when there is none.
-export def append: [Async, FileSystem] Path, string -> #ok | FsError = { at, text ->
+export def append: [Async, FileSystem] Path, string -> ok | FsError = { at, text ->
   appendFile(at, text)
 }
 
@@ -39,7 +39,7 @@ export def exists: [Async, FileSystem] Path -> bool = { at ->
 }
 
 --| Deletes the file at `at`. A directory is `#isDirectory`: this deletes only files.
-export def delete: [Async, FileSystem] Path -> #ok | FsError = { at ->
+export def delete: [Async, FileSystem] Path -> ok | FsError = { at ->
   deleteFile(at)
 }
 

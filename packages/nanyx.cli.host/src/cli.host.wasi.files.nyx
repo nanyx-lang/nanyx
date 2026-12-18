@@ -162,9 +162,9 @@ def errorAt: [HostRuntime] Int32 -> FsError = { at ->
               else #other("wasi:filesystem error {code}")
 }
 
---| What a `result<_, error-code>` at `at` holds: `#ok`, or the `FsError` of its error, at 4.
-def resultAt: [HostRuntime] Int32 -> #ok | FsError = { at ->
-  if readByte(at) == 0 then #ok else errorAt(at + 4)
+--| What a `result<_, error-code>` at `at` holds: `ok`, or the `FsError` of its error, at 4.
+def resultAt: [HostRuntime] Int32 -> ok | FsError = { at ->
+  if readByte(at) == 0 then ok else errorAt(at + 4)
 }
 
 --| The address of the list of preopens, read the first time they are needed: each a descriptor then
@@ -208,8 +208,8 @@ def withResult
     Path,
     Int32,
     ([HostRuntime] Int32, Int32, Int32, Int32 -> ()),
-    ([HostRuntime] Int32 -> #ok | FsError)
-    -> #ok | FsError
+    ([HostRuntime] Int32 -> ok | FsError)
+    -> ok | FsError
   = { at, size, call, read ->
     match located(at)
       | #some(directory, relative) ->
@@ -356,7 +356,7 @@ def chunkAt: [HostRuntime] Path, int, int -> #some(string) | FsError = { at, off
   directory at `at` is `#isDirectory`, whatever the system says: Windows refuses to open one for
   writing as `invalid`, where Linux says `is-directory`.
 def writeWith
-  : [HostRuntime] Path, string, Int32, ([HostRuntime] Int32 -> Output) -> #ok | FsError
+  : [HostRuntime] Path, string, Int32, ([HostRuntime] Int32 -> Output) -> ok | FsError
   = { at, text, openFlags, outputOf ->
     match openAt(at, openFlags, writeFlag)
       | #some(descriptor) ->
@@ -461,7 +461,7 @@ def existsAt: [HostRuntime] Path -> bool = { at ->
 }
 
 --| Deletes the file at `at`: a directory is `#isDirectory`, whatever the system says.
-def deleteAt: [HostRuntime] Path -> #ok | FsError = { at ->
+def deleteAt: [HostRuntime] Path -> ok | FsError = { at ->
   match kindAt(at)
     | #some(kind) ->
       if kind == directoryType then #isDirectory else withResult(at, 24, unlinkFileAtPath, resultAt)
@@ -469,6 +469,6 @@ def deleteAt: [HostRuntime] Path -> #ok | FsError = { at ->
 }
 
 --| Makes the directory `at`.
-def createDirectoryAt: [HostRuntime] Path -> #ok | FsError = { at ->
+def createDirectoryAt: [HostRuntime] Path -> ok | FsError = { at ->
   withResult(at, 24, createDirectoryAtPath, resultAt)
 }

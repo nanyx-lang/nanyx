@@ -11,12 +11,12 @@ import nanyx/collections.mutable
 
 def xs = memory {
   def ys = MArray.init(3, { i -> i * 10 })
-  def changed = ys \set(1, 99) -- #ok
+  def changed = ys \set(1, 99) -- ok
   MArray.toArray(ys) -- [0, 99, 20]
 }
 ```
 
-`MArray.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: MArray(int) = MArray.create(3)`. `set` and `swap` give `#ok`, or `#outOfRange` for an index out of range, and leave the array as it was.
+`MArray.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: MArray(int) = MArray.create(3)`. `set` and `swap` give `ok`, or `#outOfRange` for an index out of range, and leave the array as it was.
 
 # Reference
 
@@ -247,19 +247,19 @@ the end.
 ## `MArray.set`
 
 ```nanyx fragment
-def MArray.set: [Memory] MArray(a), int, a -> #ok | #outOfRange
+def MArray.set: [Memory] MArray(a), int, a -> ok | #outOfRange
 ```
 
-Changes the element of `xs` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+Changes the element of `xs` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
 when `index` is negative or past the end, and `xs` is left as it was.
 
 ## `MArray.swap`
 
 ```nanyx fragment
-def MArray.swap: [Memory] MArray(a), int, int -> #ok | #outOfRange
+def MArray.swap: [Memory] MArray(a), int, int -> ok | #outOfRange
 ```
 
-Swaps the elements of `xs` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or
+Swaps the elements of `xs` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or
 past the end, and `xs` is left as it was.
 
 <!-- End of the generated reference. -->

@@ -123,6 +123,7 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
             | _ -> cat [ text "mut "; typeExpr held ]
         | TypeApply(n, args) -> cat [ text n; text "("; typeArguments args; text ")" ]
         | TypeTag(n, None) -> text ("#" + n)
+        | TypeTag(n, Some (Kind TypeUnit)) when n = OkSyntax.tag -> text OkSyntax.keyword
         | TypeTag(n, Some (Kind TypeUnit)) -> text $"#{n}()"
         | TypeTag(n, Some payload) -> cat [ text $"#{n}("; tagPayload payload; text ")" ]
         | TypeContext items -> contextSet items

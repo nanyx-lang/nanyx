@@ -38,7 +38,7 @@ its name, sorted by name.
 ## `create`
 
 ```nanyx fragment
-def create: [Async, FileSystem] Path -> #ok | FsError
+def create: [Async, FileSystem] Path -> ok | FsError
 ```
 
 Makes the directory `at`. Its parent must be there already, and `#alreadyExists` says

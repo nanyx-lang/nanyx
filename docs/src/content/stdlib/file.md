@@ -30,7 +30,7 @@ Writing a file makes it, or replaces what it held, and appending adds to its end
 def log = path.of("run.log")
 
 match file.write(log, "started\n")
-  | #ok -> ignore(file.append(log, "finished\n"))
+  | ok -> ignore(file.append(log, "finished\n"))
   | e -> eprintln("Couldn't write the log: {e}")
 ```
 
@@ -75,7 +75,7 @@ The bytes of the file at `at`.
 ## `write`
 
 ```nanyx fragment
-def write: [Async, FileSystem] Path, string -> #ok | FsError
+def write: [Async, FileSystem] Path, string -> ok | FsError
 ```
 
 Writes `text` to the file at `at` in UTF-8, in place of what it held, and makes the file when
@@ -84,7 +84,7 @@ there is none. Its directory must be there already.
 ## `append`
 
 ```nanyx fragment
-def append: [Async, FileSystem] Path, string -> #ok | FsError
+def append: [Async, FileSystem] Path, string -> ok | FsError
 ```
 
 Writes `text` to the end of the file at `at` in UTF-8, and makes the file when there is none.
@@ -100,7 +100,7 @@ Whether there is a file or a directory at `at` that the program may reach.
 ## `delete`
 
 ```nanyx fragment
-def delete: [Async, FileSystem] Path -> #ok | FsError
+def delete: [Async, FileSystem] Path -> ok | FsError
 ```
 
 Deletes the file at `at`. A directory is `#isDirectory`: this deletes only files.

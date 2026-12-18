@@ -413,7 +413,8 @@ module TypePrinting =
             | Some (TyRecord(fields, _) as payload) when not fields.IsEmpty ->
                 let written = printTy p false payload
                 $"#{name}{written}"
-            // The unit value is written as no payload in the brackets, as in source: `#some()`.
+            // `#some()` is written `ok`, as in source, and any other tag's unit payload as no payload in the brackets.
+            | Some (TyPrimitive "unit") when name = OkSyntax.tag -> OkSyntax.keyword
             | Some (TyPrimitive "unit") -> $"#{name}()"
             | Some payload -> $"#{name}({bareTuple payload |> Option.defaultWith (fun () -> printTy p false payload)})"
             | None -> $"#{name}"

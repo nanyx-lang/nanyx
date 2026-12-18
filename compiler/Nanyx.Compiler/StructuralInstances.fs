@@ -506,6 +506,7 @@ module internal StructuralInstances =
                         Some (pattern (TuplePattern(positions fields.Count, false))), bracketed $"#{tagName}(" (positional (WellKnownContexts.tupleItems fields))
                     | Some (TyRecord(fields, _)) when not fields.IsEmpty ->
                         Some whole, bracketed $"#{tagName}(" (named (name (partName 0)) (Map.toList fields))
+                    | Some (TyPrimitive "unit") when tagName = OkSyntax.tag -> Some (pattern UnitPattern), text [ StringText OkSyntax.keyword ]
                     | Some (TyPrimitive "unit") -> Some (pattern UnitPattern), text [ StringText $"#{tagName}()" ]
                     | Some payload -> Some whole, bracketed $"#{tagName}(" [ part payload (name (partName 0)) ]
                 [ pattern (TagPattern(tagName, payloadPattern)) ], written

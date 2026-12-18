@@ -103,16 +103,16 @@ def openAt
   }
 
 --| Calls `action` with the preopen `at` is in and the path relative to it, which it passes to WASI
-  as an address and a length, and gives what it gives: `#ok` for 0, and the `FsError` of any other
+  as an address and a length, and gives what it gives: `ok` for 0, and the `FsError` of any other
   WASI error number.
 export def atPath
-  : [HostRuntime] Path, ([HostRuntime] Int32, Int32, Int32 -> Int32) -> #ok | FsError
+  : [HostRuntime] Path, ([HostRuntime] Int32, Int32, Int32 -> Int32) -> ok | FsError
   = { at, action ->
     match located(at)
       | #some(directory, relative) ->
         def errno = action(directory, addressOf(relative), byteLength(relative))
         keepAlive(relative)
-        if errno == 0 then #ok else errorOf(errno)
+        if errno == 0 then ok else errorOf(errno)
       | e -> e
   }
 
@@ -248,9 +248,9 @@ export def chunkAt
 
 --| Writes the `size` bytes at `buffer` to the file `fd`, after the `done` it has written.
 def writeFrom
-  : [HostRuntime] Int32, Int32, Int32, Int32 -> #ok | FsError
+  : [HostRuntime] Int32, Int32, Int32, Int32 -> ok | FsError
   = { fd, buffer, size, done ->
-    if done >= size then #ok else
+    if done >= size then ok else
       writeI32(stateAt(12), Int32.wrappingAdd(buffer, done))
       writeI32(stateAt(16), size - done)
       def errno = fdWrite(fd, stateAt(12), 1, stateAt(20))
@@ -264,7 +264,7 @@ def writeFrom
   descriptor flags `descriptorFlags`. A directory at `at` is `#isDirectory`, whatever the system
   says: Windows refuses to open one for writing as `EINVAL`, where Linux says `EISDIR`.
 export def writeWith
-  : [HostRuntime] Path, string, Int32, Int32 -> #ok | FsError
+  : [HostRuntime] Path, string, Int32, Int32 -> ok | FsError
   = { at, text, openFlags, descriptorFlags ->
     match openAt(at, openFlags, 64, descriptorFlags)
       | #some(fd) ->
@@ -333,7 +333,7 @@ def kindAt: [HostRuntime] Path -> #some(Int32) | FsError = { at ->
   free(block)
 
   match found
-    | #ok -> #some(kind)
+    | ok -> #some(kind)
     | e -> e
 }
 
@@ -345,7 +345,7 @@ export def existsAt: [HostRuntime] Path -> bool = { at ->
 }
 
 --| Deletes the file at `at`: a directory is `#isDirectory`, whatever the system says.
-export def deleteAt: [HostRuntime] Path -> #ok | FsError = { at ->
+export def deleteAt: [HostRuntime] Path -> ok | FsError = { at ->
   match kindAt(at)
     | #some(kind) ->
       if kind == directoryKind

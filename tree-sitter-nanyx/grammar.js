@@ -356,6 +356,7 @@ module.exports = grammar({
         $.generic_type,
         $.type_member,
         $.tag_type,
+        $.ok,
         $.record_type,
         $.modified_type,
         $.typeof_type,
@@ -450,6 +451,7 @@ module.exports = grammar({
         $.string,
         $.raw_string,
         $.boolean,
+        $.ok,
         $.wildcard,
         $.tag,
         $.tuple,
@@ -530,6 +532,9 @@ module.exports = grammar({
     wildcard: (_) => '_',
 
     boolean: (_) => choice('true', 'false'),
+
+    // `ok`, the reserved word for `#some()`, in a value, a pattern or a type.
+    ok: (_) => 'ok',
 
     placeholder: (_) => '???',
 
