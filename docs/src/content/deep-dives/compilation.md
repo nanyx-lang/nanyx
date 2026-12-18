@@ -71,6 +71,12 @@ backend when a linter's rule is configured as an error.
   (`main.ignore`, `CheckedModule.OwnRenames`), and its references to it are written so: the library's definition is
   kept, so the library's code, and the host's, which calls `ignore(provide(entry))`, still reach it. Its importers read
   the module by the names it writes.
+- An import written in a block, a function's body say, is merged with the module's own imports, ahead of them so that
+  none replaces theirs (`ImportMerging.mergeLocal`), and its module is inlined with theirs. The names it brings in are
+  noted with the span from the import to the end of its block (`InferState.LocalImport`), and the block declares them
+  again where the import is written, so that there they mean its definitions whatever another import of those names
+  brings in. Anywhere else, a name only such imports bring in is `NYX0121` (`Visibility.blockIsolationAt`). The backend
+  lowers the statement to nothing.
 - A definition the compiler derives for a type, as a record's `toString` or a union's `==`, is numbered by how many its
   module has derived before it, `__toString_2`, and a standard library module's after the module too,
   `__toString_prelude_2`, since those keep their names where they are inlined (`StructuralInstances.derive`). So one

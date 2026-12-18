@@ -1170,6 +1170,8 @@ The same goes for an imported module's definitions: a name it defines without `e
 
 ```nanyx
 -- file: main.nyx
+module main
+
 import greetings as g
 
 def greeting = g.hello  -- error NYX0104: 'greetings' defines 'hello' but does not export it: ...
@@ -1177,6 +1179,8 @@ def greeting = g.hello  -- error NYX0104: 'greetings' defines 'hello' but does n
 module greetings
 
 def hello = "hello"
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, mark the definition `export` in its module, or use something the module exports.
@@ -1447,6 +1451,22 @@ package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 
 To fix it, re-export only the rest of what the module gives: the fix rewrites `export shapes` as
 `export shapes (perimeter)`. Or rename the definition.
+
+# NYX0121: Name imported only in a block
+
+A name is brought in only by an [import written in a block](../tour/modules#importing-in-a-block), a function's body
+say, and is used outside that block. Such an import reaches from where it is written to the end of its block.
+
+```nanyx
+def root = { (x: float) ->
+  import nanyx/math as (sqrt)
+  sqrt(x)
+}
+
+def half = { (x: float) -> sqrt(x) / 2.0 }  -- error NYX0121: 'sqrt' is imported only by the import at line 2, which reaches to the end of its block: import it here too
+```
+
+To fix it, import the module in this block too, or once at the top of the module.
 
 # NYX0201: Type mismatch
 

@@ -1203,6 +1203,11 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                             lastExpr <- typedExpr
                         | Error err -> errors <- err
             | ImportStatement items ->
+                // What the imports bring in means their definitions from here to the end of the block (see `LocalImport`).
+                env' <-
+                    items
+                    |> List.collect (fun item -> current.LocalImports |> Map.tryFind item.Span |> Option.map _.Names |> Option.defaultValue [])
+                    |> List.fold (fun env (name, scheme) -> TypeEnv.extend name scheme env) env'
                 typedStatements <- typedStatements @ [ TypedImportStatement items ]
             // An attribute is for the linters (see `Allows`), and `Attributes` has checked it.
             | AttributeStatement _ -> ()

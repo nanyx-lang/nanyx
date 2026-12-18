@@ -155,6 +155,7 @@ module DiagnosticCodes =
     let UnknownPattern = code 118 "Capitalised tag that names no pattern" Severity.Error
     let AmbiguousPattern = code 119 "Tag that more than one pattern returns" Severity.Error
     let ReExportClash = code 120 "Name a whole-module re-export gives twice" Severity.Error
+    let OutsideLocalImport = code 121 "Name imported only in a block" Severity.Error
 
     // Types.
     let TypeMismatch = code 201 "Type mismatch" Severity.Error
@@ -335,6 +336,7 @@ module DiagnosticCodes =
           LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackagesNotSeeded; CheckedLibraryOfAnotherBuild; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
           DuplicateDefinition; NotABuiltInType; InitialisationCycle; InvalidTypeName; DuplicateField; UnknownPattern; AmbiguousPattern; ReExportClash
+          OutsideLocalImport
           TypeMismatch; AnnotationTooGeneral; NonExhaustiveMatch; MissingCatchAllArm; MissingContextMembers
           InvalidWorkflow; WorkflowKeywordOutsideWorkflow; InvalidBuiltInCall; InvalidRecordUpdate
           MisplacedTypeof; UndeclaredContext; NominalConstructedOutsideItsModule; WrongPatternCount

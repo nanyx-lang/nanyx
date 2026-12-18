@@ -179,6 +179,7 @@
     <Compile Include="Features\Imports\ReachedTypeTests.fs" />
     <Compile Include="Features\Imports\ImportedGenericTypeTests.fs" />
     <Compile Include="Features\Imports\SelectiveImportTests.fs" />
+    <Compile Include="Features\Imports\BlockStatementImportTests.fs" />
     <Compile Include="Features\Imports\ReExportTests.fs" />
     <Compile Include="Features\Imports\MergedImportTableTests.fs" />
     <Compile Include="Features\Inference\ErrorRecoveryTests.fs" />

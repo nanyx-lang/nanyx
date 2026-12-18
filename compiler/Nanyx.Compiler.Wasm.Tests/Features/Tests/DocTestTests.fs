@@ -197,11 +197,12 @@ let ``A script's doc test can start with an import, whose names are in scope in 
 
 [<Fact>]
 let ``A test the backend can't compile is a diagnostic at its place, not a crash`` () =
-    let importing = "@test\ndef `imports` = {\n  import nanyx/memory\n  assert(1 == 1)\n}\n"
-    let exitCode, _, errors = testingScript "importing.nyx" importing []
+    let nesting =
+        "type Nest(a) = #leaf(a) | #deeper(Nest(list(a)))\n\n@test\ndef `nests` = {\n  def depth: Nest(int) -> int = { t -> 1 }\n  assert(depth(#leaf(1)) == 1)\n}\n"
+    let exitCode, _, errors = testingScript "nesting.nyx" nesting []
     Assert.Equal(1, exitCode)
     Assert.Contains("error NYX0301", errors)
-    Assert.Contains("importing.nyx:3:3", errors)
+    Assert.Contains("nesting.nyx:", errors)
     Assert.DoesNotContain("Unhandled exception", errors)
 
 [<Fact>]

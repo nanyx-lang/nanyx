@@ -130,6 +130,16 @@ type BlockImport =
       /// `Visibility.blockAliases`): none until inference finds them.
       Names: Map<string, string> }
 
+/// An import written in a block of an expression, a function's body say, rather than at the top of a module. Its module
+/// is imported with the module's own imports, but what it brings in is in scope only from the import to the end of the
+/// block (see `Visibility.blockIsolationAt`).
+type LocalImport =
+    { /// Where it is in scope: from the import to the end of its block.
+      Scope: SourceSpan
+      /// The names it brings in, each with what it is bound to, which the block declares where the import is written,
+      /// so that they mean this import's definitions there whatever another import of the same names brings in.
+      Names: (string * TypeScheme) list }
+
 /// A definition a module an import brings in keeps private: what the error for its name, written as the import would
 /// bring it in, says instead of that the name is not in scope (see `Visibility.unexported`).
 type UnexportedName =
@@ -482,6 +492,8 @@ type InferState =
             /// The imports each imported definition is brought in by, as where they are written: a `module name =`
             /// block's imports are its own. An import the compiler made up (the prelude's) has no place.
             ImportSites: Map<SymbolId, SourceSpan list>;
+            /// The imports written in blocks of expressions, by the span of the import (see `LocalImport`).
+            LocalImports: Map<SourceSpan, LocalImport>;
             /// Where each call to a function that requires a parameterised context finds its instances, by the call's
             /// node (see `TypedModule.ContextInstances`).
             ContextInstances: Map<NodeId, ContextInstance option list>;
@@ -740,6 +752,7 @@ let emptyState =
             MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
             ImportSites = Map.empty;
+            LocalImports = Map.empty;
             ContextInstances = Map.empty;
             AssociatedArguments = Map.empty;
             AssociatedVariables = [];
