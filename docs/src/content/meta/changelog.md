@@ -44,7 +44,7 @@ as a package, and `nanyx build --native` writes a program as one executable.
 **Tools**
 
 - `nanyx build --native` writes a command-line program as one executable that runs without `nanyx`, .NET or
-  Wasmtime, as sandboxed as under `nanyx run`. A release doesn't ship the runner it needs yet
+  Wasmtime, as sandboxed as under `nanyx run`. Each release ships the runner it needs beside `nanyx`
   ([`nanyx build`](../standard-tools/command-line#nanyx-build)).
 - `nanyx test --watch` runs only the tests a change reaches after its first run; `--all` runs every test
   ([Watching tests](../standard-tools/command-line#watching-tests)).
