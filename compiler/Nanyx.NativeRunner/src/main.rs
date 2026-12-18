@@ -38,13 +38,20 @@ struct Program {
 
 impl WasiView for Program {
     fn ctx(&mut self) -> WasiCtxView<'_> {
-        WasiCtxView { ctx: &mut self.wasi, table: &mut self.table }
+        WasiCtxView {
+            ctx: &mut self.wasi,
+            table: &mut self.table,
+        }
     }
 }
 
 impl WasiHttpView for Program {
     fn http(&mut self) -> WasiHttpCtxView<'_> {
-        WasiHttpCtxView { ctx: &mut self.http, table: &mut self.table, hooks: Default::default() }
+        WasiHttpCtxView {
+            ctx: &mut self.http,
+            table: &mut self.table,
+            hooks: Default::default(),
+        }
     }
 }
 
@@ -62,7 +69,11 @@ fn carried(executable: &[u8]) -> Option<&[u8]> {
 /// The name a program knows `directory` by: its absolute path, written with `/`, as `nanyx run` names it.
 fn guest_name(directory: &Path) -> String {
     let name = directory.to_string_lossy().replace('\\', "/");
-    if name.len() > 1 && name.ends_with('/') && !name.ends_with(":/") { name.trim_end_matches('/').to_string() } else { name }
+    if name.len() > 1 && name.ends_with('/') && !name.ends_with(":/") {
+        name.trim_end_matches('/').to_string()
+    } else {
+        name
+    }
 }
 
 /// Runs the compiled component `compiled` with this process's arguments, environment and standard streams, and the
@@ -78,14 +89,22 @@ async fn run(compiled: &[u8]) -> wasmtime::Result<ExitCode> {
 
     let current = std::env::current_dir()?;
     let mut wasi = WasiCtx::builder();
-    wasi.inherit_stdio().inherit_env().args(&std::env::args().collect::<Vec<_>>());
+    wasi.inherit_stdio()
+        .inherit_env()
+        .args(&std::env::args().collect::<Vec<_>>());
     wasi.preopened_dir(&current, ".", FsPerms::ReadWrite)?;
     wasi.preopened_dir(&current, guest_name(&current), FsPerms::ReadWrite)?;
-    let program = Program { wasi: wasi.build(), http: WasiHttpCtx::new(), table: ResourceTable::new() };
+    let program = Program {
+        wasi: wasi.build(),
+        http: WasiHttpCtx::new(),
+        table: ResourceTable::new(),
+    };
     let mut store = Store::new(&engine, program);
 
     let command = Command::instantiate_async(&mut store, &component, &linker).await?;
-    let result = store.run_concurrent(async move |store| command.wasi_cli_run().call_run(store).await).await;
+    let result = store
+        .run_concurrent(async move |store| command.wasi_cli_run().call_run(store).await)
+        .await;
     match result {
         Ok(Ok(Ok(()))) => Ok(ExitCode::SUCCESS),
         Ok(Ok(Err(()))) => Ok(ExitCode::FAILURE),
@@ -112,7 +131,10 @@ fn bundle(input: &Path, output: &Path) -> wasmtime::Result<()> {
     let engine = engine()?;
     let component = Component::from_file(&engine, input)?;
     // Only a command runs on its own: a component that serves HTTP, or a library, has no `wasi:cli/run` to call.
-    let runs = component.component_type().exports(&engine).any(|(name, _)| name.starts_with("wasi:cli/run@0.3"));
+    let runs = component
+        .component_type()
+        .exports(&engine)
+        .any(|(name, _)| name.starts_with("wasi:cli/run@0.3"));
     if !runs {
         wasmtime::bail!("it doesn't export wasi:cli/run@0.3: only a command can be a native executable yet, not a server or a library");
     }
@@ -151,13 +173,15 @@ async fn main() -> ExitCode {
     }
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     match arguments.as_slice() {
-        [command, input, output] if command == "bundle" => match bundle(&PathBuf::from(input), &PathBuf::from(output)) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(error) => {
-                eprintln!("error: {error:?}");
-                ExitCode::FAILURE
+        [command, input, output] if command == "bundle" => {
+            match bundle(&PathBuf::from(input), &PathBuf::from(output)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("error: {error:?}");
+                    ExitCode::FAILURE
+                }
             }
-        },
+        }
         _ => {
             eprintln!("usage: nanyx-native-runner bundle <component.wasm> <executable>");
             ExitCode::from(2)
