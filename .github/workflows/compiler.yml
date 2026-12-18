@@ -374,6 +374,101 @@ jobs:
           path: compiler/dist/nanyx-demos.zip
           if-no-files-found: error
 
+  # A program for the native runner jobs to run: the greeter example as a component, and what nanyx run prints for it.
+  native-sample:
+    name: Native runner sample
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the greeter example as a component
+        run: |
+          dotnet build Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release
+          nanyx() { dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --no-build --configuration Release -- "$@"; }
+          mkdir -p "$RUNNER_TEMP/sample"
+          nanyx build ../examples/greeter --no-server --out "$RUNNER_TEMP/sample/greeter.wasm"
+          (cd ../examples/greeter && nanyx run --no-server < /dev/null) > "$RUNNER_TEMP/sample/expected.txt"
+          cat "$RUNNER_TEMP/sample/expected.txt"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-sample
+          path: ${{ runner.temp }}/sample
+          if-no-files-found: error
+
+  # The native runner (compiler/Nanyx.NativeRunner), which `nanyx build --native` appends a program to, built on a
+  # machine of each platform a release publishes for, and checked there: it writes the greeter as an executable, which
+  # must print what nanyx run does. osx-x64 is built on an Apple Silicon machine for Intel, and run under Rosetta when
+  # the machine has it. The publish job puts each beside nanyx (see docs/src/content/work-in-progress/native-executables.md).
+  native-runner:
+    name: Native runner (${{ matrix.rid }})
+    needs: native-sample
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: .exe }
+          - { rid: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: "" }
+          - { rid: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: "" }
+          - { rid: osx-x64, os: macos-latest, target: x86_64-apple-darwin, exe: "" }
+          - { rid: osx-arm64, os: macos-latest, target: aarch64-apple-darwin, exe: "" }
+    defaults:
+      run:
+        shell: bash
+        working-directory: compiler/Nanyx.NativeRunner
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            compiler/Nanyx.NativeRunner/target
+          key: native-runner-${{ matrix.rid }}-${{ hashFiles('compiler/Nanyx.NativeRunner/Cargo.lock') }}
+
+      - name: Build
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p "$RUNNER_TEMP/runner"
+          cp target/${{ matrix.target }}/release/nanyx-native-runner${{ matrix.exe }} "$RUNNER_TEMP/runner/"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-sample
+          path: ${{ runner.temp }}/sample
+
+      - name: Write and run the greeter as a native executable
+        run: |
+          run=""
+          if [ "${{ matrix.rid }}" = osx-x64 ]; then
+            if ! arch -x86_64 /usr/bin/true 2> /dev/null; then
+              echo "::warning::This machine has no Rosetta, so the osx-x64 runner is built but not run"
+              exit 0
+            fi
+            run="arch -x86_64"
+          fi
+          executable="$RUNNER_TEMP/greeter${{ matrix.exe }}"
+          $run "$RUNNER_TEMP/runner/nanyx-native-runner${{ matrix.exe }}" bundle "$RUNNER_TEMP/sample/greeter.wasm" "$executable"
+          actual=$($run "$executable" < /dev/null | tr -d '\r')
+          expected=$(cat "$RUNNER_TEMP/sample/expected.txt")
+          if [ "$expected" != "$actual" ]; then
+            echo "::error::The greeter prints something else as a native executable on ${{ matrix.rid }}"
+            diff <(echo "$expected") <(echo "$actual")
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-runner-${{ matrix.rid }}
+          path: ${{ runner.temp }}/runner/nanyx-native-runner${{ matrix.exe }}
+          if-no-files-found: error
+
   # The compiler's version, and whether it is new: a version with no compiler/<version> tag yet. A push to main with a new
   # version releases it, and a branch run with one is a release PR's. The release's notes are the version's section of
   # the docs site's changelog, with its links made absolute so they work on GitHub. They are checked whenever the
@@ -430,7 +525,7 @@ jobs:
   # Runs alongside the tests, not after them: only a release has to wait for both.
   publish:
     name: Publish (${{ matrix.rid }})
-    needs: version
+    needs: [version, native-runner]
     if: github.event_name == 'push' || needs.version.outputs.new == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -478,13 +573,19 @@ jobs:
       - name: Remove files that are not part of the binary
         run: rm -f publish/${{ matrix.rid }}/*.xml
 
+      # The native runner goes beside nanyx, which `nanyx build --native` looks for there.
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-runner-${{ matrix.rid }}
+          path: compiler/publish/${{ matrix.rid }}
+
       # Also proves the embedded Wasmtime native library survives single-file publishing, and that the packages the
       # compiler ships (packages/, beside the binary) are where it finds them: a script and a new package both run
       # under the console host. And that the official linter's first lint loads the lint build the binary ships.
       - name: Smoke test the published binary
         if: matrix.rid == 'linux-x64'
         run: |
-          chmod +x publish/linux-x64/nanyx
+          chmod +x publish/linux-x64/nanyx publish/linux-x64/nanyx-native-runner
           ./publish/linux-x64/nanyx --help
           printf 'println("Hello, Nanyx!")\n' > hello.nyx
           output="$(./publish/linux-x64/nanyx run hello.nyx)"
@@ -501,6 +602,11 @@ jobs:
           NANYX_PACKAGES="$RUNNER_TEMP/smoke-packages" ./publish/linux-x64/nanyx check linted.nyx
           [ -z "$(find "$RUNNER_TEMP/smoke-packages/.lint" -name '*.wasm')" ]
           ls "$RUNNER_TEMP"/smoke-packages/.lint/compiled/*.cwasm
+          # And the native runner beside it writes a program as an executable that runs on its own.
+          ./publish/linux-x64/nanyx build smoke --native --out "$RUNNER_TEMP/smoke-native"
+          output="$("$RUNNER_TEMP/smoke-native")"
+          echo "$output"
+          [ "$output" = "Hello, World!" ]
 
       # The packages the compiler ships, each packed as the release publishes it to the package index: the release
       # carries <name>-<version>.nyxpkg beside the binaries, and the index's sync records it from there, as it does any
@@ -540,7 +646,7 @@ jobs:
               echo "file=compiler/dist/$name.zip" >> "$GITHUB_OUTPUT"
               ;;
             *)
-              chmod +x publish/${{ matrix.rid }}/nanyx
+              chmod +x publish/${{ matrix.rid }}/nanyx publish/${{ matrix.rid }}/nanyx-native-runner
               tar -czf "dist/$name.tar.gz" -C publish/${{ matrix.rid }} .
               echo "file=compiler/dist/$name.tar.gz" >> "$GITHUB_OUTPUT"
               ;;
