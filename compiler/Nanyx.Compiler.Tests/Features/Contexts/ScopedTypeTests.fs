@@ -52,7 +52,7 @@ def leaks = transaction {
     let source = normalized source
     let result = Compiler.compile source
     Assert.Equal<(string * string) list>(
-        [ DiagnosticCodes.ScopedContextEscapes.Code, "The result of this 'transaction' call requires its 'Tx' through 'c', so it cannot leave the call" ],
+        [ DiagnosticCodes.ScopedContextEscapes.Code, "'c' holds what 'open' gives back, which requires this 'transaction' call's 'Tx', so 'c' cannot leave the call" ],
         reported result)
     Assert.Equal(source.LastIndexOf "  c" + 2, result.Diagnostics.Head.Span.Value.Start)
 

@@ -112,8 +112,9 @@ def f = memory {
   (count = 1, next = next)
 }
 """
-    let _, text, _ = escapeOf record
-    Assert.Equal("x", text)
+    let message, text, _ = escapeOf record
+    Assert.Equal("next", text)
+    Assert.Contains("'next' holds the cell 'x'", message)
     let list = """
 def f = memory {
   mut x = 0

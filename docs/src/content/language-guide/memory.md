@@ -138,7 +138,7 @@ def balance = memory {
 
 # Values cannot escape memory scope
 
-`Memory` is a _scoped_ context (`scoped context Memory = protected ()`): each `memory` call supplies an instance of its own, and everything that requires it belongs to that call. A cell's `Memory` is that of the block it is declared in, and so is that of every lambda that uses the cell. What the call gives back must not require it: giving back a lambda that uses one of the block's cells, or a structure that holds one, is an error (NYX0233), which names the cell:
+`Memory` is a _scoped_ context (`scoped context Memory = protected ()`): each `memory` call supplies an instance of its own, and everything that requires it belongs to that call. A cell's `Memory` is that of the block it is declared in, and so is that of every lambda that uses the cell. What the call gives back must not require it: giving back a lambda that uses one of the block's cells, or a structure that holds one, is an error (NYX0233), which names the cell. A name the block gives back, whose def holds a cell or a value of the block, is reported at the name, where it leaves the block, with what its def takes:
 
 ```nanyx
 def bad = {
