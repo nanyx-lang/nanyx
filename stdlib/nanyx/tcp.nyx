@@ -38,7 +38,7 @@ export context Tcp = (
   --| Opens a connection to `port` on `host`, waiting until it is open.
   openConnection: [Async] (string, int) -> #some(Connection) | TcpError
   --| Writes `bytes` to `connection`, waiting until they are sent.
-  writeBytes: [Async] (Connection, Array(UInt8)) -> ok | TcpError
+  writeBytes: [Async] (Connection, Array(UInt8)) -> #ok | TcpError
   --| Up to `max` bytes of what has arrived on `connection`, waiting until something has: none once
     the other end has closed it.
   readBytes: [Async] (Connection, int) -> #some(Array(UInt8)) | TcpError
@@ -52,8 +52,8 @@ export def connect: [Async, Tcp] string, int -> #some(Connection) | TcpError = {
   openConnection(host, port)
 }
 
---| Writes `bytes` to `connection`, and gives `ok` once they are sent.
-export def write: [Async, Tcp] Connection, Array(UInt8) -> ok | TcpError = { connection, bytes ->
+--| Writes `bytes` to `connection`, and gives `#ok` once they are sent.
+export def write: [Async, Tcp] Connection, Array(UInt8) -> #ok | TcpError = { connection, bytes ->
   writeBytes(connection, bytes)
 }
 
@@ -91,7 +91,7 @@ export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a
         match Map.at(waiting, connection.id)
           | #some(kept) ->
             waiting := Map.insert(waiting, connection.id, Array[...kept, ...answer(bytes)])
-            ok
+            #ok
           | #notFound -> #other("the connection is closed")
       }
       readBytes = { connection, max ->

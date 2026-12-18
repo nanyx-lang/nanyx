@@ -36,7 +36,7 @@ def talk: [Async, Tcp] string -> string = {{ line ->
   match tcp.connect("localhost", {port})
     | #some(connection) ->
       match tcp.write(connection, string.toUtf8(line ++ "\n"))
-        | ok ->
+        | #ok ->
           def reply = lineFrom(connection, Array[])
           tcp.close(connection)
           string.trimEnd(reply)

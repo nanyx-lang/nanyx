@@ -100,7 +100,7 @@ the other end resets it, described.
 ```nanyx fragment
 context Tcp = (
   openConnection: [Async] string, int -> #some(Connection) | TcpError
-  writeBytes: [Async] Connection, array(UInt8) -> ok | TcpError
+  writeBytes: [Async] Connection, array(UInt8) -> #ok | TcpError
   readBytes: [Async] Connection, int -> #some(array(UInt8)) | TcpError
   closeConnection: Connection -> ()
 )
@@ -127,10 +127,10 @@ once it is open, or why it couldn't be.
 ## `write`
 
 ```nanyx fragment
-def write: [Async, Tcp] Connection, array(UInt8) -> ok | TcpError
+def write: [Async, Tcp] Connection, array(UInt8) -> #ok | TcpError
 ```
 
-Writes `bytes` to `connection`, and gives `ok` once they are sent.
+Writes `bytes` to `connection`, and gives `#ok` once they are sent.
 
 ## `read`
 
