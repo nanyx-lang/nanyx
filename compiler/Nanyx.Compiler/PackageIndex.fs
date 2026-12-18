@@ -157,6 +157,37 @@ module PackageIndex =
                     | _ -> []
                 Result.Ok(file, listed |> List.sortBy _.Version))
 
+    /// The names of the packages the index at `index` lists, sorted: those its `names.json` gives, or, for an index on
+    /// disk, which has none, those it has index files for. None if an index at an address has no `names.json`. Or why
+    /// they can't be read.
+    let names (index: string) : Result<string list, string> =
+        indexFiles index
+        |> Result.bind (fun files ->
+            if isAddress files then
+                let file = resolve (files + "config.json") "names.json"
+                tryReadIndexFile file
+                |> Result.bind (function
+                    | None -> Result.Ok []
+                    | Some bytes ->
+                        parseJson file bytes
+                        |> Result.map (fun listing ->
+                            match property "packages" listing with
+                            | Some packages when packages.ValueKind = JsonValueKind.Array ->
+                                packages.EnumerateArray()
+                                |> Seq.filter (fun name -> name.ValueKind = JsonValueKind.String)
+                                |> Seq.map _.GetString()
+                                |> List.ofSeq
+                            | _ -> []))
+            elif Directory.Exists files then
+                Directory.EnumerateDirectories files
+                |> Seq.collect (fun folder -> Directory.EnumerateFiles(folder, "*.json"))
+                |> Seq.map Path.GetFileNameWithoutExtension
+                |> List.ofSeq
+                |> Result.Ok
+            else
+                Result.Ok [])
+        |> Result.map (List.distinct >> List.sort)
+
     /// The warning (`NYX0303`) that the copy of `name` at `version` the compiler ships packs to `shipped`, and the index
     /// records it with the SHA-256 `indexed`.
     let private shippedDiffers (name: string) (version: SemanticVersion) (shipped: string) (indexed: string) : Diagnostic =
@@ -193,6 +224,12 @@ module PackageIndex =
                         |> Option.map (fun indexed -> shippedDiffers name shipped.Version shipped.Sha256 indexed.Sha256))
                 let isSeeded (version: IndexedVersion) = seeded |> List.exists (fun shipped -> shipped.Version = version.Version)
                 Result.Ok(file, remote |> List.filter (isSeeded >> not) |> List.append seeded |> List.sortBy _.Version, differing))
+
+    /// The names of the packages `store` lists, sorted: those its index lists (see `names`) and those the compiler ships,
+    /// which are listed when the index can't be read.
+    let namesIn (store: PackageStore) : string list =
+        let shipped = store.Seed store |> Result.map (fun seeded -> seeded.Copies |> List.map _.Name) |> Result.defaultValue []
+        shipped @ (names store.Index |> Result.defaultValue []) |> List.distinct |> List.sort
 
     /// The directory `locked` is unpacked in, in the cache of `store`, or the compiler's own copy of it if the compiler
     /// ships it at that version: downloaded from the store's index, if it isn't there yet, and checked against the lockfile's SHA-256 before it is unpacked. Or why it can't be: the index

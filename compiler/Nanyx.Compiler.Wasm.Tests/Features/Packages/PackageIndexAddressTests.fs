@@ -40,3 +40,20 @@ let ``The versions an index at an address lists are read, and one it can't serve
     match PackageIndex.versions server.Url "acme.web" with
     | Error message -> Assert.Contains("answered 500", message)
     | Ok _ -> failwith "Expected an error"
+
+[<Fact>]
+let ``The names an index at an address lists are its names.json's, sorted, and none when it has none`` () =
+    let names = "/index/names.json", """{ "packages": ["acme.web", "acme.core", 3] }"""
+    use server = indexServer [ config; names ] None
+    Assert.Equal(Ok [ "acme.core"; "acme.web" ], PackageIndex.names server.Url)
+    use bare = indexServer [ config ] None
+    Assert.Equal(Ok [], PackageIndex.names bare.Url)
+
+[<Fact>]
+let ``The names an index on disk lists are those it has index files for`` () =
+    use directory = new TempDirectory()
+    directory.Write "index/config.json" """{ "format": 1, "index": "files/" }"""
+    directory.Write "index/files/acme/acme.web.json" "{}"
+    directory.Write "index/files/acme/acme.core.json" "{}"
+    directory.Write "index/files/zed/zed.host.json" "{}"
+    Assert.Equal(Ok [ "acme.core"; "acme.web"; "zed.host" ], PackageIndex.names (IO.Path.Combine(directory.Path, "index")))

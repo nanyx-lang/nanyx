@@ -135,8 +135,10 @@ let ``Read as the editor reads it, a package named with no version asks the inde
     let script = scriptWith directory "::install acme.coreless"
     let diagnostic = Assert.Single (Script.readFromWithoutIndex store script (File.ReadAllText script)).Diagnostics
     Assert.Equal(DiagnosticCodes.InvalidDirective.Code, diagnostic.Code)
-    Assert.Contains("`::install acme.coreless` needs the version of 'acme.coreless' to use", diagnostic.Message)
+    Assert.Contains("`::install acme.coreless` needs the version of 'acme.coreless' to use after its name", diagnostic.Message)
     Assert.DoesNotContain("newest", diagnostic.Message)
+    // No made-up version, which reads as one the index has.
+    Assert.DoesNotContain("1.2.0", diagnostic.Message)
     Assert.Empty diagnostic.Fixes
     Assert.Equal(0, requests)
 
