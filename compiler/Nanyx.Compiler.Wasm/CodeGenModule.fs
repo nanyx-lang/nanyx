@@ -54,6 +54,8 @@ type internal MemoryLayout =
       ArrayDataOffsets: Map<CoreIr.IrType * CoreIr.Atom list, int>
       /// The data segments of the constant items of array literals.
       ArrayDataSegments: string list
+      /// The address of the static cell of each tag with a constant payload (see `StaticTags`).
+      StaticTags: Map<string * CoreIr.Atom, int>
       /// Where the free-list heads and the heap start.
       HeapBase: int
       /// The memory's declaration, with enough pages to hold the static data and the free-list heads.
@@ -71,7 +73,9 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
     // The static closures go after the literals, and the free-list heads and the heap after them, however far they run.
     let staticClosureMap = staticClosureOffsets facts.StaticClosures (stringDataEnd stringLiteralData)
     // The block the host keeps its state in goes after them, 8-byte aligned, in a module whose host uses it.
-    let dataEnd = stringDataEnd stringLiteralData + facts.StaticClosures.Length * staticClosureBytes
+    // The static cells of tags with constant payloads after them (see `StaticTags`).
+    let staticTagMap, dataEnd =
+        StaticTags.layout (stringDataEnd stringLiteralData + facts.StaticClosures.Length * staticClosureBytes) facts.StaticTags
     let hostStateAddress = (dataEnd + 7) &&& ~~~7
     let hostStateEnd = if facts.UsesHostState then hostStateAddress + hostStateSize else dataEnd
     // The table of powers of five that reading a float uses goes after it, 8-byte aligned (see `PowersOfFive`).
@@ -91,6 +95,7 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
       Coverage = coverageAddress
       ArrayDataOffsets = arrayDataOffsets
       ArrayDataSegments = arrayDataSegments
+      StaticTags = staticTagMap
       HeapBase = heapBase
       MemoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})" }
 
@@ -110,6 +115,10 @@ let internal addressIn (layout: MemoryLayout) (address: DataAddresses.DataAddres
         match layout.StaticClosures |> Map.tryFind name with
         | Some offset -> offset
         | None -> CoreIr.internalError $"missing static closure offset for {name}"
+    | DataAddresses.StaticTag tag ->
+        match layout.StaticTags |> Map.tryFind tag with
+        | Some offset -> offset
+        | None -> CoreIr.internalError $"missing the static cell of `#{fst tag}`"
     | DataAddresses.HostState -> layout.HostState
 
 /// The owning entry of each function a closure is over that something can call, which has the table slot after the
@@ -163,6 +172,7 @@ let internal emitContext
             | None -> CoreIr.internalError $"missing tag discriminant for `#{name}`"
       StringAddress = DataAddresses.StringLiteral >> DataAddresses.token
       ArrayDataAddress = DataAddresses.ArrayData >> DataAddresses.token
+      StaticTagAddress = DataAddresses.StaticTag >> DataAddresses.token
       StaticClosure =
         fun name arity ->
             functionValueSlot functionTable withOwningEntry name arity |> ignore
@@ -494,11 +504,12 @@ let internal ioPrelude
     else
         ""
 
-/// The module's static data: its string literals, its static closures, the table of powers of five and the items of
-/// array literals, where `layout` puts them.
+/// The module's static data: its string literals, its static closures, its static tags, the table of powers of five and
+/// the items of array literals, where `layout` puts them.
 let internal renderStaticData
     (facts: CoreIrFacts.ModuleFacts)
     (layout: MemoryLayout)
+    (tagIdMap: Map<string, int>)
     (functionTable: FunctionTable)
     (withOwningEntry: Map<string, string>)
     =
@@ -506,6 +517,9 @@ let internal renderStaticData
       yield!
           facts.StaticClosures
           |> List.map (fun (name, arity) -> staticClosureData layout.StaticClosures.[name] (functionValueSlot functionTable withOwningEntry name arity))
+      yield!
+          facts.StaticTags
+          |> List.map (fun tag -> StaticTags.data (fun name -> Wat.tagCode tagIdMap.[name]) (fun value -> layout.StringOffsets.[value]) layout.StaticTags.[tag] tag)
       if facts.UsesPowersOfFive then
           $"""  (global {PowersOfFive.addressGlobal} i32 (i32.const {layout.PowersOfFive}))"""
           $"""  (data (i32.const {layout.PowersOfFive}) "{escapeWasmData (PowersOfFive.data ())}")"""
@@ -540,7 +554,7 @@ let internal memorySection
         || support.Drops <> ""
         || support.Compared |> List.exists (computedOnValue >> not)
     let needsMemory =
-        (not (List.isEmpty layout.StringData && List.isEmpty facts.StaticClosures) || functionsUseMemory || facts.CoveragePoints > 0)
+        (not (List.isEmpty layout.StringData && List.isEmpty facts.StaticClosures && List.isEmpty facts.StaticTags) || functionsUseMemory || facts.CoveragePoints > 0)
         && not moduleUsesIoHelpers
     if needsMemory then
         layout.MemoryDirective + "\n" + """  (export "memory" (memory 0))"""

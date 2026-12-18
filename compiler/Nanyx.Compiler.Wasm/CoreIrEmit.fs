@@ -31,6 +31,9 @@ type EmitContext =
       /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`),
       /// as a token.
       ArrayDataAddress: IrType * Atom list -> string
+      /// Where the static cell of the tag of this name with this constant payload is in the data segment (see
+      /// `StaticTags`), as a token.
+      StaticTagAddress: string * Atom -> string
       /// Where the static closure over the function of this name and arity is in the data segment, as a token, giving
       /// the function a table slot if it has none.
       StaticClosure: string -> int -> string
@@ -715,6 +718,7 @@ type private FunctionEmitter(context: EmitContext) =
                 | "" -> join "\n    " [ yield! arguments; $"""{(if tail then "return_call" else "call")} ${name}""" ]
                 | resultConversion -> join "\n    " [ yield! arguments; $"call ${name}"; resultConversion ]
             | _ -> join "\n    " [ atoms args; $"""{(if tail then "return_call" else "call")} ${name}""" ]
+        | MakeTag(name, payload) when StaticTags.isStatic payload -> $"i32.const {context.StaticTagAddress(name, payload)}"
         | MakeTag(name, payload) ->
             join "\n    " [
                 $"i32.const {tagCode (context.TagId name)}"

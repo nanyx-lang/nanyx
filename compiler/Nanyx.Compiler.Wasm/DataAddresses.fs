@@ -17,6 +17,8 @@ type DataAddress =
     | ArrayData of (IrType * Atom list)
     /// The static closure over the function of this name.
     | StaticClosure of string
+    /// The static cell of the tag of this name with this constant payload (see `StaticTags`).
+    | StaticTag of (string * Atom)
     /// The block the module sets aside for its host (see `WasmRuntime.hostStateSize`).
     | HostState
 

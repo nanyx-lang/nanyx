@@ -38,7 +38,10 @@ type ModuleFacts =
       CoveragePoints: int
       /// The constant items of array literals the module lays out as data (see `ArrayData`), by the array's element
       /// type, in the order the functions' IR first names them.
-      ArrayData: (IrType * Atom list) list }
+      ArrayData: (IrType * Atom list) list
+      /// Every tag made with a constant payload, which is laid out as data (see `StaticTags`), with its payload, in the
+      /// order the functions' IR first names them.
+      StaticTags: (string * Atom) list }
 
 /// The facts of a module made of `functions`.
 let collect (functions: Function list) : ModuleFacts =
@@ -55,6 +58,7 @@ let collect (functions: Function list) : ModuleFacts =
     let usesPowersOfFive = ref false
     let usesProbes = ref false
     let arrayData = ResizeArray<IrType * Atom list>()
+    let staticTags = ResizeArray<string * Atom>()
 
     // A temporary's value is emitted where the temporary is used, not where it is bound, so it is looked at there too:
     // the strings are then in the order the code uses them.
@@ -130,6 +134,7 @@ let collect (functions: Function list) : ModuleFacts =
         | MakeTag(name, payload) ->
             tags.Add name |> ignore
             atom payload
+            if StaticTags.isStatic payload then staticTags.Add((name, payload))
         | MakeRecord fields -> fields |> List.iter (snd >> atom)
         | Field(record, _) -> atom record
         | Assign(_, value)
@@ -207,4 +212,5 @@ let collect (functions: Function list) : ModuleFacts =
       UsesPowersOfFive = usesPowersOfFive.Value
       UsesProbes = usesProbes.Value
       CoveragePoints = coveragePoints.Value
-      ArrayData = arrayData |> Seq.distinct |> List.ofSeq }
+      ArrayData = arrayData |> Seq.distinct |> List.ofSeq
+      StaticTags = staticTags |> Seq.distinct |> List.ofSeq }

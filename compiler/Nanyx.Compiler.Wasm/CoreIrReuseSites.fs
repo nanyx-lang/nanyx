@@ -88,6 +88,8 @@ let rec takenApart (fresh: IrType -> Var) (ty: IrType) (pattern: Pattern) : (Pat
 let private allocationSize (value: Expr) =
     match value.Kind with
     | CallRuntime(name, [ head; _ ], _) when Helpers.reusingVariant name = Some Helpers.listConsAt -> Some(Header.countOnly + CoreIrLayout.listCellSize (atomType head))
+    // A tag with a constant payload is static, and allocates nothing (see `StaticTags`).
+    | MakeTag(_, payload) when StaticTags.isStatic payload -> None
     | MakeTag(_, payload) -> Some(Header.countOnly + CoreIrLayout.tagCellSize (atomType payload))
     | MakeRecord fields -> Some(Header.withInfo + CoreIrLayout.totalSize (fields |> List.map (snd >> atomType)))
     | _ -> None

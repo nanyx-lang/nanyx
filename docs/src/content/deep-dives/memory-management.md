@@ -151,7 +151,7 @@ block-beta
   fields["The fields, from p"]
 ```
 
-Static data (string literals, and closures that capture nothing) gets a header too, with a count of 0, which marks it
+Static data (string literals, closures that capture nothing and tags with constant payloads) gets a header too, with a count of 0, which marks it
 as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
 on the heap is (the count, the length and the bytes), padded to 4 bytes so that the next one is aligned.
 
@@ -167,6 +167,13 @@ takes), or over a lambda that captures nothing. So it is static data ([#743](htt
 one block per lifted function in the data segment, after the string literals, laid out as a closure on the heap is
 (the count, the info word, the table slot), with an info word of 0, since nothing drops it. In the core IR it is an
 atom, `AStaticClosure`, so reference counting gives it no dup or drop, and making one is an `i32.const`.
+
+A tag whose payload is a constant, an int, a sized integer or `char`, a `bool`, a string literal or a tag without a
+payload, is the same cell every time it is made too: `#some(0)`, `#error("not found")` or `#error(#notFound)`. So it is
+static data as well (`StaticTags`), after the static closures, laid out as a tag's cell on the heap is (the count, the
+code and the payload, a string as its literal's address), padded to 4 bytes. In the core IR it is still a `MakeTag`,
+which the emitter writes as an `i32.const` of the cell's address, and which reuse never writes into a block it holds
+(`CoreIrReuseSites`). A dup or a drop of it leaves its count of 0 alone.
 
 ### Drop functions
 

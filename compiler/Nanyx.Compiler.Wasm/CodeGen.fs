@@ -215,7 +215,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
 
     // Every function body has been rendered by now, so the function-value slots are final.
     let contextPrelude = contextPrelude functionTable
-    let staticData = renderStaticData facts layout functionTable withOwningEntry
+    let staticData = renderStaticData facts layout tagIdMap functionTable withOwningEntry
     let memorySection = memorySection facts layout emission.TouchesMemory usedHelperSet support moduleUsesIoHelpers
     // The heap's pointer, in a module that allocates.
     let heapSection =
