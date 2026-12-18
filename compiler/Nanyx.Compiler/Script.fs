@@ -291,6 +291,19 @@ module Script =
             choosableFound.[(store.Index, name)] <- (DateTime.UtcNow, choosable)
             choosable
 
+    /// The names of the packages `store` lists, and when they were read, by its index.
+    let private namesFound = Collections.Concurrent.ConcurrentDictionary<string, DateTime * string list>()
+
+    /// The names of the packages `store` lists, sorted (see `PackageIndex.namesIn`), which the editor offers as a
+    /// `::install`'s package is typed, so what the index gives is kept for five minutes, as `choosableIn` keeps versions.
+    let packagesIn (store: PackageStore) : string list =
+        match namesFound.TryGetValue store.Index with
+        | true, (found, names) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> names
+        | _ ->
+            let names = PackageIndex.namesIn store
+            namesFound.[store.Index] <- (DateTime.UtcNow, names)
+            names
+
     /// The newest version of `name` in the index of `store` that a new resolution could choose, if it has one and can be
     /// read (see `choosableIn`).
     let private newestIn (store: PackageStore) (name: string) : SemanticVersion option = choosableIn store name |> List.tryLast
@@ -309,10 +322,13 @@ module Script =
         match place with
         | Shipped when (PackageStore.seededCopy store package.Text).IsNone ->
             let newest = newest package.Text
-            let example = newest |> Option.map string |> Option.defaultValue "1.2.0"
-            let found = match newest with Some version -> $": the newest in the index is {version}" | None -> ""
+            // Without the index's newest version, no version is given as an example: one made up reads as a real one.
+            let version, found =
+                match newest with
+                | Some version -> $", as in `::install {package.Text} {version}`", $": the newest in the index is {version}"
+                | None -> " after its name", ""
             let message =
-                $"`::install {package.Text}` needs the version of '{package.Text}' to use, as in `::install {package.Text} {example}`, or the directory it is in, as in `../{package.Text.Substring(package.Text.LastIndexOf '.' + 1)}`. A script has no lockfile, so the version it writes is the one it uses{found}"
+                $"`::install {package.Text}` needs the version of '{package.Text}' to use{version}, or the directory it is in, as in `../{package.Text.Substring(package.Text.LastIndexOf '.' + 1)}`. A script has no lockfile, so the version it writes is the one it uses{found}"
             let diagnostic = invalid package.Span message |> Diagnostics.about package.Text
             match newest with
             | Some version -> [ { diagnostic with Fixes = [ useVersion package version ] } ]

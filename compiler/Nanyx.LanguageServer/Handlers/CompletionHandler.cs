@@ -16,7 +16,8 @@ namespace Nanyx.LanguageServer.Handlers;
 /// names the fields it updates, the fields of the record (see <see cref="CompletionContext.UpdatedPath"/>); and in an import, the
 /// standard library's modules and the files beside the document (see <see cref="ImportPaths"/>); after a <c>#</c>, the tags
 /// the code there expects (see <see cref="Tags"/>); and on a script's
-/// <c>::install</c> or <c>::host</c> line, the versions of its package the index lists (see <see cref="Versions"/>). Completion is asked
+/// <c>::install</c> or <c>::host</c> line, the packages the index lists (see <see cref="Packages"/>), then the versions of
+/// the package it names (see <see cref="Versions"/>). Completion is asked
 /// for while the user types, when the text often does not parse, so these come from the document's last compile that
 /// was typed, at the place there nearest the cursor (see <see cref="OpenDocument.NearestInLastGood"/>): a name
 /// declared since is not offered until the text parses again. Nothing is offered in a comment or a string, or where a
@@ -67,6 +68,11 @@ public sealed class CompletionHandler : CompletionHandlerBase
         if (CompletionContext.DirectiveVersionAt(text, cursor) is { } version)
         {
             return Versions(document, version, cursor);
+        }
+
+        if (CompletionContext.DirectivePackageAt(text, cursor) is { } package)
+        {
+            return Packages(document, package, cursor);
         }
 
         var wordStart = CompletionContext.WordStart(text, cursor);
@@ -239,6 +245,27 @@ public sealed class CompletionHandler : CompletionHandlerBase
             Detail = index == 0 ? $"{version.Package}, newest" : version.Package,
             SortText = index.ToString("D4"),
             TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = range, NewText = found.ToString() })
+        }));
+    }
+
+    /// <summary>
+    /// The packages a script's <c>::install</c> or <c>::host</c> line can name: those the package index lists and those the
+    /// compiler ships (see <see cref="Script.packagesIn"/>), the hosts, whose names end <c>.host</c>, on a <c>::host</c>
+    /// line, and the rest on a <c>::install</c>. Each replaces what is written of the name so far with the name and a
+    /// space, where its version goes, and asks for what follows, so the editor offers its versions next, newest first
+    /// (see <see cref="Versions"/>).
+    /// </summary>
+    private CompletionList Packages(OpenDocument document, DirectivePackage package, int cursor)
+    {
+        var range = document.Positions.ToRange(cursor - package.Written.Length, cursor);
+        var names = Script.packagesIn(_settings.PackageStore())
+            .Where(name => name.EndsWith(".host", StringComparison.Ordinal) == package.IsHost);
+        return new CompletionList(names.Select(name => new CompletionItem
+        {
+            Label = name,
+            Kind = CompletionItemKind.Module,
+            TextEdit = new TextEditOrInsertReplaceEdit(new TextEdit { Range = range, NewText = $"{name} " }),
+            Command = new Command { Name = "editor.action.triggerSuggest", Title = "Suggest" }
         }));
     }
 

@@ -26,6 +26,9 @@ client noticing. `PackageIndex.fs` reads it.
   only), `dependencies`, `unlisted` and `available`
   (`PackageIndex.versions`). An older file writes `unlisted` as `yanked`, which the compiler reads as the same. A
   package the index doesn't list has no file: a 404, which is read as no versions.
+- **`names.json`**, `<index>names.json`, lists the name of every package the index has a file for. The index's site
+  build writes it from the index files, and the editor completes the package a script's `::install` names from it
+  (`PackageIndex.names`). An index on disk has none, and its index files are listed instead.
 - **The index stores no artifacts and mirrors nothing.** A package's versions are the releases of its own GitHub
   repository: a release tagged `v1.2.0` or `1.2.0` with an asset named `<name>-<version>.nyxpkg`. The client also
   unpacks a zip of a package's directory, with its manifest in its one top-level folder (`PackageArchive.unpack`).

@@ -187,6 +187,28 @@ public sealed class CompletionContextTests
     public void There_is_no_import_path_outside_an_imports_items(string marked) =>
         Assert.Null(ImportPathAt(marked));
 
+    private static DirectivePackage? DirectivePackageAt(string marked)
+    {
+        var cursor = marked.IndexOf('|');
+        return CompletionContext.DirectivePackageAt(marked.Remove(cursor, 1), cursor);
+    }
+
+    [Theory]
+    [InlineData("::install |", false, "")]
+    [InlineData("::install nanyx.sur|", false, "nanyx.sur")]
+    [InlineData("module main\n\n::install acme|", false, "acme")]
+    [InlineData("::host nanyx.cli|", true, "nanyx.cli")]
+    public void The_package_a_directive_names_up_to_the_cursor_is_read(string marked, bool isHost, string written) =>
+        Assert.Equal(new DirectivePackage(isHost, written), DirectivePackageAt(marked));
+
+    [Theory]
+    [InlineData("::install ../regex|")]
+    [InlineData("::install nanyx.regex |")]
+    [InlineData("::linter nanyx.l|")]
+    [InlineData("def a = install|")]
+    public void There_is_no_directive_package_but_on_the_first_word_after_an_install_or_host(string marked) =>
+        Assert.Null(DirectivePackageAt(marked));
+
     private static DirectiveVersion? DirectiveVersionAt(string marked)
     {
         var cursor = marked.IndexOf('|');

@@ -10,6 +10,11 @@ public sealed record ImportPath(bool IsFile, string Written);
 /// <param name="Written">What is written of the version so far.</param>
 public sealed record DirectiveVersion(string Package, string Written);
 
+/// <summary>A package's name written up to the cursor, on a script's <c>::install</c> or <c>::host</c> line.</summary>
+/// <param name="IsHost">Whether the line is a <c>::host</c>, which names a host, rather than a <c>::install</c>.</param>
+/// <param name="Written">What is written of the name so far.</param>
+public sealed record DirectivePackage(bool IsHost, string Written);
+
 /// <summary>
 /// What surrounds the cursor in the text being typed, read from the characters alone, since the text being typed
 /// rarely parses. Offsets are into the text as the parser sees it (see <see cref="SourcePositions"/>).
@@ -85,6 +90,21 @@ public static class CompletionContext
 
     private static readonly System.Text.RegularExpressions.Regex DirectiveVersionPattern =
         new(@"^\s*::(install|host)\s+(?<package>[^\s/\\]+)\s+(?<version>\S*)$");
+
+    /// <summary>
+    /// The package being named at <paramref name="cursor"/>, if the cursor is on the first word after a <c>::install</c> or
+    /// <c>::host</c>, and that word could be a package's name: <c>::install nanyx.sur</c>. <c>null</c> elsewhere, as on a
+    /// directory, <c>::install ../regex</c>.
+    /// </summary>
+    public static DirectivePackage? DirectivePackageAt(string text, int cursor)
+    {
+        var lineStart = cursor == 0 ? 0 : text.LastIndexOf('\n', cursor - 1) + 1;
+        var match = DirectivePackagePattern.Match(text[lineStart..cursor]);
+        return match.Success ? new DirectivePackage(match.Groups["directive"].Value == "host", match.Groups["package"].Value) : null;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DirectivePackagePattern =
+        new(@"^\s*::(?<directive>install|host)\s+(?<package>([A-Za-z][\w.]*)?)$");
 
     /// <summary>
     /// The import path being written at <paramref name="cursor"/>, if the cursor is on an item of an <c>import</c>:
