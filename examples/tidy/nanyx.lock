@@ -1,9 +1,9 @@
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
 version = 1
 packages = [
-  (package = "nanyx.cli", version = "0.85.0", sha256 = "e7715d4ca6b8804f591ae0ff5efa62c093d43e42e9fa08b6b2b82704b108c5da", dependencies = [])
-  (package = "nanyx.cli.host", version = "0.85.0", sha256 = "b867b826b57336a0a685b6c63189dd438766be9ad13ff93f5cce96f10dea6a71", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http", "nanyx.wasi"])
-  (package = "nanyx.fs", version = "0.85.0", sha256 = "60e5527a45398c9804679967f3c052eb74bce112b48937835c6073bd07221719", dependencies = [])
-  (package = "nanyx.http", version = "0.85.0", sha256 = "6908cc8f9a02d5ca5296a6852c86afac336678f8c39f7121a5edc5cd43c8684c", dependencies = [])
-  (package = "nanyx.wasi", version = "0.85.0", sha256 = "8ebb3ff1deb9a37d4919af9879a6653c414ee99ab5bedd520f8270b48c7a7a1e", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
+  (package = "nanyx.cli", version = "0.86.0", sha256 = "e7715d4ca6b8804f591ae0ff5efa62c093d43e42e9fa08b6b2b82704b108c5da", dependencies = [])
+  (package = "nanyx.cli.host", version = "0.86.0", sha256 = "b867b826b57336a0a685b6c63189dd438766be9ad13ff93f5cce96f10dea6a71", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http", "nanyx.wasi"])
+  (package = "nanyx.fs", version = "0.86.0", sha256 = "60e5527a45398c9804679967f3c052eb74bce112b48937835c6073bd07221719", dependencies = [])
+  (package = "nanyx.http", version = "0.86.0", sha256 = "6908cc8f9a02d5ca5296a6852c86afac336678f8c39f7121a5edc5cd43c8684c", dependencies = [])
+  (package = "nanyx.wasi", version = "0.86.0", sha256 = "8ebb3ff1deb9a37d4919af9879a6653c414ee99ab5bedd520f8270b48c7a7a1e", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
 ]
