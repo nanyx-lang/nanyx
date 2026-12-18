@@ -541,8 +541,15 @@ module internal ImportMerging =
                     elif qualifier.IsNone then state.PreludeContexts - contribution.SelectedTypes
                     else state.PreludeContexts
                 // Where each definition is imported, since a `module name =` block's imports are its own.
+                // What a re-export gives is imported where the import of its module is written.
                 ImportSites =
-                    let addSite acc id = acc |> Map.add id (item.Span :: (acc |> Map.tryFind id |> Option.defaultValue []))
+                    let site =
+                        through
+                        |> Option.bind (fun id -> state.Symbols |> Map.tryFind id)
+                        |> Option.filter (fun _ -> SourceSpan.isNone item.Span)
+                        |> Option.map _.Declaration
+                        |> Option.defaultValue item.Span
+                    let addSite acc id = acc |> Map.add id (site :: (acc |> Map.tryFind id |> Option.defaultValue []))
                     let sites = exportedSymbols |> Map.fold (fun acc id _ -> addSite acc id) state.ImportSites
                     exportedTypeSymbols |> Map.fold (fun acc id _ -> addSite acc id) sites
                 ContextRequirements = contextRequirements
@@ -640,3 +647,17 @@ module internal ImportMerging =
                 { merged with ReExports = merged.ReExports @ [ { Origin = importedOrigin; Item = item; Module = imported } ] }
             else
                 merged
+
+    /// Merges `item`, an import written in an expression's block, which is in scope over `scope`, as `mergeWritten`
+    /// merges the module's own, but for the names it brings in: they are noted with where they are in scope (see
+    /// `LocalImport`), and are not ambiguous with another import's outside it.
+    let mergeLocal (preludeKey: string) (scope: SourceSpan) (importedOrigin: ModuleOrigin) (item: ImportItem) (imported: CheckedModule) (merged: MergedImports) : MergedImports =
+        let after = mergeWritten preludeKey [] importedOrigin item imported merged
+        let names =
+            after.Env.Names
+            |> Map.toList
+            |> List.filter (fun (name, scheme) -> merged.Env.Names |> Map.tryFind name |> Option.forall (fun existing -> existing.Symbol <> scheme.Symbol))
+        let local : InferState.LocalImport = { Scope = scope; Names = names }
+        { after with
+            State = { after.State with LocalImports = after.State.LocalImports |> Map.add item.Span local }
+            UnqualifiedSources = merged.UnqualifiedSources }

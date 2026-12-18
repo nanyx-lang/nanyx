@@ -259,11 +259,14 @@ module Compiler =
         let importsOf moduleBlocks (module': Module) =
             let blockImported = NyxCompiler.Infer.blockImports moduleBlocks module' |> List.map _.Import
             let fileImports = SyntaxTree.collectImports module' |> List.filter (fun item -> not (List.contains item blockImported))
+            // Those in expressions' blocks come first, so as not to replace the module's own (see `LocalImport`).
+            let localImports = SyntaxTree.blockStatementImports module' |> List.map fst
             if key = preludeKey then
-                fileImports
+                localImports @ fileImports
             else
                 ImportItem.synthetic (ModuleImport (StandardLibrary.importPrefix + StandardLibrary.preludeModuleName)) None
                 :: Option.toList hostPrelude
+                @ localImports
                 @ fileImports
         // The module an import brings in, checked, with where it is from; each import is checked once.
         let importedModules = System.Collections.Generic.Dictionary<ImportItem, Result<ModuleOrigin * CheckedModule, Diagnostic list>>(HashIdentity.Structural)
@@ -401,6 +404,7 @@ module Compiler =
             // A re-export written in a block counts for the block's exports, not the file's (see `Visibility.blockExports`).
             let reExportItems =
                 ModuleLinking.reExportsOf desugared |> List.filter (fun item -> (NyxCompiler.InferState.blockAround moduleBlocks item.Span).IsNone)
+            let localScopes = SyntaxTree.blockStatementImports desugared |> List.map (fun (item, scope) -> item.Span, scope) |> Map.ofList
             let merged =
                 imports
                 |> List.fold (fun (merged: MergedImports) item ->
@@ -411,7 +415,10 @@ module Compiler =
                         let deferred =
                             imported.Errors @ imported.ImportedErrors |> List.map (fun diagnostic -> { diagnostic with Import = Some item.Span })
                         let merged = { merged with DeferredImportErrors = merged.DeferredImportErrors @ deferred }
-                        let merged = mergeWritten preludeKey reExportItems importOrigin item imported merged
+                        let merged =
+                            match localScopes |> Map.tryFind item.Span with
+                            | Some scope -> mergeLocal preludeKey scope importOrigin item imported merged
+                            | None -> mergeWritten preludeKey reExportItems importOrigin item imported merged
                         // The types the host's prelude brings in, `Clock` say, are the prelude's too, which an import
                         // of a type of the same name replaces (#3290).
                         if Some item = hostPrelude then

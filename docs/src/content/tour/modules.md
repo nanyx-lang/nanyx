@@ -178,6 +178,25 @@ import (
 def data = csv.parse(input)
 ```
 
+## Importing in a block
+
+An import can also be written in a block, such as a function's body. What it brings in is in scope from the import to
+the end of its block, and nowhere else, so a module needed by one function can be imported where it is used:
+
+```nanyx
+def hypotenuse = { (a: float), (b: float) ->
+  import nanyx/math as (sqrt)
+
+  sqrt(a * a + b * b)
+}
+
+println(hypotenuse(3.0, 4.0))
+```
+
+In its block, a name the import brings in means the import's definition, even where an import at the top of the module
+brings in another of that name. Outside the block, the name is an error
+([NYX0121](../standard-tools/errors#nyx0121)), unless something else brings it in.
+
 # Exports
 
 Types and definitions are private to a module by default — this is what makes it safe for a plain import to lift a module's members directly into scope (see [Importing modules](#importing-modules)). Use `export` to make a definition part of a module's public API:
