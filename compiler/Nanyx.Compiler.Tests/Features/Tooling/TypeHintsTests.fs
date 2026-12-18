@@ -281,13 +281,13 @@ testMapOpt()
 let ``A def after a missing context has its type settled as in a module without errors`` () =
     let result, types = typesAfterAnError """run2(useFoo, "Hello from Foo!")"""
     assertReports DiagnosticCodes.MissingContextMembers result
-    Assert.Equal("[Console] () -> #some() | #none", types.["testMapOpt"])
+    Assert.Equal("[Console] () -> ok | #none", types.["testMapOpt"])
 
 [<Fact>]
 let ``A def after a type error has its type settled as in a module without errors`` () =
     let result, types = typesAfterAnError """def wrong: int = "not a number" """
     assertReports DiagnosticCodes.TypeMismatch result
-    Assert.Equal("[Console] () -> #some() | #none", types.["testMapOpt"])
+    Assert.Equal("[Console] () -> ok | #none", types.["testMapOpt"])
 
 [<Fact>]
 let ``A def attached to a type after a type error takes that type`` () =

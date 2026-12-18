@@ -74,7 +74,9 @@ def finished: #done() | #rejected(string) = #done()
 One such tag has a name of its own: `ok` is `#some()`, success with nothing to give. It is a reserved word, written without a `#`, and it is the same in a value, a type and a pattern. A function that is run for what it does, such as one that writes a file or changes an array, gives `ok` or a failure, and because `ok` is a `#some`, `try` and the [option helpers](../stdlib/prelude-results) work on it as they do on any result:
 
 ```nanyx
-def check: int -> ok | #negative = { n -> if n < 0 then #negative else ok }
+def check: int -> ok | #negative = { n ->
+  if n < 0 then #negative else ok
+}
 ```
 
 # Tags for function flags

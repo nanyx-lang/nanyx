@@ -378,8 +378,8 @@ public sealed class CodeActionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-match-to-if");
         const string text = """
-            def pick = { (ok: bool) ->
-              match ok
+            def pick = { (ready: bool) ->
+              match ready
                 | true -> 1
                 | false -> 2
             }
@@ -391,7 +391,7 @@ public sealed class CodeActionTests : LanguageServerTestBase
 
         var convert = Assert.Single(await CodeActionsIn(uri, new Range(1, 3, 1, 3)), action => action.Title == "Convert to if");
         Assert.Equal(CodeActionKind.RefactorRewrite, convert.Kind);
-        Assert.Equal("def pick = { (ok: bool) ->\n  if ok then 1 else 2\n}\n", Applied(text.ReplaceLineEndings("\n"), Assert.Single(convert.Edit!.Changes![uri])));
+        Assert.Equal("def pick = { (ready: bool) ->\n  if ready then 1 else 2\n}\n", Applied(text.ReplaceLineEndings("\n"), Assert.Single(convert.Edit!.Changes![uri])));
     }
 
     [Fact]

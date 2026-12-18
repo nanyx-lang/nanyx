@@ -28,7 +28,7 @@ context Query = (
 def query: [c] ([Query, c] () -> list(a)) -> list(a) = { block ->
   use Query(
     from = { xs, rest -> xs \list.flatMap(rest) }
-    where = { ok, rest -> if ok then rest() else [] }
+    where = { keep, rest -> if keep then rest() else [] }
     return = { x -> [x] }
     zero = []
   ) in block()

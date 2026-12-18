@@ -15,7 +15,7 @@ let ``Run - scan reads a string into a record of its holes`` () =
 println(scan("x=5", "{_}={(n: int)}"))
 println(scan("# hi", "# {_}"))
 """
-    |> assertRan "Ann is 32\n#some(n = 5)\n#some()\n"
+    |> assertRan "Ann is 32\n#some(n = 5)\nok\n"
 
 [<Fact>]
 let ``Run - scan says where the text stops matching the template`` () =

@@ -337,7 +337,7 @@ println("{seven} {three}")
     runSource source |> assertRan "some 2\nodd\nsome 20\n0\nabc!\n7 3\n"
 
 [<Fact>]
-let ``Run - a proc block that ends without return runs for what it does and is #some()`` () =
+let ``Run - a proc block that ends without return runs for what it does and is ok`` () =
     let source =
         normalized """def halve: int -> #some(int) | #odd = { n -> if n % 2 == 0 then #some(n // 2) else #odd }
 

@@ -392,7 +392,7 @@ def run = { x -> proc {
         | None -> Assert.True(false, "run not found")
 
 [<Fact>]
-let ``A proc block that ends without return is #some()`` () =
+let ``A proc block that ends without return is ok`` () =
     let source =
         normalized """def f: int -> #some(int) | #error(#tooBig) = { n -> if n > 5 then #error(#tooBig) else #some(n) }
 def run = { x -> proc {
@@ -404,8 +404,8 @@ def check = { x -> proc {
 } }"""
     let result = Compiler.compile source
     Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
-    Assert.Equal("int -> #some() | #error(#tooBig)", Unifier.tyToString result.Typed.Value.Types.["run"])
-    Assert.Equal("int -> #some() | #error(#tooBig)", Unifier.tyToString result.Typed.Value.Types.["check"])
+    Assert.Equal("int -> ok | #error(#tooBig)", Unifier.tyToString result.Typed.Value.Types.["run"])
+    Assert.Equal("int -> ok | #error(#tooBig)", Unifier.tyToString result.Typed.Value.Types.["check"])
 
 /// A builder `opt` like `proc`, whose context `Opt` has a `zero` of `#nothing` when `withZero`, and then the definition of
 /// `half`.

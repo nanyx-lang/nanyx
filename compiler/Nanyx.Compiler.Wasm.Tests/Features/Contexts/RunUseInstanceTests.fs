@@ -45,8 +45,8 @@ let private button =
     """
 type Button = (label: string, onClick: () -> ())
 
-def ok = Button(label = "ok", onClick = { -> () })
-def okToo = Button(label = "ok", onClick = { -> () })
+def yes = Button(label = "ok", onClick = { -> () })
+def yesToo = Button(label = "ok", onClick = { -> () })
 def cancel = Button(label = "cancel", onClick = { -> () })
 """
 
@@ -57,9 +57,9 @@ let ``Run - a tag, a tuple and a record holding a type with no Eq of its own com
         + """
 def main = {
   use Eq(Button)(`==` = { p, q -> p.label == q.label })
-  println("{#some(ok) == #some(okToo)} {#some(ok) == #some(cancel)}")
-  println("{(ok, 1) == (okToo, 1)} {(ok, 1) == (cancel, 1)}")
-  println("{(b = ok, n = 1) == (b = okToo, n = 1)} {(b = ok, n = 1) != (b = cancel, n = 1)}")
+  println("{#some(yes) == #some(yesToo)} {#some(yes) == #some(cancel)}")
+  println("{(yes, 1) == (yesToo, 1)} {(yes, 1) == (cancel, 1)}")
+  println("{(b = yes, n = 1) == (b = yesToo, n = 1)} {(b = yes, n = 1) != (b = cancel, n = 1)}")
 }
 
 main()

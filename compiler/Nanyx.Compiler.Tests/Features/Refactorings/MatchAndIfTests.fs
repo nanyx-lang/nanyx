@@ -36,15 +36,15 @@ let ``A match on true and false becomes an if`` () =
     Assert.Equal(
         program
             """
-def pick = { (ok: bool) ->
-  if ok then 1 else 2
+def pick = { (ready: bool) ->
+  if ready then 1 else 2
 }
 """,
         converted (
             program
                 """
-def pick = { (ok: bool) ->
-  $$match ok
+def pick = { (ready: bool) ->
+  $$match ready
     | true -> 1
     | false -> 2
 }
@@ -56,15 +56,15 @@ let ``A match on false first keeps each branch`` () =
     Assert.Equal(
         program
             """
-def pick = { (ok: bool) ->
-  if ok then 1 else 2
+def pick = { (ready: bool) ->
+  if ready then 1 else 2
 }
 """,
         converted (
             program
                 """
-def pick = { (ok: bool) ->
-  ma$$tch ok
+def pick = { (ready: bool) ->
+  ma$$tch ready
     | false -> 2
     | _ -> 1
 }
@@ -117,8 +117,8 @@ let ``A branch of several lines stays a block`` () =
     Assert.Equal(
         program
             """
-def pick = { (ok: bool) ->
-  if ok then
+def pick = { (ready: bool) ->
+  if ready then
     def x = 1
     x + 1
   else 2
@@ -127,8 +127,8 @@ def pick = { (ok: bool) ->
         converted (
             program
                 """
-def pick = { (ok: bool) ->
-  $$match ok
+def pick = { (ready: bool) ->
+  $$match ready
     | true ->
       def x = 1
       x + 1
@@ -220,13 +220,13 @@ let ``An if becomes a match on true and false`` () =
     Assert.Equal(
         program
             """
-def pick = { (ok: bool) ->
-  match ok
+def pick = { (ready: bool) ->
+  match ready
     | true -> 1
     | false -> 2
 }
 """,
-        converted "def pick = { (ok: bool) ->\n  $$if ok then 1 else 2\n}\n")
+        converted "def pick = { (ready: bool) ->\n  $$if ready then 1 else 2\n}\n")
 
 [<Fact>]
 let ``An else if chain comparing one value becomes a match on it`` () =
@@ -260,8 +260,8 @@ let ``A branch of several lines stays a block in a match`` () =
     Assert.Equal(
         program
             """
-def pick = { (ok: bool) ->
-  match ok
+def pick = { (ready: bool) ->
+  match ready
     | true ->
       def x = 1
       x + 1
@@ -271,8 +271,8 @@ def pick = { (ok: bool) ->
         converted (
             program
                 """
-def pick = { (ok: bool) ->
-  $$if ok
+def pick = { (ready: bool) ->
+  $$if ready
     then
       def x = 1
       x + 1
@@ -295,17 +295,17 @@ let ``A chain comparing a value that is not a name is refused`` () =
 
 [<Fact>]
 let ``Elsewhere nothing is offered`` () =
-    Assert.Empty(snd (offersAt "def pick = { (ok: bool) -> if $$ok then 1 else 2 }\n"))
+    Assert.Empty(snd (offersAt "def pick = { (ready: bool) -> if $$ready then 1 else 2 }\n"))
 
 [<Fact>]
 let ``A left-out else is unit`` () =
     Assert.Equal(
         program
             """
-def check = { (ok: bool) ->
-  match ok
+def check = { (ready: bool) ->
+  match ready
     | true -> ()
     | false -> ()
 }
 """,
-        converted "def check = { (ok: bool) ->\n  $$if ok then ()\n}\n")
+        converted "def check = { (ready: bool) ->\n  $$if ready then ()\n}\n")
