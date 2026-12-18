@@ -14,7 +14,7 @@ let ``Import brings members into scope unqualified`` () =
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(modulePath, "module mod\nexport def foo = 1")
         File.WriteAllText(mainPath, "module main\nimport mod\ndef value = foo")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
         let typed = result.Typed.Value
         Assert.Equal(TyPrimitive "int", typed.Types.["value"]))
@@ -26,7 +26,7 @@ let ``Import with alias is qualified`` () =
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(modulePath, "module mod\nexport def foo = 1")
         File.WriteAllText(mainPath, "module main\nimport mod as m1\ndef value = m1.foo")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
         let typed = result.Typed.Value
         Assert.Equal(TyPrimitive "int", typed.Types.["value"]))
@@ -38,7 +38,7 @@ let ``Import with alias does not bring unqualified names`` () =
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(modulePath, "module mod\nexport def foo = 1")
         File.WriteAllText(mainPath, "module main\nimport mod as m1\ndef value = foo")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         assertReports DiagnosticCodes.UnknownIdentifier result
         let message = result.Diagnostics |> List.head |> fun diag -> diag.Message
         Assert.Contains("is not in scope", message))
@@ -323,7 +323,7 @@ let ``An error in a module imported through another names the import that brings
         File.WriteAllText(Path.Combine(dir, "sub.nyx"), "module sub\nexport def other = missing")
         let main = "module main\nimport mod\ndef copy = value"
         File.WriteAllText(mainPath, main)
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         let diagnostic = Assert.Single(result.Diagnostics)
         Assert.Equal(DiagnosticCodes.UnknownIdentifier.Code, diagnostic.Code)
         Assert.Equal(Some (Path.Combine(dir, "sub.nyx")), diagnostic.Span |> Option.map _.File)

@@ -99,6 +99,7 @@ public sealed class CodeActionTests : LanguageServerTestBase
     [Fact]
     public async Task A_fix_after_an_import_whose_file_has_errors_is_its_own_diagnostics()
     {
+        WritePackageManifest();
         // The import's errors are published as one diagnostic at the import, so the published diagnostics are fewer
         // than the compiler's, and the fix after it is still its own diagnostic's (#3048).
         File.WriteAllText(TempPath("mod.nyx"), "module mod\nexport def value = missing + other\n");

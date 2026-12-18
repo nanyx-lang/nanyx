@@ -7,25 +7,20 @@ open TranspilerWasmTestHelpers
 
 /// A module that exports a record type, and one whose constructor its module keeps.
 let private shapes =
-    normalized """module shapes
+    normalized """export module shapes
 
 export type Pt = (x: int, y: int)
 
 export type Secret = private (code: int)
 """
 
-/// What running the script `main` printed, beside the module `shapes`.
-let private runScript (main: string) =
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "shapes.nyx"), shapes)
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, normalized main)
-    runFile mainPath
+/// What running the script `main` printed, beside the module `shapes` of the package `lib`.
+let private runScript (main: string) = runWithLib [ "shapes.nyx", shapes ] (normalized main)
 
 [<Fact>]
 let ``Run - a constructor called through an import's alias makes the type in a script`` () =
     runScript
-        """import shapes as q
+        """import lib/shapes as q
 
 def r = q.Pt(x = 1, y = 2)
 println(r.x)
@@ -59,6 +54,6 @@ def main = {
 
 [<Fact>]
 let ``A private type's constructor called through an import's alias is still made only in its module`` () =
-    let outcome = runScript "import shapes as q\n\nprintln(q.Secret(code = 1))\n"
+    let outcome = runScript "import lib/shapes as q\n\nprintln(q.Secret(code = 1))\n"
     Assert.NotEqual(0, outcome.ExitCode)
     Assert.Contains("NYX0212", outcome.StandardError)

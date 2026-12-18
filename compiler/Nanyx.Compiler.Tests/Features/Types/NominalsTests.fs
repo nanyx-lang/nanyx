@@ -68,7 +68,7 @@ let private compiledWithPeople (ids: string) =
         let idsPath = Path.Combine(dir, "ids.nyx")
         File.WriteAllText(Path.Combine(dir, "people.nyx"), peopleModule)
         File.WriteAllText(idsPath, ids)
-        diagnostics <- (Compiler.compileFile idsPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
+        diagnostics <- (compileInPackage idsPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
     diagnostics
 
 [<Fact>]

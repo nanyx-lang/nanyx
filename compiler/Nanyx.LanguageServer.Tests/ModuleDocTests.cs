@@ -43,6 +43,7 @@ public sealed class ModuleDocTests : LanguageServerTestBase
     public async Task Hover_on_an_import_its_alias_and_a_qualifier_shows_the_imported_modules_doc_comment()
     {
         var directory = Directory.CreateTempSubdirectory("nanyx-module-doc-");
+        WritePackageManifest(directory.FullName);
         try
         {
             var modulePath = Path.Combine(directory.FullName, "mod.nyx");
@@ -138,6 +139,7 @@ public sealed class ModuleDocTests : LanguageServerTestBase
     public async Task Info_view_shows_an_imports_module_doc_comment()
     {
         var directory = Directory.CreateTempSubdirectory("nanyx-module-doc-");
+        WritePackageManifest(directory.FullName);
         try
         {
             File.WriteAllText(Path.Combine(directory.FullName, "mod.nyx"), """

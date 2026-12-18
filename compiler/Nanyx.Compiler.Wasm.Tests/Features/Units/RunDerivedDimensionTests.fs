@@ -142,7 +142,9 @@ def main = {
 [<Fact>]
 let ``Run - a value whose units the module doesn't see is written in its storage units, or as its dimension around its number`` () =
     let lib =
-        """export dimension Distance
+        """export module distances
+
+export dimension Distance
 
 export unit mm: Distance
 @baseUnit unit m: Distance = 1_000mm
@@ -155,7 +157,7 @@ export def oneMetre = 1m
 export def tall = 180cm
 """
     let main =
-        """import distances
+        """import lib/distances
 
 def speed = oneMetre / 1s
 def pace = tall / 2s
@@ -170,12 +172,9 @@ println("{tall}")
 println("{pace}")
 println("{tall * 1mm}")
 """
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "distances.nyx"), normalized lib)
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, normalized main)
     let written = [ "1000mm"; "0.000001mm/ns"; "Height(180)"; "(Height / Time)(9.0e-8)"; "(Distance * Height)(180)" ]
-    runFile mainPath
+    // The script's lines come after the two of its `::install` line (see `runWithLib`).
+    runWithLib [ "distances.nyx", normalized lib ] (normalized main)
     |> assertRanWithDbg
         (written |> List.map (fun line -> line + "\n") |> String.concat "")
-        (written |> List.mapi (fun index line -> $"[main.nyx:{index + 5}] {line}\n") |> String.concat "")
+        (written |> List.mapi (fun index line -> $"[main.nyx:{index + 7}] {line}\n") |> String.concat "")

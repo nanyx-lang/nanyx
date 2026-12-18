@@ -73,12 +73,14 @@ def c = b with (v = 2)
 let ``with on a protected value from a module imported under an alias is an error`` () =
     let moduleSource =
         normalized
-            """export type User = protected (name: string, admin: bool)
+            """module secure
+
+export type User = protected (name: string, admin: bool)
 export def User.guest: string -> User = { name -> User(name = name, admin = false) }
 """
     let source =
         normalized
-            """import mod as secure
+            """import secure as secure
 
 def u = secure.User.guest("mallory")
 def admin = u with (admin = true)

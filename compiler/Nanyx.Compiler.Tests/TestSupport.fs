@@ -157,23 +157,43 @@ type Recording() =
         member _.ModuleFinished(name, _) = events.Add $"end {name}"
         member _.ModuleReused name = events.Add $"reused {name}"
 
+/// The file at `mainPath` compiled as a file of a package that holds every `.nyx` file in its directory and below, so
+/// that it imports the others' modules by the names they declare: a module import never names a file (see
+/// `PackageModules.resolveImport`). The package runs under the console host, as a loose script does, and unlike a
+/// package's build, it lets the file have top-level statements.
+let compileInPackageWith (options: LinterOptions) (mainPath: string) =
+    let root = Path.GetDirectoryName(Path.GetFullPath mainPath)
+    let files = Directory.GetFiles(root, "*.nyx", SearchOption.AllDirectories) |> Array.sort |> List.ofArray
+    let modules =
+        { PackageModules.ofFiles "test" root (Some HostPackages.console.Value) files with
+            HostPackage = ShippedPackages.tryModules Hosts.consolePackage }
+    Compiler.compileSourceIn modules options mainPath (File.ReadAllText mainPath)
+
+/// `compileInPackageWith`, without linters.
+let compileInPackage (mainPath: string) = compileInPackageWith Linters.none mainPath
+
+/// `mainSource` as `main.nyx`, compiled beside `mod.nyx`, which is `moduleSource`, in a package (see `compileInPackage`).
 let compileImporting (moduleSource: string) (mainSource: string) =
     let mutable result = Unchecked.defaultof<CompileResult>
     withTempDir (fun dir ->
         File.WriteAllText(Path.Combine(dir, "mod.nyx"), moduleSource)
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, mainSource)
-        result <- Compiler.compileFile mainPath)
+        result <- compileInPackage mainPath)
     result
 
+/// `mainSource` as `main.nyx`, compiled beside `modules` (each a file name and its source), in a package (see
+/// `compileInPackage`).
 let compileImportingAll (modules: (string * string) list) (mainSource: string) =
     let mutable result = Unchecked.defaultof<CompileResult>
     withTempDir (fun dir ->
         for fileName, source in modules do
-            File.WriteAllText(Path.Combine(dir, fileName), source)
+            let path = Path.Combine(dir, fileName)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, source)
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, mainSource)
-        result <- Compiler.compileFile mainPath)
+        result <- compileInPackage mainPath)
     result
 
 /// `source` with `edits` applied.

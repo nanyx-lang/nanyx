@@ -142,7 +142,7 @@ let ``Only the module being compiled is analyzed, not the modules it imports`` (
         File.WriteAllText(Path.Combine(dir, "lib.nyx"), "module lib\nexport def helper = 1\n")
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, "import lib\ndef answer = helper + 1\n")
-        let result = Compiler.compileFileWith (options [ everyDef ] []) mainPath
+        let result = compileInPackageWith (options [ everyDef ] []) mainPath
         let diagnostic = Assert.Single(result.Diagnostics)
         Assert.Equal("def answer", diagnostic.Message)
         Assert.Equal(Path.GetFullPath mainPath, diagnostic.Span.Value.File))

@@ -8,16 +8,11 @@ open TranspilerWasmTestHelpers
 // derives for it, whatever name the importing module knows the type by: under an import's alias, or by none, when a
 // selective import leaves the type out.
 
-/// What running `main` printed, beside the module `things`, written as `lib`.
-let private runWith (lib: string) (main: string) =
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "things.nyx"), lib.ReplaceLineEndings "\n")
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, main.ReplaceLineEndings "\n")
-    runFile mainPath
+/// What running `main` printed, beside the module `things` of the package `lib`, written as `lib`.
+let private runWith (lib: string) (main: string) = runWithLib [ "things.nyx", lib ] main
 
 let private things =
-    """module things
+    """export module things
 
 export type Pair = (a: int, b: int)
 
@@ -36,7 +31,7 @@ export def id: int -> Id = { n -> Id(n) }
 let ``Run - a record and a recursive union from a module imported under an alias are written`` () =
     runWith
         things
-        """import things as t
+        """import lib/things as t
 
 println(t.pair)
 println("{t.shape}")
@@ -47,7 +42,7 @@ println("{t.shape}")
 let ``Run - values of types from a module imported under an alias are compared with ==`` () =
     runWith
         things
-        """import things as t
+        """import lib/things as t
 
 println(t.pair == t.pair)
 println(t.shape == #group([#circle(1.5), #group([])]))
@@ -60,7 +55,7 @@ println(t.id(7) == t.id(8))
 let ``Run - a value of a type a selective import leaves out is written and compared`` () =
     runWith
         things
-        """import things as (pair, shape)
+        """import lib/things as (pair, shape)
 
 println(pair)
 println(shape == shape)
@@ -71,7 +66,7 @@ println(shape == shape)
 let ``Run - a nominal type imported under an alias is compared as itself, not as a type of the same name in the importing module`` () =
     runWith
         things
-        """import things as t
+        """import lib/things as t
 
 type Id = protected string
 

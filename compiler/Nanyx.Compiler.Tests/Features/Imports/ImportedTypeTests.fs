@@ -23,7 +23,7 @@ let private compiledWithPeople (main: string) =
         File.WriteAllText(Path.Combine(dir, "people.nyx"), peopleModule)
         File.WriteAllText(mainPath, main)
         result <-
-            (Compiler.compileFile mainPath).Diagnostics
+            (compileInPackage mainPath).Diagnostics
             |> List.map (fun diagnostic -> diagnostic.Code, textAt main (spanOf diagnostic)))
     result
 
@@ -101,7 +101,7 @@ let ``An aliased import's contexts are named with the alias`` () =
 import logs as logs
 def f: [logs.Logger] () -> () = { log("x") }
 def g: [Logger] () -> () = { log("x") }"""))
-        let diagnostic = single (Compiler.compileFile mainPath)
+        let diagnostic = single (compileInPackage mainPath)
         Assert.Equal(DiagnosticCodes.UnknownContext.Code, diagnostic.Code)
         Assert.Contains("The signature of 'g' names it, but it is not in scope", diagnostic.Message))
 

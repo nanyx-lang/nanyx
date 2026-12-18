@@ -159,7 +159,7 @@ let ``Imported names refer to the imported definition and the import`` () =
         let check (mainSource: string) (useText: string) (importName: string) =
             let mainPath = Path.Combine(dir, "main.nyx")
             File.WriteAllText(mainPath, mainSource)
-            let result = Compiler.compileFile mainPath
+            let result = compileInPackage mainPath
             let offset = offsetOf mainSource useText 0 0
             let definition = (symbolAt (fun typed -> typed.References) result offset).Value
             Assert.Equal(TopLevelValue, definition.Kind)
@@ -239,7 +239,7 @@ let ``Type names refer to imported types in their own file`` () =
         let mainPath = Path.Combine(dir, "main.nyx")
         let mainSource = "module main\nimport shapes\ndef unit: Shape = #circle(1)\ndef ok: Sequence(int) = seq.fromList([1])\n"
         File.WriteAllText(mainPath, mainSource)
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
         let at text = Definition.symbolAt mainPath result (offsetOf mainSource text 0 1) |> Option.map (fun symbol -> symbol.Kind, symbol.Declaration.File, symbol.Declaration.Start)
         Assert.Equal(Some (TypeDefinition, modulePath, offsetOf moduleSource "Shape" 0 0), at "Shape =")

@@ -65,15 +65,13 @@ println(count())"""
 
 [<Fact>]
 let ``A script still imports files beside it by path when it has dependencies`` () =
-    let files = util @ [ "scripts/helper.nyx", withFinalNewline """module helper
-
-export def twice = { s: string -> s ++ s }""" ]
+    let files = util @ [ "scripts/helper.nyx", withFinalNewline """export def twice = { s: string -> s ++ s }""" ]
     let source = withFinalNewline """::install acme.util ../util
 
 import acme.util/strings
-import helper
+import "./helper" as helper
 
-println(shout(twice("hi")))"""
+println(shout(helper.twice("hi")))"""
     Assert.Empty(compileScriptWith files source)
 
 [<Theory>]

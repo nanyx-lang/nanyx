@@ -42,7 +42,7 @@ type PackageModules =
       Referenced: (string * string) list
       /// Whether this is a script's build, whose `::host` and `::install` directives say what a manifest would (see
       /// `Script`): it has no files of its own, and every file of the build that is in no package it depends on is the
-      /// program's, its imports found by their paths.
+      /// program's: it imports another file by its path, and by name only the packages it depends on.
       Script: bool
       /// For a package in the package cache, which never changes, the file its checked modules are kept in (see
       /// `CheckedPackages`); none for any other, whose files can change.
@@ -325,11 +325,35 @@ module PackageModules =
     let resolveWithin (modules: PackageModules) (item: ImportItem) (name: string) : Result<string, Diagnostic> =
         resolveModule modules modules item name
 
+    /// The error for the import `item` of the module `name` in the file at `importer`, which is in no package: a module
+    /// import names a module by the name it declares, so it can't find a file by its name, and outside a package only
+    /// the standard library and the packages a script's `::install` lines name have modules to import. The file the
+    /// name would have named, if there is one, says what to write instead.
+    let private moduleOutsidePackage (importer: string) (item: ImportItem) (name: string) : Result<string, Diagnostic> =
+        let error message = Error (Diagnostics.at DiagnosticCodes.ImportNotFound item.Span message |> Diagnostics.about name)
+        match RenamedPackages.inImport name, name.IndexOf '/' with
+        | Some renamed, _ -> error renamed
+        | None, -1 ->
+            let file = Path.Combine(Path.GetDirectoryName importer, name.Replace('.', Path.DirectorySeparatorChar) + ".nyx")
+            let relative = "./" + name.Replace('.', '/')
+            let instead =
+                if not (File.Exists file) then ", and another file is imported by its path, as `import \"./helpers\" as helpers`"
+                else
+                    match declaredName file with
+                    | Some declared ->
+                        $": '{relative}.nyx' declares the module '{declared}', and a named module is imported by name only by the files of its package, so give them a package manifest"
+                    | None -> $": import the file '{relative}.nyx' by its path, with `import \"{relative}\" as {name.Substring(name.LastIndexOf '.' + 1)}`"
+            error $"There is no module '{name}' to import. Outside a package, an import by name finds only the standard library's modules and those of the packages a script's `::install` lines name{instead}"
+        | None, slash ->
+            let package = name.Substring(0, slash)
+            error $"There is no package '{package}' to import from: outside a package, an import by name finds only the standard library's modules and those of the packages a script's `::install` lines name"
+
     /// The full path of the file the import `item`, in the file at `importer`, names. In a source file of the package
     /// `modules`, or of a package it depends on, a module import names one of that package's own modules, by its name
     /// alone or after the package's name, wherever its file is, or a public module of a package it depends on directly,
-    /// after that package's name; anywhere else, and for an import by file path, it names a file relative to the
-    /// importer (see `FileImports.resolvePath`).
+    /// after that package's name. An import by file path names a file relative to the importer (see
+    /// `FileImports.resolvePath`). A module import is never of a file found by its name: outside a package, as in a script,
+    /// it names only a package its `::install` lines bring in (see `moduleOutsidePackage`).
     let resolveImport (modules: PackageModules option) (importer: string) (item: ImportItem) : Result<string, Diagnostic> =
         let shown = match item.Source with ModuleImport name -> name | PathImport path -> path
         match modules, item.Source with
@@ -352,8 +376,9 @@ module PackageModules =
             // And a file from GitHub its `::install` lines name by its module name.
             | None when modules.Script && modules.Referenced |> List.exists (fst >> (=) name) ->
                 resolveModule modules modules item name
-            | None -> FileImports.resolvePath (Path.GetDirectoryName importer) item
-        | _ -> FileImports.resolvePath (Path.GetDirectoryName importer) item
+            | None -> moduleOutsidePackage importer item name
+        | None, ModuleImport name -> moduleOutsidePackage importer item name
+        | _, PathImport path -> FileImports.resolvePath (Path.GetDirectoryName importer) item path
 
     /// The errors in the source file at `filePath` of the package `modules`, whose text is `source`: a package's files
     /// must be named modules, without top-level statements. (That files declaring one module are each marked

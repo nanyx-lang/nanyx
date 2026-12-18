@@ -136,7 +136,7 @@ let ``A function imported from another module requires its contexts where it is 
 export def greet: [Console] () -> () = { println("hi") }
 export def loud = { println("LOUD") }"""))
         File.WriteAllText(mainPath, "module main\nimport mod\ndef g: () -> () = { loud() }\n@entry\ndef main = {\n  greet()\n  g()\n}")
-        let diagnostic = single (Compiler.compileFile mainPath)
+        let diagnostic = single (compileInPackage mainPath)
         Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, diagnostic.Code)
         Assert.Contains("'loud' requires the context 'Console', which 'g' does not declare", diagnostic.Message))
 
@@ -151,7 +151,7 @@ let private undeclaredContextsWithMod (main: string) =
 export def greet: [Console] () -> () = { println("hi") }"""))
         File.WriteAllText(mainPath, main)
         result <-
-            (Compiler.compileFile mainPath).Diagnostics
+            (compileInPackage mainPath).Diagnostics
             |> List.filter (fun diagnostic -> diagnostic.Code = DiagnosticCodes.UndeclaredContext.Code)
             |> List.map (fun diagnostic -> textAt main (spanOf diagnostic)))
     result

@@ -1,4 +1,3 @@
-using OmniSharp.Extensions.JsonRpc.Server;
 using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
@@ -45,6 +44,7 @@ public sealed class ImportedNameTests : LanguageServerTestBase
         var directory = Directory.CreateTempSubdirectory("nanyx-imported-name-");
         try
         {
+            WritePackageManifest(directory.FullName);
             var shapesPath = Path.Combine(directory.FullName, "shapes.nyx");
             File.WriteAllText(shapesPath, Shapes.ReplaceLineEndings("\n"));
             var uri = DocumentUri.FromFileSystemPath(Path.Combine(directory.FullName, "main.nyx"));
@@ -94,15 +94,15 @@ public sealed class ImportedNameTests : LanguageServerTestBase
     }
 
     [Fact]
-    public async Task Prepare_rename_on_a_name_an_import_lists_fails()
+    public async Task Prepare_rename_on_a_name_an_import_lists_offers_the_name()
     {
-        // Rename doesn't write an import's list of names, so it would leave this one naming nothing.
+        // Rename writes an import's list of names with the rest of what it renames (#3978).
         await WithShapes(async (_, uri) =>
         {
-            var failure = await Assert.ThrowsAsync<RequestFailedException>(() => _client.TextDocument.PrepareRename(
+            var prepared = await _client.TextDocument.PrepareRename(
                 new PrepareRenameParams { TextDocument = new TextDocumentIdentifier(uri), Position = new Position(2, 29) },
-                _cancellation.Token));
-            Assert.Equal(-32803, failure.ErrorCode);
+                _cancellation.Token);
+            Assert.Equal(("Shape", new Range(2, 27, 2, 32)), (prepared!.PlaceholderRange!.Placeholder, prepared.PlaceholderRange.Range));
         });
     }
 }

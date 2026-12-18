@@ -36,7 +36,7 @@ let private compiled (main: string) =
         File.WriteAllText(Path.Combine(dir, "shapes.nyx"), shapes)
         File.WriteAllText(Path.Combine(dir, "api.nyx"), api)
         File.WriteAllText(mainPath, main)
-        result <- (Compiler.compileFile mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
+        result <- (compileInPackage mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
     result
 
 [<Fact>]

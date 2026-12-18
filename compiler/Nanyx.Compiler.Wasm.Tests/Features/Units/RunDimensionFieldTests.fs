@@ -9,14 +9,15 @@ open TranspilerWasmTestHelpers
 
 [<Fact>]
 let ``Run - an imported type with a field of a dimension alone is made at each value's storage`` () =
-    use directory = new TempDirectory()
-    directory.Write "opts.nyx" """module opts
+    runWithLib
+        [ "opts.nyx",
+          """export module opts
 
 export type W = (url: string, timeout: Time)
 
 export def mk = W(url = "a", timeout = 1s)
-"""
-    directory.Write "main.nyx" """import opts as (W, mk)
+""" ]
+        """import lib/opts as (W, mk)
 
 def quick = W(url = "x", timeout = 3s)
 def slow = W(url = "y", timeout = 1.5s)
@@ -29,7 +30,7 @@ println(slow.timeout)
 println(made.timeout)
 println(show(made))
 """
-    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "3s\n1500ms\n1s\na 1s\n"
+    |> assertRan "3s\n1500ms\n1s\na 1s\n"
 
 [<Fact>]
 let ``Run - an inferred function generic in a measured storage, or a type's, prints the value`` () =

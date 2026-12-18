@@ -105,14 +105,16 @@ def passes: [Dice] () -> int = {
 [<Fact>]
 let ``A capturing member of an imported context is called without its continuation`` () =
     let declares =
-        normalized """export context Dice = (
+        normalized """module dice
+
+export context Dice = (
   answer: type
   @resumes(#many)
   roll: [c] (int, ([c] int -> answer)) -> answer
 )
 """
     let calls =
-        normalized """import mod
+        normalized """import dice
 
 def attack: [Dice] () -> int = {
   roll(20) + roll(6)

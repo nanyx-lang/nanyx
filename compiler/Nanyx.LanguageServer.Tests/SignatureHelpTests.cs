@@ -95,6 +95,7 @@ public sealed class SignatureHelpTests : LanguageServerTestBase
         var directory = Directory.CreateTempSubdirectory("nanyx-signature-help-");
         try
         {
+            WritePackageManifest(directory.FullName);
             File.WriteAllText(Path.Combine(directory.FullName, "shapes.nyx"), """
                 module shapes
 

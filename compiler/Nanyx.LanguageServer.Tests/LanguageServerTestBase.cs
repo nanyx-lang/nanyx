@@ -97,6 +97,16 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     public Task InitializeAsync() => StartAsync(TestSettings);
 
     /// <summary>
+    /// Writes a manifest that makes <paramref name="directory"/>, or else the test's folder, the package <c>app</c>, whose
+    /// source files are every <c>.nyx</c> file in it, so that its files import each other's modules by the names they
+    /// declare: a module import never finds a file by its name, so loose files beside each other import only by path.
+    /// </summary>
+    protected void WritePackageManifest(string? directory = null) =>
+        File.WriteAllText(
+            directory is null ? TempPath("app.nyxp") : Path.Combine(directory, "app.nyxp"),
+            "(package = (name = \"app\", version = \"0.1.0\", sources = [\"**/*.nyx\"]))\n");
+
+    /// <summary>
     /// A path in a folder of the test's own, so tests in overlapping runs never share a file. The folders the
     /// path names are made; the file is not.
     /// </summary>

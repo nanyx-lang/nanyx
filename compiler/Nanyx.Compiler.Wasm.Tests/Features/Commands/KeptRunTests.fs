@@ -52,9 +52,13 @@ let private kept (store: NyxCompiler.PackageStore) (directory: string) (path: st
         Assert.Equal(Ok (), Nanyx.Runtime.WasmRunner.runBinary io [ name ] [ directory ] wasm)
         Some(name, Encoding.UTF8.GetString(printed.ToArray()).ReplaceLineEndings "\n")
 
-let private script (text: string) = $"import util as util\n\n@entry\ndef main = {{\n  println(util.greeting)\n}}\n{text}"
+let private script (text: string) = $"import \"./util\" as util\n\n@entry\ndef main = {{\n  println(util.greeting)\n}}\n{text}"
 
+/// The module `util` of a package, whose `greeting` is `greeting`.
 let private util (greeting: string) = $"module util\n\nexport def greeting = \"{greeting}\"\n"
+
+/// A script module, which `script` imports by its path, whose `greeting` is `greeting`.
+let private scriptUtil (greeting: string) = $"export def greeting = \"{greeting}\"\n"
 
 [<Fact>]
 let ``A script's program is kept until a file its build read changes`` () =
@@ -62,7 +66,7 @@ let ``A script's program is kept until a file its build read changes`` () =
     let store = storeIn directory
     let project = Path.Combine(directory.Path, "project")
     directory.Write "project/main.nyx" (script "")
-    directory.Write "project/util.nyx" (util "one")
+    directory.Write "project/util.nyx" (scriptUtil "one")
     Assert.Equal(None, kept store project [ "main.nyx" ])
     let ran = run store project [ "main.nyx" ]
     Assert.Equal((0, "one\n", ""), (ran.ExitCode, ran.StandardOutput.ReplaceLineEndings "\n", ran.StandardError))
@@ -70,15 +74,15 @@ let ``A script's program is kept until a file its build read changes`` () =
     // The same file, named another way from another directory, is the same program, named as it was given.
     Assert.Equal(Some(Path.Combine("project", "main.nyx"), "one\n"), kept store directory.Path [ Path.Combine("project", "main.nyx") ])
     // A file it imports changes: the kept program is not that program.
-    directory.Write "project/util.nyx" (util "two")
+    directory.Write "project/util.nyx" (scriptUtil "two")
     Assert.Equal(None, kept store project [ "main.nyx" ])
     Assert.Equal("two\n", (run store project [ "main.nyx" ]).StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(Some("main.nyx", "two\n"), kept store project [ "main.nyx" ])
     // It changes back: the program kept is the newer one, which is not this one either.
-    directory.Write "project/util.nyx" (util "one")
+    directory.Write "project/util.nyx" (scriptUtil "one")
     Assert.Equal(None, kept store project [ "main.nyx" ])
     // The file it imports is gone.
-    directory.Write "project/util.nyx" (util "two")
+    directory.Write "project/util.nyx" (scriptUtil "two")
     Assert.True((kept store project [ "main.nyx" ]).IsSome)
     File.Delete(Path.Combine(project, "util.nyx"))
     Assert.Equal(None, kept store project [ "main.nyx" ])
