@@ -37,6 +37,7 @@ exports.resolvedLaunch = resolvedLaunch;
 exports.debugArguments = debugArguments;
 exports.consoleOf = consoleOf;
 exports.portIn = portIn;
+exports.refusalIn = refusalIn;
 exports.workingDirectory = workingDirectory;
 const path = __importStar(require("path"));
 /**
@@ -59,13 +60,15 @@ function resolvedLaunch(config, active) {
 /**
  * The arguments of `nanyx` for a session that debugs `program` with `args`, which follow a `--`: on its standard
  * streams, or, given `portFile`, on a port of 127.0.0.1 the system chooses and `nanyx` writes to that file, the program
- * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed.
+ * then having the terminal it runs in. A run `recording` says to record, or to replay, is recorded or replayed, and a
+ * browser app's step it names is the one update debugged.
  */
 function debugArguments(program, args = [], portFile, recording = {}) {
     const listening = portFile ? ["--dap-port", "0", "--dap-port-file", portFile] : [];
     const recorded = [
         ...(recording.record ? ["--record", recording.record] : []),
-        ...(recording.replay ? ["--replay", recording.replay] : [])
+        ...(recording.replay ? ["--replay", recording.replay] : []),
+        ...(recording.step ? ["--step", recording.step] : [])
     ];
     return ["run", "--debug", ...listening, ...recorded, program, ...(args.length > 0 ? ["--", ...args] : [])];
 }
@@ -88,6 +91,14 @@ function consoleOf(config, terminals) {
 function portIn(text) {
     const port = Number(text.trim());
     return Number.isInteger(port) && port > 0 && port <= 65535 ? port : undefined;
+}
+/**
+ * Why the debugger won't start, if `nanyx` wrote that to its port file, `text`, in place of a port: `error: ` and the
+ * reason, the program's first error, say.
+ */
+function refusalIn(text) {
+    const written = text.trim();
+    return written.startsWith("error: ") ? written.slice("error: ".length) : undefined;
 }
 /** The directory a session for `program` runs in: `cwd`, or the script's directory, or the package's. */
 function workingDirectory(program, cwd) {

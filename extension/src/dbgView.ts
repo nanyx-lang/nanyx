@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import * as vscode from "vscode";
 import { LanguageClient } from "vscode-languageclient/node";
-import { addHits, DbgHit, DbgSite, firstKept, ghostText, hoverMarkdown, inOrder, oneLine } from "./dbgValues";
+import { addHits, DbgHit, DbgSite, defaultDbgMarker, firstKept, ghostText, hoverMarkdown, inOrder, oneLine } from "./dbgValues";
 
 /** The command that lists every value of the `dbg` at the cursor. */
 export const COMMAND_SHOW_DBG_VALUES = "nanyx.showDbgValues";
@@ -60,6 +60,7 @@ export class DbgView implements vscode.Disposable {
       vscode.window.onDidChangeVisibleTextEditors(() => this.renderAll()),
       vscode.workspace.onDidChangeTextDocument((event) => this.edited(event.document)),
       vscode.workspace.onDidCloseTextDocument((document) => this.clear(document.uri.fsPath)),
+      vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.live.dbgMarker") && this.renderAll()),
       vscode.commands.registerCommand(COMMAND_SHOW_DBG_VALUES, () => this.showValues())
     );
   }
@@ -167,6 +168,7 @@ export class DbgView implements vscode.Disposable {
   private render(editor: vscode.TextEditor): void {
     const values = this.files.get(editor.document.uri.fsPath);
     const decorations: vscode.DecorationOptions[] = [];
+    const marker = dbgMarker();
     values?.sites.forEach((site, index) => {
       const place = values.places[index];
       if (!place || place.line - 1 >= editor.document.lineCount) {
@@ -177,7 +179,7 @@ export class DbgView implements vscode.Disposable {
       decorations.push({
         range: new vscode.Range(line.lineNumber, start, line.lineNumber, line.range.end.character),
         hoverMessage: new vscode.MarkdownString(hoverMarkdown(site)),
-        renderOptions: { after: { contentText: ghostText(site) } }
+        renderOptions: { after: { contentText: ghostText(site, marker) } }
       });
     });
     editor.setDecorations(values?.faded ? this.faded : this.fresh, decorations);
@@ -206,4 +208,10 @@ export class DbgView implements vscode.Disposable {
       void vscode.window.showInformationMessage("Copied the value.");
     }
   }
+}
+
+/** What starts a `dbg`'s value at the end of its line: `nanyx.live.dbgMarker`, or `⦚` when that is blank. */
+function dbgMarker(): string {
+  const configured = vscode.workspace.getConfiguration("nanyx").get<string>("live.dbgMarker", defaultDbgMarker).trim();
+  return configured === "" ? defaultDbgMarker : configured;
 }

@@ -399,11 +399,12 @@ VS Code's `editor.codeLens` setting hides them, as it hides the other lenses.
 ## dbg values
 
 A run started from the editor shows what each [`dbg`](../stdlib/console#dbg) gave at the end of the `dbg`'s line, in
-faint text, rather than in the terminal, which keeps only what the program prints: `▸ 84`, or, for a `dbg` reached
-several times, how many times and the last value, `▸ ×3, last #shipped`. A value longer than a line is cut short there.
+faint text, rather than in the terminal, which keeps only what the program prints: `⦚ 84`, or, for a `dbg` reached
+several times, how many times and the last value, `⦚ ×3, last #shipped`. The `nanyx.live.dbgMarker` setting changes the
+`⦚` that starts each one. A value longer than a line is cut short there.
 Hovering the `dbg` shows the value whole, or each value in the order they came, numbered, the first 200 of them, and
 **Nanyx: Show dbg values**, on the `dbg`'s line, lists every one, to copy one. A place keeps its latest 1000 values,
-and counts them all, so a `dbg` in a loop reached a million times says `▸ ×1000000` and lists the last 1000. The
+and counts them all, so a `dbg` in a loop reached a million times says `⦚ ×1000000` and lists the last 1000. The
 values come as the program runs: the run is given [`nanyx run --dbg-to`](./command-line#nanyx-run) a file of its own,
 which the extension reads as it grows and deletes once the run ends.
 
@@ -464,7 +465,7 @@ file has been opened.
 
 A live run shows what each `dbg` writes, or, once switched, every value the program's own code binds or gives: each
 `def` that isn't a function, at the `def`, and each statement whose value isn't `()`, a block's last among them, as
-`= 84` at the end of its line, or `= ×3, last 84`, beside its `dbg`s' `▸` values. The view's **Shows** line, and
+`= 84` at the end of its line, or `= ×3, last 84`, beside its `dbg`s' `⦚` values. The view's **Shows** line, and
 **Nanyx: Toggle showing every value**, switch it, which sets `nanyx.live.show`, and start the program's task again. A value of
 a type no `dbg` could write is shown by its type, `<value of MArray(int)>`, and a sequence always is,
 `<sequence of int>`, so that showing it never runs it. It is
@@ -500,6 +501,7 @@ stops the run and starts another, and a test that runs longer than `nanyx.live.t
 |---------|---------|--------------|
 | `nanyx.live.timeLimit` | 10 | How many seconds each test may run, in live mode's task for tests, before it is stopped and fails (`nanyx test --timeout`). |
 | `nanyx.live.show` | `dbg` | What a live run shows in the editor: `dbg`, what each `dbg` writes, or `every`, every value its code binds or gives as well. |
+| `nanyx.live.dbgMarker` | `⦚` | What starts each `dbg`'s value at the end of its line, as in `⦚ 84`. A shown value starts with `=` whatever this is. |
 
 # Debugging
 

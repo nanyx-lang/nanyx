@@ -42,8 +42,11 @@ const compiler_1 = require("./compiler");
 const developmentMode_1 = require("./developmentMode");
 const infoView_1 = require("./infoView");
 const library_1 = require("./library");
+const timelineView_1 = require("./timelineView");
 const tracesView_1 = require("./tracesView");
 const dbgView_1 = require("./dbgView");
+const testCoverage_1 = require("./testCoverage");
+const coverageView_1 = require("./coverageView");
 const enteredView_1 = require("./enteredView");
 const liveMode_1 = require("./liveMode");
 const live_1 = require("./live");
@@ -83,12 +86,14 @@ async function activate(context) {
     const values = new dbgView_1.DbgView(() => client);
     dbgView = values;
     const entered = new enteredView_1.EnteredView();
-    const explorer = new testController_1.TestExplorer(() => compiler, () => client, log, values);
-    const live = new liveMode_1.LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer);
+    const coverage = new coverageView_1.CoverageView(new testCoverage_1.CoverageModel());
+    const explorer = new testController_1.TestExplorer(() => compiler, () => client, log, values, coverage);
+    const timeline = new timelineView_1.TimelineView();
+    const live = new liveMode_1.LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address, directory) => timeline.servedAt(address, directory));
     const traces = new tracesView_1.TracesView(() => compiler, values, entered);
     liveMode = live;
     testExplorer = explorer;
-    context.subscriptions.push(view, library, values, entered, traces, explorer, live, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
+    context.subscriptions.push(view, library, values, entered, traces, timeline, explorer, coverage, live, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
         declinedDownload = false;
         const settings = (0, compiler_1.readSettings)();
         const version = await (0, compiler_1.versionToDownload)(context, settings, log);
@@ -99,7 +104,7 @@ async function activate(context) {
                 (0, compiler_1.removeDownloadedExcept)(context, version);
             }
         }
-    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri) => runCurrentPackage(context, uri)), ...(0, run_1.watchPackageFiles)(), ...(0, debugger_1.registerDebugger)(() => compiler), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
+    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri) => runCurrentPackage(context, uri)), ...(0, run_1.watchPackageFiles)(), (0, run_1.registerEntryLenses)({ runFile: COMMAND_RUN, runPackage: COMMAND_RUN_PACKAGE, debug: debugger_1.COMMAND_DEBUG_FILE }), ...(0, debugger_1.registerDebugger)(() => compiler, (file) => testExplorer?.debugFile(file) ?? false), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("nanyx.path") ||
             event.affectsConfiguration("nanyx.developmentMode") ||
             event.affectsConfiguration("nanyx.compilerVersion") ||
@@ -310,6 +315,8 @@ async function restartClient(context, executable) {
     compiler = executable;
     // The tests are listed by the compiler, so a new one lists them again.
     void testExplorer?.refresh();
+    // Live mode the workspace remembers as on starts its tasks once there is a compiler to run them.
+    liveMode?.restore();
     // Each switch is passed only when it is on, so the defaults still work with compilers that predate it.
     const config = vscode.workspace.getConfiguration("nanyx");
     const args = ["lsp"];
@@ -335,6 +342,9 @@ async function restartClient(context, executable) {
     }
     if (config.get("inlayHints.defaults", false)) {
         args.push("--default-hints");
+    }
+    if (config.get("inlayHints.parameterNames", false)) {
+        args.push("--parameter-name-hints");
     }
     if (!config.get("formattingHints", true)) {
         args.push("--no-format-hints");
