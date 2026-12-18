@@ -20,17 +20,18 @@ match client.get("https://example.com")
 HTTP responses.
 
 A [`Response`](#response) is a record: its status, its headers, each a name in lower case and a value, and
-its body, as text. A client gets one from `http.send`; a handler makes one, with
-[`Response.text`](#responsetext) or as a record.
+its body, as bytes. A client gets one from `client.send`, and reads a body of text with
+[`Response.bodyText`](#responsebodytext); a handler makes one, with [`Response.text`](#responsetext) or as a record.
 
 ## `Response`
 
 ```nanyx fragment
-type Response = (status: int, headers: list((string, string)), body: string)
+type Response = (status: int, headers: list((string, string)), body: array(UInt8))
 ```
 
 An HTTP response: its `status`, as `200`, its headers, each a name in lower case and a value, in
-the order they came, and its body.
+the order they came, and its body, the bytes after them, which may be text, CBOR or an image.
+[`Response.text`](#responsetext) makes a response of text, and [`Response.bodyText`](#responsebodytext) reads one.
 
 ## `Response.text`
 
@@ -39,6 +40,14 @@ def Response.text: int, string -> Response
 ```
 
 A response with the status `status` and the text `body`, as plain text in UTF-8.
+
+## `Response.bodyText`
+
+```nanyx fragment
+def Response.bodyText: Response -> #some(string) | #invalidUtf8
+```
+
+The body of `response` as text, read as UTF-8, or `#invalidUtf8` when its bytes aren't UTF-8.
 
 ## `Response.header`
 

@@ -11,7 +11,7 @@ import (
   nanyx/host as (cancelled)
   nanyx/host
   nanyx/string
-  files as (bytesAt, within)
+  files as (within)
   nanyx.cli/console as (Console, IoError)
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem, FsError)

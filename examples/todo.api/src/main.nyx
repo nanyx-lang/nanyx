@@ -79,7 +79,7 @@ type TodoChange = (title: #some(string) | #none, done: #some(bool) | #none)
 type Problem = (error: string)
 
 --| Adds the todo `body` describes, and answers 201 with it and where it is.
-def create: [Async, TodoStore] string -> Answer = { body ->
+def create: [Async, TodoStore] Array(UInt8) -> Answer = { body ->
   proc {
     def asked = try read(type NewTodo, body)
     def t = todos.add(try titled(asked.title))
@@ -88,7 +88,7 @@ def create: [Async, TodoStore] string -> Answer = { body ->
 }
 
 --| Changes the todo numbered `id` as `body` says, and answers with the changed todo.
-def change: [Async, TodoStore] int, string -> Answer = { id, body ->
+def change: [Async, TodoStore] int, Array(UInt8) -> Answer = { id, body ->
   proc {
     def t = try todoAt(id)
     def asked = try read(type TodoChange, body)
@@ -103,7 +103,7 @@ def remove: [Async, TodoStore] int -> Answer = { id ->
   todoAt(id)
     \mapSome { t ->
       deleteTodo(t.id)
-      Response(status = 204, headers = [], body = "")
+      Response(status = 204, headers = [], body = array.fromList([]))
     }
 }
 
@@ -113,10 +113,13 @@ def todoAt: [Async, TodoStore] int -> #some(Todo) | #problem(int, string) = { id
 }
 
 --| `body` read as JSON of type `t`, or a 400 saying why it isn't one.
-def read: Type(a), string -> #some(a) | #problem(int, string) = { t, body ->
-  json.decode(t, body) \match
-    | #some(value) -> #some(value)
-    | failure -> #problem(400, json.describe(failure))
+def read: Type(a), Array(UInt8) -> #some(a) | #problem(int, string) = { t, body ->
+  match string.fromUtf8(body)
+    | #invalidUtf8 -> #problem(400, "The body isn't UTF-8")
+    | #some(text) ->
+      json.decode(t, text) \match
+        | #some(value) -> #some(value)
+        | failure -> #problem(400, json.describe(failure))
 }
 
 --| `title` trimmed, or a 400 if it is blank.
@@ -134,7 +137,7 @@ def answerWith: [Typed(a)] int, list((string, string)), a -> Response = { status
   Response(
     status = status
     headers = [("content-type", "application/json")] ++ headers
-    body = value \json.encode \orCrash("the API's types are written as JSON")
+    body = value \json.encode \orCrash("the API's types are written as JSON") \string.toUtf8
   )
 }
 
@@ -165,7 +168,7 @@ def inMemory: [c] ([c, TodoStore] () -> a) -> a = { block ->
 
 --| Asks for `method` at `path`, with `body`, and gives the answer.
 def send: [Async, TodoStore] Method, string, string -> Response = { method, path, body ->
-  respond(Request.of(method, "http://localhost{path}") with (body = body))
+  respond(Request.of(method, "http://localhost{path}") \withText(body))
 }
 
 @test
@@ -173,10 +176,14 @@ def `adds a todo and lists it` = {
   inMemory {
     def created = send(#post, "/todos", '{"title": "  Ship it "}')
     assert(created.status == 201)
-    assert(created.body == '{"id":1,"title":"Ship it","done":false}')
+    assert(Response.bodyText(created) == #some('{"id":1,"title":"Ship it","done":false}'))
     assert(Response.header(created, "Location") == #some("/todos/1"))
     assert(Response.header(created, "Content-Type") == #some("application/json"))
-    assert(send(#get, "/todos", "").body == '[{"id":1,"title":"Ship it","done":false}]')
+
+    assert(
+      Response.bodyText(send(#get, "/todos", "")) ==
+        #some('[{"id":1,"title":"Ship it","done":false}]')
+    )
   }
 }
 
@@ -186,7 +193,7 @@ def `changes and removes a todo` = {
     send(#post, "/todos", '{"title": "Ship it"}')
     def changed = send(#patch, "/todos/1", '{"done": true}')
     assert(changed.status == 200)
-    assert(changed.body == '{"id":1,"title":"Ship it","done":true}')
+    assert(Response.bodyText(changed) == #some('{"id":1,"title":"Ship it","done":true}'))
     assert(send(#delete, "/todos/1", "").status == 204)
     assert(send(#get, "/todos/1", "").status == 404)
   }
@@ -197,7 +204,7 @@ def `answers a bad body with a 400 and why` = {
   inMemory {
     def blank = send(#post, "/todos", '{"title": " "}')
     assert(blank.status == 400)
-    assert(blank.body == '{"error":"A todo needs a title"}')
+    assert(Response.bodyText(blank) == #some('{"error":"A todo needs a title"}'))
     assert(send(#post, "/todos", '{"name": "Ship it"}').status == 400)
     assert(send(#post, "/todos", "Ship it").status == 400)
   }
@@ -206,8 +213,13 @@ def `answers a bad body with a 400 and why` = {
 @test
 def `answers other paths and methods with errors` = {
   inMemory {
-    assert(send(#get, "/todos/9", "").body == '{"error":"There is no todo 9"}')
-    assert(send(#get, "/todos/x", "").body == '{"error":"There is nothing at /todos/x"}')
+    assert(Response.bodyText(send(#get, "/todos/9", "")) == #some('{"error":"There is no todo 9"}'))
+
+    assert(
+      Response.bodyText(send(#get, "/todos/x", "")) ==
+        #some('{"error":"There is nothing at /todos/x"}')
+    )
+
     assert(send(#delete, "/todos/x", "").status == 404)
     assert(send(#get, "/elsewhere", "").status == 404)
     def put = send(#put, "/todos", "")

@@ -36,13 +36,3 @@ export def within: string, string -> #some(string) | #outside = { name, text ->
           then #some(string.skip(text, string.length(prefix)))
           else #outside
 }
-
---| The bytes from `address` on, `count` of them, as an array.
-export def bytesAt: [HostRuntime] Int32, Int32 -> Array(UInt8) = { address, count ->
-  array.init(
-    Int32.toInt(count)
-    { index ->
-      UInt8.fromInt(Int32.toInt(readByte(Int32.wrappingAdd(address, Int32.fromInt(index)))))
-    }
-  )
-}

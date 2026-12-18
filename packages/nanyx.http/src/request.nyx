@@ -1,28 +1,42 @@
 --| HTTP requests.
 
-  A [`Request`] is a record: its [`Method`], its URL, its headers, its body and how long to wait
-  for an answer. [`Request.of`] makes one with no headers and no body, and `with` changes the rest:
-  `Request.of(#post, url) with (body = text)`. Send one with `client.send`, from `nanyx.http/client`.
+  A [`Request`] is a record: its [`Method`], its URL, its headers, its body, as bytes, and how long
+  to wait for an answer. [`Request.of`] makes one with no headers and no body, and `with` changes the
+  rest: `Request.of(#put, url) with (timeout = 5s)`. [`Request.withText`] gives it a body of text,
+  and [`Request.bodyText`] reads one. Send one with `client.send`, from `nanyx.http/client`.
 export module request
 
 --| What a request asks the server to do.
 export type Method = #get | #post | #put | #delete | #patch | #head | #options
 
 --| An HTTP request: what it asks (`method`) of which resource (`url`), with its headers, each a name
-  and a value, in the order they are sent, and its body, as text. `timeout` is how long to wait for
-  the answer before giving up: `5s`.
+  and a value, in the order they are sent, and its body, the bytes sent after them, which may be
+  text, CBOR or an image. [`Request.withText`] writes text into the body, as UTF-8, and
+  [`Request.bodyText`] reads it back. `timeout` is how long to wait for the answer before giving
+  up: `5s`.
 export type Request = (
   method: Method
   url: string
   headers: list((string, string))
-  body: string
+  body: Array(UInt8)
   timeout: Time(int)
 )
 
 --| A request asking `method` of `url`, with no headers and an empty body, that waits 30 seconds for
   its answer.
 export def Request.of: Method, string -> Request = { method, url ->
-  Request(method = method, url = url, headers = [], body = "", timeout = 30s)
+  Request(method = method, url = url, headers = [], body = array.fromList([]), timeout = 30s)
+}
+
+--| `request` with the body `text`, in UTF-8: `Request.of(#post, url) \withText("{\"a\": 1}")`. It
+  sets no header: add a `Content-Type` that says what the text is.
+export def Request.withText: Request, string -> Request = { request, text ->
+  request with (body = string.toUtf8(text))
+}
+
+--| The body of `request` as text, read as UTF-8, or `#invalidUtf8` when its bytes aren't UTF-8.
+export def Request.bodyText: Request -> #some(string) | #invalidUtf8 = { request ->
+  string.fromUtf8(request.body)
 }
 
 --| The path `request`'s URL names, without its query or fragment: `/hello/ada` for

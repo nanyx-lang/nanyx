@@ -186,11 +186,18 @@ def answerOf: [Async, HostRuntime] Int32, Int32 -> Int32 = { handle, kind ->
     answerOf(handle, kind)
 }
 
+--| `bytes`, a message the page gave, as text.
+def messageIn: Array(UInt8) -> string = { bytes ->
+  match string.fromUtf8(bytes)
+    | #some(text) -> text
+    | #invalidUtf8 -> "the page's message was malformed"
+}
+
 --| The answer the page kept, `length` bytes long, of the kind written at `kind`, which it frees.
 def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind, length ->
   def buffer = allocate(length + 1)
   fetchReceive(buffer)
-  def answer = stringAt(buffer, length)
+  def answer = bytesAt(buffer, length)
   free(buffer)
   def answeredKind = readI32(kind)
   free(kind)
@@ -201,9 +208,9 @@ def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind
         | #some(response) -> #some(response)
         | #malformed -> #other("the page's answer to the request was malformed")
     | 1 -> #timeout
-    | 2 -> #connectionFailed(answer)
+    | 2 -> #connectionFailed(messageIn(answer))
     | 3 -> #invalidUrl
-    | _ -> #other(answer)
+    | _ -> #other(messageIn(answer))
 }
 
 --| Sends `request` with the page's `fetch`, and gives its response, or why there is none. The
@@ -211,8 +218,11 @@ def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind
 def sendThroughPage: [Async, HostRuntime] Request -> #some(Response) | HttpError = { request ->
   if cancelled() then #cancelled else
     def wire = writeRequest(request)
-    def handle = fetchStart(addressOf(wire), byteLength(wire))
-    keepAlive(wire)
+    def count = Int32.fromInt(array.length(wire))
+    def buffer = allocate(count + 1)
+    writeBytes(buffer, wire)
+    def handle = fetchStart(buffer, count)
+    free(buffer)
     def kind = allocate(4)
     def length = answerOf(handle, kind)
 

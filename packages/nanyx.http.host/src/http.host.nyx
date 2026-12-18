@@ -46,16 +46,19 @@ def incoming: [HostRuntime] () -> #some(Request) | #malformed = { _ ->
   def length = requestLength()
   def buffer = allocate(length + 1)
   requestInto(buffer)
-  def text = stringAt(buffer, length)
+  def bytes = bytesAt(buffer, length)
   free(buffer)
-  readRequest(text)
+  readRequest(bytes)
 }
 
 --| Gives the runtime `response`, the answer to the request.
 def answer: [HostRuntime] Response -> () = { response ->
-  def text = writeResponse(response)
-  respond(addressOf(text), byteLength(text))
-  keepAlive(text)
+  def bytes = writeResponse(response)
+  def count = Int32.fromInt(array.length(bytes))
+  def buffer = allocate(count + 1)
+  writeBytes(buffer, bytes)
+  respond(buffer, count)
+  free(buffer)
 }
 
 --| Answers the request this instance was started for with `handle`, the program's entry point, in

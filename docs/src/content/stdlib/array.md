@@ -302,6 +302,14 @@ def array.skip: array(a), int -> array(a)
 
 An array of the elements of `xs` after the first `count`.
 
+## `` array.`++` ``
+
+```nanyx fragment
+def array.`++`: array(a), array(a) -> array(a)
+```
+
+An array of the elements of `xs`, then those of `ys`: what `xs ++ ys` gives for two arrays.
+
 ## `array.zip`
 
 ```nanyx fragment

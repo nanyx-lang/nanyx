@@ -48,8 +48,8 @@ let ``A handler that traps answers its request with a 500, and the next request 
 @entry
 def main: Request -> Response = { request ->
   match Request.path(request)
-    | "/divide" -> Response.text(200, "{10 // string.length(request.body)}")
-    | path -> Response.text(200, "{request.method} {path} {request.body}")
+    | "/divide" -> Response.text(200, "{10 // array.length(request.body)}")
+    | path -> Response.text(200, "{request.method} {path} {Request.bodyText(request) ?? ""}")
 }
 """
     let outcome =
@@ -61,6 +61,34 @@ def main: Request -> Response = { request ->
             Assert.Equal((200, "#get /after "), get client "/after"))
     Assert.Equal(0, outcome.ExitCode)
     Assert.Contains("error: the program stopped while answering GET /divide", outcome.StandardError)
+
+[<Fact>]
+let ``A body of any bytes goes through the HTTP host unchanged, and one that isn't UTF-8 isn't text`` () =
+    // A body is bytes, not text (#2761): every byte value, and bytes that aren't UTF-8, come back as they were sent.
+    use directory = new TempDirectory()
+    let port = freePort ()
+    writeHttpHostPackage directory.Path port """module main
+
+@entry
+def main: Request -> Response = { request ->
+  match Request.path(request)
+    | "/text" -> Response.text(200, "{Request.bodyText(request)}")
+    | _ -> Response(status = 200, headers = [("content-type", "application/octet-stream")], body = request.body)
+}
+"""
+    let post (client: HttpClient) (path: string) (bytes: byte array) =
+        let response = client.PostAsync(path, new ByteArrayContent(bytes)).GetAwaiter().GetResult()
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode)
+        response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+    let everyByte = [| for b in 0..255 -> byte b |]
+    let notUtf8 = [| 0x61uy; 0xC3uy; 0x28uy; 0xFFuy |]
+    let outcome =
+        serving directory.Path port (fun client ->
+            Assert.Equal<byte array>(everyByte, post client "/echo" everyByte)
+            Assert.Equal<byte array>(notUtf8, post client "/echo" notUtf8)
+            Assert.Equal("#invalidUtf8", Text.Encoding.UTF8.GetString(post client "/text" notUtf8))
+            Assert.Equal("#some(é)", Text.Encoding.UTF8.GetString(post client "/text" (Text.Encoding.UTF8.GetBytes "é"))))
+    Assert.Equal(0, outcome.ExitCode)
 
 [<Fact>]
 let ``Debugging a served program serves it, its address in the program's terminal, until the session ends`` () =
@@ -189,7 +217,7 @@ def main: [Async, Http] Request -> Response = {{ request ->
   match Request.path(request)
     | "/proxy" ->
       match client.get("http://localhost:{port}/inner")
-        | #some(inner) -> Response.text(200, "proxied: {{inner.body}}")
+        | #some(inner) -> Response.text(200, "proxied: {{Response.bodyText(inner) ?? ""}}")
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "inner")
 }}
@@ -261,7 +289,7 @@ def main = {{ request: Request ->
   match Request.path(request)
     | "/wait" ->
       match client.get("http://localhost:{slowPort}/")
-        | #some(answer) -> Response.text(200, answer.body)
+        | #some(answer) -> Response.text(200, Response.bodyText(answer) ?? "")
         | _ -> Response.text(502, "Bad Gateway")
     | _ -> Response.text(200, "quick")
 }}
@@ -301,7 +329,7 @@ def main: [KeyValue] Request -> Response = { request ->
       set("count", "{n + 1}")
       Response.text(200, "{n + 1}")
     | (#put, _) ->
-      set(key, request.body)
+      set(key, Request.bodyText(request) ?? "")
       Response.text(200, "kept")
     | (#delete, _) ->
       delete(key)

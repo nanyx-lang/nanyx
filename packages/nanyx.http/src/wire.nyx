@@ -1,15 +1,15 @@
 --| How the `nanyx` runtime's own HTTP imports, `nanyx:http` and `nanyx:serve`, write requests and
   responses, for the hosts written on them. A program doesn't need it.
 
-  A request is written as lines, each ended by `\n`: its method, its URL, its timeout in whole
-  milliseconds, rounded up, how many headers it has, and each header's name and value on lines of
-  their own; its body follows, as it is. A response is written the same way: its status, how many
-  headers it has, each header's name and value, then its body.
+  Each is written as bytes. A request starts with lines of UTF-8, each ended by `\n`: its method,
+  its URL, its timeout in whole milliseconds, rounded up, how many headers it has, and each
+  header's name and value on lines of their own; its body follows, byte for byte. A response is
+  written the same way: its status, how many headers it has, each header's name and value, then
+  its body.
 export module wire
 
 import (
   nanyx/clock as (wholeMilliseconds)
-  nanyx/string
   nanyx.http/request as (Method, Request)
   nanyx.http/response as (Response)
 )
@@ -44,79 +44,92 @@ def headerLines: list((string, string)) -> string = { headers ->
   "{headers \length}\n{string.concat(lines)}"
 }
 
---| The line at the start of `text`, and what follows it. The text is read where it is: only the line
-  is copied, so reading a message line by line never copies its body.
-def lineIn: StringSlice -> #some(string, StringSlice) | #malformed = { text ->
-  match StringSlice.indexOf(text, "\n")
-    | #notFound -> #malformed
-    | #some(end) ->
-      #some(
-        StringSlice.toString(StringSlice.slice(text, 0..<end))
-        StringSlice.slice(text, end + 1..)
-      )
+--| Where the first `\n` in `bytes` at or after `at` is.
+def newlineFrom: Array(UInt8), int -> #some(int) | #notFound = { bytes, at ->
+  match array.at(bytes, at)
+    | #some(byte) -> (if UInt8.toInt(byte) == 10 then #some(at) else newlineFrom(bytes, at + 1))
+    | #notFound -> #notFound
 }
 
---| The headers written in `text`, `count` of them, after `headers` (the latest first), in order,
-  with what follows them.
+--| The byte of `bytes` at `at`, which is inside it.
+def byteAt: Array(UInt8), int -> UInt8 = { bytes, at ->
+  match array.at(bytes, at)
+    | #some(byte) -> byte
+    | #notFound -> UInt8.fromInt(0)
+}
+
+--| The line of `bytes` that starts at `at`, read as UTF-8, and where the line after it starts. Only
+  the line is copied, so reading a message line by line never copies its body.
+def lineIn: Array(UInt8), int -> #some(string, int) | #malformed = { bytes, at ->
+  match newlineFrom(bytes, at)
+    | #notFound -> #malformed
+    | #some(end) ->
+      match string.fromUtf8(array.init(end - at, { index -> byteAt(bytes, at + index) }))
+        | #some(line) -> #some(line, end + 1)
+        | #invalidUtf8 -> #malformed
+}
+
+--| The headers written in `bytes` from `at` on, `count` of them, after `headers` (the latest
+  first), in order, with where what follows them starts.
 def headersIn
-  : StringSlice,
+  : Array(UInt8),
+    int,
     int,
     list((string, string))
-    -> #some(list((string, string)), StringSlice) | #malformed
-  = { text, count, headers ->
-    if count <= 0 then #some(headers \reverse, text) else
-      match lineIn(text)
+    -> #some(list((string, string)), int) | #malformed
+  = { bytes, at, count, headers ->
+    if count <= 0 then #some(headers \reverse, at) else
+      match lineIn(bytes, at)
         | #malformed -> #malformed
-        | #some(name, rest) ->
-          match lineIn(rest)
+        | #some(name, next) ->
+          match lineIn(bytes, next)
             | #malformed -> #malformed
-            | #some(value, after) -> headersIn(after, count - 1, [(name, value), ...headers])
+            | #some(value, after) -> headersIn(bytes, after, count - 1, [(name, value), ...headers])
   }
 
---| The line at the start of `text`, as a whole number, and what follows it.
-def numberLine: StringSlice -> #some(int, StringSlice) | #malformed = { text ->
-  match lineIn(text)
+--| The line of `bytes` from `at`, as a whole number, and where the line after it starts.
+def numberLine: Array(UInt8), int -> #some(int, int) | #malformed = { bytes, at ->
+  match lineIn(bytes, at)
     | #malformed -> #malformed
-    | #some(line, rest) ->
+    | #some(line, next) ->
       match int.fromString(line)
-        | #some(number) -> #some(number, rest)
+        | #some(number) -> #some(number, next)
         | #invalidInt -> #malformed
 }
 
---| The headers written at the start of `text`, with the count before them, and the body after them,
-  which is the only copy made of it.
-def headersAndBody: StringSlice -> #some(list((string, string)), string) | #malformed = { text ->
-  match numberLine(text)
-    | #malformed -> #malformed
-    | #some(count, rest) ->
-      match headersIn(rest, count, [])
-        | #malformed -> #malformed
-        | #some(headers, body) -> #some(headers, StringSlice.toString(body))
-}
-
---| All of `text`, as a slice to read it by.
-def whole: string -> StringSlice = { text ->
-  string.slice(text, 0..)
-}
+--| The headers written in `bytes` from `at` on, with the count before them, and the body after
+  them, which is the only copy made of it.
+def headersAndBody
+  : Array(UInt8), int -> #some(list((string, string)), Array(UInt8)) | #malformed
+  = { bytes, at ->
+    match numberLine(bytes, at)
+      | #malformed -> #malformed
+      | #some(count, next) ->
+        match headersIn(bytes, next, count, [])
+          | #malformed -> #malformed
+          | #some(headers, body) -> #some(headers, array.skip(bytes, body))
+  }
 
 --| `request`, written.
-export def writeRequest: Request -> string = { request ->
-  "{methodName(request.method)}\n{request.url}\n{wholeMilliseconds(request.timeout)}\n{headerLines(
-    request.headers
-  )}{request.body}"
+export def writeRequest: Request -> Array(UInt8) = { request ->
+  def head = "{methodName(request.method)}\n{request.url}\n{wholeMilliseconds(
+    request.timeout
+  )}\n{headerLines(request.headers)}"
+
+  string.toUtf8(head) ++ request.body
 }
 
---| The request written in `text`.
-export def readRequest: string -> #some(Request) | #malformed = { text ->
-  match lineIn(whole(text))
+--| The request written in `bytes`.
+export def readRequest: Array(UInt8) -> #some(Request) | #malformed = { bytes ->
+  match lineIn(bytes, 0)
     | #malformed -> #malformed
-    | #some(name, rest) ->
-      match (methodOf(name), lineIn(rest))
+    | #some(name, next) ->
+      match (methodOf(name), lineIn(bytes, next))
         | (#some(method), #some(url, after)) ->
-          match numberLine(after)
+          match numberLine(bytes, after)
             | #malformed -> #malformed
             | #some(timeout, more) ->
-              match headersAndBody(more)
+              match headersAndBody(bytes, more)
                 | #malformed -> #malformed
                 | #some(headers, body) ->
                   #some(
@@ -132,16 +145,16 @@ export def readRequest: string -> #some(Request) | #malformed = { text ->
 }
 
 --| `response`, written.
-export def writeResponse: Response -> string = { response ->
-  "{response.status}\n{headerLines(response.headers)}{response.body}"
+export def writeResponse: Response -> Array(UInt8) = { response ->
+  string.toUtf8("{response.status}\n{headerLines(response.headers)}") ++ response.body
 }
 
---| The response written in `text`.
-export def readResponse: string -> #some(Response) | #malformed = { text ->
-  match numberLine(whole(text))
+--| The response written in `bytes`.
+export def readResponse: Array(UInt8) -> #some(Response) | #malformed = { bytes ->
+  match numberLine(bytes, 0)
     | #malformed -> #malformed
-    | #some(status, rest) ->
-      match headersAndBody(rest)
+    | #some(status, next) ->
+      match headersAndBody(bytes, next)
         | #malformed -> #malformed
         | #some(headers, body) -> #some(Response(status = status, headers = headers, body = body))
 }

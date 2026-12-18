@@ -94,7 +94,7 @@ def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
 def whyNot: (#some(Response) | HttpError) -> string = { response ->
   match response
     | #some(answer) ->
-      match json.decode(type Problem, answer.body)
+      match json.decode(type Problem, Response.bodyText(answer) ?? "")
         | #some(problem) -> problem.error
         | _ -> "status {answer.status}"
     | #timeout -> "it timed out"
@@ -107,7 +107,7 @@ def openedBy: (#some(Response) | HttpError) -> Msg = { response ->
   match response
     | #some(answer) ->
       if answer.status != 201 then #unopened(whyNot(response)) else
-        match json.decode(type Vault, answer.body)
+        match json.decode(type Vault, Response.bodyText(answer) ?? "")
           | #some(vault) -> #opened(vault)
           | failure -> #unopened(json.describe(failure))
     | _ -> #unopened(whyNot(response))
@@ -120,7 +120,7 @@ def scoredBy: string, (#some(Response) | HttpError) -> Msg = { id, response ->
     | #some(answer) ->
       if answer.status == 422 then #unknown(id) else
         if answer.status != 200 then #failed(id, whyNot(response)) else
-          match json.decode(type Scored, answer.body)
+          match json.decode(type Scored, Response.bodyText(answer) ?? "")
             | #some(scored) -> #scored(id, scored)
             | failure -> #failed(id, json.describe(failure))
     | _ -> #failed(id, whyNot(response))
@@ -147,7 +147,13 @@ def vault: Vault = Vault(vault = "0123456789abcdef", name = "A random vault", pi
 
 --| A response of the server's, with the status `status` and the JSON `body`.
 def served: int, string -> #some(Response) | HttpError = { status, body ->
-  #some(Response(status = status, headers = [("content-type", "application/json")], body = body))
+  #some(
+    Response(
+      status = status
+      headers = [("content-type", "application/json")]
+      body = string.toUtf8(body)
+    )
+  )
 }
 
 --| The model after each of `msgs`, the asks along the way dropped.

@@ -473,7 +473,7 @@ def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg 
     | #load ->
       later({
         match http.get("/todos")
-          | #some(response) -> #loaded(response.body)
+          | #some(response) -> #loaded(Response.bodyText(response) ?? "")
           | _ -> #loaded("")
       })
 

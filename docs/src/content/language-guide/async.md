@@ -149,7 +149,9 @@ are in flight at once, and take about as long together as the slowest of them:
 
 ```nanyx fragment
 def pages: [Async, Http] list(string) -> list(string) = { urls ->
-  urls \list.map { url -> start! client.get(url) } \list.map { task -> (await(task) \orCrash("failed")).body }
+  urls
+    \list.map { url -> start! client.get(url) }
+    \list.map { task -> Response.bodyText(await(task) \orCrash("failed")) ?? "" }
 }
 ```
 
@@ -192,7 +194,7 @@ A task that never waits can't be cancelled until it does.
 
 ```nanyx fragment
 match client.get(url)
-  | #some(response) -> response.body
+  | #some(response) -> Response.bodyText(response) ?? ""
   | #cancelled -> ""  -- only once the task was cancelled; usually passed on with `try`
   | e -> crash("failed: {e}")
 ```

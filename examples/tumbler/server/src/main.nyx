@@ -29,11 +29,11 @@ def respond: [Clock, KeyValue, Random] Request -> Response = { request ->
   match Request.segments(request)
     | ["api", "vaults"] ->
       match request.method
-        | #post -> open(request.body)
+        | #post -> open(Request.bodyText(request) ?? "")
         | _ -> notAllowed()
     | ["api", "vaults", id, "picks"] ->
       match request.method
-        | #post -> pick(id, request.body)
+        | #post -> pick(id, Request.bodyText(request) ?? "")
         | _ -> notAllowed()
     | _ -> problem(404, "There is nothing at {Request.path(request)}")
 }
@@ -75,6 +75,7 @@ def notAllowed: () -> Response = { _ ->
     body = Problem(error = "The path takes POST")
       \json.encode
       \orCrash("a problem is written as JSON")
+      \string.toUtf8
   )
 }
 
@@ -88,7 +89,7 @@ def answer: [Typed(a)] int, a -> Response = { status, value ->
   Response(
     status = status
     headers = [("content-type", "application/json")]
-    body = value \json.encode \orCrash("the API's types are written as JSON")
+    body = value \json.encode \orCrash("the API's types are written as JSON") \string.toUtf8
   )
 }
 
@@ -106,14 +107,19 @@ def served: [c] string, int, ([c, Clock, KeyValue, Random] () -> a) -> a = { iso
   }
 }
 
+--| The body of `response`, as text.
+def textOf: Response -> string = { response ->
+  Response.bodyText(response) ?? ""
+}
+
 --| Asks for `POST path` with `body`, and gives the answer.
 def post: [Clock, KeyValue, Random] string, string -> Response = { path, body ->
-  respond(Request.of(#post, "http://localhost{path}") with (body = body))
+  respond(Request.of(#post, "http://localhost{path}") \withText(body))
 }
 
 --| The vault a `POST /api/vaults` of `kind` opens.
 def vaultOf: [Clock, KeyValue, Random] string -> Vault = { kind ->
-  json.decode(type Vault, post("/api/vaults", '{"kind": "' ++ kind ++ '"}').body)
+  json.decode(type Vault, textOf(post("/api/vaults", '{"kind": "' ++ kind ++ '"}')))
     \orCrash("the server answers with a vault")
 }
 
@@ -137,7 +143,7 @@ def `the vault of the day is the same all day, under a new id each time` = {
     def word = answers.answer(answers.dailyIndex(answers.firstDay))
 
     assert(
-      picked(morning, word).body ==
+      textOf(picked(morning, word)) ==
         '{"marks":["set","set","set","set","set"],"phase":"opened","left":5}'
     )
 
@@ -155,12 +161,14 @@ def `a pick is scored by the server, and a word that isn't one uses no pick` = {
 
     def unknown = picked(vault, "crany")
     assert(unknown.status == 422)
-    assert(unknown.body == '{"error":"Not a word the locksmith knows"}')
+    assert(textOf(unknown) == '{"error":"Not a word the locksmith knows"}')
     assert(picked(vault, "abbe").status == 400)
     assert(post("/api/vaults/{vault.vault}/picks", '{').status == 400)
     assert(post("/api/vaults/{vault.vault}/picks", "crane").status == 400)
 
-    def scored = json.decode(type Scored, picked(vault, "crane").body) \orCrash("a pick is scored")
+    def scored = json.decode(type Scored, textOf(picked(vault, "crane"))) \orCrash(
+      "a pick is scored"
+    )
 
     assert(scored.marks == score(word, "crane"))
     assert(scored.left == 5)
@@ -178,7 +186,7 @@ def `the sixth wrong pick jams the lock and tells the word, and no answer before
     def word = answers.answer(answers.dailyIndex(answers.firstDay))
     def wrong = ["crane", "ghost", "lumpy", "fried", "dwarf", "jived"] \filter { w -> w != word }
 
-    def bodies = wrong \take(5) \map { w -> picked(vault, w).body }
+    def bodies = wrong \take(5) \map { w -> textOf(picked(vault, w)) }
 
     assert(
       bodies \all { body ->
@@ -186,7 +194,7 @@ def `the sixth wrong pick jams the lock and tells the word, and no answer before
       }
     )
 
-    def jammed = json.decode(type Scored, picked(vault, wrong \last \orCrash("six words")).body)
+    def jammed = json.decode(type Scored, textOf(picked(vault, wrong \last \orCrash("six words"))))
       \orCrash("the last pick is scored")
 
     assert(jammed.phase == #jammed)
@@ -195,7 +203,7 @@ def `the sixth wrong pick jams the lock and tells the word, and no answer before
 
     def after = picked(vault, word)
     assert(after.status == 409)
-    assert(after.body == '{"error":"This vault is finished"}')
+    assert(textOf(after) == '{"error":"This vault is finished"}')
   }
 }
 
@@ -221,7 +229,7 @@ def `other vaults, paths and methods are answered with errors` = {
   served("2026-12-06T08:00:00Z", 1) {
     def missing = post("/api/vaults/0123456789abcdef/picks", '{"word": "crane"}')
     assert(missing.status == 404)
-    assert(missing.body == '{"error":"There is no vault 0123456789abcdef"}')
+    assert(textOf(missing) == '{"error":"There is no vault 0123456789abcdef"}')
     assert(post("/api/vaults", '{"kind": "weekly"}').status == 400)
     assert(post("/api/elsewhere", "").status == 404)
 

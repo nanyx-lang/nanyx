@@ -189,9 +189,9 @@ def connectionFailure: Int32 -> string = {
 def withContentLength: [HostRuntime] Request -> list((string, string)) = { request ->
   def named = list.any(request.headers, { (name, _) -> string.lowercase(name) == "content-length" })
 
-  if named or string.isEmpty(request.body)
+  if named or array.isEmpty(request.body)
     then request.headers
-    else request.headers ++ [("Content-Length", Int32.toString(byteLength(request.body)))]
+    else request.headers ++ [("Content-Length", "{array.length(request.body)}")]
 }
 
 --| A new `fields` with `headers`, each a name and a value, or the first that can't be set.
@@ -252,11 +252,14 @@ def bodyOutput: Output = (
   futureDropReadable = { _ -> () }
 )
 
---| Writes `text`, the request's body, to the stream's writable end `writer`, and drops it, while
+--| Writes `bytes`, the request's body, to the stream's writable end `writer`, and drops it, while
   the program's other tasks run.
-def writeBody: [Async, HostRuntime] Int32, string -> () = { writer, text ->
-  writeAllAsync(bodyOutput, writer, addressOf(text), byteLength(text))
-  keepAlive(text)
+def writeBody: [Async, HostRuntime] Int32, Array(UInt8) -> () = { writer, bytes ->
+  def count = Int32.fromInt(array.length(bytes))
+  def buffer = allocate(count + 1)
+  writeBytes(buffer, bytes)
+  writeAllAsync(bodyOutput, writer, buffer, count)
+  free(buffer)
   bodyStreamDropWritable(writer)
 }
 
@@ -278,23 +281,33 @@ def writeNoTrailers: [Async, HostRuntime] Int32 -> () = { writer ->
   run.
 def blocksFrom
   : [Async, HostRuntime]
-    ([HostRuntime] Int32, Int32, Int32 -> Int32), Int32, Int32, list(string) -> list(string)
+    ([HostRuntime] Int32, Int32, Int32 -> Int32),
+    Int32,
+    Int32,
+    list(Array(UInt8))
+    -> list(Array(UInt8))
   = { read, reader, buffer, blocks ->
     def status = settledAsync(reader, read(reader, buffer, chunkSize))
     def count = status // 16
-    def kept = if count > 0 then [stringAt(buffer, count), ...blocks] else blocks
+    def kept = if count > 0 then [bytesAt(buffer, count), ...blocks] else blocks
     if status % 16 != 0 then kept else blocksFrom(read, reader, buffer, kept)
   }
 
 --| The body the stream `reader` holds, read with `read`, its stream's `stream-read`, to the end,
   while the program's other tasks run.
 export def bodyFrom
-  : [Async, HostRuntime] ([HostRuntime] Int32, Int32, Int32 -> Int32), Int32 -> string
+  : [Async, HostRuntime] ([HostRuntime] Int32, Int32, Int32 -> Int32), Int32 -> Array(UInt8)
   = { read, reader ->
     def buffer = allocate(chunkSize)
-    def body = string.concat(list.reverse(blocksFrom(read, reader, buffer, [])))
+    def blocks = list.reverse(blocksFrom(read, reader, buffer, []))
     free(buffer)
-    body
+
+    array.build(
+      {
+        for blocks | block ->
+          for block | byte -> emit(byte)
+      }
+    )
   }
 
 --| The headers in `fields`, which it drops.
@@ -363,7 +376,7 @@ def sendTo: [Async, HostRuntime] Request -> #some(Response) | HttpError = { requ
 def sendWith
   : [Async, HostRuntime] Request, Int32, Int32, string, string -> #some(Response) | HttpError
   = { request, fields, scheme, authority, pathWithQuery ->
-    def hasBody = not string.isEmpty(request.body)
+    def hasBody = not array.isEmpty(request.body)
     def body = if hasBody then bodyStreamNew() else 0
     def trailers = trailersFutureNew()
     def contents: Int32 = if hasBody then 1 else 0

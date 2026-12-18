@@ -131,7 +131,7 @@ def writeConsumed: [Async, HostRuntime] Int32 -> () = { writer ->
 }
 
 --| The body of `request`, which it consumes, read to the end, while the program's other tasks run.
-def bodyOf: [Async, HostRuntime] Int32 -> string = { request ->
+def bodyOf: [Async, HostRuntime] Int32 -> Array(UInt8) = { request ->
   def consumed = consumedFutureNew()
   def ends = allocate(8)
   consumeBody(request, readableEnd(consumed), ends)
@@ -162,9 +162,9 @@ export def incoming: [Async, HostRuntime] () -> #some(Request) | #unknownMethod 
       #some(Request(method = known, url = url, headers = headers, body = body, timeout = 30s))
 }
 
---| Returns a `response` from `handle` with `status`, the headers in `fields` and `text`, its
-  body, which the compiler writes once `handle` has returned.
-def respondWith: [HostRuntime] int, Int32, string -> () = { status, fields, text ->
+--| Returns a `response` from `handle` with `status`, the headers in `fields` and `bytes`, its
+  body, which the compiler copies, to write once `handle` has returned.
+def respondWith: [HostRuntime] int, Int32, Array(UInt8) -> () = { status, fields, bytes ->
   def body = bodyStreamNew()
   def trailers = trailersFutureNew()
   def made = allocate(8)
@@ -173,13 +173,16 @@ def respondWith: [HostRuntime] int, Int32, string -> () = { status, fields, text
   sentFutureDropReadable(readI32(made + 4))
   free(made)
   ignore(setStatusCode(handle, Int32.fromInt(status)))
-  result(handle, writableEnd(body), writableEnd(trailers), addressOf(text), byteLength(text))
-  keepAlive(text)
+  def count = Int32.fromInt(array.length(bytes))
+  def buffer = allocate(count + 1)
+  writeBytes(buffer, bytes)
+  result(handle, writableEnd(body), writableEnd(trailers), buffer, count)
+  free(buffer)
 }
 
 --| Returns `response` from `handle`. One whose headers can't be sent is a 500, with none.
 export def respond: [HostRuntime] Response -> () = { response ->
   match fieldsOf(response.headers)
     | #some(fields) -> respondWith(response.status, fields, response.body)
-    | _ -> respond(Response(status = 500, headers = [], body = ""))
+    | _ -> respond(Response(status = 500, headers = [], body = array.fromList([])))
 }

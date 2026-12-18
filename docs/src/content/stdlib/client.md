@@ -108,6 +108,7 @@ Gets `url`, and gives the response.
 def post: [Async, Http] string, string -> #some(Response) | HttpError
 ```
 
-Posts `body` to `url`, and gives the response.
+Posts the text `body` to `url`, in UTF-8, and gives the response. To post bytes, or to set
+headers, make the request and [`send`](#send) it.
 
 <!-- End of the generated reference. -->

@@ -54,7 +54,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
     bytes, and forgets it.
 
   A request is written as lines ended by `\n`: the method, the URL, the timeout in milliseconds, the number of headers
-  and each header's name and value, then the body as it is. A response comes back the same way: the status, the number
+  and each header's name and value, in UTF-8, then the body, byte for byte. A response comes back the same way: the status, the number
   of headers, each header's name, in lower case, and value (several values of one header joined with `, `), then the
   body; a failed connection's and another failure's answer is the message saying why. The answer is kept per store,
   so between a `poll` that gives a length and `receive` nothing else may poll or send. Two calls rather than one let the program allocate the answer's
@@ -92,7 +92,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
   why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
   ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a
-  time.
+  time, with `nanyx/host.memory`'s `writeBytes` and `bytesAt`, as the hosts' HTTP does.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a
   write is the one instruction that does it (`CoreIrEmit`'s `memoryAccesses`), a block comes from the allocator every

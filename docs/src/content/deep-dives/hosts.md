@@ -216,8 +216,11 @@ flowchart TD
 - **`Http`** is declared in the shipped package `nanyx.http`, which the console host depends on; its prelude
   re-exports `Http` and `HttpError`, with `Request`, `Method` and `Response`. Its one member, `sendRequest`, is written
   on the runtime's own import `nanyx:http`, not on WASI, which has no networking (see
-  [Foreign functions](./foreign-functions#whats-built)). `nanyx.http`'s module `wire` writes and reads requests
-  and responses as the runtime's imports pass them, so the console host and the HTTP host share it.
+  [Foreign functions](./foreign-functions#whats-built)). A request's and a response's body is an `Array(UInt8)`, so it
+  can be text, CBOR or an image; `Request.withText`, `Request.bodyText`, `Response.text` and `Response.bodyText` write
+  and read text in UTF-8. `nanyx.http`'s module `wire` writes and reads requests and responses as bytes, as the
+  runtime's imports pass them, so the console host, the HTTP host and the browser host share it. A host copies them in
+  and out of memory with `nanyx/host.memory`'s `writeBytes` and `bytesAt`.
 - **`Tcp`** is declared in the standard library's `nanyx/tcp`, and both hosts' preludes re-export it, so a script's top
   level and a def that infers its contexts have it, as they have `Http`. Its members are named `openConnection`, `writeBytes`,
   `readBytes` and `closeConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
@@ -350,7 +353,7 @@ flowchart TD
   `answersEnd` mark what `Random`, `Clock` and `Http` tell the page with `answered`; the worker keeps those lines only
   between the two, and `takeKept` gives them back to the step, as it gives any text the worker kept for the host. The
   worker keeps the same answers as JSON too, `["random", bits]`, `["now", ms]`, `["ticks", ms]` and `["http", "GET url",
-  kind, answer]`, which `rawAnswers` gives the step's `raw`, for a replay. They go through the worker because a context's
+  kind, answer]`, the answer's bytes in base64, which `rawAnswers` gives the step's `raw`, for a replay. They go through the worker because a context's
   member can't yet call another context's member, nor a context provided in `memory` reach a task started there.
 - **Reloading.** Before the page reloads for a new build, it asks the app for `#save` (`saved`), and keeps the answer in
   `sessionStorage` with the module's shape hashes, which `nanyx run`'s builds hold in the custom section `nanyx.shapes`

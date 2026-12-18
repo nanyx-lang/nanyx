@@ -13,10 +13,11 @@ runtime's own imports, `nanyx:http` and `nanyx:serve`, pass them. The console ho
 How the `nanyx` runtime's own HTTP imports, `nanyx:http` and `nanyx:serve`, write requests and
 responses, for the hosts written on them. A program doesn't need it.
 
-A request is written as lines, each ended by `\n`: its method, its URL, its timeout in whole
-milliseconds, rounded up, how many headers it has, and each header's name and value on lines of
-their own; its body follows, as it is. A response is written the same way: its status, how many
-headers it has, each header's name and value, then its body.
+Each is written as bytes. A request starts with lines of UTF-8, each ended by `\n`: its method,
+its URL, its timeout in whole milliseconds, rounded up, how many headers it has, and each
+header's name and value on lines of their own; its body follows, byte for byte. A response is
+written the same way: its status, how many headers it has, each header's name and value, then
+its body.
 
 ## `methodName`
 
@@ -37,7 +38,7 @@ The method HTTP writes as `name`, or `#unknown`.
 ## `writeRequest`
 
 ```nanyx fragment
-def writeRequest: Request -> string
+def writeRequest: Request -> array(UInt8)
 ```
 
 `request`, written.
@@ -45,15 +46,15 @@ def writeRequest: Request -> string
 ## `readRequest`
 
 ```nanyx fragment
-def readRequest: string -> #some(Request) | #malformed
+def readRequest: array(UInt8) -> #some(Request) | #malformed
 ```
 
-The request written in `text`.
+The request written in `bytes`.
 
 ## `writeResponse`
 
 ```nanyx fragment
-def writeResponse: Response -> string
+def writeResponse: Response -> array(UInt8)
 ```
 
 `response`, written.
@@ -61,9 +62,9 @@ def writeResponse: Response -> string
 ## `readResponse`
 
 ```nanyx fragment
-def readResponse: string -> #some(Response) | #malformed
+def readResponse: array(UInt8) -> #some(Response) | #malformed
 ```
 
-The response written in `text`.
+The response written in `bytes`.
 
 <!-- End of the generated reference. -->

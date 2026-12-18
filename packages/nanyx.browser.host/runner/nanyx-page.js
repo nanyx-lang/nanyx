@@ -21,6 +21,7 @@ const textCapacity = 64 * 1024;
 const answerKind = { response: 0, timeout: 1, connectionFailed: 2, invalidUrl: 3, other: 4 };
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 /** The control characters a view's strings may hold, which JSON can't, as `\u` escapes. */
 const escapeControls = (json) =>
@@ -371,11 +372,20 @@ async function relayTimeline(timeline) {
  * page's, so a program can ask its own server for `/todos`. `controller` aborts it.
  */
 async function answerTo(wire, controller) {
-  const lines = wire.split("\n");
+  // The request's lines are UTF-8, each ended by a newline: its method, URL, timeout, the number of headers and each
+  // header's name and value. Its body is the bytes after them.
+  const lines = [];
+  let at = 0;
+  while (lines.length < 4 || lines.length < 4 + 2 * Number(lines[3])) {
+    const end = wire.indexOf(10, at);
+    if (end < 0) break;
+    lines.push(decoder.decode(wire.subarray(at, end)));
+    at = end + 1;
+  }
   const [method, url, timeout, count] = lines;
   const headers = new Headers();
   for (let i = 0; i < Number(count); i++) headers.append(lines[4 + 2 * i], lines[5 + 2 * i]);
-  const body = lines.slice(4 + 2 * Number(count)).join("\n");
+  const body = wire.subarray(at);
   const failed = (kind, text = "") => ({ kind, bytes: encoder.encode(text) });
   let target;
   try {
@@ -393,10 +403,14 @@ async function answerTo(wire, controller) {
       body: method === "GET" || method === "HEAD" ? undefined : body,
       signal: AbortSignal.any(signals),
     });
-    const text = await response.text();
+    const received = new Uint8Array(await response.arrayBuffer());
     const named = [...response.headers];
     const written = named.map(([name, value]) => `${name}\n${value}\n`).join("");
-    return { kind: answerKind.response, bytes: encoder.encode(`${response.status}\n${named.length}\n${written}${text}`) };
+    const head = encoder.encode(`${response.status}\n${named.length}\n${written}`);
+    const answer = new Uint8Array(head.length + received.length);
+    answer.set(head);
+    answer.set(received, head.length);
+    return { kind: answerKind.response, bytes: answer };
   } catch (error) {
     if (error?.name === "TimeoutError") return failed(answerKind.timeout);
     if (error instanceof TypeError) return failed(answerKind.connectionFailed, error.message);

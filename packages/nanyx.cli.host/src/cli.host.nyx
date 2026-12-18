@@ -25,7 +25,6 @@ import (
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem)
   nanyx.http/client as (Http)
-  nanyx.wasi/files as wasiFiles
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/preview1.system as wasiSystem
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
@@ -67,7 +66,7 @@ export def provide
       readFileBytes = { at ->
         if cancelled()
           then #cancelled
-          else wasiSystem.readWith(at, { address, count -> wasiFiles.bytesAt(address, count) })
+          else wasiSystem.readWith(at, { address, count -> bytesAt(address, count) })
       }
       readFileChunk = { at, offset, length ->
         if cancelled() then #cancelled else wasiSystem.chunkAt(at, offset, length)

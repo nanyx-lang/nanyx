@@ -246,11 +246,11 @@ let ``A replay answers each HTTP request from the recording, with no server to a
 import nanyx.http/client as client
 
 match client.get("{server.Url}/first")
-  | #some(response) -> println("{{response.status}} {{response.body}}")
+  | #some(response) -> println("{{response.status}} {{Response.bodyText(response) ?? ""}}")
   | e -> println("failed: {{e}}")
 
 match client.get("{server.Url}/second")
-  | #some(response) -> println(response.body)
+  | #some(response) -> println(Response.bodyText(response) ?? "")
   | e -> println("failed: {{e}}")
 """
     let recorded = nanyxIn directory.Path [ "run"; "--record"; "run.rec"; "main.nyx" ]

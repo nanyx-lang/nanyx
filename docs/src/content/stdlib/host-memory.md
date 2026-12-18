@@ -83,6 +83,22 @@ def writeI64: [HostRuntime] Int32, int -> ()
 
 Writes `value` in the 8 bytes at `address`, little-endian.
 
+## `bytesAt`
+
+```nanyx fragment
+def bytesAt: [HostRuntime] Int32, Int32 -> array(UInt8)
+```
+
+The `count` bytes from `address` on, copied into a new array.
+
+## `writeBytes`
+
+```nanyx fragment
+def writeBytes: [HostRuntime] Int32, array(UInt8) -> ()
+```
+
+Writes `bytes` from `address` on, one after another.
+
 ## `addressOf`
 
 ```nanyx fragment
