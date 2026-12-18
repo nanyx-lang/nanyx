@@ -66,7 +66,8 @@ A script has no lockfile, so a package from the index is named at the exact vers
 it accepts, `1.2`: the directive is the pin. Named with no version it is an error, whose fix writes the newest version
 the index has. The editor asks the index for it when the fix is asked for, not as the name is typed. `nanyx run` downloads each version a script pins into the package cache, with the packages it depends
 on, the newest each accepts, and checks each download against the SHA-256 the index records, as `nanyx pull script.nyx`
-does; `nanyx check` and the editor read them from the cache. Once the cache holds every package the script needs,
+does, and fetches each file and package on GitHub its `::install` lines name; `nanyx check` and `nanyx build` do the
+same, and the editor reads them from the cache. Once the cache holds every package the script needs,
 `nanyx run` reads nothing from the index, so a script runs without a network; `nanyx pull script.nyx` reads the index
 whatever the cache holds. A version that has been unlisted still resolves when a script names it, with a warning
 ([`NYX0051`](../standard-tools/errors#nyx0051)), which `nanyx run` gives when it downloads it.

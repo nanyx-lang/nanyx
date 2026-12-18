@@ -655,8 +655,12 @@ packages those depend on, the newest each accepts, checking each against the SHA
 `acme.web 1.2.0`. A script has no lockfile: the versions it writes are its pins. `nanyx run` does the same for a script
 before it runs it.
 
-It fetches each dependency on GitHub, a package or a file, at the commit it is pinned to, into the cache too. Set
-`GITHUB_TOKEN` to a token of yours to have GitHub count its requests against your account.
+It fetches each dependency on GitHub, a package or a file, at the commit it is pinned to, into the cache too, with those
+the packages it fetches name in turn. For a script it lists them as its `::install` lines write them, with the commit
+cut short: `retry github:acme/snippets/retry.nyx@1f8ae8b (downloaded)`, or `(in the cache)`. `nanyx run`, `build`,
+`check` and `test` fetch what isn't in the cache yet before they build, of a package or a script, so you need run
+`nanyx pull` only to fetch ahead, as before going offline. Set `GITHUB_TOKEN` to a token of yours to have GitHub count
+its requests against your account.
 
 The cache is `.nanyx/packages` in your home directory, or the directory `NANYX_PACKAGES` names. Packages are
 downloaded from the [package index](https://packages.nanyx.dev/), or from the one `NANYX_INDEX` names: an

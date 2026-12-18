@@ -739,7 +739,9 @@ export def one = 1
 ```
 
 To fix it, run `nanyx pull`, which downloads each package the lockfile locks, and each GitHub reference, into the cache.
-For a script, `nanyx pull script.nyx` downloads what its directives pin, and `nanyx run` does so before it runs it.
+For a script, `nanyx pull script.nyx` downloads what its directives pin and the files and packages on GitHub its
+`::install` lines name. `nanyx run`, `build`, `check` and `test` do the same before they build, so the editor is where
+this error is usually seen.
 
 # NYX0042: Sources that match no file
 

@@ -327,7 +327,11 @@ package from the index with no version is `NYX0009`, whose fix writes the newest
 A dependency on GitHub (`github =` in the manifest, `github:` in a script's `::install`) is read and checked, and
 resolved through `GitHubFetcher` (`GitHub.fs`). A build's store fetches with `GitHub.cached`, which reads only the
 cache and fails with `NotPulled` (`NYX0041`); `nanyx pull` wraps the shell's store in `PackageStore.downloading`,
-which fetches with `GitHub.downloading`. HTTP and unzipping are `Downloads.fs`, shared with the index. The pin is the
+which fetches with `GitHub.downloading`. Before a build, the commands that bring a package's lockfile up to date
+(`PackageDependencies.update`) and those that pull a script's pins (`Script.pull`, `Script.pullForRun`) fetch each
+reference with that store too (`GitHubDependencies.fetch`), and the references of the packages those reach, on GitHub or
+by their path, so `nanyx run` never needs a `nanyx pull` first. A reference is pinned to a commit, so one in the cache
+is never fetched again, and a run with everything in the cache asks GitHub nothing. HTTP and unzipping are `Downloads.fs`, shared with the index. The pin is the
 commit, not a checksum of the file, since a commit identifies the repository's whole state, which a whole-package
 reference needs, and a file at a commit can't change; the idea for single files comes from
 [Paket](https://fsprojects.github.io/Paket/github-dependencies.html). A GitHub dependency never touches the index, so

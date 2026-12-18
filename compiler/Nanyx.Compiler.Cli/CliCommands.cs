@@ -110,8 +110,8 @@ internal static partial class CliCommands
 
     /// <summary>
     /// Downloads into the package cache the packages from the index that the script <paramref name="inputFile"/> pins
-    /// with its <c>::install</c> lines, and the packages they depend on, unless the cache holds them all already (see
-    /// <c>Script.pullForRun</c>); false, with each error reported, if they can't be. With <paramref name="listPulled"/>,
+    /// with its <c>::install</c> lines, and the packages they depend on, unless the cache holds them all already, and the
+    /// files and packages on GitHub its <c>::install</c> lines name that it doesn't hold yet (see <c>Script.pullForRun</c>); false, with each error reported, if they can't be. With <paramref name="listPulled"/>,
     /// as for <c>nanyx pull</c>, it reads the index whatever the cache holds (see <c>Script.pull</c>), and lists each
     /// package on stdout. A file that isn't there is left for its compile to report.
     /// </summary>

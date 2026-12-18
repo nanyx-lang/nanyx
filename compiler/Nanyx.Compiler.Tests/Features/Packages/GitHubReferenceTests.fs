@@ -287,3 +287,70 @@ println(twice(2))"""
     let directives = Script.readFrom (SeededPackages.user ()) "script.nyx" source
     let error = directives.Diagnostics |> List.exactlyOne
     Assert.Equal(DiagnosticCodes.GitHubReferenceNotPinned.Code, error.Code)
+
+/// A script that installs `retry` and `acme.web` from GitHub, pinned to `commit`.
+let private scriptOnGitHub =
+    withFinalNewline $"""::install retry github:acme/snippets/retry.nyx@{commit}
+::install acme.web github:acme/web@{commit}
+
+import retry
+
+println(twice(2))"""
+
+[<Fact>]
+let ``Pulling a script fetches the file and the package it installs from GitHub, and lists them`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    let pull () =
+        okOf (Script.pull (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (downloaded)"; "acme.web github:acme/web@1f8ae8b (downloaded)" ],
+        (pull ()).Lines
+    )
+    Assert.True(System.IO.File.Exists(GitHub.fileIn cache { Owner = "acme"; Name = "snippets" } commit "retry.nyx"))
+    Assert.True(System.IO.Directory.Exists(GitHub.treeIn cache { Owner = "acme"; Name = "web" } commit))
+    let fetched = asked.Count
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (in the cache)"; "acme.web github:acme/web@1f8ae8b (in the cache)" ],
+        (pull ()).Lines
+    )
+    Assert.Equal(fetched, asked.Count)
+
+[<Fact>]
+let ``Running a script fetches what it installs from GitHub first, so its build finds it`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    okOf (Script.pullForRun (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    |> ignore
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Script.readFrom store (package.Path "script.nyx") scriptOnGitHub).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script says which file from GitHub can't be fetched`` () =
+    let source = withFinalNewline $"""::install gone github:acme/snippets/gone.nyx@{commit}
+
+println(1)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let store = storeWith package (GitHub.downloadingWith (fakeGitHub package (Collections.Generic.List<string>())) (package.Path "cache"))
+    let errors = errorsOf (Script.pull store (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ $"'gone', 'acme/snippets/gone.nyx', can't be fetched from GitHub: 'acme/snippets' has no file 'gone.nyx' at {commit}" ], errors)
+
+[<Fact>]
+let ``Bringing a package's lockfile up to date fetches what it reads from GitHub, as a run of it does`` () =
+    use package = new TempPackage(repositories @ [ app [ retry; web ]; mainImporting "retry" "ignore(twice(2))" ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    match PackageDependencies.update (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "app/app.nyxp") false with
+    | Result.Ok _ -> ()
+    | Result.Error failure -> failwith $"{failure}"
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Package.build (okOf (Package.ofManifestFrom store (package.Path "app/app.nyxp")))).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script with nothing to pull says so`` () =
+    let source = withFinalNewline "println(1)"
+    use package = new TempPackage([ "script.nyx", source ])
+    let pulled = okOf (Script.pull (storeWith package GitHub.unsupported) (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ "script.nyx has no dependencies to pull" ], pulled.Lines)
