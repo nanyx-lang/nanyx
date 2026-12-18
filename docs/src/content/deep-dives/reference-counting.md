@@ -64,7 +64,7 @@ def total: list(int) -> int = {
 When `total` is handed a list nothing else refers to, each cell is freed as soon as the arm has taken `x` and `rest`
 out of it, so the list is gone by the time the sum is.
 
-Values that are not on the heap (numbers, booleans, and tags without a payload such as `#none`) are never counted.
+Values that are not on the heap (numbers, booleans, and tags without a payload such as `#none`, or with a unit one such as `#some()`) are never counted.
 String literals are never freed.
 
 # Reuse in place

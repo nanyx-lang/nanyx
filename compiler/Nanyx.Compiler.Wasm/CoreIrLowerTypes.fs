@@ -580,7 +580,7 @@ and private toIrTypeExpanding (layouts: ContextLayouts) (expanding: Set<string>)
     | TyUnion _ as tags ->
         let rec members ty =
             match Unifier.unalias ty with
-            | TyTag(name, payload) -> [ name, payload |> Option.map toIrType ]
+            | TyTag(name, payload) -> [ name, payload |> Option.map toIrType |> IrType.heldPayload ]
             | TyUnion items -> items |> List.collect members
             | TyVar _ -> []
             | _ -> cannot "a union of something other than tags"

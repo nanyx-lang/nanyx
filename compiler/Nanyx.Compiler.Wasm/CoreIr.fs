@@ -445,6 +445,13 @@ exception InternalError of string
 let internalError message : 'a = raise (InternalError message)
 
 module IrType =
+    /// What a tag's payload of type `payload` is held as: nothing when the payload has only one value, unit, so that
+    /// `#some()` is its code, as `#some` is, and never a cell (see `CoreIrUnitPayloads`).
+    let heldPayload (payload: IrType option) : IrType option =
+        match payload with
+        | Some IrUnit -> None
+        | _ -> payload
+
     /// What a recursive type is made of: its body, with each `IrSelf` that stands for a type of its group that type
     /// itself, so that what is inside a recursive type in it refers to the type by itself and not by an `IrSelf`. Any
     /// other type as it is.

@@ -32,7 +32,10 @@ On the heap, after each object's header:
 
 String literals live in the data segment, with a header of their own. A tag without a payload is not on the heap: it is its code,
 `(id << 1) | 1`. Codes are odd and allocations are 4-byte aligned, so a tag value is a code exactly when its low
-bit is set ([#181](https://github.com/nanyx-lang/nanyx/issues/181)).
+bit is set ([#181](https://github.com/nanyx-lang/nanyx/issues/181)). A tag whose payload is unit, `#some()`, is its code
+too, the same value `#some` would be: its payload has only one value, so there is nothing to keep. Its type gives it no
+payload (`IrType.heldPayload`), and once a function is lowered, the tags it makes with a unit payload are made as codes
+and the patterns on such a payload are taken off, the names they bind bound to unit (`CoreIrUnitPayloads`).
 
 Code generation goes from the typed module through the [core IR](#core-ir) to WebAssembly text.
 
