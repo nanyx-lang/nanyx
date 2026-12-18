@@ -2,10 +2,12 @@ module TranspilerWasmTests.Features.Core.CoreIr
 
 open System.Text.RegularExpressions
 open Xunit
+open Transpiler.Wasm.LowerReads
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 let private typedModule (source: string) =
@@ -54,7 +56,7 @@ type Nest(a) = #leaf(a) | #deeper(Nest(list(a)))
 def depth: Nest(int) -> int = { t -> 1 }
 """
     Assert.Equal(
-        "It can't compile a recursive type that holds itself at other type arguments yet",
+        "It can't compile 'Nest(int)', a nested type, which holds itself at larger type arguments, yet",
         backendError (source.ReplaceLineEndings "\n"))
 
 /// The functions in `report` but the printers `dbg` prints through.
@@ -117,7 +119,7 @@ type Money = private int
 
 def make = { n -> Person(name = "Ada", age = n) }
 
-def older: Person -> Person = { p -> p with age = p.age + 1 }
+def older: Person -> Person = { p -> p with (age = p.age + 1) }
 
 def swapped: (int, int) -> (int, int) = { t ->
   match t
@@ -171,7 +173,8 @@ def size: string -> int = { s -> s.length }
 def main = heads(([1, 2] ++ []) ++ [3]) + word("yes") + size(greet("Ada"))
 """
     let wat, report = compileWithReport source
-    Assert.Equal<string list>([ "greet"; "differ"; "isNone"; "heads"; "word"; "size"; "main" ], report.Functions)
+    // Its own `isNone` is named after its module, since the prelude exports one too (#3221).
+    Assert.Equal<string list>([ "greet"; "differ"; "main_isNone"; "heads"; "word"; "size"; "main" ], report.Functions)
     Assert.Contains("call $__nanyx_string_equals\n    i32.eqz", wat)
     Assert.Contains("call $__nanyx_list_concat", wat)
     Assert.Contains("call $__nanyx_equals_tags_none", wat)
@@ -224,7 +227,7 @@ def main = {
 """
     let wat, report = compileWithReport source
     // A lambda written in a generic function is specialised with it; one written in `main` keeps its own name.
-    for name in [ "compose__int__int__int"; "__lambda_0__int__int__int"; "__rec_loop_1"; "__lambda_2"; "__fn_double"; "main" ] do
+    for name in [ "compose__int__int__int"; "__lambda_compose_0__int__int__int"; "__rec_loop_0__countdown"; "__lambda_main_0"; "__fn_double"; "main" ] do
         Assert.Contains(name, report.Functions)
     // Calls through function values, and closure blocks holding a table slot and what they capture.
     Assert.Contains("call_indirect (type $ctx_fn_2_i32_i64_to_i64)", wat)
@@ -261,7 +264,7 @@ def main = {
     Assert.Contains("""return_call $Point_show""", wat)
     // A member that is not known, such as a `use` of a lambda chosen as the program runs, arrives in a parameter of its
     // own, after the function's own parameters.
-    Assert.Contains("""(func $twice (param $__ctx_ask i32) (result i64)""", wat)
+    Assert.Contains("""(func $twice (param $__ctx_Ask_ask i32) (result i64)""", wat)
 
 [<Fact>]
 let ``Floats, pipes, guards and for loops go through the core IR`` () =
@@ -361,7 +364,11 @@ def size: int -> int = { n ->
 """
     let wat, report = compileWithReport source
     Assert.Contains("size", report.Functions)
-    Assert.Contains("local.set $__guard_i64\n      local.get $__guard_i64\n    call $limit\n    i64.const 2\n    call $__nanyx_int_mul\n    i64.ge_s", wat)
+    // The value matched is given to the predicate on the stack, not set in the guard's local and read back (see
+    // `WatPeephole`).
+    let instructions =
+        (functionText "size" wat).Split '\n' |> Array.map _.Trim() |> Array.filter (fun line -> not (line.StartsWith ";;")) |> String.concat "\n"
+    Assert.Matches(@"local\.(get|tee) \$\S+\ncall \$limit\ni64\.const 2\ncall \$__nanyx_int_mul\ni64\.ge_s", instructions)
 
 [<Fact>]
 let ``A function that reads a field of any record is specialised for each layout it is given`` () =
@@ -386,36 +393,43 @@ def main = {
 let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
     { Definitions =
         typed.Module |> List.choose (function Kind (Def (ValueDef(_, name, _, expr))) -> Some (name, expr) | _ -> None)
-      Externs = Map.empty
-      ExprTypes = typed.ExprTypes
-      CalleeTypes = typed.CalleeTypes
-      AssociatedArguments = Map.empty
-      DefinitionTypes = typed.Types
-      ContextParameters = Map.empty
+      Externs = Table.ofMap "Externs" Map.empty
+      ExprTypes = Table.ofMap "ExprTypes" typed.ExprTypes
+      CalleeTypes = Table.ofMap "CalleeTypes" typed.CalleeTypes
+      AssociatedArguments = Table.ofMap "AssociatedArguments" Map.empty
+      AssociatedContextVariables = Table.ofMap "AssociatedContextVariables" Map.empty
+      DefinitionTypes = Table.ofMap "DefinitionTypes" typed.Types
+      ContextParameters = Table.ofMap "ContextParameters" Map.empty
       ContextArguments = fun _ _ _ _ -> Ok []
+      VariableArguments = fun _ _ _ -> Map.empty
       FoundMember = fun _ _ _ _ -> None
-      LocalCallees = Map.empty
-      ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty }
-      AmbientMembers = Map.empty
-      UseKeys = Map.empty
-      UseBindingContexts = Map.empty
-      BuiltInHoles = Set.empty
-      TopLevelReferences = Map.empty
-      DefinitionSpans = Map.empty
-      RecordConstructors = Set.empty
-      ShapeWrappers = Set.empty
-      Lifted = Map.empty
+      LocalCallees = Table.ofMap "LocalCallees" Map.empty
+      ContextLayouts = { Plain = Map.empty; Parameterised = Map.empty; Waiting = Set.empty; Capturing = Set.empty }
+      AmbientMembers = Table.ofMap "AmbientMembers" Map.empty
+      UseKeys = Table.ofMap "UseKeys" Map.empty
+      UseBindingContexts = Table.ofMap "UseBindingContexts" Map.empty
+      MemberContexts = Table.ofMap "MemberContexts" Map.empty
+      BuiltInHoles = TableSet.ofSet "BuiltInHoles" Set.empty
+      TopLevelReferences = Table.ofMap "TopLevelReferences" Map.empty
+      DefinitionSpans = Table.ofMap "DefinitionSpans" Map.empty
+      RecordConstructors = TableSet.ofSet "RecordConstructors" Set.empty
+      ShapeWrappers = TableSet.ofSet "ShapeWrappers" Set.empty
+      Lifted = Table.ofMap "Lifted" Map.empty
+      UnreadMembers = TableSet.ofSet "UnreadMembers" Set.empty
       TopLevel = []
-      NamedTypes = Map.empty
+      Exported = []
+      NamedTypes = Table.ofMap "NamedTypes" Map.empty
       Dbg = CoreIrLowerInput.PrintedFrom None
       Probes = false
+      Units = None
+      DimensionPrinters = Table.ofMap "DimensionPrinters" Map.empty
       TypeIds = CoreIrTypeIds.TypeIds()
-      TypeDefinitions = Map.empty }
+      TypeDefinitions = Table.ofMap "TypeDefinitions" Map.empty }
 
 [<Fact>]
 let ``Every intermediate value in the core IR is named`` () =
     let input = lowerInput (typedModule "def f = { x, y -> (x + 1) * (y - 2) }\n")
-    let lowered = CoreIrLowerModule.lowerModule input id
+    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> []) id
     let func, _ = lowered.Roots.["f"]
     let printed = CoreIr.Print.func func
     let expected =
@@ -447,7 +461,7 @@ let ``A script of 2,000 top-level statements compiles on a 1 MB stack`` () =
 let ``A broken invariant in the emitter is an internal error, said once, that asks for a bug report`` () =
     let input = lowerInput (typedModule "def f = { x -> x + 1 }\n")
     // An emitter that finds the core IR broken, as `CoreIrEmit` does when a temporary is never used.
-    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> CoreIr.internalError "a temporary in the core IR is never used")
+    let lowered = CoreIrLowerModule.lowerModule input (fun _ -> []) (fun _ -> CoreIr.internalError "a temporary in the core IR is never used")
     match lowered.Failures with
     | [ "f", failure, span ] ->
         let diagnostic = lowerFailureDiagnostic failure span
@@ -456,6 +470,23 @@ let ``A broken invariant in the emitter is an internal error, said once, that as
             "The compiler broke one of its own rules (a temporary in the core IR is never used): report it at https://github.com/nanyx-lang/nanyx/issues",
             diagnostic.Message)
     | failures -> Assert.Fail $"Expected one failure in f, got %A{failures}"
+
+[<Fact>]
+let ``The check between passes names the pass that left the core IR broken, and checks nothing when it is off`` () =
+    // `let __t2 = 1 in 2`: a temporary that is never used, which the emitter refuses.
+    let t: CoreIr.Var = { Id = 2; Name = "__t2"; Kind = CoreIr.Temp; Type = CoreIr.IrInt }
+    let atom value = CoreIr.Expr.make (CoreIr.Atom(CoreIr.AInt value)) CoreIr.IrInt
+    let broken: CoreIr.Function =
+        { Name = "g"; Source = "g"; TypeArguments = []; Params = []; Result = CoreIr.IrInt; Body = CoreIr.Expr.make (CoreIr.Let(t, atom 1L, atom 2L)) CoreIr.IrInt; Place = None }
+    let was = CoreIrCheck.Enabled
+    try
+        CoreIrCheck.Enabled <- false
+        Assert.Equal<CoreIr.Function list>([ broken ], CoreIrCheck.after "inlining" [ broken ])
+        CoreIrCheck.Enabled <- true
+        let error = Assert.Throws<CoreIr.InternalError>(fun () -> CoreIrCheck.after "inlining" [ broken ] |> ignore)
+        Assert.Equal("a temporary in the core IR is never used, in 'g' after inlining", error.Data0)
+    finally
+        CoreIrCheck.Enabled <- was
 
 [<Fact>]
 let ``A function value that can stop where its type says it can't is an internal error, not wrong code`` () =
@@ -472,3 +503,20 @@ let ``A function value that can stop where its type says it can't is an internal
         Assert.Throws<CoreIr.InternalError>(fun () ->
             CoreIrSplitPoints.checkFunctionValues "start" [ waiting; maker (CoreIr.IrFunction(CoreIr.IrInt, CoreIr.IrInt, [], false)) ])
     Assert.Equal("the function value `waiting` can stop where it waits, but its type `(int -> int)` says it can't", error.Data0)
+
+[<Fact>]
+let ``A temporary read after a call that waits is kept in a local`` () =
+    // `let t = 1 in do f(t) in t`, where `f` waits: `t` is read after the state machine stops at the call, so it is kept
+    // in a local, as the list a `for` loop over an expression walks is when its body waits (#3511).
+    let waitingTy = CoreIr.IrFunction(CoreIr.IrInt, CoreIr.IrInt, [], true)
+    let f: CoreIr.Var = { Id = 1; Name = "f"; Kind = CoreIr.Param; Type = waitingTy }
+    let t: CoreIr.Var = { Id = 2; Name = "__t2"; Kind = CoreIr.Temp; Type = CoreIr.IrInt }
+    let call = CoreIr.Expr.make (CoreIr.CallClosure(f, [ CoreIr.AVar t ], CoreIr.Borrowing)) CoreIr.IrInt
+    let body =
+        CoreIr.Expr.make
+            (CoreIr.Let(t, CoreIr.Expr.make (CoreIr.Atom(CoreIr.AInt 1L)) CoreIr.IrInt, CoreIr.Expr.make (CoreIr.Do(call, CoreIr.Expr.make (CoreIr.Atom(CoreIr.AVar t)) CoreIr.IrInt)) CoreIr.IrInt))
+            CoreIr.IrInt
+    let func: CoreIr.Function = { Name = "g"; Source = "g"; TypeArguments = []; Params = [ f ]; Result = CoreIr.IrInt; Body = body; Place = None }
+    let plan = (CoreIrSplitPoints.plan Set.empty false func).Value
+    Assert.Equal<int list>([ t.Id ], plan.Saved.[1] |> List.map _.Id)
+    Assert.Contains(t.Id, plan.StoredTemps)

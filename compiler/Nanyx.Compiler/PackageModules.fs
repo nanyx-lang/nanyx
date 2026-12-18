@@ -5,6 +5,13 @@ open System.Collections.Concurrent
 open System.IO
 open Parser.Program
 
+/// What a source file declares at its top: the module it names, if it names one, with whether it exports it, and whether
+/// it declares an `@entry`. A package's build reads both of every file, and the checked library has them for the files
+/// of the packages the compiler ships.
+type FileDeclaration =
+    { Module: (string * bool) option
+      DeclaresEntry: bool }
+
 /// A package's modules by the names its source files declare, which the imports in its files are resolved through:
 /// `import greetings` and `import acme.web/greetings` both reach the file that declares `module greetings`, wherever
 /// it is in the package. It holds the packages it depends on too, each with its own modules, so that
@@ -35,7 +42,7 @@ type PackageModules =
       Referenced: (string * string) list
       /// Whether this is a script's build, whose `::host` and `::install` directives say what a manifest would (see
       /// `Script`): it has no files of its own, and every file of the build that is in no package it depends on is the
-      /// program's, its imports found by their paths.
+      /// program's: it imports another file by its path, and by name only the packages it depends on.
       Script: bool
       /// For a package in the package cache, which never changes, the file its checked modules are kept in (see
       /// `CheckedPackages`); none for any other, whose files can change.
@@ -50,7 +57,8 @@ type PackageModules =
       /// not one. None for any other build.
       TestRoot: string option
       /// In a test build, the test host, which the build's root runs under, with its package's modules; the program's
-      /// own modules keep `Host`, whose prelude they see. None for any other build.
+      /// own modules keep `Host`, whose prelude they see. An editor's check of a test file has it with no `TestRoot`, so
+      /// that it compiles as a test build does, but with no def it didn't write. None for any other build.
       TestHost: (Host * PackageModules) option }
 
 module PackageModules =
@@ -59,10 +67,10 @@ module PackageModules =
     let internal samePath (a: string) (b: string) =
         String.Equals(a, b, if OperatingSystem.IsLinux() then StringComparison.Ordinal else StringComparison.OrdinalIgnoreCase)
 
-    /// The module name each file read so far declares, and whether it exports it, by full path, with the time it was
-    /// written and its length when it was read, so the language server, which builds the table on every change, reads
-    /// only files that changed. None for a file that does not parse.
-    let private declaredNames = ConcurrentDictionary<string, DateTime * int64 * (string * bool) option option>()
+    /// What each file read so far declares, by full path, with the time it was written and its length when it was read,
+    /// so the language server, which builds the table on every change, reads only files that changed. None for a file
+    /// that does not parse.
+    let private declaredNames = ConcurrentDictionary<string, DateTime * int64 * FileDeclaration option>()
 
     /// The name the file at `filePath`, whose text is `source`, declares, with the span of its declaration, whether
     /// it exports it, and the file as parsed; None if it does not parse, which compiling it reports.
@@ -71,35 +79,45 @@ module PackageModules =
         | Result.Ok (syntax, _, moduleBlocks) -> Some (FileImports.declaration moduleBlocks syntax, FileImports.exportsModule moduleBlocks syntax, syntax)
         | Result.Error _ -> None
 
-    /// The module name the file at `filePath` declares as it is on disk, and whether it exports it; None if it declares
-    /// none, and None in the outer option if it does not parse.
-    let private readDeclaration (filePath: string) =
+    /// What the file at `filePath`, whose text is `source`, declares; None if it does not parse.
+    let private declares (filePath: string) (source: string) : FileDeclaration option =
+        parse filePath source
+        |> Option.map (fun (declaration, exported, syntax) ->
+            { Module = declaration |> Option.map (fun (name, _) -> name, exported)
+              DeclaresEntry = syntax |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false) })
+
+    /// What the file at `filePath` declares as it is on disk; None if it does not parse.
+    let private readDeclaration (filePath: string) : FileDeclaration option =
+        match SharedFiles.tryGenerated filePath with
+        | Some text -> declares filePath text
+        | None ->
         let info = FileInfo filePath
         match declaredNames.TryGetValue filePath with
         | true, (written, length, declared) when written = info.LastWriteTimeUtc && length = info.Length -> declared
         | _ ->
-            let declared =
-                parse filePath (File.ReadAllText filePath)
-                |> Option.map (fun (declaration, exported, _) -> declaration |> Option.map (fun (name, _) -> name, exported))
+            let declared = declares filePath (SharedFiles.readText filePath)
             declaredNames.[filePath] <- (info.LastWriteTimeUtc, info.Length, declared)
             declared
 
-    /// Takes `declared` as the module name the file at `filePath` declares, and whether it exports it, if the file reads
-    /// `text`, as another reading of it found (the checked library's: see `CheckedLibrary.knowShippedDeclarations`), so
-    /// that it is not parsed again. A file that reads otherwise, or that has been read already, is left as it is.
-    let internal knowDeclaration (filePath: string) (text: string) (declared: (string * bool) option) =
+    /// Takes `declared` as what the file at `filePath` declares, if the file reads `text`, as another reading of it found
+    /// (the checked library's: see `CheckedLibrary.knowShippedDeclarations`), so that it is not parsed again. A file that
+    /// reads otherwise, or that has been read already, is left as it is.
+    let internal knowDeclaration (filePath: string) (text: string) (declared: FileDeclaration) =
         let info = FileInfo filePath
         let readsTheSame () =
-            try File.ReadAllText filePath = text with _ -> false
+            try SharedFiles.readText filePath = text with _ -> false
         if info.Exists && not (declaredNames.ContainsKey filePath) && readsTheSame () then
             declaredNames.TryAdd(filePath, (info.LastWriteTimeUtc, info.Length, Some declared)) |> ignore
 
-    /// The module name the file at `filePath` declares as it is on disk, and whether it exports it, if it declares one;
-    /// None in the outer option if it does not parse.
+    /// What the file at `filePath` declares as it is on disk; None if it does not parse.
     let internal declaration (filePath: string) = readDeclaration filePath
 
     /// The module name the file at `filePath` declares as it is on disk, and whether it exports it.
-    let internal declaredModule (filePath: string) = readDeclaration filePath |> Option.flatten
+    let internal declaredModule (filePath: string) = readDeclaration filePath |> Option.bind _.Module
+
+    /// Whether the file at `filePath`, as it is on disk, declares an `@entry`. A file that does not parse does not;
+    /// building it reports why. It is parsed at most once for this and its module (#2308).
+    let internal declaresEntry (filePath: string) = readDeclaration filePath |> Option.exists _.DeclaresEntry
 
     /// The module name the file at `filePath` declares as it is on disk.
     let private declaredName (filePath: string) = declaredModule filePath |> Option.map fst
@@ -158,9 +176,12 @@ module PackageModules =
                 parse file (readFile file)
                 |> Option.bind (fun (declaration, exported, _) -> declaration |> Option.map (fun (moduleName, _) -> (moduleName, exported), file))))
 
-    /// Whether `filePath` is one of the package's source files.
+    /// Whether `filePath` is one of the package's source files, or, in a package's test build, its root, which is
+    /// compiled as a file of the package, so that its imports name the package's modules. A script has no files of its
+    /// own (see `Script`).
     let contains (modules: PackageModules) (filePath: string) =
         modules.Files |> List.exists (samePath filePath)
+        || not modules.Script && modules.TestRoot |> Option.exists (samePath filePath)
 
     /// The package of the build `modules` that `filePath` is a source file of: the package itself, or one it depends
     /// on, directly or through others.
@@ -189,6 +210,10 @@ module PackageModules =
     /// `path` relative to `root`, with forward slashes, as a manifest and messages write it.
     let relativePath (root: string) (path: string) = Path.GetRelativePath(root, path).Replace('\\', '/')
 
+    /// What `shownFile` gave for each root and file it was asked for: the backend asks for a file's name at every place it
+    /// marks, and a relative path costs a read of the working directory each time.
+    let private shownFiles = System.Collections.Concurrent.ConcurrentDictionary<struct (string * string), string>()
+
     /// The name a program shows for the source file at `file`, a path as a span names it: its path from `root`, the root
     /// of its package, with `/` between its parts; its name alone without a root (a script) or when it is outside the
     /// root. A crash's place, a `dbg`'s, and an error deferred to run time name a file so.
@@ -196,14 +221,31 @@ module PackageModules =
         match root with
         | _ when file = "" -> ""
         | Some root ->
-            let relative = Path.GetRelativePath(root, file)
-            if relative.StartsWith ".." || Path.IsPathRooted relative then Path.GetFileName file
-            else relative.Replace('\\', '/')
+            shownFiles.GetOrAdd(struct (root, file), fun (struct (root: string, file: string)) ->
+                let relative = Path.GetRelativePath(root, file)
+                if relative.StartsWith ".." || Path.IsPathRooted relative then Path.GetFileName file
+                else relative.Replace('\\', '/'))
         | None -> Path.GetFileName file
 
+    /// The files the code of `module'` is in, by the spans of the expressions of its definitions and top-level code,
+    /// inlined ones among them, each once: the files a program compiled from it names in its places and its `dbg`s (see
+    /// `shownFile`). A script's top-level code is in a definition the compiler makes, whose own span names no file.
+    let rec codeFiles (module': Module) : string list =
+        module'
+        |> List.collect (fun item ->
+            match item.Kind with
+            | Def (ValueDef(_, _, _, value)) -> SyntaxTree.expressionsWithin value |> List.map _.Span.File
+            | Expr expr -> SyntaxTree.expressionsWithin expr |> List.map _.Span.File
+            | ModuleBlock(_, inner) -> codeFiles inner
+            | _ -> [])
+        |> List.filter (fun file -> file <> "")
+        |> List.distinct
+
     /// Where `span` is, as a program that names its files from `root` writes a place in a message: `file:line:column: `,
-    /// the file as `shownFile` names it, or the line and column alone for a span with no file.
+    /// the file as `shownFile` names it, or the line and column alone for a span with no file. A place in a doc test is
+    /// in its doc comment (see `DocTests.originalSpan`).
     let placeOf (root: string option) (span: SourceSpan) =
+        let span = DocTests.originalSpan span
         if span.File = "" then $"{span.StartLine + 1}:{span.StartColumn + 1}: "
         else $"{shownFile root span.File}:{span.StartLine + 1}:{span.StartColumn + 1}: "
 
@@ -283,11 +325,35 @@ module PackageModules =
     let resolveWithin (modules: PackageModules) (item: ImportItem) (name: string) : Result<string, Diagnostic> =
         resolveModule modules modules item name
 
+    /// The error for the import `item` of the module `name` in the file at `importer`, which is in no package: a module
+    /// import names a module by the name it declares, so it can't find a file by its name, and outside a package only
+    /// the standard library and the packages a script's `::install` lines name have modules to import. The file the
+    /// name would have named, if there is one, says what to write instead.
+    let private moduleOutsidePackage (importer: string) (item: ImportItem) (name: string) : Result<string, Diagnostic> =
+        let error message = Error (Diagnostics.at DiagnosticCodes.ImportNotFound item.Span message |> Diagnostics.about name)
+        match RenamedPackages.inImport name, name.IndexOf '/' with
+        | Some renamed, _ -> error renamed
+        | None, -1 ->
+            let file = Path.Combine(Path.GetDirectoryName importer, name.Replace('.', Path.DirectorySeparatorChar) + ".nyx")
+            let relative = "./" + name.Replace('.', '/')
+            let instead =
+                if not (File.Exists file) then ", and another file is imported by its path, as `import \"./helpers\" as helpers`"
+                else
+                    match declaredName file with
+                    | Some declared ->
+                        $": '{relative}.nyx' declares the module '{declared}', and a named module is imported by name only by the files of its package, so give them a package manifest"
+                    | None -> $": import the file '{relative}.nyx' by its path, with `import \"{relative}\" as {name.Substring(name.LastIndexOf '.' + 1)}`"
+            error $"There is no module '{name}' to import. Outside a package, an import by name finds only the standard library's modules and those of the packages a script's `::install` lines name{instead}"
+        | None, slash ->
+            let package = name.Substring(0, slash)
+            error $"There is no package '{package}' to import from: outside a package, an import by name finds only the standard library's modules and those of the packages a script's `::install` lines name"
+
     /// The full path of the file the import `item`, in the file at `importer`, names. In a source file of the package
     /// `modules`, or of a package it depends on, a module import names one of that package's own modules, by its name
     /// alone or after the package's name, wherever its file is, or a public module of a package it depends on directly,
-    /// after that package's name; anywhere else, and for an import by file path, it names a file relative to the
-    /// importer (see `FileImports.resolvePath`).
+    /// after that package's name. An import by file path names a file relative to the importer (see
+    /// `FileImports.resolvePath`). A module import is never of a file found by its name: outside a package, as in a script,
+    /// it names only a package its `::install` lines bring in (see `moduleOutsidePackage`).
     let resolveImport (modules: PackageModules option) (importer: string) (item: ImportItem) : Result<string, Diagnostic> =
         let shown = match item.Source with ModuleImport name -> name | PathImport path -> path
         match modules, item.Source with
@@ -310,8 +376,9 @@ module PackageModules =
             // And a file from GitHub its `::install` lines name by its module name.
             | None when modules.Script && modules.Referenced |> List.exists (fst >> (=) name) ->
                 resolveModule modules modules item name
-            | None -> FileImports.resolvePath (Path.GetDirectoryName importer) item
-        | _ -> FileImports.resolvePath (Path.GetDirectoryName importer) item
+            | None -> moduleOutsidePackage importer item name
+        | None, ModuleImport name -> moduleOutsidePackage importer item name
+        | _, PathImport path -> FileImports.resolvePath (Path.GetDirectoryName importer) item path
 
     /// The errors in the source file at `filePath` of the package `modules`, whose text is `source`: a package's files
     /// must be named modules, without top-level statements. (That files declaring one module are each marked

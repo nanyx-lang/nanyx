@@ -152,6 +152,31 @@ let ``One local used after is defined by the call`` () =
     Assert.True(after.Contains "def doubled = extracted(w)", after)
 
 [<Fact>]
+let ``A local whose name needs backticks is defined by the call in them`` () =
+    let after =
+        rewritten
+            """def area = { (w: int) ->
+  [[def `twice the width` = w * 2]]
+  `twice the width` + 1
+}
+"""
+    Assert.True(after.Contains "def `twice the width` = extracted(w)", after)
+    Assert.True(after.Contains "  `twice the width`\n", after)
+
+[<Fact>]
+let ``Locals whose names need backticks are defined by a tuple def, and a backticked local used is a parameter`` () =
+    let after =
+        rewritten
+            """def area = { (`the side`: int) ->
+  [[def `the width` = `the side` * 2
+  def `the height` = `the side` * 3]]
+  `the width` + `the height`
+}
+"""
+    Assert.True(after.Contains "def (`the width`, `the height`) = extracted(`the side`)", after)
+    Assert.True(after.Contains "{ `the side` ->", after)
+
+[<Fact>]
 let ``The type written requires the contexts the selection does`` () =
     let after =
         rewritten
@@ -227,3 +252,7 @@ let ``A selection inside a def that is not a whole expression is refused`` () =
 [<Fact>]
 let ``Nothing is offered outside any def`` () =
     Assert.Empty(snd (offersAt "[[import nanyx/math]]\n\ndef area = 1\n"))
+
+[<Fact>]
+let ``A selection of only spaces offers nothing`` () =
+    Assert.Empty(snd (offersAt """def keep: list(int) -> int = { xs ->[[   ]]0 }"""))

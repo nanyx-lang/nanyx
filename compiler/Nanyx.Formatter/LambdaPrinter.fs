@@ -124,10 +124,13 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                 match closingComments e body.Span.End with
                 // A comment before the `}` puts the body on a line of its own, the comment after it and the `}` on the
                 // next, unless the body can't be a statement.
-                | [] ->
+                | [] when Doc.hasHardLine bodyDoc || bracketedAsStatement body ->
                     // A body that spans lines is indented once, and the `}` goes back to the lambda's line's indent, so
                     // the braces of `{ x -> proc {` ... `}` do not end up one above the other.
                     Doc.group (cat [ head; text " "; nest bodyDoc; Doc.line; text "}" ])
+                // A lambda is one line or three: a body too long for the `->`'s line goes on a line of its own, never
+                // between the `->` and a `}` on the next line.
+                | [] -> Doc.group (cat [ head; nest (cat [ Doc.line; bodyDoc ]); Doc.line; text "}" ])
                 | comments when bracketedAsStatement body -> cat [ head; text " "; nest (cat (bodyDoc :: comments)); hard; text "}" ]
                 | comments -> cat [ head; nest (cat (hard :: bodyDoc :: comments)); hard; text "}" ]
 
@@ -139,12 +142,18 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         // A parameter that takes a cell is written as it was: `mut cell`, or `mut cell: int` (see `CellPassingSyntax`).
         | None, CellPassingSyntax.CellParameter None -> text $"mut {Names.written n}"
         | None, CellPassingSyntax.CellParameter (Some held) -> cat [ text $"mut {Names.written n}: "; typeExpr held ]
-        | None, Some t -> cat [ text "("; text n; text ": "; typeExpr t; text ")" ]
-        | None, None -> text n
+        // A default, `n = 3`, or `?`, `n?`, with the type written for the parameter, bracketed, if any (see
+        // `LambdaDefaultSyntax`).
+        | None, LambdaDefaultSyntax.Defaulted(None, Some value) -> cat [ text (Names.written n); text " = "; expr (Position.itemPosition false value) value ]
+        | None, LambdaDefaultSyntax.Defaulted(Some t, Some value) ->
+            cat [ text "("; text (Names.written n); text ": "; typeExpr t; text " = "; expr (Position.itemPosition true value) value; text ")" ]
+        | None, LambdaDefaultSyntax.Defaulted(None, None) -> text $"{Names.written n}?"
+        | None, LambdaDefaultSyntax.Defaulted(Some t, None) -> cat [ text $"({Names.written n}?: "; typeExpr t; text ")" ]
+        | None, Some t -> cat [ text "("; text (Names.written n); text ": "; typeExpr t; text ")" ]
+        | None, None -> text (Names.written n)
 
     /// The shorthand lambdas the parser expands: `{ }`, `{ * }`, a body that leaves out its first operand (`{ * 2 }`,
-    /// `{ .name }`, which the implicit argument is printed as nothing in), `{ | pattern -> ... }` and
-    /// `{ m -> | pattern -> ... }`.
+    /// `{ .name }`, which the implicit argument is printed as nothing in) and `{ | pattern -> ... }`.
     and shorthand (e: Expression) parameters (body: Expression) : Doc option =
         let made (x: Expression) = sourceText.Valid e.Span && x.Span = e.Span
         // A comment before the `}` of one of them stays before it, with the `}` on the next line.
@@ -159,23 +168,19 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         | [ (only, None) ], _ when only = implicitArgument ->
             let bodyDoc = expr full body
             Some(closed (cat [ text "{ "; bodyDoc ]) (closingComments e body.Span.End) (fun () -> Doc.group (cat [ text "{ "; nest bodyDoc; Doc.line; text "}" ])))
-        // `{ | ... }` makes up its parameters and their scrutinees at the lambda; `{ m, f -> | ... }` makes up the
-        // scrutinees of the parameters it names at its arms.
+        // `{ | ... }` makes up its parameters and their scrutinees at the lambda.
         | _, Match(scrutinees, arms) when
             made body
             && not parameters.IsEmpty
             && scrutinees.Length = parameters.Length
+            && List.forall made scrutinees
+            && parameters = List.init parameters.Length (fun i -> $"arg{i + 1}", None)
             && List.forall2 (fun (s: Expression) (n, _) -> s.Kind = IdentifierExpr n) scrutinees parameters
-            && (if List.forall made scrutinees then parameters = List.init parameters.Length (fun i -> $"arg{i + 1}", None)
-                else parameters |> List.indexed |> List.forall (fun (i, (n, _)) -> n <> patternArgument (i + 1)))
             ->
-            let head =
-                if List.forall made scrutinees then text "{"
-                else cat [ text "{ "; commaJoin (parameters |> List.map (fun parameter -> parameterDoc (parameter, None))); text " ->" ]
             let armsDoc = parts.ArmsInSequence e.Span.Start e.Span.End arms
             let single = (List.distinctBy (fun (_, b: Expression) -> b.Id) arms).Length = 1
-            if single && not (Doc.hasHardLine armsDoc) then Some(cat [ head; text " "; armsDoc; text " }" ])
-            else Some(cat [ head; nest (cat [ hard; armsDoc ]); hard; text "}" ])
+            if single && not (Doc.hasHardLine armsDoc) then Some(cat [ text "{ "; armsDoc; text " }" ])
+            else Some(cat [ text "{"; nest (cat [ hard; armsDoc ]); hard; text "}" ])
         | _ -> None
 
     member _.WrittenLambda e parameters body = writtenLambda e parameters body

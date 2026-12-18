@@ -246,14 +246,14 @@ def step = { x -> if x == 1 then applyOp else other }
 def head2: list(int) -> int = { xs ->
   match list.head(xs)
     | #some(m) -> m
-    | #emptyList -> 0
+    | #empty -> 0
 }
 """
     let source = (if conflictFirst then conflict + head else head + conflict).ReplaceLineEndings "\n"
     let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
     Assert.Equal(
-        "Tag union mismatch: '#some(int) | #bad(string)' vs '#some(int) | #underflow', where only the first has #bad and only the second has #underflow",
+        "in the result: Tag union mismatch: '#some(int) | #bad(string)' vs '#some(int) | #underflow', where only the first has #bad and only the second has #underflow",
         diagnostic.Message)
     // At the branch that doesn't join the one before it (#2688).
     Assert.Equal(offsetOf source "else other" 0 0 + "else ".Length, diagnostic.Span.Value.Start)

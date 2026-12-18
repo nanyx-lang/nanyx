@@ -4,7 +4,7 @@ description: Converting a char to and from its code point and a string, and test
 order: 5.5
 ---
 
-The definitions attached to [`char`](../tour/types#characters), one Unicode scalar value. They are in the
+The definitions attached to [`char`](../language-guide/types-in-depth#characters), one Unicode scalar value. They are in the
 [prelude](prelude), so no import is needed. Two chars are equal, ordered and hashed by their code points. A string's
 chars are [`string.chars`](text#stringchars), and [`string.fromChars`](text#stringfromchars) makes a string of them.
 
@@ -29,6 +29,17 @@ def char.fromInt: int -> #some(char) | #invalidCodePoint
 The char whose Unicode code point is `n`: `char.fromInt(233)` is `#some("é")`. A negative number, a
 surrogate (55296 to 57343, `0xD800` to `0xDFFF`) or a number past the last code point (1114111,
 `0x10FFFF`) gives `#invalidCodePoint`.
+
+## `char.next`
+
+```nanyx fragment
+def char.next: char -> #some(char) | #last
+```
+
+The char after `c`, the next Unicode scalar value: `char.next("a")` is `#some("b")`. The
+surrogates are skipped, so the char after `"\u{D7FF}"` is `"\u{E000}"`. The last char,
+`"\u{10FFFF}"`, has none, and gives `#last`. `char`'s `Enumerable`, which makes a range of
+chars, `"a".."e"` where chars are expected.
 
 ## `char.toString`
 

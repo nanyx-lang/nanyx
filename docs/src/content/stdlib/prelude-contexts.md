@@ -4,7 +4,7 @@ description: Equality, ordering, hashing, joining, and converting to and from te
 order: 3
 ---
 
-The contexts the operators are read through, and the `toString` and `fromString` of the built-in types. They are in the [prelude](prelude), so no import is needed. How a context is found, and synthesized from the definitions attached to a type, is described in [Contexts](../advanced/contexts).
+The contexts the operators are read through, and the `toString` and `fromString` of the built-in types. They are in the [prelude](prelude), so no import is needed. How a context is found, and synthesized from the definitions attached to a type, is described in [Contexts](../language-guide/contexts).
 
 # Converting to text
 
@@ -37,7 +37,7 @@ A float is written as the shortest decimal that reads back as the same float, as
 "{0.0 * -1.0}"       -- "-0.0"
 ```
 
-`ToString` is [synthesized](../advanced/contexts#context-synthesis) for these types from their `toString`, as it is for any other type with one attached, so nothing in the compiler treats them specially:
+`ToString` is [synthesized](../language-guide/contexts#context-synthesis) for these types from their `toString`, as it is for any other type with one attached, so nothing in the compiler treats them specially:
 
 ```nanyx fragment
 def label: [ToString(a)] a -> string = { x -> "<" ++ toString(x) ++ ">" }
@@ -48,9 +48,9 @@ label(true)  -- "<true>"
 
 # Reading from text
 
-`int`, `float` and `bool` each have an attached `fromString`, on the [numbers](prelude-numbers) and [prelude](prelude) pages. Each gives back an [option-like](../advanced/option-like-types) union, with its own tag for text it cannot read: `int.fromString("42")` is `#some(42)`, and `bool.fromString("yes")` is `#invalidBool`. The [sized number types](../advanced/sized-numbers#reading-from-text) have one each too, `I8.fromString` to `U64.fromString` and `F32.fromString`, each with its own tag: `U8.fromString("300")` is `#invalidU8`.
+`int`, `float` and `bool` each have an attached `fromString`, on the [numbers](prelude-numbers) and [prelude](prelude) pages. Each gives back an [option-like](../tour/error-handling#option-like-types) union, with its own tag for text it cannot read: `int.fromString("42")` is `#some(42)`, and `bool.fromString("yes")` is `#invalidBool`. The [sized number types](../language-guide/sized-numbers#reading-from-text) have one each too, `Int8.fromString` to `UInt64.fromString` and `Float32.fromString`, each with its own tag: `UInt8.fromString("300")` is `#invalidUInt8`.
 
-Each is the mirror of the type's `toString`, and, as `toString` gives a type a `ToString`, an attached `fromString` gives it the [`FromString`](#fromstring) context. Its [associated type](../advanced/contexts#associated-types) `failure` is what `fromString` gives back when the text holds no value, so that each type keeps its own tag. A function that reads a value of any type from text requires it, and a call finds the instance as it finds any other: synthesized from the attached `fromString` of the type it is called at, whose type also fixes `failure`. At `int` that is `#invalidInt`, and a constraint can say so, `[FromString(a, failure = #invalidInt)]`:
+Each is the mirror of the type's `toString`, and, as `toString` gives a type a `ToString`, an attached `fromString` gives it the [`FromString`](#fromstring) context. Its [associated type](../language-guide/contexts#associated-types) `failure` is what `fromString` gives back when the text holds no value, so that each type keeps its own tag. A function that reads a value of any type from text requires it, and a call finds the instance as it finds any other: synthesized from the attached `fromString` of the type it is called at, whose type also fixes `failure`. At `int` that is `#invalidInt`, and a constraint can say so, `[FromString(a, failure = #invalidInt)]`:
 
 ```nanyx fragment
 def readAll: [FromString(a)] list(string) -> list(#some(a) | failure) = { xs -> xs \list.map(fromString) }
@@ -352,12 +352,14 @@ context Yield(a) = (
 )
 ```
 
-The keyword `yield`, of kind `#yield`: a block or lambda with `yield x` in it is a lazy sequence of
-the values it yields, and the code after a `yield` runs only when the sequence is pulled that far.
-`seq { yield 1  yield 2 }` gives `1` and `2`. Nothing loads this context: the compiler rewrites the
-block into calls to `seq.cons` and `seq.empty`, so the sequence needs no context of its own. A
-builder that takes every value at once, such as [`list.build`](prelude-lists#listbuild) or [`list.select`](prelude-lists#listselect), takes a function
-that calls [`Emit`](#emit)'s `emit` instead, which pushes each value as it comes and makes no sequence.
+The keyword `yield`, of kind `#yield`: a `seq { ... }` block with `yield x` in it is a lazy
+sequence of the values it yields, and none of the block runs until the sequence is pulled that
+far. `seq { yield 1  yield 2 }` gives `1` and `2`. A `yield` anywhere else, in a lambda of its own
+included, is an error: a function that gives a sequence is `{ x -> seq { ... } }`. Nothing loads
+this context: the compiler rewrites the block into calls to `seq.cons` and `seq.empty`, so the
+sequence needs no context of its own. A builder that takes every value at once, such as
+[`list.build`](prelude-lists#listbuild) or [`list.select`](prelude-lists#listselect), takes a function that calls [`Emit`](#emit)'s `emit` instead, which
+pushes each value as it comes and makes no sequence.
 
 ## `Emit`
 
@@ -374,5 +376,19 @@ every value at once, such as [`list.build`](prelude-lists#listbuild) and [`list.
 `Emit` and run it under a handler that adds each value to what they build: `xs \list.select { x ->
 if x > 0 then emit(x) }` keeps the positive ones. A handler of your own is a `use`: `use Emit(int)(emit
 = { x -> println(x) }) in walk(tree)` prints each value `walk` emits.
+
+`emit` is a `#collect` keyword: in a lambda given `Emit`, each statement whose value is not `()` is
+emitted without writing `emit`, so `list.build { 1; 2 }` is `[1, 2]`, and `xs \list.select { x ->
+if x > 0 then x }` keeps the positive ones.
+
+## `Resuming`
+
+```nanyx fragment
+context Resuming = protected ()
+```
+
+What a block that can be captured requires: a `use` of an instance with a `@resumes` member runs
+its block with it, so that the block can stop at a call of the member and carry on when its
+continuation is resumed. Only that `use` provides it, so no program names it.
 
 <!-- End of the generated reference. -->

@@ -16,8 +16,8 @@ Reference counting on its own cannot free a cycle: two values that refer to each
 above zero. Nanyx values are immutable, and a value can only refer to values that existed before it, so immutable
 values never form a cycle, and counting frees them all.
 
-Mutable objects can. A reference ([`MRef`](../advanced/memory#references)), the box of a captured cell and an
-[`MArray`](../advanced/memory#mutable-collections) can each hold a value that holds it back, and counting never frees
+Mutable objects can. A reference ([`MRef`](../language-guide/memory#references)), the box of a captured cell and an
+[`MArray`](../language-guide/memory#mutable-collections) can each hold a value that holds it back, and counting never frees
 that cycle. Every mutable object belongs to the `memory` block it was made in, and nothing that needs the block's
 `Memory` can leave it, so a block frees its mutable objects when it ends, whatever their counts say
 ([#2232](https://github.com/nanyx-lang/nanyx/issues/2232); see [Regions](./memory-management#regions)). Counting still
@@ -39,6 +39,20 @@ at a point the program determines, not when a collector decides to run, and ther
   names it binds take over the value's references to its fields, and the value itself is freed.
 - **Tail calls still use no stack.** A value that dies at a [tail call](../tour/functions#tail-recursion) is given up
   before the call, or passed into it, never after it.
+
+The compiler does this on its core IR, the program as it is just before it becomes WebAssembly, in these passes
+([Memory management](./memory-management#inserting-counts) has the detail):
+
+```mermaid
+flowchart TD
+  lowered(["Each function's core IR, inlined<br/>(CodeGenCoreIr.optimised)"]) --> entries["An owning entry for each closure<br/>(CoreIrClosureEntries.withOwningEntries)"]
+  entries --> fields["Records rebuilt from their fields<br/>(CoreIrReuseFields.rewrite)"]
+  fields --> ownership["Which parameters each function owns<br/>(CoreIrCounting.inferOwnership)"]
+  ownership --> counts["dup and drop at each use<br/>(CoreIrCounting.insert)"]
+  counts --> reuse["Release and reuse in arms<br/>(CoreIrReuse.insert)"]
+  reuse --> wat["Each function as WebAssembly<br/>(CoreIrEmit.emitFunction)"]
+  wat --> drops(["A drop function for each type<br/>(CoreIrDrop.collect)"])
+```
 
 ```nanyx
 def total: list(int) -> int = {
@@ -68,6 +82,16 @@ def double: list(int) -> list(int) = {
 
 Handed a list nothing else refers to, `double` allocates nothing: each cell of the list becomes a cell of the doubled
 list. The same goes for `list.map` from the standard library.
+
+Each call of `double` on a list held once does this:
+
+```mermaid
+flowchart TD
+  arm(["[x, ...rest] reads x and rest out of the cell"]) --> check["Its count is 1, so x and rest keep the cell's references<br/>(FunctionEmitter.Release)"]
+  check --> token["The cell's block is kept as a token, not freed<br/>(CoreIrReuse.insert)"]
+  token --> recurse["double(rest) doubles the rest"]
+  recurse --> cons(["x * 2 and that list written into the block<br/>(__nanyx_list_cons_at)"])
+```
 
 Reuse never changes what a program means. When something else still refers to the value, the arm finds that out
 when it runs, leaves the value as it was, and the new value gets memory of its own:

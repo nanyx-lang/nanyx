@@ -20,7 +20,7 @@ let private appWith (directory: TempDirectory) (dependencies: string) =
 [<Fact>]
 let ``A path dependency is checked and listed with its version and directory`` () =
     use directory = new TempDirectory()
-    let app = appWith directory """(package = "acme.util", path = "../util")"""
+    let app = appWith directory """(package = "acme.util", from = #path("../util"))"""
     let outcome = nanyxIn app [ "pull" ]
     Assert.Equal("", outcome.StandardError)
     Assert.Equal("acme.util 0.3.0 (../util)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
@@ -29,7 +29,7 @@ let ``A path dependency is checked and listed with its version and directory`` (
 [<Fact>]
 let ``A package the compiler ships is listed as shipped with it`` () =
     use directory = new TempDirectory()
-    let app = appWith directory $"""(package = "nanyx.cli", version = "{Toolchain.version}")"""
+    let app = appWith directory $"""(package = "nanyx.cli", from = #version("{Toolchain.version}"))"""
     let outcome = nanyxIn directory.Path [ "pull"; "app" ]
     Assert.Equal($"nanyx.cli {Toolchain.version} (shipped with the compiler)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal(0, outcome.ExitCode)
@@ -47,11 +47,11 @@ let ``Dependencies no versions satisfy are explained, and nothing is written`` (
     use directory = new TempDirectory()
     let store = storeIn directory
     publishCore directory store "1.0.0" 42 ""
-    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"1.0.0\"), dependencies = [(package = \"acme.core\", version = \"1.0\")])\n"
+    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"1.0.0\"), dependencies = [(package = \"acme.core\", from = #version(\"1.0\"))])\n"
     directory.Write "web/web.nyx" "export module web\n\nexport def page = 1\n"
     publishToIndex store (Path.Combine(directory.Path, "web")) [ "acme.core", "1.0" ] "" |> ignore
     publishCore directory store "2.0.0" 42 ""
-    let app = appWith directory """(package = "acme.web", version = "1.0"), (package = "acme.core", version = "2.0")"""
+    let app = appWith directory """(package = "acme.web", from = #version("1.0")), (package = "acme.core", from = #version("2.0"))"""
     let outcome = nanyxInStore store app [ "pull" ]
     Assert.Contains("error NYX0047: Version conflict 'app'", outcome.StandardError)
     Assert.Contains(
@@ -67,7 +67,7 @@ let ``An unlisted version is passed over for a new lock, but kept where it is lo
     let store = storeIn directory
     publishCore directory store "1.0.0" 42 ""
     publishCore directory store "1.1.0" 42 ", \"unlisted\": true"
-    let app = appWith directory """(package = "acme.core", version = "1.0")"""
+    let app = appWith directory """(package = "acme.core", from = #version("1.0"))"""
     let pulled = nanyxInStore store app [ "pull" ]
     Assert.Equal("", pulled.StandardError)
     Assert.Equal("Locked acme.core 1.0.0\nacme.core 1.0.0 (downloaded)\n", pulled.StandardOutput.ReplaceLineEndings "\n")
@@ -91,7 +91,7 @@ let ``A build locks what the manifest adds, and with --locked refuses a lockfile
     publishCore directory store "1.0.0" 42 ""
     let app = appWith directory ""
     Assert.Equal(0, (nanyxInStore store app [ "pull" ]).ExitCode)
-    File.WriteAllText(Path.Combine(app, "app.nyxp"), (File.ReadAllText(Path.Combine(app, "app.nyxp"))).Replace("dependencies = []", "dependencies = [(package = \"acme.core\", version = \"1.0\")]"))
+    File.WriteAllText(Path.Combine(app, "app.nyxp"), (File.ReadAllText(Path.Combine(app, "app.nyxp"))).Replace("dependencies = []", "dependencies = [(package = \"acme.core\", from = #version(\"1.0\"))]"))
     let refused = nanyxInStore store app [ "build"; "--locked" ]
     Assert.Equal(
         "error: 'nanyx.lock' doesn't satisfy what 'app.nyxp' asks for, and `--locked` keeps it as it is: run `nanyx pull` to update it\n"
@@ -108,7 +108,7 @@ let ``A build locks what the manifest adds, and with --locked refuses a lockfile
 [<Fact>]
 let ``A dependency whose directory holds a package of another name is an error, as for a build`` () =
     use directory = new TempDirectory()
-    let app = appWith directory """(package = "acme.tools", path = "../util")"""
+    let app = appWith directory """(package = "acme.tools", from = #path("../util"))"""
     let outcome = nanyxIn app [ "pull" ]
     Assert.Contains("error NYX0023: The package in", outcome.StandardError)
     Assert.Contains("is named 'acme.util', not 'acme.tools': make the names match", outcome.StandardError)
@@ -117,7 +117,7 @@ let ``A dependency whose directory holds a package of another name is an error, 
 [<Fact>]
 let ``A locked dependency is downloaded from the index into the cache, and the package runs with it`` () =
     use directory = new TempDirectory()
-    let app = appWith directory """(package = "acme.util", version = "0.3")"""
+    let app = appWith directory """(package = "acme.util", from = #version("0.3"))"""
     File.WriteAllText(Path.Combine(app, "main.nyx"), "module main\n\nimport acme.util/strings\n\n@entry\ndef main = { println(shout(\"hi\")) }\n")
     let store = storeIn directory
     let hash = publishToIndex store (Path.Combine(directory.Path, "util")) [] ""

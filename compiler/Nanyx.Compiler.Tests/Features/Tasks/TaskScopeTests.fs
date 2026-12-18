@@ -87,7 +87,7 @@ let ``Starting a task whose function holds an MRef is an error`` () =
     let source =
         withFinalNewline
             """import nanyx/async as (Async)
-import nanyx/mref
+import nanyx/memory
 
 def reads = { _ ->
   memory {
@@ -104,7 +104,7 @@ let ``Starting a task through another name for start with a function that holds 
     let source =
         withFinalNewline
             """import nanyx/async as (Async)
-import nanyx/mref
+import nanyx/memory
 
 def reads = { _ ->
   def go = start

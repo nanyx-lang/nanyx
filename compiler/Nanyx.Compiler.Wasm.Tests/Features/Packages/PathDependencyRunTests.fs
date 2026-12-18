@@ -15,7 +15,7 @@ let ``A package runs with the public module of its path dependency`` () =
         "app/app.nyxp"
         $"""(
   package = (name = "app", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../util")]
+  dependencies = [(package = "acme.util", from = #path("../util"))]
   {consoleHostEntry}
 )
 """

@@ -7,6 +7,10 @@
     is built for that machine, whatever runtime the program is built for, and without the publish properties that
     would make the SDK pick a runtime for it (PublishSingleFile, PublishReadyToRun, PublishTrimmed, PublishAot); it is
     built with the program's other properties, so that the compiler it references is the same build as the program's.
+
+    The writer writes the official linter's lint build beside it, in lint-builds, which goes beside the program too, so
+    that its first lint loads it rather than building it (see LintBuilds.fs in Nanyx.Compiler). A program that runs no
+    linter packages, as the compiler built for the browser, sets ShipLintBuilds to false and goes without it.
   -->
   <!--
     The task below builds the writer, which is no reference of the program, so restoring the program alone would not
@@ -25,6 +29,17 @@
     <ItemGroup>
       <None Include="@(_CheckedLibraryWriter->'%(RootDir)%(Directory)checked-library.bin')"
             Link="checked-library.bin"
+            CopyToOutputDirectory="PreserveNewest"
+            CopyToPublishDirectory="PreserveNewest"
+            ExcludeFromSingleFile="true" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_CheckedLibraryDirectory>@(_CheckedLibraryWriter->'%(RootDir)%(Directory)')</_CheckedLibraryDirectory>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(ShipLintBuilds)' != 'false'">
+      <_ShippedLintBuild Include="$(_CheckedLibraryDirectory)lint-builds\*" Exclude="$(_CheckedLibraryDirectory)lint-builds\inputs" />
+      <None Include="@(_ShippedLintBuild)"
+            Link="lint-builds\%(_ShippedLintBuild.Filename)%(_ShippedLintBuild.Extension)"
             CopyToOutputDirectory="PreserveNewest"
             CopyToPublishDirectory="PreserveNewest"
             ExcludeFromSingleFile="true" />

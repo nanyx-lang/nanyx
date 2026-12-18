@@ -45,7 +45,7 @@ let rec decanonical (tools: TypeMatchTools) (ty: Ty) (boxed: Var) (k: Atom -> Ex
 
 /// `store`, a map's or a set's store in its canonical form, its keys and values boxed, as the map or set of `collection`
 /// it holds, passed to `k`, if `collection` is laid out otherwise: a map an arm of a `Type` match narrows to
-/// `map(string, v)`, which a field's `get` gave with its keys boxed (#2881). None if it is laid out so already.
+/// `Map(string, v)`, which a field's `get` gave with its keys boxed (#2881). None if it is laid out so already.
 let decanonicalStore (tools: TypeMatchTools) (collection: Ty) (store: Atom) (k: Atom -> Expr) : Expr option =
     match Unifier.unalias collection with
     | Maps.MapType _
@@ -124,18 +124,20 @@ let makingFunction (tools: TypeMatchTools) (functionName: string) (recordType: T
     let values = tools.NewVar "__values" Param (IrList IrBox)
     let recordTy = tools.ToIrType recordType
     let fields = fieldsOf recordType
-    let boxes = fields |> List.map (fun (name, _) -> tools.NewVar (tools.UniqueName $"__{name}") PatternBound IrBox)
+    // Named apart from the parameters, `__env` and `__values`, which a field of either name would otherwise hide.
+    let boxes = fields |> List.map (fun (name, _) -> tools.NewVar (tools.UniqueName $"__field_{name}") PatternBound IrBox)
     let rec unboxAll (remaining: ((string * Ty) * Var) list) (acc: (string * Atom) list) =
         match remaining with
         | [] ->
             let byName = Map.ofList acc
-            let slots = match recordTy with IrRecord slots -> slots | other -> internalError $"a record made of '{IrType.show other}'"
+            // A recursive alias of a record, which names itself in a field, is made of the record its body is.
+            let slots = match IrType.unfold recordTy with IrRecord slots -> slots | other -> internalError $"a record made of '{IrType.show other}'"
             bindLocal tools "__record" (Expr.make (MakeRecord(slots |> List.map (fun (name, _) -> name, byName.[name]))) recordTy) (fun record ->
                 bindLocal tools "__box" (Expr.make (MakeClosure(tools.Reader recordTy, 1, [ AVar record ])) IrBox) (fun box -> Expr.make (Atom(AVar box)) IrBox))
         | ((name, fieldType), box) :: rest -> decanonical tools fieldType box (fun value -> unboxAll rest ((name, value) :: acc))
     let arms =
         [ { Patterns = [ PList(boxes |> List.map PBind, None) ]; Body = unboxAll (List.zip fields boxes) [] }
-          { Patterns = [ PWildcard ]; Body = Expr.make (Crash [ "A record made from the wrong number of fields" ]) IrBox } ]
+          { Patterns = [ PWildcard ]; Body = Expr.make (Crash([ "A record made from the wrong number of fields" ], false)) IrBox } ]
     { Name = functionName
       Source = functionName
       TypeArguments = []

@@ -1,5 +1,5 @@
-/// A dimension's default storage unit, which a measured value is stored as a number of and `dbg` writes, and its
-/// default display unit, which zero is written in (#2971).
+/// A dimension's default storage unit, which a measured value is stored as a number of, and its default display unit,
+/// which zero is written in (#2971). `dbg` writes a value as its `toString` does.
 module TranspilerWasmTests.Features.Units.RunStorageAndDisplayUnits
 
 open Xunit
@@ -25,7 +25,7 @@ def main = {
   dbg(2m)
 }
 """
-        runSource (normalized source) |> assertRanWithDbg $"0{marked}\n1500mm\n" "[main.nyx:11] Distance(2000)\n"
+        runSource (normalized source) |> assertRanWithDbg $"0{marked}\n1500mm\n" "[main.nyx:11] 2m\n"
 
 [<Fact>]
 let ``Run - a dimension with no @baseUnit is written in its default storage unit`` () =
@@ -45,15 +45,50 @@ def main = {
     runSource (normalized source) |> assertRan "0items\n2dozen\n25items\n"
 
 [<Fact>]
+let ``Run - a made-up storage unit's value that fits no unit is written as a decimal of the smallest it is one of`` () =
+    let source =
+        """dimension Distance
+
+@baseUnit unit m: Distance = 1_000mm
+unit inch: Distance = 25.4mm
+unit mm: Distance
+
+@entry
+def main = {
+  def float: Distance(float) -> Distance(float) = { d -> d }
+  dbg(1inch)
+  println("{1inch} {1mm} {2.6mm} {1inch + 1mm} {-2.6mm} {2m} {0mm}")
+  println("{float(1.5m)} {float(1inch)} {float(0mm)}")
+}
+"""
+    runSource (normalized source) |> assertRanWithDbg "1inch 1mm 2.6mm 26.4mm -2.6mm 2m 0m\n1.5m 1.0inch 0.0m\n" "[main.nyx:10] 1inch\n"
+
+[<Fact>]
+let ``Run - a made-up storage unit with no @baseUnit is displayed in the smallest unit it is a decimal of`` () =
+    let source =
+        """dimension Distance
+
+unit mm: Distance
+unit inch: Distance = 25.4mm
+
+@entry
+def main = {
+  println("{0mm} {0.4mm} {2inch}")
+}
+"""
+    runSource (normalized source) |> assertRan "0mm 0.4mm 2inch\n"
+
+[<Fact>]
 let ``Run - the prelude's Time is stored in nanoseconds and written in seconds when it is zero`` () =
     let source =
         """@entry
 def main = {
+  def none: Time(float) = 0s
   println(0s)
   println(0ms)
-  println(0.0s)
+  println(none)
   println(1500ms)
   dbg(500ms)
 }
 """
-    runSource (normalized source) |> assertRanWithDbg "0s\n0s\n0.0s\n1500ms\n" "[main.nyx:7] Time(500000000)\n"
+    runSource (normalized source) |> assertRanWithDbg "0s\n0s\n0.0s\n1500ms\n" "[main.nyx:8] 500ms\n"

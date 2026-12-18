@@ -271,8 +271,8 @@ let ``Typecheck types for loops and ranges`` () =
     Assert.True(ok.Diagnostics.IsEmpty, sprintf "%A" ok.Diagnostics)
     let wrong = Compiler.compile "def h = for 1..3 | i -> i ++ \"x\""
     Assert.False(wrong.Diagnostics.IsEmpty, "a range element is an int")
-    let badRange = Compiler.compile "def h = \"a\"..\"z\""
-    Assert.False(badRange.Diagnostics.IsEmpty, "ranges are over ints")
+    let uncounted = Compiler.compile "def h = for \"a\"..\"z\" | s -> s"
+    Assert.False(uncounted.Diagnostics.IsEmpty, "a range of strings can't be counted through")
 
 [<Fact>]
 let ``Typecheck rejects boolean keywords on non-booleans`` () =

@@ -55,13 +55,9 @@ let private entryOf (export: Export) : Entry =
       Doc = export.Doc
       Members = export.Members }
 
-/// A name written as source writes it: an operator in backticks, after the type it is attached to if it is, as
-/// `` `==` `` or `` int.`+` ``, and the prelude's sequence type by its alias, `seq.map` (see `Seqs`).
-let private writtenName (name: string) =
-    let name = Seqs.shownName name
-    let at = name.LastIndexOf '.'
-    let qualifier, own = if at > 0 then name.Substring(0, at + 1), name.Substring(at + 1) else "", name
-    if Regex.IsMatch(own, @"^[A-Za-z_][A-Za-z0-9_]*$") then name else $"{qualifier}`{own}`"
+/// A name written as source writes it (see `CodeNames.written`), as `` `==` `` or `` int.`+` ``, and the prelude's
+/// sequence type by its alias, `seq.map` (see `Seqs`).
+let private writtenName (name: string) = CodeNames.written (Seqs.shownName name)
 
 /// `text` as inline code: in double backticks, with a space inside each, if it has a backtick of its own.
 let private code (text: string) =
@@ -99,7 +95,12 @@ let private defSignature (typed: TypedModule) (symbol: Symbol) =
         | Some pattern -> pattern
         | None ->
             let contexts = contexts |> FunctionContexts.flatten |> Unifier.writtenContexts
-            $"def {writtenName symbol.Name}: {Signatures.typeWithContexts typed.TypeDefs Source ty contexts}"
+            // Its parameters' defaults and `?` as written (see `FieldDefaults.shownWithDefaults`).
+            let ty, spliced =
+                match typed.ParameterDefaults |> Map.tryFind symbol.Id with
+                | Some defaults -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional None ty
+                | None -> ty, id
+            $"def {writtenName symbol.Name}: {spliced (Signatures.typeWithContexts typed.TypeDefs Source ty contexts)}"
     | None -> $"def {writtenName symbol.Name}"
 
 /// A type's definition, as hover writes it, but for a context's members: one to a line, in the order it declares them.
@@ -110,12 +111,14 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
         | TyRecord(fields, _) when info.IsContext && not members.IsEmpty ->
             let written = members |> List.choose (fun memberSymbol -> fields |> Map.tryFind memberSymbol.Name |> Option.map (fun ty -> memberSymbol.Name, ty))
             let types = Unifier.tysToDisplayStringsIn typeDefs Source (List.map snd written)
-            // A context's associated types come first, as it declares them (see `AssociatedTypes`).
-            let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: type")
-            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {writtenName name}: {ty}") written types
+            // A context's associated types come first, as it declares them, an associated context's as `context` (see
+            // `AssociatedTypes`).
+            let kind name = if List.contains name info.AssociatedContexts then "context" else "type"
+            let associated = info.AssociatedTypes |> List.map (fun name -> $"  {name}: {kind name}")
+            let lines = associated @ List.map2 (fun (name, _) ty -> $"  {Names.written name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
         | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
-    fst (Definition.writtenTypeDefinition writeShape symbol info true)
+    fst (Definition.writtenTypeDefinition None writeShape symbol.Name info true false)
 
 /// The compile of the standard-library module `moduleName`, as an import of it checks it: from the checked library (see
 /// `Compiler.compileStandardLibraryModuleReporting`).
@@ -166,13 +169,13 @@ and internal exportsIn (files: string list) (typed: TypedModule) (docOf: Symbol 
 
 /// The source of `file`: a file on disk, or the standard library's file of that resource name.
 let private sourceOf (file: string) : string option =
-    if Path.IsPathRooted file then (if File.Exists file then Some (File.ReadAllText file) else None)
+    if Path.IsPathRooted file then (if File.Exists file then Some (SharedFiles.readText file) else None)
     else StandardLibrary.tryLoadFile file
 
 /// The dimensions and units `file` exports at its top level, in the order it declares them, each written as its
-/// declaration is, but for `export`, with its doc comment as `docOf` writes the one of the name declared at a span.
-/// They have no symbols (see `TypedModule.Units`), so they are read from the file's syntax.
-let private unitEntries (file: string) (docOf: SourceSpan -> string option) : Entry list =
+/// declaration is, but for `export`, with its doc comment as `docOf` writes the one of the symbol of a dimension's or
+/// unit's name. They are not definitions (see `TypedModule.Units`), so they are read from the file's syntax.
+let private unitEntries (file: string) (docOf: Identifier -> string option) : Entry list =
     match sourceOf file |> Option.map (fun source -> source.ReplaceLineEndings "\n", parseModuleFileWithDocs file source) with
     | Some (source, Ok ((items, _, _), docs)) ->
         let textOf (span: SourceSpan) = source.Substring(span.Start, span.End - span.Start)
@@ -182,7 +185,7 @@ let private unitEntries (file: string) (docOf: SourceSpan -> string option) : En
             |> Option.map snd
         let entry (written: string) (item: TopLevelItem) (name: string) =
             declaredIn item name
-            |> Option.map (fun declaration -> { Name = name; Declaration = declaration; Written = written; Doc = docOf declaration; Members = [] })
+            |> Option.map (fun declaration -> { Name = name; Declaration = declaration; Written = written; Doc = docOf name; Members = [] })
         let marked = UnitSyntax.unitsWithAttributes items
         items
         |> List.choose (fun item ->
@@ -207,7 +210,12 @@ let private unitEntries (file: string) (docOf: SourceSpan -> string option) : En
 /// `reader` writes them.
 let private entriesIn (files: string list) (typed: TypedModule) (reader: Documentation.Reader option) : Map<string, Entry list> =
     let exports = exportsIn files typed (fun symbol -> reader |> Option.bind (fun reader -> reader.ForSymbol symbol))
-    let docOf (declaration: SourceSpan) = reader |> Option.bind (fun reader -> reader.ForDeclaration declaration)
+    let docOf (name: Identifier) =
+        let unitSymbol = typed.Units |> Map.tryFind name |> Option.bind _.Symbol
+        let dimensionSymbol () = typed.TypeDefs |> Map.tryFind name |> Option.filter _.IsDimension |> Option.bind _.Symbol
+        match reader, unitSymbol |> Option.orElseWith dimensionSymbol |> Option.bind typed.Symbols.TryFind with
+        | Some reader, Some symbol -> reader.ForSymbol symbol
+        | _ -> None
     files
     |> List.choose (fun file ->
         let entries =
@@ -226,7 +234,7 @@ let private render (moduleDoc: string option) (exports: (Entry * string) list) =
     let entry (export: Entry, _) =
         let members =
             export.Members
-            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (writtenName name)}: {indented 2 doc}"))
+            |> List.choose (fun (name, doc) -> doc |> Option.map (fun doc -> $"- {code (Names.written name)}: {indented 2 doc}"))
         [ $"## {code (headingName export.Name)}"
           $"```nanyx fragment\n{export.Written}\n```"
           yield! Option.toList export.Doc
@@ -250,13 +258,23 @@ let private publicModules (pin: (string * SemanticVersion) option) (modules: Pac
         | file :: _ as files ->
             Some
                 { Files = files
-                  Result = Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file)
+                  Result = Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file)
                   ModuleFile = file
                   Pin = pin }
         | [] -> None)
 
+/// The modules of each package the compiler ships that a program calls: all but the hosts and the host libraries.
+let internal shippedLibraries () : PackageModules list =
+    ShippedPackages.names ()
+    // A host is what programs run under, not what they call.
+    |> List.filter (fun name -> Manifest.tryReadIn (ShippedPackages.directoryOf name) |> Option.exists (fun manifest -> manifest.Declares.IsNone))
+    |> List.choose ShippedPackages.tryModules
+    // A host library is what hosts are written on, which a program can't call (see `HostLibraries`).
+    |> List.filter (fun modules -> not modules.HostLibrary)
+
 /// The modules whose reference is written: each of the standard library's, and each public module of a package the
-/// compiler ships but for the hosts' and the host libraries', compiled as a program that imports it checks it.
+/// compiler ships but for the hosts' and the host libraries' (see `shippedLibraries`), compiled as a program that
+/// imports it checks it.
 let private documented () : Documented list =
     let library =
         StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
@@ -265,14 +283,22 @@ let private documented () : Documented list =
               Result = compile moduleName
               ModuleFile = StandardLibrary.resourceName moduleName
               Pin = None })
+    library @ (shippedLibraries () |> List.collect (publicModules None))
+
+/// The opening fence of each example in the doc comments of the standard library and the packages the compiler ships
+/// that is neither a test nor a fragment (see `DocTests.unmarkedFences`): the library's named by their resource names,
+/// `nanyx/list.nyx`, the packages' by their full paths. `nanyx stdlib-docs` warns about each.
+let unmarkedExamples () : SourceSpan list =
+    let library =
+        StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames
+        |> List.collect StandardLibrary.moduleSources
+        |> List.distinctBy fst
+        |> List.collect (fun (resource, source) -> DocTests.unmarkedFences resource source)
     let packages =
         ShippedPackages.names ()
-        // A host is what programs run under, not what they call.
-        |> List.filter (fun name -> Manifest.tryReadIn (ShippedPackages.directoryOf name) |> Option.exists (fun manifest -> manifest.Declares.IsNone))
         |> List.choose ShippedPackages.tryModules
-        // A host library is what hosts are written on, which a program can't call (see `HostLibraries`).
-        |> List.filter (fun modules -> not modules.HostLibrary)
-        |> List.collect (publicModules None)
+        |> List.collect _.Files
+        |> List.collect (fun file -> DocTests.unmarkedFences file (SharedFiles.readText file))
     library @ packages
 
 /// The package and version the page `text` pins in its front matter, `package: nanyx.json 0.1.0`, whose reference it
@@ -373,7 +399,7 @@ let private referencesOf (compiled: Documented list) : Map<string, string * (str
                     | Some (target, id) -> $"{target}#{id}"
                     | None -> null)
             let result = documented.Result
-            let reader = Documentation.Reader(documented.ModuleFile, result.DocComments.Value, result, 0, linkTo)
+            let reader = Documentation.Reader(documented.ModuleFile, result, 0, linkTo)
             let exports =
                 entriesIn documented.Files result.Typed.Value (Some reader)
                 |> Map.tryFind file
@@ -446,7 +472,7 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let pages =
         Directory.GetFiles(directory, "*.md")
         |> Array.sort
-        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, File.ReadAllText path))
+        |> Array.map (fun path -> Path.GetFileNameWithoutExtension path, (path, SharedFiles.readText path))
         |> Map.ofArray
     let pins = pages |> Map.map (fun _ (_, text) -> pinOf text)
     let pinned = pins |> Map.values |> Seq.choose (function Ok pin -> pin | Error _ -> None) |> Seq.distinct |> List.ofSeq
@@ -495,5 +521,5 @@ let update (store: PackageStore) (directory: string) : (string * PageUpdate) lis
     let nominal =
         let path = Path.Combine(directory, nominalTypesFile)
         let text = nominalTypes compiled
-        path, (if File.Exists path && (File.ReadAllText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
+        path, (if File.Exists path && (SharedFiles.readText path).ReplaceLineEndings "\n" = text then UpToDate else OutOfDate text)
     ofLibrary @ stale @ [ nominal ]

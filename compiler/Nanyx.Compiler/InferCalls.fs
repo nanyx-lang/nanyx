@@ -14,7 +14,7 @@ open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 
 /// The function a call of a value of the type `ty` is read as, when the value is a map or an array, as far as `state`
-/// knows yet: `m(k)` is `map.get(m, k)` and `xs(i)` is `array.at(xs, i)`.
+/// knows yet: `m(k)` is `Map.at(m, k)` and `xs(i)` is `array.at(xs, i)`.
 let private lookupOf (state: InferState) (ty: Ty) =
     match Unifier.unalias (resolveSoFar state ty) with
     | Maps.MapType _ -> Some Maps.lookup
@@ -22,7 +22,7 @@ let private lookupOf (state: InferState) (ty: Ty) =
     | _ -> None
 
 /// `expr`, a call of the map or array `collection` with `args`: a lookup, read as the call of `lookupName`,
-/// `map.get(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
+/// `Map.at(m, args...)` or `array.at(xs, args...)` (see `lookupOf`), and recorded in `ReadAs` to be written as it. The
 /// call keeps the node of `expr`, which is what its types and the instances it finds are recorded by.
 let private inferLookup
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
@@ -31,22 +31,48 @@ let private inferLookup
     inferExpr env state lookup
     |> Result.map (fun (typed, next) -> { typed with Expr = expr }, { next with ReadAs = next.ReadAs |> Map.add expr.Id lookup })
 
-/// A call of the function `name`, its name at `spanOpt`, with `args`.
-/// `a..b` is the prelude's `seq.range(a, b)`, and `a..`, which has no end, its `seq.from(a)`: each a sequence of the
-/// bounds' type, which needs its `Enumerable` (see `Seqs`). A range of `int`s is read instead as the call of the prelude's
-/// counting function, which is passed no instances. The bounds are inferred once, and each call is checked with them
-/// by name (see `RangeSyntax.bound`): inferred again inside the call to the counting function, a range in a range's
-/// bound was inferred twice at each level it was nested (#2307).
+/// `a..b` is the prelude's `Interval.of(a, b)`, `a..<b` its `Interval.between(a, b)`, and `a..`, which has no end, its
+/// `Interval.from(a)` (see the Intervals and ranges page). A range read as a sequence, as one a `for` loop is written
+/// over or one alone in `seq[...]` is (`InferState.RangesAsSequences`), is instead `seq.range(a, b)`, `seq.until(a, b)`
+/// or `seq.from(a)`: a sequence of the bounds' type, which needs its `Enumerable` (see `Seqs`), and of `int`s the call
+/// of the prelude's counting function, which is passed no instances. The bounds are inferred once, and each call is
+/// checked with them by name (see `RangeSyntax.bound`): inferred again inside the call to the counting function, a range
+/// in a range's bound was inferred twice at each level it was nested (#2307). A bound that is a string literal is a
+/// `char` where the range is expected to be a `seq(char)`, or where the other bound is a `char` (see `CharLiterals`,
+/// #3420).
 let private inferRange
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
     (env: TypeEnv) (state: InferState) (expr: Expression) (bounds: Expression list) : Result<TypedExpr * InferState, Diagnostic list> =
-    let callee, intCallee = if bounds.Length = 1 then Seqs.fromFunction, Seqs.intFromFunction else Seqs.rangeFunction, Seqs.intRangeFunction
+    let rangeEnd = match expr.Kind with RangeSyntax.Call(_, rangeEnd) -> rangeEnd | _ -> RangeEnd.Open
+    let callee, intCallee =
+        match state.RangesAsSequences.Contains expr.Id, rangeEnd with
+        | true, RangeEnd.Through _ -> Seqs.rangeFunction, Some Seqs.intRangeFunction
+        | true, RangeEnd.Before _ -> Seqs.untilFunction, Some Seqs.intUntilFunction
+        | true, RangeEnd.Open -> Seqs.fromFunction, Some Seqs.intFromFunction
+        | false, RangeEnd.Through _ -> Seqs.intervalOfFunction, None
+        | false, RangeEnd.Before _ -> Seqs.intervalBetweenFunction, None
+        | false, RangeEnd.Open -> Seqs.intervalFromFunction, None
+    let charsExpected = ExpectedLiterals.expectsChars state expr
+    let anyChar (current: InferState) (typedBounds: TypedExpr list) = typedBounds |> List.exists (fun typed -> CharLiterals.isChar current typed.Type)
     let inferBounds =
         bounds
         |> List.fold (fun result bound ->
             result |> Result.bind (fun (typedBounds, current) ->
+                let current = if charsExpected || anyChar current typedBounds then ExpectedLiterals.expect Chars.ty current bound else current
                 inferExpr env current bound |> Result.map (fun (typed, next) -> typedBounds @ [ typed ], next))) (Ok ([], state))
-    match inferBounds with
+    // A literal bound before a `char` is read again as one, a literal's type taking no constraint, as the left operand of
+    // `==` is (see `Infer.inferOperator`).
+    let charsBefore (typedBounds: TypedExpr list, current: InferState) =
+        if not (anyChar current typedBounds) then Ok (typedBounds, current)
+        else
+            List.foldBack2 (fun (bound: Expression) (typed: TypedExpr) result ->
+                result |> Result.bind (fun (rest, current: InferState) ->
+                    match bound.Kind with
+                    | LiteralExpr(StringLit text) when not (CharLiterals.isChar current typed.Type) ->
+                        CharLiterals.typeOf bound.Span text
+                        |> Result.map (fun ty -> { typed with Type = ty } :: rest, { current with ExprTypes = current.ExprTypes |> Map.add bound.Id ty })
+                    | _ -> Ok (typed :: rest, current))) bounds typedBounds (Ok ([], current))
+    match inferBounds |> Result.bind charsBefore with
     | Error err -> Error err
     | Ok (typedBounds, afterBounds) ->
         let names = typedBounds |> List.mapi (fun index typed -> RangeSyntax.bound index, typed.Type)
@@ -58,12 +84,12 @@ let private inferRange
             inferAsCall (inferExpr boundEnv) afterBounds expr callee named
             |> Result.map (fun (typed, next) ->
                 { typed with Expr = read; Arguments = Some typedBounds }, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
-        match call callee with
-        | Ok (typed, next) ->
+        match call callee, intCallee with
+        | Ok (typed, next), Some intCallee ->
             match Unifier.unalias (resolveSoFar next typed.Type) with
             | Seqs.SeqType (TyPrimitive "int") -> call intCallee
             | _ -> Ok (typed, next)
-        | Error err -> Error err
+        | result, _ -> result
 
 let rec internal inferCall
     (inferExpr: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>)
@@ -87,8 +113,9 @@ let rec internal inferCall
                 Ok (mkTypedExpr expr (TyPrimitive "unit") None None None, { constrained with Asserts = constrained.Asserts.Add expr.Id })
             | Error err -> Error err
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall calleeSpan $"`assert` takes one argument, a `bool`, not {args.Length}" ]
-    elif name = NotSyntax.builtIn then
-        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument.
+    elif name = NotSyntax.builtIn && (TypeEnv.tryFind name env).IsNone then
+        // The `not` keyword: the parser represents `not x` as a call to "not" with one argument. A `` `not` `` in
+        // scope, which a def, a pattern or a parameter can bind (#3925), hides it, as the backend reads it (#4004).
         match args with
         | [single] ->
             match inferExpr env state single with
@@ -107,7 +134,7 @@ let rec internal inferCall
                 |> Result.map (fun (resultTy, negated) -> mkTypedExpr expr resultTy None None None, negated))
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "Negation, `-`, takes one operand" ]
     elif name = WithSyntax.builtIn then
-        // `record with f = v, ...`: the parser represents a record update as a call to "__with" with the
+        // `record with (f = v, ...)`: the parser represents a record update as a call to "__with" with the
         // record and a record of the updated fields. The result has the record's type; every updated
         // field must exist on it, at the field's type.
         match args with
@@ -127,11 +154,12 @@ let rec internal inferCall
                 | None, _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidRecordUpdate baseExpr.Span "`with` needs a record whose fields are known here" ]
                 // An updated value of a nominal type is a new one, and only the type's home module makes those.
                 | Some _, TyNominal(nominal, _, _, isPrivate) when not (inNominalHome afterBase nominal baseExpr.Span) ->
-                    let message = ProtectedShapes.updatedOutside afterBase (Map.toList env.Names) nominal isPrivate
+                    let message = ProtectedShapes.updatedOutside afterBase (Map.toList env.Names) nominal isPrivate.IsPrivate
                     Error [ Diagnostics.at DiagnosticCodes.NominalConstructedOutsideItsModule baseExpr.Span message ]
                 | Some fields, _ ->
                     let mutable current = afterBase
                     let mutable errors: Diagnostic list = []
+                    let mutable widened: Map<string, Ty> = Map.empty
                     // A field that isn't the record's is reported at its name, with the record's field closest to it.
                     for update in updates do
                         match update with
@@ -142,13 +170,31 @@ let rec internal inferCall
                                 errors <- errors @ [ NameSuggestions.unknown DiagnosticCodes.UnknownMember nameSpan $"The record has no member '{fieldName}' to update" fields.Keys fieldName ]
                             | Some fieldTy ->
                                 match inferExpr env current valueExpr with
-                                | Ok (typedValue, next) -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
+                                | Ok (typedValue, next) ->
+                                    match FieldDefaults.valueForOptional next typedBase baseExpr fieldName valueExpr typedValue with
+                                    | Some error -> errors <- errors @ [ error ]
+                                    | None when Unifier.holdsBottom fieldTy && baseTy.IsTyRecord ->
+                                        // A field of a record that isn't nominal whose type holds `undefined`, as `[]`'s
+                                        // does, is of the value it is updated to, as a list joined with `[]` is: so `xs`
+                                        // updated to `[1]` is a `list(int)`, laid out as one (#4012).
+                                        let joined, next = freshVar next
+                                        current <-
+                                            next
+                                            |> addAssignableConstraintAt valueExpr.Span fieldTy joined
+                                            |> addAssignableConstraintAt valueExpr.Span typedValue.Type joined
+                                        widened <- widened |> Map.add fieldName joined
+                                    | None -> current <- addConstraintAt valueExpr.Span typedValue.Type fieldTy next
                                 | Error err -> errors <- errors @ err
                         | PositionalField valueExpr -> errors <- errors @ [ Diagnostics.at DiagnosticCodes.InvalidRecordUpdate valueExpr.Span "This field has no name, and `with` updates fields by name: write `name = value`" ]
-                    if errors.IsEmpty then Ok (mkTypedExpr expr typedBase.Type None None None, current)
+                    let updatedTy =
+                        match baseTy with
+                        | TyRecord(baseFields, order) when not widened.IsEmpty ->
+                            TyRecord(widened |> Map.fold (fun fields name ty -> fields |> Map.add name ty) baseFields, order)
+                        | _ -> typedBase.Type
+                    if errors.IsEmpty then Ok (mkTypedExpr expr updatedTy None None None, current)
                     else Error errors
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "`with` takes a record and the fields to update" ]
-    elif name = RangeSyntax.builtIn then
+    elif RangeSyntax.isBuiltIn name then
         inferRange inferExpr env state expr args
     elif name = ExternSyntax.builtIn || name = ComponentImportSyntax.builtIn then
         // A foreign function's value (see `ExternSyntax`), or a component import's (see `ComponentImportSyntax`): the
@@ -171,9 +217,10 @@ let rec internal inferCall
         | ForSyntax.Call(iterables, lambdaExpr, lambdaArgs, lambdaBody) ->
             Loops.inferFor inferExpr inferLambdaWithExpected env state expr iterables lambdaExpr lambdaArgs lambdaBody
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "`for` takes an iterable and a loop body" ]
-    elif name = ForSyntax.toSeq && (match args with [ iterable ] -> Loops.walksAsSequence inferExpr env state iterable | _ -> false) then
-        // A sequence a `for` loop in a sequence's block walks is passed on as it is (see `Loops.walksAsSequence`).
-        inferExpr env state { expr with Kind = FunctionCall(ForSyntax.sequenceItself, spanOpt, args) }
+    elif name = ForSyntax.toSeq && (match args with [ iterable ] -> Loops.walksAsSequence inferExpr env (Loops.rangeAsSequence iterable state) iterable | _ -> false) then
+        // A sequence a `for` loop in a sequence's block walks is passed on as it is (see `Loops.walksAsSequence`), and a
+        // range is the sequence of its values.
+        inferExpr env (Loops.rangeAsSequence args.Head state) { expr with Kind = FunctionCall(ForSyntax.sequenceItself, spanOpt, args) }
         |> Result.map (fun (typed, next) -> typed, { next with PipeTargets = next.PipeTargets |> Map.add expr.Id ForSyntax.sequenceItself })
     elif name = WhileSyntax.builtIn then
         match expr.Kind with
@@ -185,10 +232,35 @@ let rec internal inferCall
         | _ -> Error [ Diagnostics.at DiagnosticCodes.InvalidBuiltInCall expr.Span "A spread takes one list or array" ]
     else
     match expr.Kind with
+    // `seq[a..b]`, the sequence of a range's values: the range read as one (see `inferRange`), so that `seq[0..]` is
+    // pulled only as far as it is, rather than its values collected first. It is written as `__seqItself` of the range
+    // (see `ExpressionRewrites.writeAsRead`). The type expected of the literal is expected of the range, so that its
+    // string literal bounds are `char`s where a `seq(char)` is.
+    | CollectionSyntax.Construct(typeName, _, { Kind = CollectionSyntax.LoneRange range }) when typeName = Seqs.typeName || typeName = Seqs.alias ->
+        let read = { expr with Kind = FunctionCall(ForSyntax.sequenceItself, None, [ range ]) }
+        let state =
+            match ExpectedLiterals.expectedOrBlockResultOf state expr with
+            | Some expected -> ExpectedLiterals.expect expected state range
+            | None -> state
+        inferExpr env (Loops.rangeAsSequence range state) read
+        |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
     // `T[...]` of a type with no `fromArray`, reported at the type's name.
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
         Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
     | _ ->
+    // A conversion marked `@keepsDimension` of a measured value keeps its dimension (see `MeasuredConversions`).
+    match MeasuredConversions.tryInfer inferExpr env state expr name spanOpt args with
+    | Some converted -> converted
+    | None ->
+    // A direct call of a def or a context's member whose parameters have defaults is read with them filled in, and with
+    // what it gives an optional parameter as the option it is (see `FieldDefaults.fillParameters`).
+    let args, state =
+        match TypeEnv.tryFind name env with
+        | Some { Symbol = Some symbol; Type = calleeTy } when state.ParameterDefaults.ContainsKey symbol ->
+            match Unifier.unalias calleeTy with
+            | TyFunc(input, _, _) -> FieldDefaults.fillParameters state expr state.ParameterDefaults.[symbol] input args
+            | _ -> args, state
+        | _ -> args, state
     // A call that gives its callee another number of arguments than it takes says so, and is checked no further: what
     // else it reports, such as a context the callee requires, would only be about the wrong call (see `ArgumentCount`).
     // One argument given for several is inferred to see whether it is a tuple of them, and what inferring it found is
@@ -228,7 +300,9 @@ let rec internal inferCall
         // What the callee requires is used where the call runs, by the lambda around it if any (see `LambdaContexts`).
         let state =
             let written = contextsRequiredByCall env state name
-            let ofMember = LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList
+            let ofMember =
+                (LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList)
+                @ (LambdaContexts.instanceOfMember env state name |> Option.toList)
             let state = state |> LambdaContexts.recordWritten env written |> LambdaContexts.recordUnsupplied env ofMember
             // A def not inferred yet, in a cycle with this one, is given a variable for its contexts, bound once they
             // are known.
@@ -308,6 +382,11 @@ let rec internal inferCall
                     | Some yieldsInstead -> Error [ yieldsInstead ]
                     | None ->
                     let lambdaEnv, state = extendEnvForLambdaArgument env state lambda (Some paramTy)
+                    // A square-bracket literal that ends the lambda builds the result its parameter's type gives it.
+                    let state =
+                        match Unifier.unalias (resolveSoFar state paramTy) with
+                        | TyFunc(_, result, _) -> ExpectedLiterals.expectLiteralResult lambdaBody result state
+                        | _ -> state
                     let instances = instancesSuppliedToLambda state lambda (Some paramTy)
                     let ownContexts =
                         match contextRequirementsOf env state name |> Option.map ContextVariables.names with
@@ -321,9 +400,10 @@ let rec internal inferCall
                         | None -> inferExpr lambdaEnv state lambda)
                     |> Result.map (Contexts.withSuppliedInstances instances lambda)
                 // A square-bracket literal builds the type its parameter takes, if it is one with a `fromArray`, and any
-                // literal is checked against that type (see `ExpectedLiterals`).
-                let inferItem state item paramTy =
-                    let state = ExpectedLiterals.expect paramTy state item
+                // literal is checked against that type (see `ExpectedLiterals`). One a type is expected of already keeps it,
+                // as the range in `seq[a..b]` does the literal's (see the `CollectionSyntax.Construct` case above).
+                let inferItem (state: InferState) (item: Expression) paramTy =
+                    let state = if state.ExpectedTypes.ContainsKey item.Id then state else ExpectedLiterals.expect paramTy state item
                     CollectionLiterals.targeted inferExpr env state item paramTy |> Option.defaultWith (fun () -> inferExpr env state item)
                 let argResults =
                     args
@@ -351,11 +431,19 @@ let rec internal inferCall
                                 match paramTy, tupleItems with
                                 | Some paramTy, Some (typedItems, itemTys) ->
                                     let reported = lazy (LambdaArguments.reportedSpan next arg.Span typedItems itemTys ty.Type paramTy)
-                                    { next with ArgumentSpans = next.ArgumentSpans |> Map.add arg.Span reported }
+                                    let items = match arg.Kind with TupleExpr items -> items | _ -> []
+                                    { next with
+                                        ArgumentSpans = next.ArgumentSpans |> Map.add arg.Span reported
+                                        ArgumentCallees = items |> List.fold (fun callees item -> callees |> Map.add item.Span (name, items)) next.ArgumentCallees }
+                                    |> ParameterTypes.noteItems scheme.Symbol name items
                                 | _ -> next
                             current <-
                                 match paramTy with
-                                | Some paramTy -> addAssignableConstraintAt arg.Span ty.Type paramTy next
+                                | Some paramTy ->
+                                    // An argument of the wrong type points back at the type the callee writes for the
+                                    // parameter, and a lambda's at the types it writes for its own (#3109).
+                                    addAssignableConstraintAt arg.Span ty.Type paramTy next
+                                    |> ParameterTypes.noteArgument scheme.Symbol name index args.Length arg paramTy
                                 | None -> next
                             Ok (ty, arg.Span)
                         | Error err -> Error err)
@@ -445,6 +533,14 @@ let rec internal inferCall
             | Some info ->
                 let madeTy, underlying, instantiated = ScopedTypes.made env state name info
                 let mutable current = recordConstructorReference expr info instantiated
+                // One written through an import's alias, `q.Pt(...)`, is a call of the type's constructor by its own name.
+                if name <> info.Name then current <- { current with PipeTargets = current.PipeTargets |> Map.add expr.Id info.Name }
+                // What a bounded type's constructor makes must be within its bound, once its arguments are known.
+                if not info.Bound.IsEmpty then
+                    current <- { current with PendingBounds = (expr.Span, info, madeTy) :: current.PendingBounds }
+                // What the call gives an optional field is the option it is (see `FieldDefaults`).
+                let args, optioned = FieldDefaults.optionalCallArguments current info args
+                current <- optioned
                 let argResults =
                     args
                     |> List.map (fun arg ->
@@ -490,6 +586,7 @@ let rec internal inferCall
                     | None ->
                     let argTys = typedArgs |> List.map (fun typedExpr -> typedExpr.Type)
                     let inputTy, fitted = UseDischarge.fit env current expr underlying args (inputTypeFromArgs argTys)
+                    let inputTy, fitted = FieldDefaults.fillCall fitted expr info underlying args inputTy
                     ScopedTypes.requireContext env (addAssignableConstraint inputTy underlying fitted) expr name info calleeSpan
                     |> Result.map (fun next -> mkTypedExpr expr madeTy None None None, next)
                 else
@@ -519,7 +616,7 @@ let rec internal inferCall
                         match tryResolveAttachedFunction env receiverTy memberName with
                         | Some attached ->
                             $"'{receiver}' is a value, so '{name}' is not a function's name, but '{attached}' is attached to its type: call it with a pipe, as in `{receiver} \\{memberName}(...)`"
-                        | None -> $"'{receiver}' is a value, so '{name}' is not a function's name, and '{Unifier.tyToStringIn state.TypeDefs receiverTy}' has no '{memberName}' attached"
+                        | None -> $"'{receiver}' is a value, so '{name}' is not a function's name, and '{Unifier.typeText state.TypeDefs receiverTy}' has no '{memberName}' attached"
                     Error [ Diagnostics.at DiagnosticCodes.UnknownFunction calleeSpan message |> Diagnostics.about name ]
                 | None ->
                     // A def attached to a context available here, by its bare name.
@@ -527,4 +624,7 @@ let rec internal inferCall
                     | Some (Ok qualified) ->
                         inferCall inferExpr inferLambdaWithExpected env (AttachedContextDefs.record expr.Id qualified state) expr qualified spanOpt args
                     | Some (Error errors) -> Error errors
-                    | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryExports.Value DiagnosticCodes.UnknownFunction calleeSpan $"'{name}' is not in scope" env.Names.Keys name ]
+                    | None ->
+                        match Visibility.unexportedImport state calleeSpan name with
+                        | Some error -> Error [ error ]
+                        | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownFunction calleeSpan $"'{name}' is not in scope" env.Names.Keys name ]

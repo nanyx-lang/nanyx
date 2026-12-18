@@ -1,0 +1,267 @@
+--| The client's board of a vault: the picks the server has scored, the letters typed for the next,
+  and whether a pick is being checked. The client never knows the word: it refuses a pick that is
+  too short or not a word at once, from the shared list, sends the rest to the server, and shows
+  the marks the server answers with, and the word only when the server tells it, once the lock has
+  jammed.
+
+  Everything here is pure: what `main` sends, it sends because a function here said so, and what
+  the server answers comes back here as a value, so a test plays a board with the server's answers
+  written in.
+module board
+
+import (
+  tumbler.shared/api as (Phase, Scored, Vault)
+  tumbler.shared/guesses as (isWord)
+  tumbler.shared/marks as (Known, Pick, known, pickLimit, score, wordLength)
+)
+
+--| Why the last pick was refused, if it was: too short, or not a word, which the client or the
+  server found.
+export type Notice = #none | #short | #unknown(string)
+
+--| Whether a pick is out with the server: none; one being checked; or one the server didn't
+  answer, for the reason given, which can be sent again.
+export type Sending = #idle | #checking(string) | #failed(string, string)
+
+--| A board: the vault, the picks scored, the oldest first, the letters typed for the next, where
+  the game is, why the last pick was refused with a count of the refusals, so that the view can
+  shake the dials again for each, the pick out with the server, and the word, once the server has
+  told it.
+export type Board = (
+  vault: Vault
+  picks: list(Pick)
+  typing: string
+  phase: Phase
+  notice: Notice
+  refusals: int
+  sending: Sending
+  answer: #some(string) | #none
+)
+
+--| A new board of the vault `vault`.
+export def Board.new: Vault -> Board = { vault ->
+  Board(
+    vault = vault
+    picks = []
+    typing = ""
+    phase = #picking
+    notice = #none
+    refusals = 0
+    sending = #idle
+    answer = #none
+  )
+}
+
+--| Whether the letters typed can change: the game isn't over and no pick is being checked.
+def editable: Board -> bool = { board ->
+  board.phase is #picking and not (board.sending is #checking(_))
+}
+
+--| `board` with `letter` typed, when there is room for it. Typing again lets a pick the server
+  didn't answer go.
+export def Board.type: Board, char -> Board = { board, letter ->
+  if editable(board) and board.typing.length < wordLength
+    then board with (
+      typing = board.typing ++ char.toString(letter)
+      notice = #none
+      sending = #idle
+    )
+    else board
+}
+
+--| `board` with the last letter typed taken away.
+export def Board.erase: Board -> Board = { board ->
+  def length = board.typing.length
+
+  if editable(board) and length > 0
+    then board with (typing = board.typing \take(length - 1), notice = #none, sending = #idle)
+    else board
+}
+
+--| `board` refused the pick being typed, for `why`, the pick kept for the safecracker to mend.
+def refused: Board, Notice -> Board = { board, why ->
+  board with (notice = why, refusals = board.refusals + 1, sending = #idle)
+}
+
+--| `board` with the pick typed made, and the word to send to the server, if any: a pick too short
+  or not a word is refused here, using no pick and sending nothing.
+export def Board.submit: Board -> (Board, (#send(string) | #none)) = { board ->
+  def word = board.typing
+
+  if not editable(board) then (board, #none) else
+    if word.length < wordLength then (refused(board, #short), #none) else
+      if not isWord(word)
+        then (refused(board, #unknown(word)), #none)
+        else (board with (notice = #none, sending = #checking(word)), #send(word))
+}
+
+--| `board` with the pick the server didn't answer sent again, if there is one.
+export def Board.retry: Board -> (Board, (#send(string) | #none)) = { board ->
+  match board.sending
+    | #failed(word, _) -> (board with (sending = #checking(word)), #send(word))
+    | _ -> (board, #none)
+}
+
+--| `board` with the server's marks of the pick being checked: the pick is added, and the board
+  takes where the game is, and the word, if the server told it, from the answer.
+export def Board.scored: Board, Scored -> Board = { board, scored ->
+  match board.sending
+    | #checking(word) ->
+      board with (
+        picks = [...board.picks, Pick(word = word, marks = scored.marks)]
+        typing = ""
+        phase = scored.phase
+        sending = #idle
+        answer = scored.answer
+      )
+    | _ -> board
+}
+
+--| `board` with the pick being checked refused by the server, as not a word, using no pick.
+export def Board.unknown: Board -> Board = { board ->
+  match board.sending
+    | #checking(word) -> refused(board, #unknown(word))
+    | _ -> board
+}
+
+--| `board` with the pick being checked not answered, for `why`: it can be sent again.
+export def Board.failed: Board, string -> Board = { board, why ->
+  match board.sending
+    | #checking(word) -> board with (sending = #failed(word, why))
+    | _ -> board
+}
+
+--| How many picks of `board` are used.
+export def Board.used: Board -> int = { board ->
+  board.picks.length
+}
+
+--| How many picks of `board` are left.
+export def Board.left: Board -> int = { board ->
+  pickLimit - board.picks.length
+}
+
+--| Whether the game is over: the vault opened or the lock jammed.
+export def Board.over: Board -> bool = { board ->
+  not (board.phase is #picking)
+}
+
+--| What the picks of `board` have told of `letter`.
+export def Board.known: Board, char -> Known = { board, letter ->
+  known(board.picks, letter)
+}
+
+-- Tests ------------------------------------------------------------------------------------------
+
+--| A vault, as the server opens one.
+def vault: Vault = Vault(vault = "0123456789abcdef", name = "A random vault", picks = 6)
+
+--| `board` after typing `word`.
+def typed: Board, string -> Board = { board, word ->
+  word \chars \fold(board) { b, c -> Board.type(b, c) }
+}
+
+--| What a server whose vault is locked with `answer` answers the pick of `word`, the `n`th.
+def served: string, string, int -> Scored = { answer, word, n ->
+  def marks = score(answer, word)
+
+  def phase =
+    if
+      | word == answer -> #opened
+      | n >= pickLimit -> #jammed
+      | else -> #picking
+
+  Scored(
+    marks = marks
+    phase = phase
+    left = pickLimit - n
+    answer = if phase is #jammed then #some(answer) else #none
+  )
+}
+
+--| `board` after `word` is typed, sent and answered as a server whose vault is locked with `answer`
+  would answer it.
+def played: Board, string, string -> Board = { board, answer, word ->
+  match Board.submit(typed(board, word))
+    | (sent, #send(_)) -> Board.scored(sent, served(answer, word, Board.used(board) + 1))
+    | (refused, #none) -> refused
+}
+
+@test
+def `typing stops at five letters, and erasing takes the last` = {
+  def board = typed(Board.new(vault), "crashed")
+
+  assert(board.typing == "crash")
+  assert(Board.erase(board).typing == "cras")
+  assert(Board.erase(Board.new(vault)) == Board.new(vault))
+}
+
+@test
+def `a pick too short or not a word is refused at once, and nothing is sent` = {
+  def short = Board.submit(typed(Board.new(vault), "abbe"))
+  assert(short == (Board.new(vault) with (typing = "abbe", notice = #short, refusals = 1), #none))
+
+  match Board.submit(typed(Board.new(vault), "crany"))
+    | (board, ask) ->
+      assert(ask == #none)
+      assert(board.notice == #unknown("crany"))
+      assert(Board.used(board) == 0)
+      assert(Board.erase(board).notice == #none)
+}
+
+@test
+def `a pick is sent, held while it is checked, and added with the server's marks` = {
+  match Board.submit(typed(Board.new(vault), "crane"))
+    | (checking, ask) ->
+      assert(ask == #send("crane"))
+      assert(checking.sending == #checking("crane"))
+      assert(Board.type(checking, "x") == checking)
+      assert(Board.erase(checking) == checking)
+      assert(Board.submit(checking) == (checking, #none))
+
+      def scored = Board.scored(checking, served("abbey", "crane", 1))
+      assert(scored.picks == [Pick(word = "crane", marks = score("abbey", "crane"))])
+      assert(scored.typing == "")
+      assert(scored.sending == #idle)
+      assert(Board.left(scored) == 5)
+      assert(Board.known(scored, "a") == #tried(#loose))
+}
+
+@test
+def `a pick the server doesn't answer can be sent again, and one it refuses uses no pick` = {
+  match Board.submit(typed(Board.new(vault), "crane"))
+    | (checking, _) ->
+      def failed = Board.failed(checking, "The server gave no answer: #timeout")
+      assert(failed.sending == #failed("crane", "The server gave no answer: #timeout"))
+      assert(failed.typing == "crane")
+
+      match Board.retry(failed)
+        | (again, ask) ->
+          assert(ask == #send("crane"))
+          assert(again.sending == #checking("crane"))
+
+      -- Typing lets the failed pick go.
+      assert(Board.erase(failed).sending == #idle)
+
+      def unknown = Board.unknown(checking)
+      assert(unknown.notice == #unknown("crane"))
+      assert(Board.used(unknown) == 0)
+      assert(unknown.sending == #idle)
+}
+
+@test
+def `the server's answer opens the vault or jams the lock, and the board takes no more` = {
+  def opened = ["crane", "abbey"] \fold(Board.new(vault)) { b, w -> played(b, "abbey", w) }
+  assert(opened.phase == #opened)
+  assert(Board.used(opened) == 2)
+  assert(opened.answer == #none)
+  assert(Board.over(opened))
+  assert(typed(opened, "a") == opened)
+
+  def wrong = ["crane", "ghost", "lumpy", "fried", "dwarf", "jived"]
+  def jammed = wrong \fold(Board.new(vault)) { b, w -> played(b, "abbey", w) }
+  assert(jammed.phase == #jammed)
+  assert(Board.left(jammed) == 0)
+  assert(jammed.answer == #some("abbey"))
+  assert(Board.submit(typed(jammed, "abbey")) == (jammed, #none))
+}

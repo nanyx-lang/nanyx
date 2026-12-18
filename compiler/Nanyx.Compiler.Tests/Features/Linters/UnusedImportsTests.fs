@@ -16,13 +16,13 @@ let private unusedImportsIn (result: CompileResult) (source: string) =
         let span = diagnostic.Span.Value
         diagnostic.Message, source.Substring(span.Start, span.End - span.Start))
 
-let private reported (source: string) = unusedImportsIn (Compiler.compileWith Linters.everyLinter source) source
+let private reported (source: string) = unusedImportsIn (Compiler.compileWith (everyLinter ()) source) source
 
 /// `source` with the only fix of its only `unusedImports` diagnostic applied, and the fix's title.
 let private fixed' (source: string) =
     let diagnostic =
         Assert.Single(
-            (Compiler.compileWith Linters.everyLinter source).Diagnostics
+            (Compiler.compileWith (everyLinter ()) source).Diagnostics
             |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedImports")
         )
     let fix = Assert.Single(diagnostic.Fixes)
@@ -53,43 +53,43 @@ let ``An import used only through a name the module re-exports is not reported``
         let source = "module main\nimport c\ndef x = double(3)\n"
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, source)
-        Assert.Empty(unusedImportsIn (Compiler.compileFileWith Linters.everyLinter mainPath) source))
+        Assert.Empty(unusedImportsIn (compileInPackageWith (everyLinter ()) mainPath) source))
 
 [<Fact>]
 let ``An import used only in a type is not reported`` () =
     let aliased = "module main\nimport nanyx.cli/console as c\ndef e: c.IoError = #endOfInput\n"
     Assert.Empty(
-        (compileWithConsoleCoreUsing Linters.everyLinter aliased).Diagnostics
+        (compileWithConsoleCoreUsing (everyLinter ()) aliased).Diagnostics
         |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedImports"))
     Assert.Empty(reported "def e: IoError = #endOfInput\n")
 
 [<Fact>]
 let ``A module imported by the file and by a module block is used by each where it is used`` () =
     let block = withFinalNewline """module inner =
-  import nanyx/text
+  import nanyx/string
   export def a = string.trim(" x ")"""
-    Assert.Empty(reported ("import nanyx/text\n" + block + (withFinalNewline """def b = string.trim(" y ")""")))
+    Assert.Empty(reported ("import nanyx/string\n" + block + (withFinalNewline """def b = string.trim(" y ")""")))
     // The block's import is its own: a use in the block does not use the file's, nor one outside it the block's.
     Assert.Equal<(string * string) list>(
-        [ "It is imported but never used", "nanyx/text" ],
-        reported ("import nanyx/text\n" + block + "def b = 1\n"))
-    let source = withFinalNewline """import nanyx/text
+        [ "It is imported but never used", "nanyx/string" ],
+        reported ("import nanyx/string\n" + block + "def b = 1\n"))
+    let source = withFinalNewline """import nanyx/string
 module inner =
-  import nanyx/text
+  import nanyx/string
   export def a = 1
 def b = string.trim(" y ")"""
     let reportedAt =
-        (Compiler.compileWith Linters.everyLinter source).Diagnostics
+        (Compiler.compileWith (everyLinter ()) source).Diagnostics
         |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedImports")
         |> List.map (fun diagnostic -> diagnostic.Span.Value.StartLine)
     Assert.Equal<int list>([ 2 ], reportedAt)
 
 [<Fact>]
 let ``An unused import is reported at the import, under its alias or its module`` () =
-    let source = "import (\n  nanyx/math as m\n  nanyx/text as s\n  nanyx/host.memory\n)\ndef x = m.abs(3)\n"
+    let source = "import (\n  nanyx/math as m\n  nanyx/string as s\n  nanyx/host\n)\ndef x = m.abs(3)\n"
     Assert.Equal<(string * string) list>(
-        [ "It is imported but never used", "nanyx/text as s"
-          "It is imported but never used", "nanyx/host.memory" ],
+        [ "It is imported but never used", "nanyx/string as s"
+          "It is imported but never used", "nanyx/host" ],
         reported source)
 
 [<Fact>]
@@ -105,14 +105,14 @@ let ``An unused import in a file that imports it by path is reported`` () =
         let source = withFinalNewline """import "./lib.nyx" as lib
 def answer = 2"""
         File.WriteAllText(mainPath, source)
-        let result = Compiler.compileFileWith Linters.everyLinter mainPath
+        let result = compileInPackageWith (everyLinter ()) mainPath
         Assert.Equal<(string * string) list>([ "It is imported but never used", "\"./lib.nyx\" as lib" ], unusedImportsIn result source))
 
 [<Fact>]
 let ``The rule's severity can be configured, or the rule turned off`` () =
     let source = "import nanyx/math as m\ndef x = 1\n"
     let compileWith severity =
-        Compiler.compileWith { Linters.everyLinter with Severities = Map.ofList [ "default/unusedImports", severity ] } source
+        Compiler.compileWith { (everyLinter ()) with Severities = Map.ofList [ "default/unusedImports", severity ] } source
     let importDiagnostics severity =
         (compileWith severity).Diagnostics |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedImports")
     Assert.Empty(importDiagnostics None)
@@ -128,7 +128,7 @@ let ``The fix for an import on its own removes the statement's line`` () =
 let ``The fix for one import of several removes its line, or the import and the space before it`` () =
     Assert.Equal(
         ("import (\n  nanyx/math as m\n)\ndef x = m.abs(3)\n", "Remove the import of `s`"),
-        fixed' "import (\n  nanyx/math as m\n  nanyx/text as s -- for later\n)\ndef x = m.abs(3)\n")
+        fixed' "import (\n  nanyx/math as m\n  nanyx/string as s -- for later\n)\ndef x = m.abs(3)\n")
     Assert.Equal(
         ("import (nanyx/math as m)\ndef x = m.abs(3)\n", "Remove the import of `s`"),
-        fixed' "import (nanyx/math as m nanyx/text as s)\ndef x = m.abs(3)\n")
+        fixed' "import (nanyx/math as m nanyx/string as s)\ndef x = m.abs(3)\n")

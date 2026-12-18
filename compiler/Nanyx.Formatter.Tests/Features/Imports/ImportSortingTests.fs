@@ -17,11 +17,11 @@ let ``A run of imports out of order is sorted`` () =
         """import (
   nanyx/console
   nanyx/math
-  nanyx/text
+  nanyx/string
 )
 
 def a = 1"""
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/console
 import nanyx/math
 
@@ -32,10 +32,10 @@ let ``The names in one bracketed import are sorted`` () =
     formatsTo
         """import (
   nanyx/list
-  nanyx/text
+  nanyx/string
 )"""
         """import (
-  nanyx/text
+  nanyx/string
   nanyx/list
 )"""
 
@@ -44,14 +44,14 @@ let ``Runs separated by a blank line are each sorted, and not merged`` () =
     formatsTo
         """import (
   nanyx/math
-  nanyx/text
+  nanyx/string
 )
 
 import (
   nanyx/console
   nanyx/list
 )"""
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/math
 
 import nanyx/list
@@ -62,12 +62,12 @@ let ``A comment on a line of its own ends a run and stays where it is`` () =
     formatsTo
         """import (
   nanyx/math
-  nanyx/text
+  nanyx/string
   -- for parsing
   nanyx/list
   nanyx/result
 )"""
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/math
 -- for parsing
 import nanyx/result
@@ -78,7 +78,7 @@ let ``A block comment ends a run and stays where it is`` () =
     formatsTo
         """import (
   nanyx/math
-  nanyx/text
+  nanyx/string
   ---
   for parsing
   ---
@@ -86,7 +86,7 @@ let ``A block comment ends a run and stays where it is`` () =
   nanyx/result
 )"""
         """import (
-  nanyx/text
+  nanyx/string
   nanyx/math
   ---
   for parsing
@@ -99,14 +99,14 @@ let ``A block comment ends a run and stays where it is`` () =
 let ``The standard library comes first, then other packages, then paths`` () =
     formatsTo
         """import (
-  nanyx/text
+  nanyx/string
   io/file
   json
   "./local.nyx"
 )"""
         """import "./local.nyx"
 import json
-import nanyx/text
+import nanyx/string
 import io/file"""
 
 [<Fact>]
@@ -138,9 +138,9 @@ let ``The alias does not affect the order`` () =
     formatsTo
         """import (
   nanyx/math as z
-  nanyx/text as a
+  nanyx/string as a
 )"""
-        """import nanyx/text as a
+        """import nanyx/string as a
 import nanyx/math as z"""
 
 [<Fact>]
@@ -148,18 +148,18 @@ let ``A comment at the end of an import's line moves with it`` () =
     formatsTo
         """import (
   nanyx/math -- for sqrt
-  nanyx/text -- for padding
+  nanyx/string -- for padding
 )"""
-        """import nanyx/text -- for padding
+        """import nanyx/string -- for padding
 import nanyx/math -- for sqrt"""
     formatsTo
         """import (
   nanyx/list
   nanyx/math -- for sqrt
-  nanyx/text
+  nanyx/string
 )"""
         """import (
-  nanyx/text
+  nanyx/string
   nanyx/math -- for sqrt
   nanyx/list
 )"""
@@ -169,12 +169,12 @@ let ``Duplicate imports are kept`` () =
     formatsTo
         """import (
   nanyx/math
-  nanyx/text
-  nanyx/text
+  nanyx/string
+  nanyx/string
 )"""
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/math
-import nanyx/text"""
+import nanyx/string"""
 
 [<Fact>]
 let ``Imports in a module block are sorted too`` () =
@@ -182,28 +182,28 @@ let ``Imports in a module block are sorted too`` () =
         """module m =
   import (
     nanyx/math
-    nanyx/text
+    nanyx/string
   )
 
   def a = 1"""
         """module m =
-  import nanyx/text
+  import nanyx/string
   import nanyx/math
   def a = 1"""
 
 [<Fact>]
 let ``The safety check compares against the original with its imports sorted`` () =
-    let original = parse """import nanyx/text
+    let original = parse """import nanyx/string
 import nanyx/math"""
     let sorted = parse """import (
   nanyx/math
-  nanyx/text
+  nanyx/string
 )"""
     let dropped = parse "import nanyx/math"
     let duplicated = parse """import (
   nanyx/math
   nanyx/math
-  nanyx/text
+  nanyx/string
 )"""
     Assert.True(Syntax.same original sorted)
     Assert.False(Syntax.same original dropped)

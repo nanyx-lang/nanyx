@@ -1,7 +1,7 @@
 ---
 title: "Loops"
 description: "Iterating with for"
-order: 10
+order: 16
 ---
 
 Nanyx uses the `for` keyword to iterate. The iterable comes first, which keeps loops readable and supports pattern matching on the loop variable.
@@ -30,19 +30,25 @@ def data = [1, 2, 3]
 for data | item -> println(item)
 ```
 
-A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches a `toSeq`. Attaching one gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context, whose element type, `elem`, is what `toSeq`'s sequence holds:
+A `for` loop walks anything that can be iterated: a list, a sequence, a map, a set, an array, a stack, a queue, a slice or a mutable collection, and a type of your own that attaches `begin` and `step`. Attaching them gives the type the prelude's [`Iterable`](../stdlib/prelude-sequences) context. `begin` gives a cursor, where a walk starts, and `step` the element at a cursor and the cursor after it, or `#done` at the end:
 
 ```nanyx
 type Playlist = protected (songs: list(string))
 
-def Playlist.toSeq: Playlist -> seq(string) = { p ->
-  list.toSeq(p.songs)
+def Playlist.begin: Playlist -> list(string) = { p ->
+  p.songs
+}
+
+def Playlist.step: Playlist, list(string) -> #next(string, list(string)) | #done = { _, rest ->
+  match rest
+    | [] -> #done
+    | [song, ...others] -> #next(song, others)
 }
 
 for Playlist(songs = ["Intro", "Outro"]) | song -> println(song)
 ```
 
-A function that loops over whatever it's given requires `Iterable` of it, and fixes the element type where it needs to:
+A function that loops over whatever it's given requires `Iterable` of it, and one that writes no type is inferred to: `def walk = { xs -> for xs | x -> println("{x}") }` takes any collection whose elements can be printed. A signature fixes the element type where it needs to:
 
 ```nanyx
 def shout: [Console, Iterable(c, elem = string)] c -> () = { words ->
@@ -118,7 +124,7 @@ memory {
 }
 ```
 
-Because the condition has to change for the loop to end, `while` is almost always used together with [the `Memory` context](../advanced/memory). It is the one low-level loop in the language, and exists so that locally mutable algorithms can be written inside an otherwise immutable interface.
+Because the condition has to change for the loop to end, `while` is almost always used together with [the `Memory` context](../language-guide/memory). It is the one low-level loop in the language, and exists so that locally mutable algorithms can be written inside an otherwise immutable interface.
 
 A `while` condition binds names as an `if` condition does: the names an [`is` test](./pattern-matching#tests-anywhere) binds, through an `and` chain, are in scope in the body. They are bound afresh each time round, from what the condition reads on that pass, and are not in scope after the loop:
 

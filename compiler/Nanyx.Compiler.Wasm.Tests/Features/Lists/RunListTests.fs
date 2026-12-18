@@ -70,7 +70,7 @@ dbg(first([]))
 let ``Run - list spread in expressions`` () =
     // Regression: `[1, ...rest]` worked as a pattern but not as an expression (#44).
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def sum: list(int) -> int = {
   | [] -> 0
@@ -89,7 +89,7 @@ def main = {
 [<Fact>]
 let ``Run - ++ joins lists`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def front = ["a", "b"]
 println(string.join(front ++ ["c"] ++ [], "-"))
@@ -114,10 +114,10 @@ def main = {
   println("{list.length(xs)} {list.length(ws)}")
   match list.last(xs)
     | #some(n) -> println("last {n}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
   match list.last(ws)
     | #some(w) -> println("last {w}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
 }
 """
     runSource source |> assertRan "1000001 200001\nlast 0\nlast end\n"
@@ -152,7 +152,7 @@ def main = {
     | #notFound -> println("not found")
   match first
     | #some(n) -> println("head {n}")
-    | #emptyList -> println("empty")
+    | #empty -> println("empty")
 }
 """
     runSource source
@@ -170,7 +170,7 @@ empty""")
 
 /// Prints a list of ints, for the tests of the prelude's List functions below.
 let private showInts =
-    normalized """import nanyx/text
+    normalized """import nanyx/string
 
 def show: list(int) -> string = {
   | [] -> "[]"
@@ -267,9 +267,9 @@ def describe: #some(int) | #notFound -> string = {
   | #some(n) -> "at {n}"
   | #notFound -> "not found"
 }
-def describeLast: #some(int) | #emptyList -> string = {
+def describeLast: #some(int) | #empty -> string = {
   | #some(n) -> "last {n}"
-  | #emptyList -> "no last"
+  | #empty -> "no last"
 }
 println(if list.contains(xs, 4) then "has 4" else "no 4")
 println(if xs \ contains(9) then "has 9" else "no 9")

@@ -41,3 +41,14 @@ def f: int -> int = { n ->
 }
 """
     compileClean (source.ReplaceLineEndings "\n") |> ignore
+
+[<Fact>]
+let ``A local def's value can pipe to a definition attached under the def's own name`` () =
+    // A pipe calls what the piped value's type attaches first, `list.last`, so `\last` names no local `last` (#3873).
+    compileClean "def lastOr: list(int), int -> int = { xs, fallback ->\n  def last = xs \\last ?? fallback\n  last\n}\n"
+    |> ignore
+
+[<Fact>]
+let ``A pipe to the def's own name that nothing attaches is the pipe's error`` () =
+    let diagnostic = single (Compiler.compile "def f: int -> int = { n ->\n  def g = n \\g\n  g\n}\n")
+    Assert.Equal(DiagnosticCodes.UnknownFunction.Code, diagnostic.Code)

@@ -26,8 +26,8 @@ those files workable. Problems with the code's structure are tracked as GitHub i
 
 - **Name built-in syntax once.** The parser desugars some syntax into calls with reserved names (`__for`,
   `__with`, `__range`, `__rec`, `dbg`, `not`). Don't add new string matches on these names. Use or extend
-  the shared constants and active patterns, the `...Syntax` modules in the parser's `Ast.fs` and `IsSyntax.fs`
-  ([#367](https://github.com/nanyx-lang/nanyx/issues/367)).
+  the shared constants and active patterns, the `...Syntax` modules in the parser's `ExpressionSyntax.fs`,
+  `IsSyntax.fs` and the files beside them ([#367](https://github.com/nanyx-lang/nanyx/issues/367)).
 - **Layout and reserved words live in one place each.** Where a block, a match or a pipeline ends is decided by the
   layout pass (`Layout.fs`), whose rules are numbered on the
   [parser's Deep dives page](docs/src/content/deep-dives/parser.md#the-layout-rules); the parser reads
@@ -54,6 +54,10 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   same PR: correct what a Deep dives page says about the code, mark plan items done, and move settled
   questions into the design. When something planned is built, describe it in Deep dives and cut the Work in
   progress page down to what is still open, or delete it. If you start on something that has no page, add one.
+- **Keep the README true.** The repository's `README.md` is the project's front door: what Nanyx is, how to install
+  and start, and its status. When a change makes something it says wrong (a command, an install step, a path, what is
+  built or what isn't, how CI or releases work), fix it in the same PR. A release checks its Status section. Keep it
+  short and link to the docs rather than repeating them; its ` ```nanyx ` blocks are checked as the docs' are.
 - **Keep the VS Code extension page up to date.** A change to the extension in `extension/` (a setting, a
   command, a feature, how it finds `nanyx`) updates
   [VS Code extension](docs/src/content/standard-tools/vs-code-extension.md) in the same PR.
@@ -62,6 +66,10 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   that isn't a whole program ` ```nanyx fragment `, and one the compiler gets wrong ` ```nanyx skip=#<issue> `; the
   rules are in
   [Compilation](docs/src/content/deep-dives/compilation.md#docs-examples).
+- **Diagrams are Mermaid, drawn from the code.** A docs page draws a diagram in a block fenced ` ```mermaid `. Read the
+  code it describes and draw that, keep it small enough to read on a phone, and change it when the code changes. Check
+  it with `node site/diagrams-test.mjs` from `docs/`; the conventions are in
+  [Compilation](docs/src/content/deep-dives/compilation.md#diagrams).
 - **Use types, not strings.** Prefer a union case to a string for types, kinds and keys. Never take
   structured data apart with `Split`.
 
@@ -91,10 +99,13 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- stdlib-docs ../docs/src/content/stdlib
   ```
 
-  Explain a function in its doc comment, not in a page's prose.
+  Explain a function in its doc comment, not in a page's prose. Give an example as a block fenced ` ```nanyx test `,
+  whose `assert`s `nanyx test --stdlib ../stdlib` runs and CI checks, or ` ```nanyx fragment ` for one that can't run
+  alone; a plain ` ```nanyx ` block in a doc comment is warned about. An example that a library bug breaks is fenced
+  ` ```nanyx test skip=#<issue> ` until the issue is fixed, not marked to crash.
 - **Keep the prelude's contexts unambiguous.** An operator on a value of a type variable is read through the
   prelude's context with the fewest members that has the member it reads, so `+` is `Add`'s, though `Num` has
-  one too ([Operators find their context](docs/src/content/advanced/contexts.md#operators-find-their-context)). Before you add a
+  one too ([Operators find their context](docs/src/content/language-guide/contexts.md#operators-find-their-context)). Before you add a
   context to the prelude (`stdlib/nanyx/prelude*.nyx`), or a member to one, check which operators it moves: a context that
   repeats another's member must be larger or smaller than it, never the same size, and a smaller one takes the
   operator over in every function whose type is inferred. The compiler reports a tie as `NYX0006` when it
@@ -119,8 +130,9 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   WebAssembly program's fuel (`WasmProgram.Work`), the type checker's full solves (`Solving.countingFullSolves`), the
   tokens the parser reads (`ParseState.TokensRead`), or, for a function with no count of its own, what it allocates
   (`TestSupport.allocatesLinearly`).
-  One that has to time something does it with `TestTiming.millisecondsOf` and is marked
-  `[<Trait("Category", "Timing")>]`. CI leaves those out, and the nightly Timing workflow runs them
+  One that has to time something does it with `TestTiming.millisecondsOf`, is marked
+  `[<Trait("Category", "Timing")>]`, and its module `[<Xunit.Collection(Nanyx.TestTiming.collection)>]`, whose tests run
+  one at a time. CI leaves those out, and the nightly Timing workflow runs them
   ([compiler/README.md](compiler/README.md#running-tests)). A change to what a timing test covers runs that test, with
   `--filter "Category=Timing"`, locally or with `gh workflow run Timing --ref <branch>`, and its PR says so.
 - **Show what differed.** A failing comparison should print the difference: use `Assert.Equal(expected,
@@ -142,7 +154,7 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   release ([Releases](docs/src/content/deep-dives/releases.md#the-shipped-packages)). A shipped package whose public
   API changes more than the version allows isn't recorded: below 1.0.0 a patch release may not break one.
 - **The PR that bumps the version writes its changelog section.** Add a `# <version>` section at the top of the
-  [Changelog](docs/src/content/overview/changelog.md), with the date under it in italics. The release job uses that
+  [Changelog](docs/src/content/meta/changelog.md), with the date under it in italics. The release job uses that
   section as the GitHub release's notes, and the Compiler workflow fails if there isn't one.
 - **Write it from the PRs, not from memory.** List what has merged since the last release with
   `git log --format=%s compiler/<last version>..origin/main`, and read the bodies of the PRs that matter with

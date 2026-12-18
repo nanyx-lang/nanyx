@@ -237,26 +237,22 @@
     local.get $r
   )
 
-  (func $main (result i64) (local $__inlined5_i64 i64)
-    i64.const 42
-    local.set $__inlined5_i64
-    local.get $__inlined5_i64
-    i64.const 8
-    call $__nanyx_int_add
+  (func $main (result i64)
+    i64.const 50
   )
   (export "main" (func $main))
 
-  (func $__lambda_1 (param $__env i32) (param $a_i64 i64) (param $b_i64 i64) (result i64)
+  (func $__lambda_main_1 (param $__env i32) (param $a_i64 i64) (param $b_i64 i64) (result i64)
     local.get $a_i64
     local.get $b_i64
     call $__nanyx_int_add
   )
-  (export "__lambda_1" (func $__lambda_1))
+  (export "__lambda_main_1" (func $__lambda_main_1))
 
-  (func $__lambda_3 (param $__env i32) (result i64)
+  (func $__lambda_main_3 (param $__env i32) (result i64)
     i64.const 42
   )
-  (export "__lambda_3" (func $__lambda_3))
+  (export "__lambda_main_3" (func $__lambda_main_3))
 
   (func $__nanyx_drop_rec_0_word (param $p i32)
     ;; (0: word)

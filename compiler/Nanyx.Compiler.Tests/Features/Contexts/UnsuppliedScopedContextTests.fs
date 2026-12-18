@@ -85,9 +85,9 @@ let ``A top-level value cannot call what requires a scoped context`` () =
 let ``An MRef cannot be made outside a memory block`` () =
     Assert.Equal<(string * string) list>(
         [ DiagnosticCodes.MissingContextMembers.Code, "MRef.new" ],
-        errorsOf "import nanyx/mref\n\ndef r = MRef.new(1)\n")
+        errorsOf "import nanyx/memory\n\ndef r = MRef.new(1)\n")
     let errors = errorsOf """
-import nanyx/mref
+import nanyx/memory
 
 def f: () -> int = {
   def r = MRef.new(1)
@@ -99,7 +99,7 @@ def f: () -> int = {
 [<Fact>]
 let ``A loop whose body requires a scoped context runs where it is written`` () =
     let errors = errorsOf """
-import nanyx/mref
+import nanyx/memory
 
 def f: () -> () = {
   for [1, 2] | x -> MRef.new(x)
@@ -109,7 +109,7 @@ def f: () -> () = {
     Assert.Equal<(string * string) list>([ DiagnosticCodes.UndeclaredContext.Code, "for [1, 2] | x -> MRef.new(x)" ], errors)
 
 let private calculator (setUp: string) (body: string) = $"""
-import nanyx/mstack
+import nanyx/collections.mutable
 
 def force = {{
   | #some(v), _ -> v

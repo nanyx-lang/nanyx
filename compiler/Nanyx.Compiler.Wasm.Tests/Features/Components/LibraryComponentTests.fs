@@ -52,13 +52,13 @@ let ``A library component under a host with no world for libraries is an error t
     let hostManifest =
         """(package = (name = "acme.bare.host", version = "0.1.0", host = (root = "bare.host", component = (root = "bare.host.wasi", world = "wasi:cli/command@0.3.0"))))"""
     File.WriteAllText(Path.Combine(hostDirectory.Path, "acme.bare.host.nyxp"), hostManifest + "\n")
-    let root (name: string) = $"export module {name}\n\nimport nanyx/host.runtime\n\nexport def run: [HostRuntime] (() -> a) -> () = {{ entry -> ignore(entry()) }}\n"
+    let root (name: string) = $"export module {name}\n\nimport nanyx/host\n\nexport def run: [HostRuntime] (() -> a) -> () = {{ entry -> ignore(entry()) }}\n"
     File.WriteAllText(Path.Combine(hostDirectory.Path, "bare.host.nyx"), root "bare.host")
     File.WriteAllText(Path.Combine(hostDirectory.Path, "bare.host.wasi.nyx"), root "bare.host.wasi")
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let hostPath = hostDirectory.Path.Replace("\\", "/")
-    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.bare.host", path = "{hostPath}"))"""
+    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.bare.host", from = #path("{hostPath}")))"""
     File.WriteAllText(Path.Combine(app.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(app.Path, "src", "names.nyx"), "module names\n\n@component\nexport def twice: int -> int = { n -> n * 2 }\n")
     let built = nanyxIn app.Path [ "build"; "--release" ]

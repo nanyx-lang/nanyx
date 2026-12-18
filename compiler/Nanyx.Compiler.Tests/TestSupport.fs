@@ -6,6 +6,23 @@ open Xunit
 open NyxCompiler
 open Parser.Program
 
+/// The tests run with a package cache of their own (see `TestPackageCache`).
+[<assembly: Nanyx.TestPackageCache.Framework("Nanyx.TestPackageCache+PackageCacheFramework", "Nanyx.Compiler.Tests")>]
+do ()
+
+/// The collection of the modules whose tests reset what the process keeps for every test, such as the packages it has
+/// seeded or the packages it has checked: `[<Xunit.Collection(TestSupport.processState)>]`. Its tests run one at a time,
+/// after the others, so that a reset never comes between two steps of another test, as one did between the two compiles
+/// of the playground's manifest-cache test (#3808).
+[<Literal>]
+let processState = "Process state"
+
+/// The definition of the collection that resets the process's state (see `processState`).
+[<CollectionDefinition(processState, DisableParallelization = true)>]
+type ProcessStateCollection() =
+    class
+    end
+
 /// Matches an `IntLit` whose value fits an `int64`, which a pattern can name: F# has no `bigint` constant patterns.
 let (|IntLit64|_|) (literal: Literal) =
     match literal with
@@ -44,7 +61,7 @@ let spanOf (diagnostic: Diagnostic) =
 /// The one diagnostic compiling `source` gives.
 /// A manifest's `host` entry naming the console host the compiler ships, at its version: what an application with an
 /// `@entry` writes.
-let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")"
+let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", from = #version(\"{Toolchain.version}\"))"
 
 /// The console host's file, in the package the compiler ships (see `ShippedPackages`).
 let consoleHostFile = Path.Combine(ShippedPackages.directoryOf Hosts.consolePackage, "src", "cli.host.nyx")
@@ -74,11 +91,28 @@ let reportedAt (source: string) : (string * string) list =
     let source = withFinalNewline source
     reportedAtIn source (Compiler.compile source)
 
-/// Compiles `source` with every linter the compiler has turned on, at its defaults, but for `unusedPrivateDefinitions`:
-/// these tests write top-level defs nothing uses, and that rule has tests of its own.
+/// Makes the linter a linter package read from `store` runs, as the CLI does: its lint build, built and run on
+/// WebAssembly (see `LintBuilds`).
+let makeLinter (store: PackageStore) : LinterPackage -> Result<Linter, string> =
+    LintBuilds.make store (Transpiler.Wasm.LintBuild.runner Nanyx.Runtime.WasmLinter.load)
+
+/// The official linter as a project that turns it on runs it: its package, `nanyx.lint`, seeded, built into a lint build
+/// and run.
+let officialLinter : Lazy<Linter> =
+    lazy
+        (let store = SeededPackages.user ()
+         match Package.scriptLinters store SourceSpan.none [ LintBuilds.officialEntry ] with
+         | [ linter ], [] -> makeLinter store linter |> Result.defaultWith failwith
+         | _, errors -> failwith $"nanyx.lint can't be read: %A{errors}")
+
+/// The official linter, each rule at its default severity.
+let everyLinter () : LinterOptions = { Linters = [ officialLinter.Value ]; Severities = Map.empty }
+
+/// Compiles `source` with the official linter turned on, at its defaults, but for `unusedPrivateDefinitions`: these tests
+/// write top-level defs nothing uses, and that rule has tests of its own.
 let compileWithOfficial (source: string) =
     Compiler.compileWith
-        { Linters.everyLinter with Severities = Map.ofList [ "default/unusedPrivateDefinitions", None ] }
+        { everyLinter () with Severities = Map.ofList [ "default/unusedPrivateDefinitions", None ] }
         source
 
 /// A new directory holding `files` (relative path, contents), deleted when disposed: a package, with its manifest.
@@ -99,7 +133,7 @@ type TempPackage(files: (string * string) list) =
 let consoleCoreApp =
     $"""(
   package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"])
-  dependencies = [(package = "nanyx.cli", version = "{Toolchain.version}")]
+  dependencies = [(package = "nanyx.cli", from = #version("{Toolchain.version}"))]
   {consoleHostEntry}
 )
 """
@@ -123,23 +157,43 @@ type Recording() =
         member _.ModuleFinished(name, _) = events.Add $"end {name}"
         member _.ModuleReused name = events.Add $"reused {name}"
 
+/// The file at `mainPath` compiled as a file of a package that holds every `.nyx` file in its directory and below, so
+/// that it imports the others' modules by the names they declare: a module import never names a file (see
+/// `PackageModules.resolveImport`). The package runs under the console host, as a loose script does, and unlike a
+/// package's build, it lets the file have top-level statements.
+let compileInPackageWith (options: LinterOptions) (mainPath: string) =
+    let root = Path.GetDirectoryName(Path.GetFullPath mainPath)
+    let files = Directory.GetFiles(root, "*.nyx", SearchOption.AllDirectories) |> Array.sort |> List.ofArray
+    let modules =
+        { PackageModules.ofFiles "test" root (Some HostPackages.console.Value) files with
+            HostPackage = ShippedPackages.tryModules Hosts.consolePackage }
+    Compiler.compileSourceIn modules options mainPath (File.ReadAllText mainPath)
+
+/// `compileInPackageWith`, without linters.
+let compileInPackage (mainPath: string) = compileInPackageWith Linters.none mainPath
+
+/// `mainSource` as `main.nyx`, compiled beside `mod.nyx`, which is `moduleSource`, in a package (see `compileInPackage`).
 let compileImporting (moduleSource: string) (mainSource: string) =
     let mutable result = Unchecked.defaultof<CompileResult>
     withTempDir (fun dir ->
         File.WriteAllText(Path.Combine(dir, "mod.nyx"), moduleSource)
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, mainSource)
-        result <- Compiler.compileFile mainPath)
+        result <- compileInPackage mainPath)
     result
 
+/// `mainSource` as `main.nyx`, compiled beside `modules` (each a file name and its source), in a package (see
+/// `compileInPackage`).
 let compileImportingAll (modules: (string * string) list) (mainSource: string) =
     let mutable result = Unchecked.defaultof<CompileResult>
     withTempDir (fun dir ->
         for fileName, source in modules do
-            File.WriteAllText(Path.Combine(dir, fileName), source)
+            let path = Path.Combine(dir, fileName)
+            Directory.CreateDirectory(Path.GetDirectoryName path) |> ignore
+            File.WriteAllText(path, source)
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, mainSource)
-        result <- Compiler.compileFile mainPath)
+        result <- compileInPackage mainPath)
     result
 
 /// `source` with `edits` applied.
@@ -368,3 +422,28 @@ let ownContextInstances (typed: TypedModule) =
 /// Every instance the calls (and holes) in `typed`'s own module found, in the order they are written.
 let instancesOf (typed: TypedModule) =
     ownContextInstances typed |> Map.toList |> List.sortBy fst |> List.map snd |> List.concat |> List.choose id
+
+/// A package, `app`, whose file `app/main.nyx` declares `module main`, that depends by its path on `acme.util`, in
+/// `util/`, whose files are `utilFiles`, each a path in `util/` and its text.
+let appWithPathDependency (utilFiles: (string * string) list) =
+    new TempPackage(
+        [ "util/util.nyxp", """(package = (name = "acme.util", version = "0.2.0"))"""
+          "app/app.nyxp",
+          """(
+  package = (name = "app", version = "0.1.0")
+  dependencies = [(package = "acme.util", from = #path("../util"))]
+)
+"""
+          "app/main.nyx", "module main\n" ]
+        @ (utilFiles |> List.map (fun (path, text) -> $"util/{path}", text)))
+
+/// The packages the build of `app/main.nyx` of `package` depends on directly (see `appWithPathDependency`): those a
+/// library search for it reads.
+let dependenciesOfApp (package: TempPackage) =
+    let main = package.Path "app/main.nyx"
+    PackageCatalog.packages (PackageCatalog.buildOf (storeOf package) main (File.ReadAllText main))
+    |> List.filter (fun found -> found.Source = PackageCatalog.Dependency)
+
+/// A module of `count` exported defs, `add1` to `add<count>`, each an `int -> int`.
+let manyDefs (count: int) =
+    "export module many\n\n" + String.concat "\n" [ for i in 1..count -> $"export def add{i}: int -> int = {{ x -> x + {i} }}" ] + "\n"

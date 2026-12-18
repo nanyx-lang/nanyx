@@ -18,12 +18,13 @@ import sys
 # alone took 312 s.
 SHARDS = {
     1: [
-        "Console", "Docs", "Equality", "Except", "Hashing", "Names", "Nominals", "Profiling"
+        "Console", "Docs", "Equality", "Except", "Hashing", "Html", "Lazy", "Linters", "Names", "Nominals", "Profiling",
+        "Recording"
     ],
     2: [
         "Asserts", "Chars", "Components", "Contexts", "ControlFlow", "Debugging", "Embedding", "Examples",
         "Functions", "Hosts", "Lists", "Loops", "Numbers", "Operators", "Ordering", "Regex", "Sets", "Strings",
-        "Tests", "Types", "Workflows"
+        "Tests", "Text", "Types", "Workflows"
     ],
     3: [
         "Arrays", "Async", "Binary", "Collections", "Commands", "Core", "Dbg", "E2E", "Errors", "Floats", "Maps",

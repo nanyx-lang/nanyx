@@ -194,7 +194,7 @@ def main = {
 [<Fact>]
 let ``Run - readLine and readToEnd read input longer than the block the runtime reads at once`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 @entry
 def main = {

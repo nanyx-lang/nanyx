@@ -12,7 +12,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - a cycle through an MRef is freed when the block ends`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 type Node = [Memory] protected (name: string, next: MRef(#some(Node) | #none))
 
@@ -43,7 +43,7 @@ println(n)
 [<Fact>]
 let ``Run - a cycle through an MArray is freed when the block ends`` () =
     let source = """
-import nanyx/marray
+import nanyx/collections.mutable
 
 type Node = [Memory] protected (name: string, children: MArray(#some(Node) | #none))
 
@@ -61,8 +61,8 @@ println(n)
 let ``Run - an MArray made in an inner block under the outer block's Memory lives until the outer block ends`` () =
     let source = """
 import (
-  nanyx/marray
-  nanyx/mref
+  nanyx/collections.mutable
+  nanyx/memory
 )
 
 def v = memory { context m ->
@@ -85,7 +85,7 @@ println(v)
 [<Fact>]
 let ``Run - two references that hold each other are freed when the block ends`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 type Pair = [Memory] protected (label: string, other: MRef(#some(Pair) | #none))
 
@@ -105,7 +105,7 @@ println(labels)
 [<Fact>]
 let ``Run - an object made in an inner block under the outer block's Memory lives until the outer block ends`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 def v = memory { context m ->
   def r: MRef(#some(MRef(int)) | #none) = MRef.new(#none)
@@ -124,7 +124,7 @@ println(v)
 [<Fact>]
 let ``Run - an object a lambda of the outer block makes in an inner block lives until the outer block ends`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 def v = memory {
   def r: MRef(#some(MRef(int)) | #none) = MRef.new(#none)
@@ -143,7 +143,7 @@ println(v)
 [<Fact>]
 let ``Run - a cycle made in an inner block is freed`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 type Node = [Memory] protected (name: string, next: MRef(#some(Node) | #none))
 
@@ -164,7 +164,7 @@ println(n)
 [<Fact>]
 let ``Run - a block that a workflow's try or return ends frees its objects`` () =
     let source = """
-import nanyx/mref
+import nanyx/memory
 
 type Node = [Memory] protected (name: string, next: MRef(#some(Node) | #none))
 
@@ -184,7 +184,7 @@ println(f(-1))
     runSource (source.ReplaceLineEndings "\n") |> assertRan "#some(1)\n#negative\n"
 
 let private repeated =
-    normalized """import nanyx/mref
+    normalized """import nanyx/memory
 
 type Node = [Memory] protected (name: string, next: MRef(#some(Node) | #none))
 
@@ -209,7 +209,7 @@ let ``A block that runs again and again frees its cycle each time it ends`` () =
 // a cycle. `c`'s block frees its cycle when it ends, while `a`'s runs on, so the most memory in use at once doesn't
 // grow with how many times `c` runs.
 let private nestedCycles =
-    normalized """import nanyx/mref
+    normalized """import nanyx/memory
 
 type Node = [Memory] protected (name: string, next: MRef(#some(Node) | #none))
 

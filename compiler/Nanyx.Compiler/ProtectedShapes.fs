@@ -80,7 +80,7 @@ let updatedOutside (state: InferState) (names: (string * TypeScheme) list) (nomi
 /// private type has no shape, so its fields are not read, matched or spread there (see "Private (opaque) types").
 let hiddenRepresentation (state: InferState) (span: SourceSpan) (ty: Ty) : NominalId option =
     match Unifier.unalias ty with
-    | TyNominal(nominal, _, _, true) when not (Visibility.inNominalHome state nominal span) -> Some nominal
+    | TyNominal(nominal, _, _, { IsPrivate = true }) when not (Visibility.inNominalHome state nominal span) -> Some nominal
     | _ -> None
 
 /// The error (NYX0212) for taking a value of the private type `nominal` apart at `span`, outside its home module: by a
@@ -162,6 +162,24 @@ let private fixFor (source: string) (nominal: NominalId) (shape: Ty) (value: Exp
             else []
         | _ -> []
     | _ -> []
+
+/// The note for a mismatch where a value of no nominal type is given for `nominal`, private when `isPrivate`, outside
+/// the type's home module, whatever the value's shape: only that module makes values of it, and the ways among `names`
+/// to make one, or that no code outside the module can when it exports none (#1804). A private type's representation is
+/// not named.
+let homeNote (state: InferState) (names: (string * TypeScheme) list) (nominal: NominalId) (isPrivate: bool) : string =
+    let typeName = lastPart nominal.Name
+    let kind = if isPrivate then "private" else "protected"
+    let home = homeModule nominal
+    let maker =
+        match home with
+        | Some home -> $"only the module '{home}'"
+        | None -> "only its own module"
+    match makers state.BlockAliases names nominal with
+    | [] ->
+        let outside = match home with Some home -> $"outside '{home}'" | None -> "outside its module"
+        $"'{typeName}' is {kind}, so {maker} makes values of it, and it exports nothing that makes one: no code {outside} can make a '{typeName}'"
+    | found -> $"'{typeName}' is {kind}, so {maker} makes values of it{makeOne found}"
 
 /// The error for a value of the shape `shape` of the nominal type `nominal`, private when `isPrivate`, given for it at
 /// `span`, outside the type's home module: only that module makes values of it. It names the ways to make one in

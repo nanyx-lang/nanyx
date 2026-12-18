@@ -25,6 +25,7 @@ compiler/
 ├── Nanyx.Compiler.Wasm.Tests/ # Backend fixture, end-to-end and execution tests
 ├── Nanyx.Compiler.Runtime/    # Runs emitted modules on an embedded Wasmtime engine (F#)
 ├── Nanyx.Componentizer/       # wit-component as a WASI command (Rust), which the runtime embeds
+├── Nanyx.NativeRunner/        # Wasmtime in an executable of its own (Rust), for `nanyx build --native`
 ├── Nanyx.LanguageServer/      # The language server (C#, OmniSharp LSP), run by `nanyx lsp`
 ├── Nanyx.LanguageServer.Tests/# Drives the server through a real LSP client in-process
 ├── Nanyx.Compiler.Cli/        # The `nanyx` executable (C#, Consolo)
@@ -50,6 +51,8 @@ install is needed. Rust is not needed either: the runtime embeds the componentiz
 WebAssembly from the crate in `Nanyx.Componentizer/`, from the `.wasm` committed beside it. Only a change to that crate
 needs [Rust](https://rustup.rs) with the `wasm32-wasip1` target, to rebuild it with
 `dotnet build -p:BuildComponentizer=true` and then run `.github/scripts/componentizer-sources.sh --write`.
+`nanyx build --native` needs the native runner, from the crate in `Nanyx.NativeRunner/`, beside `nanyx`:
+`dotnet build -p:BuildNativeRunner=true` builds it with Rust and copies it there.
 
 ## Building
 
@@ -68,7 +71,9 @@ dotnet test Nyx.Compiler.slnx
 A few tests compare how long things take, which a busy machine can make fail on noise. They are in the `Timing`
 category, which the Compiler workflow leaves out: the **Timing** workflow (`.github/workflows/timing.yml`) runs them
 every night on main, keeps their times in its summary and as an artifact, and opens an issue labelled `ci` when a night
-fails. To run them on a branch, use `gh workflow run Timing --ref <branch>`. A local run can leave them out too:
+fails. It also publishes the compiler as a release does and times its compiles of hello world and `examples/shop.nyx`,
+cold (a whole `nanyx wasm` process) and warm (`nanyx compile-times`), with `.github/scripts/compile-times.sh`; those
+times are in the same summary and artifact, as `compile-times.csv`. To run them on a branch, use `gh workflow run Timing --ref <branch>`. A local run can leave them out too:
 
 ```powershell
 dotnet test Nyx.Compiler.slnx --filter "Category!=Timing"
@@ -76,11 +81,21 @@ dotnet test Nyx.Compiler.slnx --filter "Category!=Timing"
 
 and run them on their own, on a quiet machine, with `--filter "Category=Timing"`. A test times what it runs with
 `TestTiming.millisecondsOf` (`TestTiming.fs`, which each test project that times anything compiles), which fails unless
-the test is marked `[<Trait("Category", "Timing")>]`. Where a test can compare an amount of work instead of time, it
+the test is marked `[<Trait("Category", "Timing")>]` and its module `[<Xunit.Collection(Nanyx.TestTiming.collection)>]`:
+the tests of that collection run one at a time, after the others, so that no other test slows the one being timed, and
+the Timing workflow runs the test projects one at a time too. Where a test can compare an amount of work instead of time, it
 does: a WebAssembly program's fuel (`WasmProgram.Work`), which counts the instructions a call runs, the type
 checker's full solves (`Solving.countingFullSolves`), the tokens the parser reads (`ParseState.TokensRead`), or, for a
 function with no count of its own, the bytes it allocates on its thread (`TestSupport.allocatesLinearly`). Those are in
 no category.
+
+The examples in the standard library's doc comments fenced ```` ```nanyx test ```` are tests too, which
+`StandardLibraryDocTests.fs` runs with the shipped packages'. To run the library's alone, after changing one, from
+`compiler/`:
+
+```powershell
+dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- test --stdlib ../stdlib
+```
 
 The playground host's runner is tested in headless Chromium, with Playwright (`npm install playwright` and
 `npx playwright install chromium` where they aren't installed):
@@ -117,7 +132,7 @@ To cut a release, bump `<Version>` in `Directory.Build.props` and merge. The pac
 are named at that version, and a manifest names them at it exactly, so update the `version` of the
 `linters` and `host` entries in `examples/greeter/greeter.nyxp`, and the `version` of each shipped package in
 `packages/` (`packages/nanyx.cli.host/nanyx.cli.host.nyxp`), too: the tests fail until they match.
-Add the version's section to `docs/src/content/overview/changelog.md` in the same PR (AGENTS.md says how): it
+Add the version's section to `docs/src/content/meta/changelog.md` in the same PR (AGENTS.md says how): it
 is the release's notes, and the workflow fails without it.
 When the workflow on `main` finds no `compiler/<version>` tag for that version, it creates the tag
 and attaches the binaries it just built and tested to a GitHub release; nothing is rebuilt. Pushes

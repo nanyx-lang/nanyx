@@ -64,7 +64,7 @@ def c = show(#some((name = "pat", age = 3)), "!")
 let ``A function reading a field rejects a record without it`` () =
     let result = Compiler.compile "def name = { p -> p.name }\ndef a = name((age = 3))\n"
     assertReports DiagnosticCodes.TypeMismatch result
-    Assert.StartsWith("Record field mismatch: '(age: int)' vs '(", (result.Diagnostics |> List.head).Message)
+    Assert.StartsWith("'(age: int)' has no 'name: ", (result.Diagnostics |> List.head).Message)
 
 [<Fact>]
 let ``Expressions at a position are innermost first`` () =
@@ -427,7 +427,7 @@ let ``Printed types have the fewest brackets the grammar allows`` () =
     // has brackets of its own.
     Assert.Equal("int, (a -> b) -> c", Unifier.tyToString (TyFunc(pair (TyPrimitive "int") (TyFunc(a, b, [])), c, [])))
     Assert.Equal("(int, (a -> b))", Unifier.tyToString (pair (TyPrimitive "int") (TyFunc(a, b, []))))
-    Assert.Equal("map(string, (a -> b))", Unifier.tyToString (TyApply("map", [ TyPrimitive "string"; TyFunc(a, b, []) ])))
+    Assert.Equal("Map(string, (a -> b))", Unifier.tyToString (TyApply("map", [ TyPrimitive "string"; TyFunc(a, b, []) ])))
     // Only the signature itself writes parameters bare: a function nested in it, as its input or its result,
     // keeps its brackets, since a bare list can only come before the arrow.
     Assert.Equal("((a, b) -> c) -> (a, b) -> c", Unifier.tyToString (TyFunc(TyFunc(pair a b, c, []), TyFunc(pair a b, c, []), [])))
@@ -494,7 +494,7 @@ export context Show(a) = (show: a -> string)
 export def describe: [Show(a)] a -> string = { value -> Show(a).show(value) }
 """
     let main = """module main
-import mod
+import shapes
 type Point = (x: int, y: int)
 def Point.show: Point -> string = { p -> "({p.x}, {p.y})" }
 def s = describe(Point(x = 1, y = 2))

@@ -13,7 +13,6 @@ module nim
 import (
   nanyx/math as math
   nanyx/random as random
-  nanyx/text
 )
 
 -- Players ------------------------------------------------------------------
@@ -74,10 +73,10 @@ def gameTree: int -> GameTree = { n ->
 }
 
 def showIndented: GameTree, int -> string = {
-  | #winner(p), _ -> p \show ++ " wins"
+  | #winner(p), _ -> "{p \show} wins"
   | #take(p, moves), indent ->
     def lines = moves \map { sticks, subtree ->
-      "\n" ++ string.repeat(" ", indent) ++ "{sticks} -> " ++ showIndented(subtree, indent + 2)
+      "\n{" " \repeat(indent)}{sticks} -> {showIndented(subtree, indent + 2)}"
     }
 
     p \show ++ lines \string.join("")
@@ -140,18 +139,18 @@ def exampleChoose = { [true, false] \map(exampleRound) } -- [#cheated(#bob), #wo
 
 -- Bob's choices, one per round: he flips a coin for each
 def bobsChoices: [Random] int -> list(bool) = { rounds ->
-  list.init(rounds, { _ -> random.coinToss() })
+  list.init(rounds) { _ -> random.coinToss() }
 }
 
 -- Scoreboard --------------------------------------------------------------
 
-type Scores = map(Player, int)
+type Scores = Map(Player, int)
 
 def initialScores: Scores = [#alice => 0, #bob => 0]
 
 def updateScore: Scores, Player -> Scores = { scores, winner ->
   def #some(current) = scores(winner) except #notFound -> #some(0)
-  scores \map.insert(winner, current + 1)
+  scores \Map.insert(winner, current + 1)
 }
 
 def printBoard: [Console] Scores -> () = { scores ->

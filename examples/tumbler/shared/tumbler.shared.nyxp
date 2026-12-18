@@ -1,0 +1,4 @@
+--| What Tumbler's server and client both use: the marks of a pick and how they are scored, the
+  words a pick may be, and the requests and answers of the API. Each depends on this package by its
+  path, so the two agree on the rules by construction.
+package = (name = "tumbler.shared", version = "0.1.0", sources = ["src/**/*.nyx"])

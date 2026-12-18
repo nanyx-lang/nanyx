@@ -5,7 +5,7 @@ open System.Collections.Generic
 open Parser.Program
 
 /// The items with what formatting may change taken out: each destructuring temporary, whose name says where its def is written, is renamed by the order it first
-/// appears in, imports, a field's attributes and a type's modifiers lose their spans (the only spans syntax equality looks at), imports in a row become one and are
+/// appears in, imports, a field's attributes, a type's modifiers and a string pattern's specs lose their spans (the only spans syntax equality looks at), imports in a row become one and are
 /// sorted (see `ImportOrder`), and a
 /// lambda whose body is a block of one expression has that expression as its body, as does the match that takes a
 /// lambda's pattern parameters apart.
@@ -94,10 +94,17 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | RecordMemberPattern(fields, hasRest) -> RecordMemberPattern(fields |> List.map (fun (n, p) -> n, pattern p), hasRest)
             | ListPattern(ps, rest) -> ListPattern(List.map pattern ps, Option.map pattern rest)
             | ListSplatMiddle(before, after) -> ListSplatMiddle(List.map pattern before, List.map pattern after)
-            | RangePattern(a, b) -> RangePattern(expr a, expr b)
+            | RangePattern(a, b, includesEnd) -> RangePattern(expr a, expr b, includesEnd)
             | GuardPattern predicate -> GuardPattern(expr predicate)
             | TagPattern(n, payload) -> TagPattern(n, Option.map pattern payload)
             | ArgumentTagPattern(n, args, payload) -> ArgumentTagPattern(n, expr args, Option.map pattern payload)
+            | StringTemplatePattern parts ->
+                parts
+                |> List.map (function
+                    | TemplateText s -> TemplateText s
+                    | TemplateHole(binder, written, spec) ->
+                        TemplateHole(pattern binder, Option.map typeExpr written, spec |> Option.map (fun (spec, _) -> spec, SourceSpan.none)))
+                |> StringTemplatePattern
         { p with Kind = kind }
 
     and typeExpr (t: TypeExpr) : TypeExpr =
@@ -107,7 +114,8 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | TypeVar _
             | TypeHole
             | TypeUnit
-            | TypeKeyword -> t.Kind
+            | TypeKeyword
+            | TypeContextKeyword -> t.Kind
             | TypeNamedArgument(n, value) -> TypeNamedArgument(n, typeExpr value)
             | TypeAssociated(context, n) -> TypeAssociated(typeExpr context, n)
             | TypeArgument operand -> TypeArgument(typeExpr operand)
@@ -139,7 +147,8 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | KindAt _ -> KindAt SourceSpan.none
             | Scoped _ -> Scoped SourceSpan.none
             | InScopeOf contexts -> InScopeOf (contexts |> List.map (fun (context, _) -> context, SourceSpan.none))
-            | Export | Context | Private | Protected | AssociatedTypes _ -> m
+            | Bound contexts -> Bound (contexts |> List.map (fun context -> { context with Span = SourceSpan.none }))
+            | Export | Context | Private | Protected | AssociatedTypes _ | AssociatedContexts _ -> m
         n, List.map modifier modifiers, parameters |> List.map (fun (p, t) -> p, Option.map typeExpr t), typeExpr body
 
     and statement (s: Statement) : Statement =

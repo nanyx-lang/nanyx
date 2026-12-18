@@ -2,6 +2,7 @@ module TranspilerWasmTests.Features.Dbg.Run
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// Runs `source` with its memory checked, and asserts its `dbg`s printed `expected`, to stderr, and it printed nothing
@@ -37,6 +38,19 @@ for 1..3 | i ->
 [main.nyx:5] "2"
 [main.nyx:5] "3"
 """
+
+[<Fact>]
+let ``Run - dbg piped as the right operand of an operator holds the left one until it has printed`` () =
+    let source =
+        """
+def k: Time(float) = 1.5s
+
+println(2.0 * 3.0 \dbg)
+println(k * 3.0 \dbg)
+println(1 + (2 \dbg) + 3)
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRanWithDbg "6.0\n4.5s\n6\n" "[main.nyx:4] 3.0\n[main.nyx:5] 3.0\n[main.nyx:6] 2\n"
 
 [<Fact>]
 let ``Run - dbg prints ints, floats and bools as their literals`` () =
@@ -124,10 +138,10 @@ def empty: list(int) = []
 dbg([1, 2])
 dbg(empty)
 dbg(["tea" => 3, "cake" => 4])
-def none: map(string, int) = map.empty
+def none: Map(string, int) = Map.empty
 dbg(none)
-dbg(set.fromList([3, 1, 3]))
-def noInts: set(int) = set.empty
+dbg(Set.fromList([3, 1, 3]))
+def noInts: Set(int) = Set.empty
 dbg(noInts)
 """
     |> printsAs """
@@ -338,3 +352,40 @@ let ``Run - dbg of a value no printer can write yet is reported at the dbg (#228
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("", outcome.StandardOutput)
     assertDiagnostic "NYX0301" "Not supported by the WebAssembly backend" ":3:1" "It can't compile `dbg` of a value of type 'Type(Point)' yet" outcome.StandardError
+
+[<Fact>]
+let ``Run - dbg in a generic function prints each type its own way, though types share how they are held`` () =
+    // An int, an Instant and a Time are each held as a 64-bit integer, but each is printed by its own type.
+    """
+def show: a -> a = { value -> dbg(value) }
+
+show(Instant.epoch)
+show(5)
+show(250ms)
+"""
+    |> printsAs """
+[main.nyx:2] Instant(0)
+[main.nyx:2] 5
+[main.nyx:2] 250ms
+"""
+
+[<Fact>]
+let ``Run - a generic function that hands its value to one that prints it is specialised for each type too`` () =
+    """
+def show: a -> a = { value -> dbg(value) }
+
+def through: a -> a = { value -> show(value) }
+
+def inLambda: a -> a = { value -> list.map([value], { each -> dbg(each) }) \list.head \orCrash("one") }
+
+through(Instant.epoch)
+through(5)
+inLambda(250ms)
+inLambda(7)
+"""
+    |> printsAs """
+[main.nyx:2] Instant(0)
+[main.nyx:2] 5
+[main.nyx:6] 250ms
+[main.nyx:6] 7
+"""

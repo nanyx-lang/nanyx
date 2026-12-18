@@ -7,11 +7,10 @@ open TranspilerWasmTestHelpers
 // #1833: a definition attached to a type of another module is reached through the import's alias, `t.Encoder.string`,
 // as a value as well as a call.
 
-/// What running `main` printed, beside the module `things`.
+/// What running `main` printed, beside the module `things` of the package `lib`.
 let private run (main: string) =
-    use directory = new TempDirectory()
     let things =
-        """module things
+        """export module things
 
 export type Encoder(a) = private (write: a -> string)
 
@@ -24,15 +23,12 @@ export def encode: a, Encoder(a) -> string = { x, e ->
   write(x)
 }
 """
-    File.WriteAllText(Path.Combine(directory.Path, "things.nyx"), things.ReplaceLineEndings "\n")
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, main.ReplaceLineEndings "\n")
-    runFile mainPath
+    runWithLib [ "things.nyx", things ] main
 
 [<Fact>]
 let ``Run - an attached value and an attached function are reached through the import's alias`` () =
     run
-        """import things as t
+        """import lib/things as t
 
 println(t.encode("x", t.Encoder.string))
 println(t.encode(1, t.Encoder.of({ n -> "n:{n}" })))
@@ -42,7 +38,7 @@ println(t.encode(1, t.Encoder.of({ n -> "n:{n}" })))
 [<Fact>]
 let ``Run - an attached value reached through the import's alias is a value like any other`` () =
     run
-        """import things as t
+        """import lib/things as t
 
 def encoder = t.Encoder.string
 

@@ -41,8 +41,18 @@ let private isMemberless (info: TypeDefInfo) =
 
 /// `env` where an instance of `info` is supplied, if it is a context with no members (#1479) or a scoped one, which
 /// a `use` of its instance supplies, as `memory` does `Memory` (#2101): `TypeEnv.Supplied` holds it.
-let private withSupplied (info: TypeDefInfo) (env: TypeEnv) : TypeEnv =
-    if isMemberless info || (info.IsContext && info.IsScoped) then { env with Supplied = env.Supplied.Add(TypeDefInfo.nominalId info) } else env
+let private withSupplied (provider: ContextProvider) (info: TypeDefInfo) (env: TypeEnv) : TypeEnv =
+    if isMemberless info || (info.IsContext && info.IsScoped) then { env with Supplied = env.Supplied.Add(TypeDefInfo.nominalId info, provider) } else env
+
+/// The contexts with no members (see `isMemberless`) a signature supplies in `env`, as a lambda is given them (see
+/// `ContextNames`).
+let internal memberlessFromSignature (env: TypeEnv) (state: InferState) : TypeDefInfo list =
+    env.Supplied
+    |> Map.toList
+    |> List.choose (fun (id, provider) ->
+        match provider with
+        | FromSignature _ -> tryFindNominalDef id state |> Option.filter isMemberless
+        | _ -> None)
 
 /// Whether the context `ctxName` is one with no members (see `isMemberless`) that the host provides, as `Async`: an
 /// ambient context, as one whose members the host's prelude stands in for is, but known by its name alone.
@@ -61,7 +71,15 @@ let internal ambientContexts (state: InferState) : Set<Identifier> =
 /// Whether something nearer than the host supplies the context `ctxName`, one with no members or a scoped one, in
 /// `env`: a def that declares it, or a `use` (see `withSupplied`).
 let private isSupplied (env: TypeEnv) (state: InferState) (ctxName: Identifier) =
-    tryFindTypeDef ctxName state |> Option.exists (fun info -> env.Supplied.Contains(TypeDefInfo.nominalId info))
+    tryFindTypeDef ctxName state |> Option.exists (fun info -> env.Supplied.ContainsKey(TypeDefInfo.nominalId info))
+
+/// The context whose instance a value of type `ty` is, with parameters or without, if it is one.
+let private contextOfInstance (state: InferState) (ty: Ty) : TypeDefInfo option =
+    match resolveSoFar state ty with
+    | TyNominal(id, _, _, _) -> tryFindNominalDef id state |> Option.filter _.IsContext
+    | TyAlias(name, _, _)
+    | TyApply(name, _) -> state.TypeDefs |> Map.tryFind name |> Option.filter _.IsContext
+    | _ -> None
 
 /// `env` with the members of the instance a `use` of a value of type `ty` loads, each bound by its name. When the
 /// type names a plain context, as `Foo(bar = ...)`'s does, each member has the symbol the context's definition
@@ -77,10 +95,13 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
         | TyAlias(name, [], _)
         | TyApply(name, []) -> state.TypeDefs |> Map.tryFind name |> Option.filter plain
         | _ -> None
-    let env = context |> Option.fold (fun acc info -> withSupplied info acc) env
+    let env = context |> Option.fold (fun acc info -> withSupplied provider info acc) env
+    // A capturing member is in scope at the type it is called at (see `Resumes`), whatever its context's parameters.
+    let declaring = contextOfInstance state ty
     let addFields fields =
         fields
         |> Map.fold (fun acc name fieldTy ->
+            let fieldTy = declaring |> Option.fold (fun declared info -> Resumes.inScopeAs info name declared) fieldTy
             let symbol = context |> Option.bind (fun info -> info.Members |> Map.tryFind name)
             let quantified = if context.IsSome then TypeEnv.freeTyVars fieldTy else Set.empty
             TypeEnv.extend name { TypeEnv.mono fieldTy with Quantified = quantified; Symbol = symbol; ProvidedBy = Some provider } acc) env
@@ -91,6 +112,28 @@ let internal extendEnvWithRecordFields (provider: ContextProvider) (state: Infer
         | TyRecord(fields, _) -> addFields fields
         | _ -> env
     | _ -> env
+
+/// What the handlers of the capturing members of the instance a `use` of a value of type `ty` loads give, each the
+/// result its member declares, `answer` in `roll: [c] (int, ([c] int -> answer)) -> answer` at what the instance makes
+/// it (see `Resumes`): what the code the `use` handles gives is one, since a handler's answer is the `use`'s.
+let internal answersOfUse (state: InferState) (ty: Ty) : Ty list =
+    let fields =
+        match Unifier.unalias ty with
+        | TyRecord(fields, _) -> fields
+        | RecursiveNominals.Nominal(_, _, underlying, _) ->
+            match Unifier.unalias underlying with
+            | TyRecord(fields, _) -> fields
+            | _ -> Map.empty
+        | _ -> Map.empty
+    match contextOfInstance state ty with
+    | Some info ->
+        fields
+        |> Map.toList
+        |> List.choose (fun (name, fieldTy) ->
+            match Resumes.resumption info name, Unifier.unalias fieldTy with
+            | Some _, TyFunc(_, answer, _) -> Some answer
+            | _ -> None)
+    | None -> []
 
 /// `tys` with each of their type variables but those in `keep` made a fresh one, the same one wherever it is. A fresh
 /// variable is never one being replaced, since `Unifier.apply` follows a variable to what it is replaced by.
@@ -106,6 +149,21 @@ let private withFreshVars (keep: Set<int>) (state: InferState) (tys: Ty list) : 
             let var, next = fresh current
             substitution |> Map.add id var, next) (Map.empty, state)
     tys |> List.map (Unifier.apply substitution), state
+
+/// The type definition `info` with each of its type variables made a fresh one, its parameters too, which keep their
+/// names. A definition from another module numbers its variables as that module did, so they can be ids this module has
+/// settled, or ids of the types a use applies it to: a context's member's own variables, `k` and `r` in `Iterable`'s
+/// `loop: ([k] c, ([k] elem -> #continue | r) -> #done | r)`, must be made fresh before its parameters are bound.
+let internal withFreshDefinition (state: InferState) (info: TypeDefInfo) : TypeDefInfo * InferState =
+    match withFreshVars Set.empty state (info.Underlying :: (info.Parameters |> List.map TyVar)) with
+    | underlying :: parameters, state ->
+        let parameters =
+            List.zip info.Parameters parameters
+            |> List.choose (function
+                | written, TyVar fresh -> Some { fresh with Name = written.Name; Kind = written.Kind }
+                | _ -> None)
+        { info with Underlying = underlying; Parameters = parameters }, state
+    | [], _ -> info, state
 
 /// The members of the context `ctxExpr` names, each with its type and its symbol, if the context declares one.
 let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : (Identifier * Ty * SymbolId option) list * InferState =
@@ -151,15 +209,15 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
         // a member's own (`a` and `b` in `try: [c] (Box(a), ([c] a -> Box(b))) -> Box(b)`), which are numbered by the
         // module that declares the context and may stand for anything here, so each is made a fresh one.
         let appliedMembers (info: TypeDefInfo) =
-            match Unifier.unalias info.Underlying with
+            let fresh, freshState = withFreshDefinition state info
+            match Unifier.unalias fresh.Underlying with
             | TyRecord(fields, _) ->
                 let argTys, state =
                     match ctxExpr.Kind with
-                    | TypeApply(_, args) when args.Length = info.Parameters.Length -> args |> List.mapFold typeExprToTy state
-                    | _ -> [], state
-                let names, tys = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters info.Parameters argTys ty) |> List.unzip
-                let tys, state = withFreshVars (argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany) state tys
-                Some (List.map2 (fun memberName ty -> memberName, ty, None) names tys |> withSymbols, state)
+                    | TypeApply(_, args) when args.Length = fresh.Parameters.Length -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) freshState
+                    | _ -> [], freshState
+                let members = fields |> Map.toList |> List.map (fun (memberName, ty) -> memberName, Unifier.applyToParameters fresh.Parameters argTys ty, None)
+                Some (withSymbols members, state)
             | _ -> None
         // `Ask(int)`'s `ask` is the definition's `() -> a` with `a` the `int` it is applied to.
         let applied =
@@ -177,20 +235,21 @@ let rec private collectContextMembers (state: InferState) (ctxExpr: TypeExpr) : 
     | _ -> [], state
 
 /// The type of the member `memberName` of the context `ctxExpr` names, `C(T)` as `C(T).member` writes it: the member's
-/// type in the context's definition, with the context's parameters the types it is applied to. None if the context
-/// has no such member.
+/// type in the context's definition, with the context's parameters the types it is applied to, and for a capturing
+/// member the type it is called at (see `Resumes`). None if the context has no such member.
 let internal memberType (state: InferState) (ctxExpr: TypeExpr) (memberName: Identifier) : (Ty * InferState) option =
     match ctxExpr.Kind with
     | TypeApply(name, args) ->
         match tryFindTypeDef name state with
         | Some info when info.IsContext && args.Length = info.Parameters.Length ->
+            let info, state = withFreshDefinition state info
             match Unifier.unalias info.Underlying with
             | TyRecord(fields, _) ->
                 fields
                 |> Map.tryFind memberName
                 |> Option.map (fun ty ->
-                    let argTys, next = args |> List.mapFold typeExprToTy state
-                    Unifier.applyToParameters info.Parameters argTys ty, next)
+                    let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
+                    Resumes.inScopeAs info memberName (Unifier.applyToParameters info.Parameters argTys ty), next)
             | _ -> None
         | _ -> None
     | _ -> None
@@ -201,7 +260,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
     | TypeApply(name, args) ->
         match tryFindTypeDef name state with
         | Some info when info.IsContext && args.Length = info.Parameters.Length ->
-            let argTys, next = args |> List.mapFold typeExprToTy state
+            let argTys, next = args |> List.mapFold (WrittenContexts.argument typeExprToTy) state
             Some (TyApply(WrittenContexts.canonical state name, argTys), next)
         | _ -> None
     | _ -> None
@@ -211,7 +270,7 @@ let internal contextTypeOf (state: InferState) (ctxExpr: TypeExpr) : (Ty * Infer
 /// its arguments.
 let private instanceFixedVars (state: InferState) (ctx: TypeExpr) : Set<int> option =
     match ctx.Kind with
-    | TypeApply(_, args) -> args |> List.mapFold typeExprToTy state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
+    | TypeApply(_, args) -> args |> List.mapFold (WrittenContexts.argument typeExprToTy) state |> fst |> List.map TypeEnv.freeTyVars |> Set.unionMany |> Some
     | TypeName name ->
         match tryFindTypeDef name state with
         | Some info when not info.Parameters.IsEmpty -> None
@@ -227,6 +286,15 @@ let private extendEnvWithContextsFrom (provider: TypeExpr -> ContextProvider) (e
     for ctx in contexts do
         let members, next = collectContextMembers current ctx
         current <- next
+        // A capturing member is in scope at the type it is called at (see `Resumes`).
+        let members =
+            match ctx.Kind with
+            | TypeName name
+            | TypeApply(name, _) ->
+                match tryFindTypeDef name current with
+                | Some info -> members |> List.map (fun (memberName, ty, symbol) -> memberName, Resumes.inScopeAs info memberName ty, symbol)
+                | None -> members
+            | _ -> members
         let fixedVars = instanceFixedVars current ctx
         let memberScheme ty =
             let quantified =
@@ -243,7 +311,7 @@ let private extendEnvWithContextsFrom (provider: TypeExpr -> ContextProvider) (e
             | _ -> None
         let supplied =
             match ctx.Kind with
-            | TypeName name -> tryFindTypeDef name current |> Option.fold (fun acc info -> withSupplied info acc) env'
+            | TypeName name -> tryFindTypeDef name current |> Option.fold (fun acc info -> withSupplied (provider ctx) info acc) env'
             | _ -> env'
         env' <-
             members
@@ -266,7 +334,8 @@ let private extendEnvWithInstance (provider: ContextProvider) (env: TypeEnv) (na
     let fixedVars = argTys |> List.map TypeEnv.freeTyVars |> Set.unionMany
     let members =
         match Unifier.unalias info.Underlying with
-        | TyRecord(fields, _) -> fields |> Map.toList |> List.map (fun (name, ty) -> name, Unifier.applyToParameters info.Parameters argTys ty)
+        | TyRecord(fields, _) ->
+            fields |> Map.toList |> List.map (fun (name, ty) -> name, Resumes.inScopeAs info name (Unifier.applyToParameters info.Parameters argTys ty))
         | _ -> []
     let env = TypeEnv.withInstance { Context = TyApply(name, argTys); Written = written; Provider = provider } env
     members
@@ -315,7 +384,9 @@ let internal withSuppliedInstances (instances: Ty list) (lambda: Expression) (ty
 /// lambda is checked against, at the lambda. A script's statements (`InferState.ScriptEntry`) are not given them: they
 /// are the top level, whose names they see, as the module's own defs, and whose ambient contexts they run in. A context
 /// variable and a scoped context are not bound: a scoped context is the call's (see `ScopedCalls`). The contexts are
-/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made.
+/// not written in the source, so nothing refers to them: `state` keeps only the variables reading their members made,
+/// and the lambda's statements marked to be collected, if one of the contexts has a `#collect` member (see
+/// `CollectStatements`).
 let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lambda: Expression) (paramTy: Ty option) : TypeEnv * InferState =
     let contexts = suppliedToLambda state paramTy
     match contexts with
@@ -332,7 +403,11 @@ let internal extendEnvForLambdaArgument (env: TypeEnv) (state: InferState) (lamb
                 match args, ContextInference.typeExprOf (ContextInference.varNames context) context with
                 | _ :: _, Some written -> extendEnvWithInstance provider env name info args written
                 | _ -> env) env
-        env, { state with NextId = next.NextId }
+        let collects =
+            match paramTy |> Option.map (resolveSoFar state >> Unifier.unalias) with
+            | Some (TyFunc(_, result, _)) -> CollectStatements.mark (contexts |> List.map (fun (_, info, _) -> info)) result lambda
+            | _ -> id
+        env, collects { state with NextId = next.NextId }
 
 /// The contexts `ctxExpr` names that do not exist, each with where its name is written, if the parser recorded it.
 let rec private unknownContextNames (state: InferState) (ctxExpr: TypeExpr) : (Identifier * SourceSpan option) list =
@@ -354,7 +429,7 @@ let internal ensureContextsExist (state: InferState) (name: Identifier) (span: S
     | unknown ->
         unknown
         |> List.map (fun (ctxName, at) ->
-            let message = $"The signature of '{name}' names it, but it is not in scope" + StandardLibraryImports.hint state.StandardLibraryExports.Value ctxName
+            let message = $"The signature of '{name}' names it, but it is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value ctxName
             Diagnostics.at DiagnosticCodes.UnknownContext (at |> Option.defaultValue span) message |> Diagnostics.about ctxName)
         |> Error
 
@@ -528,8 +603,7 @@ let private recordMemberCall (call: NodeId option) (env: TypeEnv) (name: Identif
 /// pattern can't require one at all.
 let internal undeclaredContext (state: InferState) (defName: Identifier) (ctxName: Identifier) (what: string) (span: SourceSpan) =
     match state.WrittenTypes |> Map.tryFind defName with
-    | _ when (PatternSyntax.shapeOf defName).IsSome ->
-        Diagnostics.at DiagnosticCodes.PatternRequiresContexts span $"{what} the context '{ctxName}', but a pattern is pure: nothing in its body can require a context"
+    | _ when PatternPurity.isPattern defName -> PatternPurity.requires what ctxName span
     | Some { Kind = TypeWithContext([], _) } ->
         Diagnostics.at DiagnosticCodes.UndeclaredContext span
             $"{what} the context '{ctxName}', but the type of '{defName}' says with [] that it requires no contexts: load an instance with `use`, or call something that requires none"
@@ -572,14 +646,20 @@ let internal outsideValue (infer: InferState -> Result<'T * InferState, Diagnost
         infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = valueScope })
     | _ -> infer state
 
+/// `infer` run on `state`, in `scope`, at the ambient contexts, for a lambda whose value carries what it requires, and
+/// then back in `scope`. A def that writes no type is the one the lambda is carried from (see `InferState.CarriedFrom`).
+let private inferCarried (scope: ContextScope) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
+    let carriedFrom = match scope with DefScope(defName, true) -> Some defName | _ -> state.CarriedFrom
+    infer { state with ContextScope = AmbientScope; CarriedFrom = carriedFrom }
+    |> Result.map (fun (typed, next) -> typed, { next with ContextScope = scope; CarriedFrom = state.CarriedFrom })
+
 /// `infer` run on `state` for a lambda given to a constructor as the field of type `fieldTy`, which the constructor does
 /// not run: outside a top-level value, as `outsideValue` does, and in a function's body too where the field's type
 /// requires contexts, as a field of a type generic in contexts does (`get: [k] () -> a`). Such a lambda requires what
 /// it uses where the field is called, and the value made carries it, not the function that makes it (#1676).
 let internal asConstructorField (fieldTy: Ty) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
     match state.ContextScope, Unifier.unalias (resolveSoFar state fieldTy) with
-    | DefScope _ as defScope, TyFunc(_, _, _ :: _) ->
-        infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = defScope })
+    | DefScope _ as defScope, TyFunc(_, _, _ :: _) -> inferCarried defScope infer state
     | _ -> outsideValue infer state
 
 /// `infer` run on `state` for a lambda given to a call for the parameter of type `paramTy`, where the call's result is
@@ -587,7 +667,10 @@ let internal asConstructorField (fieldTy: Ty) (infer: InferState -> Result<'T * 
 /// parameter's contexts are only variables that the result carries and the callee does not declare, as `d` in
 /// `seq.map: ([c] seq(a)), ([d] a -> b) -> [c, d] seq(b)`, the call does not run the lambda: the value it gives carries
 /// what the lambda requires, as a constructor's field does (see `asConstructorField`), so the lambda is inferred
-/// outside the def or value around the call (#1738).
+/// outside the def or value around the call (#1738). Where the parameter's type is a function that requires no contexts,
+/// the lambda can't use the contexts a def declares either, so it is inferred outside a def whose type is written too:
+/// what it uses is then in its type, and giving it for the parameter is the error that it requires contexts not allowed
+/// there (NYX0227), not that the def doesn't declare them (#3918).
 let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: Ty) (infer: InferState -> Result<'T * InferState, Diagnostic list>) (state: InferState) =
     let carried = TypeEnv.freeTyVars (resolveSoFar state resultTy)
     let own = ownContexts |> List.map TypeEnv.freeTyVars |> Set.unionMany
@@ -597,8 +680,17 @@ let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: T
         | _ -> false
     match state.ContextScope, Unifier.unalias (resolveSoFar state paramTy) with
     | (DefScope _ | ValueScope _ | ScriptValueScope _ as scope), TyFunc(_, _, (_ :: _ as contexts)) when contexts |> List.forall isCarried ->
-        infer { state with ContextScope = AmbientScope } |> Result.map (fun (typed, next) -> typed, { next with ContextScope = scope })
+        inferCarried scope infer state
+    | DefScope(_, false) as scope, TyFunc(_, _, []) -> inferCarried scope infer state
     | _ -> infer state
+
+/// `state` with the call at `span`, which is `what` ("'f' requires"), recorded as where the unannotated def `defName`
+/// needs the ambient context `ctxName` (see `InferState.ContextNeeds`).
+let internal recordContextNeed (defName: Identifier) (ctxName: Identifier) (what: string) (span: SourceSpan) (state: InferState) =
+    let needs = state.ContextNeeds |> Map.tryFind defName |> Option.defaultValue Map.empty
+    let calls = needs |> Map.tryFind ctxName |> Option.defaultValue []
+    if calls |> List.exists (fun (_, at) -> at = span) then state
+    else { state with ContextNeeds = state.ContextNeeds |> Map.add defName (needs |> Map.add ctxName (calls @ [ what, span ])) }
 
 /// `what` needs the ambient context `ctxName` where nothing nearer supplies it: fine at the top level, inferred for
 /// an unannotated def or a script's value, and an error in a def whose type does not declare it or in a named module's
@@ -609,7 +701,7 @@ let private needAmbientContext (state: InferState) (ctxName: Identifier) (what: 
     | DefScope(defName, true)
     | ScriptValueScope defName ->
         let contexts = state.InferredContexts |> Map.tryFind defName |> Option.defaultValue Set.empty
-        Ok { state with InferredContexts = state.InferredContexts |> Map.add defName (contexts.Add ctxName) }
+        Ok ({ state with InferredContexts = state.InferredContexts |> Map.add defName (contexts.Add ctxName) } |> recordContextNeed defName ctxName what span)
     | DefScope(defName, false) -> Error [ undeclaredContext state defName ctxName what span |> ContextFixes.withAddToType state defName ctxName ]
     | ValueScope valueName -> Error [ contextInValue valueName ctxName what span ]
 
@@ -775,25 +867,28 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
         match qualifiedName.LastIndexOf '.' with
         | dot when dot > 0 -> Some (qualifiedName.Substring(0, dot))
         | _ -> None
-    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) =
+    // Only the member itself, where it is known, or the ambient instance's: `list.step`, attached to `list`, is not
+    // `Iterable`'s `step` in scope for the prelude's `loop` (#3603).
+    let inScopeAs (ctx: TypeExpr) (memberName: Identifier) (symbol: SymbolId option) =
         let ctxQualifier =
             match ctx.Kind with
             | TypeName ctxName
             | TypeApply(ctxName, _) -> qualifier ctxName
             | _ -> None
+        let isMember (scheme: TypeScheme) = symbol.IsNone || scheme.Symbol = symbol
         if (TypeEnv.tryFind memberName env).IsSome then
             memberName
         else
             [ qualifier name; ctxQualifier ]
             |> List.choose id
             |> List.map (fun prefix -> $"{prefix}.{memberName}")
-            |> List.tryFind (fun qualified -> (TypeEnv.tryFind qualified env).IsSome)
+            |> List.tryFind (fun qualified -> TypeEnv.tryFind qualified env |> Option.exists isMember || isAmbientMember env state qualified)
             |> Option.defaultValue memberName
     let requiredMembers =
         contexts
         |> List.map (fun ctx ->
             let members, _ = collectContextMembers state ctx
-            ctx, members |> List.map (fun (memberName, _, _) -> inScopeAs ctx memberName))
+            ctx, members |> List.map (fun (memberName, _, symbol) -> inScopeAs ctx memberName symbol))
     let isCarried (ctx: TypeExpr) =
         match ctx.Kind with
         | TypeName ctxName
@@ -843,7 +938,7 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
                 match ctx.Kind with
                 | TypeName ctxName ->
                     tryFindTypeDef ctxName state
-                    |> Option.exists (fun info -> isMemberless info && not (env.Supplied.Contains(TypeDefInfo.nominalId info)))
+                    |> Option.exists (fun info -> isMemberless info && not (env.Supplied.ContainsKey(TypeDefInfo.nominalId info)))
                 | _ -> false
             let others = ambientOfAnother ctx
             match members |> List.filter (fun memberName -> TypeEnv.tryFind memberName env |> Option.isNone || List.contains memberName others) with
@@ -861,7 +956,7 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
                 | Some info when info.IsContext && info.IsNominal ->
                     let members, _ = collectContextMembers state ctx
                     let isOther (memberName, _, symbol: SymbolId option) =
-                        match TypeEnv.tryFind (inScopeAs ctx memberName) env with
+                        match TypeEnv.tryFind (inScopeAs ctx memberName symbol) env with
                         | Some scheme -> symbol.IsSome && scheme.Symbol <> symbol
                         | None -> false
                     if members |> List.exists isOther then Some (ctxName, info) else None
@@ -876,6 +971,29 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
             | TypeName ctxName when WrittenContexts.isScoped state ctxName && not (isSupplied env state ctxName) ->
                 ScopedCalls.unsupplied state name ctxName span
             | _ -> None)
+    // A local def that writes no type needs the ambient contexts it needs in the body of the def around it, where it is
+    // written, so a call to it is not recorded as needing them too (see `InferState.ContextNeeds`).
+    let callsUnwrittenLocal =
+        TypeEnv.tryFind name env
+        |> Option.bind _.Symbol
+        |> Option.exists (fun symbol ->
+            not (state.AnnotatedSymbols.Contains symbol) && state.Symbols |> Map.tryFind symbol |> Option.exists (fun symbol -> symbol.Kind = LocalValue))
+    let needAt (current: InferState) ctxName =
+        needAmbientContext current ctxName $"'{name}' requires" span
+        |> Result.map (fun next -> if callsUnwrittenLocal then { next with ContextNeeds = current.ContextNeeds } else next)
+    // An unannotated def needs each scoped context a call in its body requires that nothing there supplies (see
+    // `ScopedCalls.unsupplied`), as it does an ambient one. A lambda requires one where it is called, so a call to a
+    // local def that writes no type needs those its body does.
+    let recordScopedNeeds (current: InferState) =
+        match current.ContextScope with
+        | DefScope(defName, true) when not (LambdaContexts.withinLambda current) ->
+            contexts
+            |> List.fold (fun current ctx ->
+                match ctx.Kind with
+                | TypeName ctxName when WrittenContexts.isScoped current ctxName && not (isSupplied env current ctxName) ->
+                    recordContextNeed defName ctxName $"'{name}' requires" span current
+                | _ -> current) current
+        | _ -> current
     // The contexts only the host could provide, which it does not (see `InferState.UnprovidedContexts`).
     let unprovided =
         contexts
@@ -911,11 +1029,11 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
             |> Result.bind (fun current ->
                 match ctx.Kind, members |> List.exists (isAmbientMember env current) with
                 | (TypeName ctxName | TypeApply(ctxName, _)), _ when isCarried ctx && not (suppliedNearer env current members) ->
-                    needAmbientContext current ctxName $"'{name}' requires" span
-                | TypeName ctxName, _ when fromHost ctx -> needAmbientContext current ctxName $"'{name}' requires" span
-                | (TypeName ctxName | TypeApply(ctxName, _)), true -> needAmbientContext current ctxName $"'{name}' requires" span
+                    needAt current ctxName
+                | TypeName ctxName, _ when fromHost ctx -> needAt current ctxName
+                | (TypeName ctxName | TypeApply(ctxName, _)), true -> needAt current ctxName
                 | _ -> Ok current)) (Ok state)
-        |> Result.map recordProviders
+        |> Result.map (recordProviders >> recordScopedNeeds)
     else
         // A context is named as it is written, as a type alias is; only one written out as a record has nothing to
         // name it by but its members.

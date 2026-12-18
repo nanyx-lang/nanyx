@@ -17,8 +17,8 @@ and what it is missing, and the gaps are [filed as issues](#the-work). A few nam
 
 `length` is the name for how many elements a collection holds, on every collection: `list`, `Array`, `Slice`, `set`,
 `map` (its entries), `MList`, `MArray`, `MStack`, `Stack`, `Queue`, the tries, and `seq` where it ends. There is no
-`count` alias. `list.count` and `seq.count` count the elements a test holds for, which is a different function; whether
-they stay is an [open question](#open-questions).
+`count` alias. `list.count` and `seq.count` count the elements a test holds for, which is a different function, and
+they stay ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)).
 
 ## The core set, and which types get which
 
@@ -28,7 +28,11 @@ they stay is an [open question](#open-questions).
   `skip`, `zip` and `scan`. `seq` leaves out `reverse` and the sorts, which would have to read and keep the whole
   sequence before giving anything ([#2020](https://github.com/nanyx-lang/nanyx/issues/2020)); `list` has them.
 - **`set` and `map`** get only the ones that don't depend on order. A map's functions take the key and the value as two
-  arguments, as `map.filter` and `map.fold` do.
+  arguments, as `Map.filter` and `Map.fold` do, but for `select` and `selectOne`, which take an entry as a key-value
+  pair. `find` and `selectOne` are theirs too, giving some element (for a map, an entry) that passes, as
+  `#some(x) | #notFound`: which, when several pass, is unspecified. `select` gives back the kind of collection it was
+  given: `Map.select` a `map` of the `(k, v)` pairs each entry emits, as `Set.select` gives a `set`. A map has no
+  `contains`: its key test is `containsKey`, as on `Trie` and `StringTrie`.
 - **The mutable types,** `MList`, `MArray`, `MStack` and `MSlice`, get the ones that only read, plus in-place `sort`,
   `reverse` and `fill`. "Only read" is taken to mean the core functions that give a value, not a new collection:
   `fold`, `find`, `findIndex`, `selectOne`, `any`, `all`, `contains`, `length`, `isEmpty` and `toList`, with `fromList`
@@ -44,8 +48,10 @@ those three fit is [open](#open-questions).
 
 ## `at` is the indexed read, and `#notFound` its missing case
 
-The indexed read is `at` on every collection, giving `#some(a) | #notFound`, the missing tag `map.get` uses, for a
-negative index and one past the end. Calling an array, `xs(i)`, is `array.at`, so it gives `#notFound` too.
+The indexed read is `at` on every collection, giving `#some(a) | #notFound`, for a negative index and one past the
+end. Calling an array, `xs(i)`, is `array.at`, so it gives `#notFound` too. A map's keyed read is `at` as well, and
+so are `Trie`'s and `StringTrie`'s, each giving `#notFound` for a missing key; calling a map, `m(k)`, is `Map.at`.
+There is no `get`.
 
 # Which type has which function
 
@@ -62,29 +68,29 @@ updated as [the work](#the-work) lands:
 | `map` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `filter` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
 | `filterMap` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
-| `fold` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `select` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | – | – | – | – | ? | ? | ? |
-| `selectOne` | ✓ | ✓ | ✓ | ✓ | ? | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `find` | ✓ | ✓ | ✓ | ✓ | ? | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `findIndex` | ✓ | ✓ | ✓ | ✓ | – | – | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `any` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `all` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | **+** | ? | ? | ? |
-| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | ? | **+** | **+** | **+** | **+** | ? | ? | ? |
+| `fold` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `select` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | – | – | – | – | ? | ? | ? |
+| `selectOne` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `find` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `findIndex` | ✓ | ✓ | ✓ | ✓ | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `any` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `all` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `contains` | ✓ | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `length` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `isEmpty` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | **+** | **+** | ✓ | ✓ | ✓ | ✓ |
+| `isEmpty` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `toList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `fromList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | ✓ | ✓ | ✓ | ✓ |
-| `fromArray` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | **+** | ✓ | ✓ | ✓ | ✓ |
-| `at` | ✓ | ✓ | ✓ | ✓ | – | ? | ✓ | ✓ | ✓ | ? | ? | ? | ? |
-| `reverse` | ✓ | ✓ | ✓ | – | – | – | **+** | **+** | ✓ | **+** | ? | ? | ? |
-| `sort` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
-| `sortBy` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
-| `sortWith` | ✓ | ✓ | ✓ | – | – | – | **+** | ✓ | ✓ | **+** | ? | ? | ? |
+| `fromList` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `fromArray` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `at` | ✓ | ✓ | ✓ | ✓ | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? | ✓ |
+| `reverse` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sort` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sortBy` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
+| `sortWith` | ✓ | ✓ | ✓ | – | – | – | ✓ | ✓ | ✓ | ✓ | ? | ? | ? |
 | `take` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `skip` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `zip` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
 | `scan` | ✓ | ✓ | ✓ | ✓ | – | – | – | – | – | – | ? | ? | ? |
-| `fill` | – | – | – | – | – | – | **+** | **+** | ✓ | **+** | – | – | – |
+| `fill` | – | – | – | – | – | – | ✓ | ✓ | ✓ | ✓ | – | – | – |
 
 The `Trie` column stands for `StringTrie` too, which has the same functions. The table leaves out what isn't in the core set, such as `list`'s
 `groupBy`, `windows` and `sum`, `set`'s `union`, `MArray`'s `swap`, or `reduce`.
@@ -92,37 +98,36 @@ The `Trie` column stands for `StringTrie` too, which has the same functions. The
 # The work
 
 One issue per type, or per group of functions. `Array` and `Slice` have their core and ordered functions now
-([#2187](https://github.com/nanyx-lang/nanyx/issues/2187), [#2189](https://github.com/nanyx-lang/nanyx/issues/2189));
-what is left:
+([#2187](https://github.com/nanyx-lang/nanyx/issues/2187), [#2189](https://github.com/nanyx-lang/nanyx/issues/2189)),
+and the mutable types theirs ([#2192](https://github.com/nanyx-lang/nanyx/issues/2192)). `array.map`, `filter`,
+`reverse` and the sorts write into an array's own block when nothing else refers to it
+([#2188](https://github.com/nanyx-lang/nanyx/issues/2188); see
+[Memory management](../deep-dives/memory-management)). What is left:
 
 | Issue | What | Stage |
 |---|---|---|
-| [#2188](https://github.com/nanyx-lang/nanyx/issues/2188) | `Array` functional but in place: `map`, `filter`, `reverse` and the sorts reuse an exclusive array's block | Ready |
-| [#2192](https://github.com/nanyx-lang/nanyx/issues/2192) | `MList`, `MArray`, `MStack` and `MSlice`: the read-only core functions, and in-place `sort`, `reverse` and `fill` | Ready |
 | [#2193](https://github.com/nanyx-lang/nanyx/issues/2193) | Which core functions `Stack`, `Queue` and the tries get | Planning |
-| [#2194](https://github.com/nanyx-lang/nanyx/issues/2194) | `map`'s `contains`, `at` and `select`, `find` on a set or map, and `list.count` | Planning |
 
-## Functional but in place for `Array`
+# More data structures
 
-An `Array` is one block, and every element sits in a slot of the same size, so a function that makes a new array from
-an old one can write into the old one's block when nothing else refers to it, and copy it otherwise, as Lean 4's
-`Array` does. That is what [Principles](../meta/principles#functional-but-in-place) promises. The standard library
-checks this at run time with the `__nanyx_is_exclusive` intrinsic, for `MList.toList`
-([#1671](https://github.com/nanyx-lang/nanyx/issues/1671)); [#2188](https://github.com/nanyx-lang/nanyx/issues/2188)
-uses it for `array.map`, `filter`, `reverse` and the sorts. It never changes what a program means, only what it
-allocates.
+The library is adding structures it lacks, one per PR. The first four the maintainer chose are built:
+[`PriorityQueue`](../stdlib/priorityqueue), [`SortedMap` and `SortedSet`](../stdlib/sortedmap),
+[`MUnionFind`](../stdlib/munionfind) and [`Deque`](../stdlib/deque). Their pages say how each works.
+
+Later candidates, not yet chosen: a multimap (`Map(k, Set(v))`) and a bag (`Map(a, int)`), a bitset over
+`Array(int)`, a graph module once the heap and union-find are in, a persistent vector (RRB) or a finger tree and a rope
+on it (a finger tree's own type waits on [Nested types](nested-types)), an interval tree on the sorted map, an LRU cache, and a Bloom filter.
+
+`PriorityQueue` and `Deque` have `length`, `isEmpty`, `toList`, `fromList` and `fromArray` from the core set; which
+more they get is part of [#2193](https://github.com/nanyx-lang/nanyx/issues/2193), as for `Stack` and `Queue`. `SortedMap` and
+`SortedSet` have what `map` and `set` have of it but `filterMap`, `select` and `selectOne`, and `SortedSet` has `at`,
+by position.
 
 # Open questions
 
 - **`Stack`, `Queue` and the tries** ([#2193](https://github.com/nanyx-lang/nanyx/issues/2193)). They are immutable, so
   the mutable group doesn't fit them. Are `Stack` and `Queue` ordered collections that get the core set, and `at`? Are
-  the tries keyed collections that get what `map` gets? Should `Trie.get` give `#notFound`, as `map.get` does? Does
+  the tries keyed collections that get what `map` gets? Does
   `MStack` have `at`, when a stack is read from its top?
-- **`map` and `set`'s remaining names** ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)). Is `map.contains`
-  a key test (renaming `containsKey`), an entry test, or left out? Is `map.get` renamed `map.at`? What does
-  `map.select` give? Do a set and a map have `find` and `selectOne`, whose answer depends on the order when several
-  elements pass?
-- **`list.count` and `seq.count`** ([#2194](https://github.com/nanyx-lang/nanyx/issues/2194)). They count the elements
-  a test holds for. `count` is not a size anywhere; do these go too, for `xs \filter(test) \length`?
-- **Is `MArray` still needed?** Once arrays update in place when they are exclusive, much of what `MArray` is for can
-  be written with `Array`. Lean has no mutable array at all. This isn't decided here.
+- **Is `MArray` still needed?** Now that arrays update in place when they are exclusive, much of what `MArray` is for
+  can be written with `Array`. Lean has no mutable array at all. This isn't decided here.

@@ -24,7 +24,9 @@ open Transpiler.Wasm.WatSyntax
 /// its number: the number, its kind (see `probeKindCode`), for an entry the function's name (else 0), and its place. And each
 /// function with a definition marker (`;;@def main.nyx:3`), in order: its name, as the name section gives it, and the
 /// frame of its definition, which has no function's name. And the files of the standard library's, each by its name's
-/// number (see `WatSyntax.Library`), so that a crash's report can name the program's code that called it. A function's
+/// number (see `WatSyntax.Library`), so that a crash's report can name the program's code that called it. And each
+/// function whose name a stack shows as it is written (see `WatSyntax.Named`): its name, as the name section gives it,
+/// and the name it is written by, each by its number. A function's
 /// code starts a stretch of place 0, none, so
 /// that the code before its first marker has none. Each number is an unsigned LEB128. The runtime reads it to name the
 /// file and line of each frame of a trap, and of each function in a profile (see `Nanyx.Runtime.SpanTable`).
@@ -321,9 +323,27 @@ type private Function =
       Locals: Dictionary<string, int>
       /// The value type of each of its locals, after its parameters.
       LocalTypes: byte list
-      Body: SExpr list }
+      Body: SExpr list
+      /// The field it was read from: `WatSyntax.readKeeping` gives the same one for a function written as before.
+      Source: SExpr }
 
 type private Global = { Type: byte; Mutable: bool; Init: SExpr list }
+
+/// Something a function's code read of its module as it was written: the index a `$name` of a global, a function, a
+/// table or a type had, or the index of a type written out, which is added to the module's if it has none like it.
+type private Read =
+    | Name of kind: ExternalKind option * reference: string * index: int
+    | TypeOf of FunctionType * index: int
+
+/// A function's body as `assemble` wrote it, its locals then its code, with the place markers and the probes in it, and
+/// what the code read of the module to be written so.
+type private Body =
+    { Bytes: byte array
+      Places: (int * (string option * string * int * int) list) array
+      Probes: (int * string * string option * (string option * string * int * int) list) array
+      /// How many parameters the function's type has: its locals are numbered after them.
+      Parameters: int
+      Reads: Read array }
 
 /// An `import`: its module, its name and what it brings in, as the import section writes the last.
 type private Import = { Module: string; Name: string; Description: byte list }
@@ -348,12 +368,16 @@ type private Assembler(fields: SExpr list) =
     let mutable start: int option = None
     // The files of the standard library's (see `WatSyntax.Library`).
     let libraryFiles = ResizeArray<string>()
+    // The names functions are written by (see `WatSyntax.Named`).
+    let writtenNames = ResizeArray<string * string>()
     // The names of the functions, by index, for the name section.
     let functionNamesByIndex = SortedDictionary<int, string>()
     let mutable importedFunctions = 0
     let mutable importedGlobals = 0
     let mutable importedMemories = 0
     let mutable importedTables = 0
+    // What the code being written reads of the module, when a function's body is being kept (see `Body`).
+    let mutable reads: ResizeArray<Read> = null
 
     /// The index of the type with `parameters` and `results`, adding it if there is none.
     member _.TypeOf(parameters: byte list, results: byte list) =
@@ -370,9 +394,40 @@ type private Assembler(fields: SExpr list) =
         let parameters, results = signature items
         let index =
             match items |> List.tryPick (function List [ Atom "type"; Atom reference ] -> Some reference | _ -> None) with
-            | Some reference -> Assembler.Resolve(typeNames, reference, "type")
-            | None -> this.TypeOf(List.map snd parameters, results)
+            | Some reference ->
+                let index = Assembler.Resolve(typeNames, reference, "type")
+                if not (isNull reads) then reads.Add(Name(None, reference, index))
+                index
+            | None ->
+                let index = this.TypeOf(List.map snd parameters, results)
+                if not (isNull reads) then reads.Add(TypeOf({ Parameters = List.map snd parameters; Results = results }, index))
+                index
         index, parameters |> List.map fst
+
+    /// The index the code being written names a definition of `kind` by, as `Resolve` gives it.
+    member this.Named(kind: ExternalKind, reference: string, keyword: string) =
+        let index = Assembler.Resolve(this.NamesOf kind, reference, keyword)
+        if not (isNull reads) then reads.Add(Name(Some kind, reference, index))
+        index
+
+    /// What `write` gives, with everything the code it writes reads of the module.
+    member _.Recording(write: unit -> unit) : Read array =
+        reads <- ResizeArray()
+        try
+            write ()
+            reads.ToArray()
+        finally
+            reads <- null
+
+    /// Whether code that read `earlier` of the module it was in reads the same of this one, and so is written the same.
+    /// A type it wrote out is added to this module's as writing the code again would add it.
+    member this.ReadsAsBefore(earlier: Read array) =
+        earlier
+        |> Array.forall (function
+            | Name(kind, reference, index) ->
+                let names = match kind with Some kind -> this.NamesOf kind | None -> typeNames
+                not (reference.StartsWith "$") || (match names.TryGetValue reference with | true, now -> now = index | false, _ -> false)
+            | TypeOf(wanted, index) -> this.TypeOf(wanted.Parameters, wanted.Results) = index)
 
     /// The index `reference` names: a number, or a `$name` among `names`.
     static member Resolve(names: Dictionary<string, int>, reference: string, kind: string) =
@@ -407,12 +462,13 @@ type private Assembler(fields: SExpr list) =
             | _ -> false
         for field in fields |> List.filter isImport do
             this.Import field
-        let isLibrary (field: SExpr) = match field with Library _ -> true | _ -> false
+        let isLibrary (field: SExpr) = match field with Library _ | Named _ -> true | _ -> false
         for field in fields |> List.filter (fun field -> not (isImport field) && not (isLibrary field)) do
             this.Define field
         for field in fields do
             match field with
             | Library file -> libraryFiles.Add file
+            | Named(functionName, written) -> writtenNames.Add((functionName, written))
             | _ -> ()
         for field in fields do
             match field with
@@ -512,7 +568,7 @@ type private Assembler(fields: SExpr list) =
                     | List(Atom "local" :: localTypes) -> localTypes |> List.map (function Atom ty -> None, valueType ty | _ -> fail "a local that is not a type")
                     | _ -> [])
             declared |> List.iteri (fun index (name, _) -> name |> Option.iter (fun name -> locals.[name] <- parameterNames.Length + index))
-            functions.Add { Name = id; Type = typeIndex; Locals = locals; LocalTypes = List.map snd declared; Body = body }
+            functions.Add { Name = id; Type = typeIndex; Locals = locals; LocalTypes = List.map snd declared; Body = body; Source = field }
         | List(Atom "memory" :: items) ->
             let id, items = ownName items
             let exported, items = inlineExports items
@@ -560,6 +616,7 @@ type private Assembler(fields: SExpr list) =
     member _.Imports = imports
     member _.Functions = functions
     member _.LibraryFiles = libraryFiles
+    member _.WrittenNames = writtenNames
     member _.Globals = globals
     member _.Memories = memories
     member _.Tables = tables
@@ -653,11 +710,11 @@ type private CodeWriter
             rest
         | GlobalIndex ->
             let reference, rest = atom items
-            unsigned out (uint64 (Assembler.Resolve(assembler.GlobalNames, reference, "global")))
+            unsigned out (uint64 (assembler.Named(Global, reference, "global")))
             rest
         | FunctionIndex ->
             let reference, rest = atom items
-            unsigned out (uint64 (Assembler.Resolve(assembler.FunctionNames, reference, "function")))
+            unsigned out (uint64 (assembler.Named(Func, reference, "function")))
             rest
         | LabelIndex ->
             let reference, rest = atom items
@@ -673,7 +730,7 @@ type private CodeWriter
         | IndirectCall ->
             let table, items =
                 match items with
-                | Atom reference :: rest when reference.StartsWith "$" || Char.IsDigit reference.[0] -> Assembler.Resolve(assembler.TableNames, reference, "table"), rest
+                | Atom reference :: rest when reference.StartsWith "$" || Char.IsDigit reference.[0] -> assembler.Named(Table, reference, "table"), rest
                 | _ -> 0, items
             let typeItems = items |> List.takeWhile (fun item -> isList "type" item || isList "param" item || isList "result" item)
             let index, _ = assembler.TypeUse typeItems
@@ -708,6 +765,7 @@ type private CodeWriter
                 // A function's definition is read by `assemble`.
                 | Defined _ :: rest -> rest
                 | Library _ :: _ -> fail "a standard library's file among instructions"
+                | Named _ :: _ -> fail "a function's written name among instructions"
                 | Text _ :: _ -> fail "a string among instructions"
                 | [] -> []
 
@@ -789,12 +847,13 @@ type private CodeWriter
             labels.Push label
 
 /// The number a probe's kind has in the table of places, after its stretches: 1 for a function's entry, 2 for a
-/// statement and 3 for a function's return (see `CoreIrProbes`).
+/// statement, 3 for a function's return and 4 for a call that never returns (see `CoreIrProbes`).
 let private probeKindCode (kind: string) =
     match kind with
     | "entry" -> 1
     | "statement" -> 2
     | "return" -> 3
+    | "crashing" -> 4
     | _ -> fail $"a probe of an unknown kind, {kind}"
 
 /// Writes a section: its id, its size and its contents.
@@ -808,13 +867,48 @@ let private constant (assembler: Assembler) (out: Bytes) (items: SExpr list) =
     CodeWriter(assembler, Dictionary(), out, ResizeArray(), ResizeArray()).Instructions items
     out.Add 0x0Buy
 
-/// The binary format of the module that the WebAssembly text `wat` writes. It runs on a large stack (see
-/// `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if chain of 2,000
+/// The body of `func`, a function of `assembler`'s module, with what its code read of the module.
+let private writeBody (assembler: Assembler) (func: Function) : Body =
+    let body = Bytes()
+    let groups =
+        func.LocalTypes
+        |> List.fold (fun groups ty ->
+            match groups with
+            | (count, last) :: rest when last = ty -> (count + 1, ty) :: rest
+            | _ -> (1, ty) :: groups) []
+        |> List.rev
+    vector body groups (fun out (count, ty) ->
+        unsigned out (uint64 count)
+        out.Add ty)
+    let places = ResizeArray()
+    let probes = ResizeArray()
+    let reads = assembler.Recording(fun () -> CodeWriter(assembler, func.Locals, body, places, probes).Instructions func.Body)
+    body.Add 0x0Buy
+    { Bytes = body.ToArray()
+      Places = places.ToArray()
+      Probes = probes.ToArray()
+      Parameters = assembler.Types.[func.Type].Parameters.Length
+      Reads = reads }
+
+/// The bodies of the functions of the last module `assemble` assembled, while builds are kept (see `LastBuild`), each by
+/// the field it was read from.
+let mutable private keptBodies = Dictionary<SExpr, Body>(HashIdentity.Reference)
+
+/// How many bodies `assemble` gave from those it kept, for the tests.
+let mutable BodiesKept = 0
+
+/// The binary format of the module that the WebAssembly text `wat` writes. A process that keeps its builds (see
+/// `LastBuild`) is given the body of a function written as the module before wrote it, where its code reads of this
+/// module what it read of that one: the same indexes for the names it uses and the types it writes out (see `Body`).
+/// It runs on a large stack (see `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if chain of 2,000
 /// branches is 2,000 `if`s, each in the `else` of the one before: more than a 1 MB stack holds.
 let assemble (wat: string) : byte array =
+    LastBuild.assembled wat <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
-        let assembler = Assembler(read wat)
+        let assembler = Assembler(if LastBuild.Enabled then readKeeping wat else read wat)
         assembler.Read()
+        let earlier = keptBodies
+        let kept = Dictionary<SExpr, Body>(HashIdentity.Reference)
         // The functions' code first: a `call_indirect` or a block may add a type.
         let code = Bytes()
         // Each place marker's frames, and where in `code` the code after it starts; and where each body starts, with no
@@ -828,25 +922,23 @@ let assemble (wat: string) : byte array =
             match func.Name, func.Body |> List.tryPick (function Defined(file, line) -> Some(file, line) | _ -> None) with
             | Some id, Some(file, line) -> definitions.Add((id.Substring 1, file, line))
             | _ -> ()
-            let body = Bytes()
-            let groups =
-                func.LocalTypes
-                |> List.fold (fun groups ty ->
-                    match groups with
-                    | (count, last) :: rest when last = ty -> (count + 1, ty) :: rest
-                    | _ -> (1, ty) :: groups) []
-                |> List.rev
-            vector body groups (fun out (count, ty) ->
-                unsigned out (uint64 count)
-                out.Add ty)
-            let bodyPlaces = ResizeArray()
-            CodeWriter(assembler, func.Locals, body, bodyPlaces, probes).Instructions func.Body
-            body.Add 0x0Buy
-            unsigned out (uint64 body.Count)
+            let body =
+                match earlier.TryGetValue func.Source with
+                | true, body
+                    when LastBuild.Enabled
+                         && body.Parameters = assembler.Types.[func.Type].Parameters.Length
+                         && assembler.ReadsAsBefore body.Reads ->
+                    System.Threading.Interlocked.Increment &BodiesKept |> ignore
+                    body
+                | _ -> writeBody assembler func
+            if LastBuild.Enabled then kept.[func.Source] <- body
+            unsigned out (uint64 body.Bytes.Length)
             places.Add((out.Count, []))
-            for offset, frames in bodyPlaces do
+            for offset, frames in body.Places do
                 places.Add((out.Count + offset, frames))
-            out.AddRange body)
+            probes.AddRange body.Probes
+            out.AddRange body.Bytes)
+        if LastBuild.Enabled then keptBodies <- kept
         let globals = Bytes()
         vector globals assembler.Globals (fun out global' ->
             out.Add global'.Type
@@ -966,6 +1058,8 @@ let assemble (wat: string) : byte array =
                 |> List.ofSeq
             // Each function's name and the frame of its definition.
             let defined = definitions |> Seq.map (fun (functionName, file, line) -> stringNumber functionName, frameNumber [ None, file, line, 0 ]) |> List.ofSeq
+            // Each function's name and the name it is written by.
+            let named = assembler.WrittenNames |> Seq.map (fun (functionName, written) -> stringNumber functionName, stringNumber written) |> List.ofSeq
             // The strings and frames are all numbered by now.
             let table = Bytes()
 
@@ -989,6 +1083,9 @@ let assemble (wat: string) : byte array =
             // The files of the standard library's that frames name.
             let library = assembler.LibraryFiles |> Seq.choose (fun file -> match strings.TryGetValue file with | true, number -> Some number | _ -> None) |> List.ofSeq
             vector table library (fun out number -> unsigned out (uint64 number))
+            vector table named (fun out (functionName, written) ->
+                unsigned out (uint64 functionName)
+                unsigned out (uint64 written))
             section out 0uy table
         out.ToArray()
 
@@ -996,20 +1093,24 @@ let assemble (wat: string) : byte array =
 let testTableName = "nanyx.tests"
 
 /// A test as a test build's module lists it (see `withTests`): its module, its name, the file, line and column it is
-/// written at, each from 1, and whether it is marked `@test(#io)`.
+/// written at, each from 1, whether it is marked `@test(#io)`, the crash it expects, if it is `@test(#crashes)`, and the
+/// row it runs, if it is `@test(#cases(rows))`.
 type ListedTest =
     { Module: string
       Name: string
       File: string
       Line: int
       Column: int
-      Io: bool }
+      Io: bool
+      Crashes: NyxCompiler.ExpectedCrash option
+      Row: NyxCompiler.TestRow option }
 
 /// `wasm`, a test build's module, with the custom section `testTableName` after its others, listing `tests` at the
 /// indexes its entry point runs them at (see `NyxCompiler.Package.testRootSource`): a vector of each test's module,
-/// name, file, line, column and whether it is `#io` (1) or not (0), the strings as names are written and the numbers as
-/// unsigned LEB128s. The runtime reads it to find a test by its index or its name, to say where it is, and to know
-/// which contexts it runs with (see `Nanyx.Runtime.TestTable`).
+/// name, file, line, column, and flags, 1 if it is `#io`, 2 if it expects a crash, 4 if that crash's message must
+/// contain a text, which follows them, and 8 if it is a row of a test marked `#cases`, whose number and values follow
+/// that; the strings as names are written and the numbers as unsigned LEB128s. The runtime reads it to find a test by
+/// its index or its name, to say where it is, and to know which contexts it runs with (see `Nanyx.Runtime.TestTable`).
 let withTests (tests: ListedTest list) (wasm: byte array) : byte array =
     let out = Bytes(wasm)
     let table = Bytes()
@@ -1020,6 +1121,35 @@ let withTests (tests: ListedTest list) (wasm: byte array) : byte array =
         name out test.File
         unsigned out (uint64 test.Line)
         unsigned out (uint64 test.Column)
-        unsigned out (if test.Io then 1UL else 0UL))
+        let flags =
+            (if test.Io then 1UL else 0UL)
+            ||| (match test.Crashes with
+                 | None -> 0UL
+                 | Some NyxCompiler.AnyCrash -> 2UL
+                 | Some(NyxCompiler.CrashContaining _) -> 6UL)
+            ||| (if test.Row.IsSome then 8UL else 0UL)
+        unsigned out flags
+        match test.Crashes with
+        | Some(NyxCompiler.CrashContaining text) -> name out text
+        | _ -> ()
+        match test.Row with
+        | Some row ->
+            unsigned out (uint64 row.Number)
+            name out row.Values
+        | None -> ())
     section out 0uy table
+    out.ToArray()
+
+/// The name of the custom section a development build holds its shape hashes in (see `withShapes`).
+let shapesName = "nanyx.shapes"
+
+/// `wasm`, a development build's module, with the custom section `shapesName` after its others, holding `hashes`, the
+/// shape hash of each type its host carries across a reload (see `NyxCompiler.ShapeHashes`), as UTF-8 text, one to a
+/// line, so that a runner reads it with `WebAssembly.Module.customSections`.
+let withShapes (hashes: string list) (wasm: byte array) : byte array =
+    let out = Bytes(wasm)
+    let shapes = Bytes()
+    name shapes shapesName
+    shapes.AddRange(System.Text.Encoding.UTF8.GetBytes(String.concat "\n" hashes))
+    section out 0uy shapes
     out.ToArray()

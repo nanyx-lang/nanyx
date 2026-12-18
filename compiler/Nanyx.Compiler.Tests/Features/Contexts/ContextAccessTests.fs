@@ -77,10 +77,10 @@ let ``Hovering a private context outside its home module leaves out its members`
         let mainPath = Path.Combine(dir, "main.nyx")
         let source = "import db\n\ndef f: [Tx] () -> () = { () }\n"
         File.WriteAllText(mainPath, source)
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.Empty(result.Diagnostics)
         let hover = Definition.typeDefinitionAt Unicode mainPath result (offsetOf source "Tx]" 0 1)
-        Assert.Equal(Some "context Tx", hover |> Option.map _.Type))
+        Assert.Equal(Some "context Tx = private ...", hover |> Option.map _.Type))
 
 [<Fact>]
 let ``Completion outside its home module doesn't offer a private context's member`` () =

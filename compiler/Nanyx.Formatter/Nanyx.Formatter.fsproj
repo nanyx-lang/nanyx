@@ -11,6 +11,7 @@
     <Compile Include="ImportOrder.fs" />
     <Compile Include="Syntax.fs" />
     <Compile Include="SourceText.fs" />
+    <Compile Include="StringPrinter.fs" />
     <Compile Include="Position.fs" />
     <Compile Include="CommentPlacement.fs" />
     <Compile Include="TypePrinter.fs" />
@@ -22,6 +23,7 @@
     <Compile Include="LambdaPrinter.fs" />
     <Compile Include="BranchPrinter.fs" />
     <Compile Include="OperatorPrinter.fs" />
+    <Compile Include="DocExamples.fs" />
     <Compile Include="Formatter.fs" />
     <Compile Include="Settings.fs" />
     <Compile Include="SourceFiles.fs" />

@@ -59,13 +59,14 @@ type internal CheckedShippedEntry =
       Read: (string * string) list
       Imports: string list }
 
-/// A source file of a package the compiler ships, as the file has it: its full path, its text, and the module it
-/// declares, if it declares one, with whether it exports it. It is what `PackageModules` reads of the file to know the
-/// package's modules, which a compile of a loose script needs before it imports anything.
+/// A source file of a package the compiler ships, as the file has it: its full path, its text, and what it declares,
+/// the module, if it declares one, with whether it exports it, and whether it has an `@entry`. It is what
+/// `PackageModules` reads of the file to know the package's modules, which a compile of a loose script needs before it
+/// imports anything, and whether the package has an entry, which a build of a package under the host reads (#2308).
 type internal CheckedShippedFile =
     { Path: string
       Text: string
-      Declares: (string * bool) option }
+      Declares: FileDeclaration }
 
 /// The checked library as it is written: its modules and the modules of the packages the compiler ships, each with the
 /// keys of what it imports, and what checking each of them and of their imports gave, by key, each read only when it is
@@ -81,7 +82,8 @@ type internal CheckedLibraryFile =
 
 /// The standard library checked once, when the compiler is built, so that a compile does not check the prelude and the
 /// modules it imports again (#837), with the modules of the packages the compiler ships, which a loose script imports
-/// through the console host (#1637). The build of `Nanyx.Compiler.CheckedLibrary` checks every module of the library
+/// through the console host (#1637), and a program under another shipped host, as the browser's, through that host. The
+/// build of `Nanyx.Compiler.CheckedLibrary` checks every module of the library
 /// and of the shipped packages and writes them to `checked-library.bin`, which every project that uses the compiler has
 /// beside it, and the published `nanyx` too (see `compiler/CheckedLibrary.targets`). A process reads it the first time
 /// it imports a library module.
@@ -188,6 +190,32 @@ module internal CheckedLibrary =
             else
                 Some (BinaryData.read bytes (int reader.BaseStream.Position) absolute typeof<CheckedLibraryFile> :?> CheckedLibraryFile)
 
+    /// Whether the file at `path` is there but isn't a checked library the build of the compiler `writtenBy` wrote, so
+    /// that `read` won't read it. Only the start of the file is read.
+    let isOfAnotherBuild (path: string) (writtenBy: string) : bool =
+        if not (File.Exists path) then
+            false
+        else
+            use reader = new BinaryReader(File.OpenRead path)
+            try
+                reader.ReadString() <> magic || reader.ReadString() <> writtenBy
+            with :? EndOfStreamException ->
+                true
+
+    /// The warning (`NYX0313`) that the checked library beside the compiler is another build's, so that every compile
+    /// checks the standard library from its source; none when it is this build's, when there is none, and in the process
+    /// that writes it. A compiler published with its own assembly trimmed has another build's: trimming rewrites the
+    /// assembly, and with it the id `build` is, after the library was written.
+    let anotherBuildsWarnings : Lazy<Diagnostic list> =
+        lazy
+            (if reading && isOfAnotherBuild path build then
+                 [ Diagnostics.general
+                       DiagnosticCodes.CheckedLibraryOfAnotherBuild
+                       $"The checked standard library beside the compiler, '{path}', was written by another build of it, so it isn't read and every compile checks the standard library from its source, which takes seconds. A compiler published with its own assembly trimmed has one, since trimming rewrites the assembly after the library is written: publish it as a release is, with -p:TrimMode=partial, which trims only the framework"
+                   |> Diagnostics.about fileName ]
+             else
+                 [])
+
     let private file = lazy (if reading then read path build else None)
 
     let private modules =
@@ -203,6 +231,11 @@ module internal CheckedLibrary =
             (match file.Value with
              | Some file -> ImportFixes.exportPaths file.Exports
              | None -> ImportFixes.standardLibraryExportPaths.Value)
+
+    /// `standardLibraryExportPaths` with each module named by the public module a program imports it through (see
+    /// `StandardLibrary.publicImportPaths`): the imports an error or a fix for a name that is not in scope suggests.
+    let standardLibraryImportPaths : Lazy<Map<string, string list>> =
+        lazy (StandardLibrary.publicImportPaths standardLibraryExportPaths.Value)
 
     /// Tells `PackageModules` the module each source file of the shipped packages declares, as the file has it, so that
     /// a compile does not parse the files to learn their modules' names (see `PackageModules.knowDeclaration`).

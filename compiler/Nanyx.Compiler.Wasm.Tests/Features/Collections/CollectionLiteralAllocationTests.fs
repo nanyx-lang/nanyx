@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 // memory checks on.
 
 let private program =
-    normalized """import nanyx/array
+    normalized """import nanyx/collections
 
 def items: int -> int = { n -> array.length(Array[n, n + 1, n + 2]) }
 
@@ -56,7 +56,7 @@ let ``Collection literals - spread strings are shared, each with a reference of 
 [<Fact>]
 let ``Run - a literal's items and spreads are in order`` () =
     let source = """
-import nanyx/array
+import nanyx/collections
 
 @entry
 def main = {

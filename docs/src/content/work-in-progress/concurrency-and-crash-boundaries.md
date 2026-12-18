@@ -34,8 +34,8 @@ That rules out the obvious designs:
   crash happened is better done from outside, as below.
 
 So the unit a crash can be contained in is **an instance**: its own linear memory, which a trap leaves the others'
-untouched. The [HTTP host](../advanced/hosts#the-http-host) runs each request in one, and the proposed
-[test runner](./testing) runs each test in one.
+untouched. The [HTTP host](../standard-tools/hosts#the-http-host) runs each request in one, and the
+[test runner](../deep-dives/test-builds#the-runner) runs each test in one.
 
 # Recommendation in brief
 
@@ -77,7 +77,7 @@ Direct style is decided and built: a function that can wait requires `Async`, th
 keyword, and a host that can suspend provides `Async` ([Async](../deep-dives/async)). What follows is why it
 is safe, what is built of tasks, and what is still open.
 
-The test host, when there is one ([Testing](./testing)), provides `Async` too, and can provide a deterministic one,
+The test host provides `Async` too, and could provide a deterministic one ([Testing](./testing#left-for-later)),
 with simulated time and a fixed task order, so a test of `timeout` or `race` runs instantly and the same way every
 time.
 
@@ -101,7 +101,7 @@ And one rule that keeps the feature small:
 ## Structured concurrency
 
 `start!`, `await`, each def as the scope of its tasks, `concurrent` for a smaller one, `race`, cancellation and the
-linter's `unawaitedTask` are built: how to use them is on [Async](../advanced/async), and how they are built on
+linter's `unawaitedTask` are built: how to use them is on [Async](../language-guide/async), and how they are built on
 [Async](../deep-dives/async#tasks-and-scopes) in Deep dives.
 
 Why structured, not free `spawn`: a task can't leak, a def's type says everything it needs, and the scope is where a
@@ -112,7 +112,7 @@ task's crash and cancellation go. A free-running task is a process (below), whic
 Cancellation arrives as a value at the next point where a task waits, as decided with the maintainer on 2026-11-17
 ([#1890](https://github.com/nanyx-lang/nanyx/issues/1890)), and is built: `#cancelled` is a case of `HttpError` and
 `FsError`, cancelling a task cancels every task it started, `await` never reports it, and `race` cancels the losers
-([Cancelling](../advanced/async#cancelling)). Still open:
+([Cancelling](../language-guide/async#cancelling)). Still open:
 
 - **`timeout`,** which gives `#some(a) | #timedOut`, cancelling the task when time runs out: `race` against a sleep does
   it today, so it is a convenience.
@@ -375,7 +375,7 @@ Services and actors aren't other meanings of one context:
 
 - **A service, or an Azure Functions-style function, is an entry point,** which hosts already own: what a program is,
   who starts it and how long it lives is the shape of `@entry` and the host's `run`, as the
-  [HTTP host](../advanced/hosts#the-http-host) makes a program a request handler.
+  [HTTP host](../standard-tools/hosts#the-http-host) makes a program a request handler.
 - **Actors are a context of their own,** with a contract that says what an actor is. A library can provide it on
   processes, for any host that has them, and an Orleans-style host can provide it natively, with real placement,
   activation and persistence. A program written against it runs on either.
@@ -430,9 +430,9 @@ cross to another module, whose code doesn't have its function.
 - **Wasm exceptions for user crashes.** WebAssembly 3.0 has `throw` and `try_table`. A `crash` that throws could make
   a boundary cheaper and let the compiler drop reference counts as it unwinds. Real traps (stack overflow, out of
   memory) still need the instance boundary, so this would be an optimisation, not a replacement.
-- **Effect handlers in general.** Only the host's `Async` suspends, for now. [Effect handlers](./effect-handlers)
-  proposes making it the first case of a general feature, with `yield` the second, and records a spike of a generator
-  on async's state machines.
+- **Effect handlers in general.** A context's member marked `@resumes(#once)` or `@resumes(#never)` can capture the
+  rest of the code that called it, on async's state machines ([Resuming handlers](../deep-dives/resuming-handlers)).
+  The host's `Async` is not one of them yet: [Effect handlers](./effect-handlers) plans that step.
 - **A cancelled stream.** Does a pull in a cancelled task give `#done`, as [proposed](#streams-async-sequences)?
 - **Channels.** Bounded by default, and what a send to a full one does: wait (back-pressure), drop, or keep only the
   latest (`conflate`).
@@ -445,7 +445,7 @@ The rest of async is filed in stages. The process steps are proposals, not filed
 |---|---|---|
 | Async 3: channels, and `seq.buffer`, `conflate` and `merge` | [#1891](https://github.com/nanyx-lang/nanyx/issues/1891) | Planning: full channels, cancelled streams |
 | Tasks on stack switching, once it's standard and widely supported | [#2164](https://github.com/nanyx-lang/nanyx/issues/2164) | Planning |
-| Crash reports: `Crash` with message, span and stack, used by the console, HTTP and test hosts | [#2933](https://github.com/nanyx-lang/nanyx/issues/2933) | Ready (testing's stage 1) |
+| Crash reports: `Crash` with message, span and stack, used by the console, HTTP and test hosts | [#2933](https://github.com/nanyx-lang/nanyx/issues/2933) | Built ([Crash stacks](../deep-dives/crash-stacks#the-runtime)) |
 | Sendable types, process outcomes and addressing, designed for processes on other machines | | proposed |
 | Processes in the host, and run-and-stop processes as tasks in other instances | | proposed |
 | Stages on channels, servers and actors on interfaces, and supervisors | | proposed |

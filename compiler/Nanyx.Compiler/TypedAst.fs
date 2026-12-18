@@ -11,7 +11,7 @@ module SymbolId =
     let next () : SymbolId = System.Threading.Interlocked.Increment(&last.contents)
 
     /// Makes `first` the next id, if no id from it on has been given (see `NodeId.startAt`).
-    let startAt (first: SymbolId) = System.Threading.Interlocked.Exchange(&last.contents, max last.Value (first - 1L)) |> ignore
+    let startAt (first: SymbolId) = IdCounter.raiseTo last (first - 1L)
 
 type SymbolKind =
     /// A def at the top level of a module.
@@ -104,6 +104,38 @@ type NominalId =
     { Home: ModuleOrigin
       Name: string }
 
+/// How a parameter of a nominal type lets a value of the type at one argument be given where one at another is expected
+/// (see `Variances`): at an argument that it can be given for, `Covariant`, as a `list(undefined)` can be for a
+/// `list(int)`; at one that can be given for it, `Contravariant`, as a function's input; at the same one only,
+/// `Invariant`; or at any, `Unused`, when the definition never names the parameter.
+type Variance =
+    | Unused
+    | Covariant
+    | Contravariant
+    | Invariant
+
+/// What a nominal type holds besides its identity and arguments: whether what it is made from is private to its home
+/// module, and the variance of each of its parameters, which its definition decides (see `Variances`). Two values are
+/// equal when they agree on privacy: a type's variances are those of its definition wherever it is written, and a
+/// `TyNominal` made while its definition was still being read holds none yet.
+[<CustomEquality; CustomComparison>]
+type NominalFacts =
+    { IsPrivate: bool
+      Variances: Variance list }
+
+    override this.Equals(other: obj) =
+        match other with
+        | :? NominalFacts as facts -> this.IsPrivate = facts.IsPrivate
+        | _ -> false
+
+    override this.GetHashCode() = hash this.IsPrivate
+
+    interface System.IComparable with
+        member this.CompareTo(other: obj) =
+            match other with
+            | :? NominalFacts as facts -> compare this.IsPrivate facts.IsPrivate
+            | _ -> invalidArg (nameof other) "A NominalFacts is compared only with another"
+
 /// The order a record type's named fields are written in, for showing it as written: `(string, start: int, length: int)`
 /// rather than in the order of the names. It is no part of the type: two records with the same fields are one type
 /// whatever the order of each, so an order equals every other. A record whose fields were never written in an order
@@ -138,6 +170,10 @@ type TyVarKind =
     | CallScope
     /// The scope of the scoped context of this name that a signature writes, shared by every one of that name in it.
     | SignatureScope of context: string
+    /// A rest made up for a closed tag union given where a variable is expected, so that one given for it later widens
+    /// it to their join rather than having to fit the first (see `JoinRests`, #4038). A match on a union with
+    /// one closes it (see `ScrutineeRests`).
+    | JoinRest
 
 /// A dimension a measured value is of: base dimensions, each with its exponent, sorted by dimension and none with the
 /// exponent 0, so that two equal dimensions are equal lists. A dimension declared with `dimension Time` is `Time` with
@@ -183,9 +219,9 @@ type Ty =
     | TyVar of TyVar
     | TyPrimitive of string
     /// A nominal type: its identity, the arguments it is applied to, the type it is made from (its definition's, with
-    /// those arguments for its parameters), and whether that is private to its home module. It is written by its own
-    /// name and its arguments, `Person` or `Box(int)`.
-    | TyNominal of NominalId * Ty list * Ty * bool
+    /// those arguments for its parameters), and whether that is private to its home module and its parameters'
+    /// variances. It is written by its own name and its arguments, `Person` or `Box(int)`.
+    | TyNominal of NominalId * Ty list * Ty * NominalFacts
     /// A function: its input, its result, and the contexts it requires where it is called (see `FunctionContexts`).
     /// Each context is one applied to its arguments, `TyApply("Console", [])` or `TyApply("Show", [a])`, or a context
     /// variable, `c` in `[c] a -> b`, which stands for any contexts. A function that requires none is pure.
@@ -213,6 +249,13 @@ type Ty =
     | TySelf of Ty list
     /// The parameter at this position of the recursive alias whose definition this is in.
     | TyParam of int
+    /// In a member's definition in a group of types that name each other (see `TyGroup`), the member at this position,
+    /// with its arguments.
+    | TyMember of int * Ty list
+    /// What a type of a group of types that name each other is closed over, as the body of its `TyRecursive`: the
+    /// definition of every member of the group, in each of which a member's parameters are `TyParam`s and each name of a
+    /// member is a `TyMember`, and which member this type is (see `RecursiveAliases`).
+    | TyGroup of selected: int * members: GroupMember list
     /// A scoped context's scope, a type variable, as the context and a cell's type hold it (see
     /// `FunctionContexts.scoped`). A reader never sees it.
     | TyScope of Ty
@@ -223,20 +266,39 @@ type Ty =
     /// measured in the dimension's default storage unit (see `Units`).
     | TyMeasure of Dimension * storage: Ty
 
+/// A member of a group of types that name each other (see `TyGroup`): its name, its identity and whether it is private
+/// when it is a nominal type rather than an alias, and its closed definition.
+and GroupMember =
+    { Name: string
+      Nominal: (NominalId * NominalFacts) option
+      Body: Ty }
+
 /// The types a type is made of, one level down, for walks that treat most cases alike: such a walk matches the cases it
 /// treats differently, and hands the others to `Ty.map`, `Ty.fold` or `Ty.exists`.
 module Ty =
+    /// `types` with each one once, the first of those that are equal kept, as `List.distinct` gives them. A substitution
+    /// asks this of every union it is applied to, most of which have a member or two, so a short list is compared
+    /// member by member rather than hashed into a set.
+    let distinct (types: Ty list) : Ty list =
+        match types with
+        | [] | [ _ ] -> types
+        | [ first; second ] -> if first = second then [ first ] else types
+        | _ when List.length types > 16 -> List.distinct types
+        | _ -> ([], types) ||> List.fold (fun kept ty -> if List.contains ty kept then kept else ty :: kept) |> List.rev
+
     /// The types `ty` is made of, one level down: a nominal's or an alias's arguments then what it stands for, a function's input, result and contexts, a record's fields in order of their names, an open record's fields
     /// then its row as a variable, a tag's payload, an applied type's arguments, a union's members, the contexts a type
-    /// carries, a closed recursive definition then its arguments, the arguments of a reference to the alias inside
-    /// one, and a measured value's storage.
+    /// carries, a closed recursive definition then its arguments, the arguments of a reference to the alias or to a
+    /// member of a group inside one, the definitions of a group's members, and a measured value's storage.
     let children (ty: Ty) : Ty list =
         match ty with
         | TyVar _
         | TyPrimitive _
         | TyParam _ -> []
         | TyRecursive(body, args) -> body :: args
-        | TySelf args -> args
+        | TySelf args
+        | TyMember(_, args) -> args
+        | TyGroup(_, members) -> members |> List.map _.Body
         | TyNominal(_, args, underlying, _) -> args @ [ underlying ]
         | TyAlias(_, args, underlying) -> args @ [ underlying ]
         | TyFunc(input, output, contexts) -> input :: output :: contexts
@@ -249,26 +311,83 @@ module Ty =
         | TyScope scope -> [ scope ]
         | TyMeasure(_, storage) -> [ storage ]
 
+    /// `types` with `f` applied to each, or `types` itself, the same list, when `f` gives each back as it is: a
+    /// substitution leaves most types it is applied to as they are, and makes no copy of them then.
+    let mapList (f: Ty -> Ty) (types: Ty list) : Ty list =
+        let rec go (index: int) (rest: Ty list) =
+            match rest with
+            | [] -> types
+            | ty :: more ->
+                let mapped = f ty
+                if obj.ReferenceEquals(mapped, ty) then go (index + 1) more
+                else List.take index types @ (mapped :: List.map f more)
+        go 0 types
+
+    /// `fields` with `f` applied to each field's type, or `fields` itself when `f` gives each back as it is (see
+    /// `mapList`).
+    let mapFields (f: Ty -> Ty) (fields: Map<string, Ty>) : Map<string, Ty> =
+        let mutable changed = []
+        fields
+        |> Map.iter (fun name field ->
+            let mapped = f field
+            if not (obj.ReferenceEquals(mapped, field)) then changed <- (name, mapped) :: changed)
+        changed |> List.fold (fun acc (name, mapped) -> acc |> Map.add name mapped) fields
+
     /// `ty` with `f` applied to each of the types it is made of, one level down (see `children`). An open record's row
-    /// is kept as it is.
+    /// is kept as it is. When `f` gives each back as it is, so is `ty`, the same object (see `mapList`).
     let map (f: Ty -> Ty) (ty: Ty) : Ty =
+        let same (a: obj) (b: obj) = obj.ReferenceEquals(a, b)
         match ty with
         | TyVar _
         | TyPrimitive _
         | TyParam _ -> ty
-        | TyRecursive(body, args) -> TyRecursive(f body, List.map f args)
-        | TySelf args -> TySelf(List.map f args)
-        | TyNominal(id, args, underlying, isPrivate) -> TyNominal(id, List.map f args, f underlying, isPrivate)
-        | TyAlias(name, args, underlying) -> TyAlias(name, List.map f args, f underlying)
-        | TyFunc(input, output, contexts) -> TyFunc(f input, f output, List.map f contexts)
-        | TyRecord(fields, order) -> TyRecord(Map.map (fun _ field -> f field) fields, order)
-        | TyOpenRecord(fields, row) -> TyOpenRecord(Map.map (fun _ field -> f field) fields, row)
-        | TyTag(name, payload) -> TyTag(name, Option.map f payload)
-        | TyApply(name, args) -> TyApply(name, List.map f args)
-        | TyUnion items -> TyUnion(List.map f items)
-        | TyScope scope -> TyScope(f scope)
-        | TyContexts contexts -> TyContexts(List.map f contexts)
-        | TyMeasure(dimension, storage) -> TyMeasure(dimension, f storage)
+        | TyRecursive(body, args) ->
+            let body', args' = f body, mapList f args
+            if same body' body && same args' args then ty else TyRecursive(body', args')
+        | TySelf args ->
+            let args' = mapList f args
+            if same args' args then ty else TySelf args'
+        | TyMember(index, args) ->
+            let args' = mapList f args
+            if same args' args then ty else TyMember(index, args')
+        | TyGroup(selected, members) ->
+            let bodies = members |> List.map (fun m -> m, f m.Body)
+            if bodies |> List.forall (fun (m, body) -> same body m.Body) then ty
+            else TyGroup(selected, bodies |> List.map (fun (m, body) -> { m with Body = body }))
+        | TyNominal(id, args, underlying, facts) ->
+            let args', underlying' = mapList f args, f underlying
+            if same args' args && same underlying' underlying then ty else TyNominal(id, args', underlying', facts)
+        | TyAlias(name, args, underlying) ->
+            let args', underlying' = mapList f args, f underlying
+            if same args' args && same underlying' underlying then ty else TyAlias(name, args', underlying')
+        | TyFunc(input, output, contexts) ->
+            let input', output', contexts' = f input, f output, mapList f contexts
+            if same input' input && same output' output && same contexts' contexts then ty else TyFunc(input', output', contexts')
+        | TyRecord(fields, order) ->
+            let fields' = mapFields f fields
+            if same fields' fields then ty else TyRecord(fields', order)
+        | TyOpenRecord(fields, row) ->
+            let fields' = mapFields f fields
+            if same fields' fields then ty else TyOpenRecord(fields', row)
+        | TyTag(_, None) -> ty
+        | TyTag(name, Some payload) ->
+            let payload' = f payload
+            if same payload' payload then ty else TyTag(name, Some payload')
+        | TyApply(name, args) ->
+            let args' = mapList f args
+            if same args' args then ty else TyApply(name, args')
+        | TyUnion items ->
+            let items' = mapList f items
+            if same items' items then ty else TyUnion items'
+        | TyScope scope ->
+            let scope' = f scope
+            if same scope' scope then ty else TyScope scope'
+        | TyContexts contexts ->
+            let contexts' = mapList f contexts
+            if same contexts' contexts then ty else TyContexts contexts'
+        | TyMeasure(dimension, storage) ->
+            let storage' = f storage
+            if same storage' storage then ty else TyMeasure(dimension, storage')
 
     /// `f` folded over the types `ty` is made of, one level down, in the order `children` gives them.
     let fold (f: 'State -> Ty -> 'State) (state: 'State) (ty: Ty) : 'State = children ty |> List.fold f state
@@ -281,13 +400,15 @@ module Dimension =
     let ofBase (id: NominalId) : Dimension = [ id, 1 ]
 
     /// The base dimensions of `parts`, each once, with the sum of its exponents, but for those that sum to none, in
-    /// order: so a dimension is one list however it is written, and `Length * Time / Time` is `Length`.
+    /// order of their names, and of their home modules only between two of one name: so a dimension is one list however
+    /// it is written, `Length * Time / Time` is `Length`, and it is written the same however its program is compiled,
+    /// from files or from memory (#3240).
     let private normalized (parts: (NominalId * int) list) : Dimension =
         parts
         |> List.groupBy fst
         |> List.map (fun (id, each) -> id, each |> List.sumBy snd)
         |> List.filter (fun (_, exponent) -> exponent <> 0)
-        |> List.sortBy fst
+        |> List.sortBy (fun (id, _) -> id.Name, id.Home)
 
     /// The dimension of a product of a value of `left` and one of `right`: their exponents added.
     let multiply (left: Dimension) (right: Dimension) : Dimension = normalized (left @ right)
@@ -376,11 +497,18 @@ type FieldAttribute =
 type TypeDefInfo =
     { Name: string
       Home: ModuleOrigin
+      /// The type's parameters: those its definition writes, `WrittenParameters` of them, then a storage for each field
+      /// declared at a dimension alone, `timeout: Time`, which the type is generic in though it doesn't write it (#3984).
       Parameters: TyVar list
+      /// How many of `Parameters` the definition writes, as a use of the type writes its arguments: the first.
+      WrittenParameters: int
       Underlying: Ty
       /// Declared `protected` or `private`: a nominal type, as opposed to an alias of its shape.
       IsNominal: bool
       IsPrivate: bool
+      /// The variance of each of `Parameters`, as its definition decides it (see `Variances`), all `Invariant` until it
+      /// is worked out.
+      Variances: Variance list
       IsContext: bool
       /// Declared `scoped context`.
       IsScoped: bool
@@ -397,12 +525,27 @@ type TypeDefInfo =
       /// A context's associated types, by name: the last of its `Parameters`, which a signature does not write (see
       /// `AssociatedTypes`). Empty for any other type.
       AssociatedTypes: string list
+      /// Which of `AssociatedTypes` are associated contexts, each a context variable the instance fixes (see
+      /// `AssociatedTypes`). Empty for any other type.
+      AssociatedContexts: string list
+      /// The contexts its parameters must have, as `type [Num(a)] Length(a)` writes them, each applied to some of
+      /// `Parameters` by name (see `TypeBounds`). Empty for a type with no bound.
+      Bound: BoundContext list
       Symbol: SymbolId option
       Members: Map<string, SymbolId>
       /// The doc comment the definition has, as Markdown, or empty: what the type's description says of it.
       Doc: string
-      /// The attributes written before each field of a record type's definition, by the field's name.
+      /// The attributes written before each field of a record type's definition, or each member of a context's, by the
+      /// field's name: `@customKeywordType(#collect)` before `emit` (see `CollectStatements`).
       FieldAttributes: Map<string, FieldAttribute list>
+      /// The function that gives the default of each named field of a record type's definition that has one, by the
+      /// field's name: its name where this module calls it (see `FieldDefaults`).
+      FieldDefaults: Map<string, string>
+      /// The source text of each of those defaults, by the field's name, as a reader is shown it.
+      DefaultTexts: Map<string, string>
+      /// The named fields of a record type's definition written `x?: T`, which a literal gives as `x = v` or `x? = o`
+      /// (see `OptionalFieldSyntax`). Each has the default `#none` too.
+      OptionalFields: Set<string>
       /// Declared `dimension Time` or `dimension Bytes(int)`: a kind of quantity, a private nominal type generic in the
       /// number that stores it unless constrained to one (see `Units`).
       IsDimension: bool }
@@ -411,6 +554,23 @@ module TypeDefInfo =
     /// The identity of the nominal type `info` defines.
     let nominalId (info: TypeDefInfo) : NominalId = { Home = info.Home; Name = info.Name }
 
+    /// What a nominal type `info` defines holds besides its identity (see `NominalFacts`).
+    let facts (info: TypeDefInfo) : NominalFacts = { IsPrivate = info.IsPrivate; Variances = info.Variances }
+
+/// The defaults of the named parameters of a def or a context's member, and those of them marked optional with `?`
+/// (see `FieldDefaults`): the function that gives each default, by the parameter's name, where this module calls it.
+type NamedDefaults =
+    { Defaults: Map<string, string>
+      /// The source text of each default, by the parameter's name, as a reader is shown it.
+      Texts: Map<string, string>
+      Optional: Set<string> }
+/// A parameter of the lambda that is the value of a def without a signature, as its defaults make it (see
+/// `LambdaDefaultSyntax`): positional, named with a default, or named and marked optional with `?`, each with the type
+/// written for it, if any.
+type LambdaParameter =
+    | PositionalParameter of TypeExpr option
+    | DefaultedParameter of TypeExpr option * Expression
+    | OptionalParameter of TypeExpr option
 /// An attribute that marks a unit: `@storageUnit`, which sets its dimension's default storage unit by hand, or
 /// `@baseUnit`, which marks its default display unit (see `Units`).
 type UnitMark =
@@ -435,7 +595,7 @@ type UnitInfo =
       /// The attributes written before it, `@storageUnit` and `@baseUnit`.
       Marks: UnitMark list
       /// Whether it is its dimension's default display unit: the one `@baseUnit` marks, or, if none is marked, its
-      /// default storage unit.
+      /// default storage unit, or the smallest unit that one is a decimal of where the compiler made it up.
       IsDisplay: bool
       /// The symbol of its name, which a number written with it refers to (see `UnitOfMeasure`).
       Symbol: SymbolId option }
@@ -443,6 +603,16 @@ type UnitInfo =
 module UnitInfo =
     /// Whether `info` is its dimension's default storage unit, the one its values are stored as a number of.
     let isStorage (info: UnitInfo) = info.Scale = Rational.one
+
+    /// The default storage unit of a dimension whose units are `units`, as a number of a unit writes it: the unit's
+    /// name, `ns`, or, where no declared unit is one and the compiler made one up, the exact decimal of the smallest unit
+    /// it is a decimal of, `0.2mm`. None if `units` has neither.
+    let storageText (units: UnitInfo list) : string option =
+        match units |> List.tryFind isStorage with
+        | Some storage -> Some storage.Name
+        | None ->
+            Rational.smallestDecimalOf Rational.one (units |> List.map (fun info -> info, info.Scale))
+            |> Option.map (fun (info, number) -> number + info.Name)
 
 /// A definition marked `@component`, which a component built from the program exports, in the WIT interface its module
 /// names (see `ComponentInterface`).
@@ -456,7 +626,19 @@ type ComponentExport =
       /// Whether it can wait: the type written for it requires `Async`. It is then an `async func`.
       Waits: bool }
 
-/// A definition marked `@test`, which a test build runs (see `TypedModule.Tests`).
+/// The crash a test marked `@test(#crashes)` expects, which it passes only by reaching (#3078).
+type ExpectedCrash =
+    /// Any crash: `@test(#crashes)`.
+    | AnyCrash
+    /// A crash whose message contains the text: `@test(#crashes("too big"))`.
+    | CrashContaining of text: string
+
+/// A row of a test marked `@test(#cases(rows))`, which runs as a test of its own: its number, from 1, which names it,
+/// `` `polish notation` [2] ``, and its values as they are written, `(input = "42", expected = 42.0)`.
+type TestRow = { Number: int; Values: string }
+
+/// A definition marked `@test`, which a test build runs (see `TypedModule.Tests`); one marked `@test(#cases(rows))` is a
+/// test for each of its rows.
 type Test =
     { /// The module it is defined in, which groups it with the module's other tests.
       Module: string
@@ -468,7 +650,11 @@ type Test =
       Span: SourceSpan
       /// Whether it is marked `@test(#io)`, and so runs with the console host's real `Console`, `Env` and `FileSystem`
       /// (see `Hosts.ioTestContexts`).
-      Io: bool }
+      Io: bool
+      /// The crash it is marked to expect, if it is: it passes only by reaching one.
+      Crashes: ExpectedCrash option
+      /// The row it runs, for a test marked `@test(#cases(rows))`, which is a test for each of its rows (see `TestCases`).
+      Row: TestRow option }
 
 /// A member of an ambient context (one the runtime supplies, as the host's prelude's definitions are its `Console`) and the
 /// top-level definition that stands in for it (see `TypedModule.AmbientMembers`).
@@ -507,21 +693,66 @@ type ContextInstance =
     /// An instance the compiler builds from the definitions attached to the type: each member's name, and the
     /// definition it is (`+`, `Point.+`).
     | InstanceSynthesized of (string * string) list
-    /// An instance the compiler derives from the parts of a type with type variables in it (see
-    /// `StructuralInstances`): its one member, `memberName`, is the definition `definition`, which requires the context
-    /// of each variable and finds them as a call at the node `at` would (`TypedModule.ContextInstances`). The backend
-    /// passes it as a closure over the definition and those instances.
-    | InstanceDerived of memberName: string * definition: string * at: NodeId
+    /// An instance whose members are definitions that require instances of their own: one the compiler derives from the
+    /// parts of a type with type variables in it (see `StructuralInstances`), whose one member's definition requires the
+    /// context of each variable, or one built from attached definitions of which some require parameterised contexts,
+    /// as `PriorityQueue.step` requires `Ord(p)`. Each member is its name, the definition it is, and the node where the
+    /// definition finds the instances it requires, as a call there would (`TypedModule.ContextInstances`), or none for a
+    /// definition that requires none. The backend passes such a member as a closure over the definition and those
+    /// instances, and any other as `InstanceSynthesized` passes it.
+    | InstanceDerived of members: (string * string * NodeId option) list
     /// The compiler's own `ToString` of a built-in type, at an interpolation hole (see `InterpolationHoles`): the
     /// backend writes the value itself.
     | InstanceBuiltIn
+    /// The instance of `context`, a parameterised context one of the callee's context variables stands for at the call,
+    /// as `ToString(int)` for `c` in `show: [c] ([c] int -> string), int -> string` called with `ToString(int).toString`.
+    /// A call's list has one after the contexts the callee writes for each such context it finds one for, which the
+    /// backend passes the variable's members from (#4007).
+    | InstanceForVariable of context: Ty * instance: ContextInstance
+
+module ContextInstance =
+    /// The instance `instance` is, with the context a variable stands for that it is found for left out (see
+    /// `InstanceForVariable`): what a call is passed, whichever context it is for.
+    let rec unwrapped (instance: ContextInstance) : ContextInstance =
+        match instance with
+        | InstanceForVariable(_, inner) -> unwrapped inner
+        | other -> other
 
 /// A context a call requires, as a type (`Console` is `TyApply("Console", [])`), and what provides it there.
 type ProvidedContext = { Context: Ty; Provider: ContextProvider }
 
 /// The module an import brings in: the file it is read from, as its spans name it (a full path, or a standard-library
-/// module's import path, `nanyx/text.nyx`), and the name its `module` line declares, if it has one.
+/// module's import path, `nanyx/string.nyx`), and the name its `module` line declares, if it has one.
 type ImportedFile = { File: string; Name: string option }
+
+/// The doc comments of what a module can name, each with what it documents, recorded when the module is checked: the
+/// tools read them here as they read types, rather than parse a file for them (see `Documentation.Reader`). A module
+/// checked for an import has those of its own file; the root module of a compile has those of every module the compile
+/// checked too (see `DocTables`).
+type DocTable =
+    { /// The doc comment of each symbol declared with one, by the symbol: a def, a type, a context and its members, a
+      /// dimension, a unit.
+      Symbols: Map<SymbolId, DocComment>
+      /// The doc comment of each field of a record type and each tag of a union type declared with one, which have no
+      /// symbols of their own, by the symbol of the type whose definition declares it and its name (a tag's without
+      /// its `#`).
+      Parts: Map<SymbolId * Identifier, DocComment>
+      /// The doc comment of each module that has one, by its file, as its spans name it.
+      Modules: Map<string, DocComment>
+      /// The names each file's top level declares, with where it declares them (see `FileDocComments.TopLevel`), by
+      /// the file: where a link in one of the file's doc comments is looked for first.
+      TopLevel: Map<string, (Identifier * SourceSpan) list> }
+
+module DocTable =
+    let empty: DocTable = { Symbols = Map.empty; Parts = Map.empty; Modules = Map.empty; TopLevel = Map.empty }
+
+    /// The doc comments of both tables, `table`'s where both have one.
+    let union (table: DocTable) (other: DocTable) : DocTable =
+        let add one two = Map.fold (fun acc key value -> Map.add key value acc) two one
+        { Symbols = add table.Symbols other.Symbols
+          Parts = add table.Parts other.Parts
+          Modules = add table.Modules other.Modules
+          TopLevel = add table.TopLevel other.TopLevel }
 
 /// `ExprTypes` holds the resolved type of every expression inference typed, and of every `_` written in a type that
 /// it read, by node; `CalleeTypes` the type of
@@ -545,6 +776,9 @@ type ImportedFile = { File: string; Name: string option }
 /// inlined from the modules the module imports (see `Module`): each resolved as the module it came from resolved it, so
 /// that the backend can compile an imported generic definition from its types as it does one of the module's own.
 /// Filled in for the root module only, and kept apart from its own types so that what reads those sees only them.
+/// `InlinedTypeDefs` holds, the same way, the contexts the imported modules declare that the module's own `TypeDefs`
+/// lacks, by name: a context a module keeps private is carried in by no import, but a definition inlined from that
+/// module may require it, and the backend types the members it is passed from the context's definition.
 ///
 /// `ContextInstances` says, by the node of each call (or pipe) to a function that requires a parameterised context,
 /// where the call finds each context the callee's type declares, in the order it declares them: `None` for one that is
@@ -603,6 +837,17 @@ type TypedModule =
       Scopes: Map<SymbolId, SourceSpan>
       ModuleNames: Map<string, SymbolId>
       ImportedTypes: Map<SymbolId, Ty>
+      /// The defaults and `?` of the parameters of each def and context's member that has some, the module's own and those it
+      /// imports, by its symbol (see `InferState.ParameterDefaults`).
+      ParameterDefaults: Map<SymbolId, NamedDefaults>
+      /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
+      /// written, each as `x = default` (see `InferState.DefaultHints`).
+      DefaultHints: Map<SourceSpan, string list>
+      /// The named type each record literal is expected to be, where what it is written in says, by the literal's node.
+      NamedLiterals: Map<NodeId, string>
+      /// What each literal or call leaves out, by where it is written: the named fields or parameters it must give, and each
+      /// with a default as `x = default` (see `InferState.MissingFields`).
+      MissingFields: Map<SourceSpan, string list * string list>
       ContextInstances: Map<NodeId, ContextInstance option list>
       ContextProviders: Map<NodeId, ProvidedContext list>
       UseContexts: Map<NodeId, TypeExpr>
@@ -625,10 +870,22 @@ type TypedModule =
       ImportedFiles: Map<SymbolId, ImportedFile>
       InlinedExprTypes: Map<NodeId, Ty>
       InlinedCalleeTypes: Map<NodeId, Ty>
+      InlinedTypeDefs: Map<string, TypeDefInfo>
       /// A script's values that need a context, which run in its entry point (see `InferState.ScriptEntryValues`).
       ScriptEntryValues: Set<Identifier>
       /// The units of measure the module can write, by name: its own and those its imports bring in (see `Units`).
       Units: Map<string, UnitInfo>
       /// The names the module's own nodes declare, as the parser recorded them, each where it is written: a record's
       /// fields and a context's members among them, which have no nodes of their own (see `DeclaredNames`).
-      Declared: DeclaredNames }
+      Declared: DeclaredNames
+      /// The doc comments of what the module can name (see `DocTable`), found the first time they are asked for.
+      Docs: Lazy<DocTable>
+      /// The names each def of the module whose value is a lambda gives its parameters, by the def's symbol, found the first
+      /// time they are asked for (see `ParameterNames`). A compile's root module has those of every module the compile
+      /// checked too.
+      ParameterNames: Lazy<Map<SymbolId, Identifier list>>
+      /// The name each definition of `Module` is written by where its name differs, by the name the backend knows it by:
+      /// `perimeter` for an import's `shapes.perimeter`, `helper` for a private `shapes.helper`, `twice` for a block's
+      /// `lib.outer.twice`, `ignore` for a module's own `main.ignore` (see `ModuleLinking.nameAsWritten`). A stack names a
+      /// function so (see `Nanyx.Runtime.SpanTable`).
+      WrittenNames: Map<string, string> }

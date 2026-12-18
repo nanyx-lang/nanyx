@@ -46,7 +46,7 @@ says it's pure, and an effect is a requirement passed in, not something done beh
   `list.map` stays pure when given a pure function.
 - From **Scala 3**: capabilities passed implicitly to whatever needs them, written once where they're provided.
 
-See [Contexts](../advanced/contexts).
+See [Contexts](../language-guide/contexts).
 
 # Mutation that stays in its scope
 
@@ -55,7 +55,7 @@ See [Contexts](../advanced/contexts).
 `memory { ... }` gives a block mutable cells and collections that can't escape it, so a function that uses mutation
 inside can still be pure from outside. Haskell's `runST` showed that a type can keep local mutation local; Flix's
 regions showed how to make it a natural part of the language, with a scope for each block. Nanyx's scoped contexts are
-that idea, with the scope implied rather than written. See [Memory](../advanced/memory).
+that idea, with the scope implied rather than written. See [Memory](../language-guide/memory).
 
 # Memory management
 
@@ -75,7 +75,7 @@ See [Reference counting](../deep-dives/reference-counting).
 
 **F#**.
 
-Nanyx generally looks quite a lot like F#: indentation-sensitive, expression-oriented, with types inferred and written only where they help. The pipe, `xs \map(f)`, is F#'s `|>`, and Nanyx's workflows (`proc { try ... }`) are F#'s computation expressions, rebuilt on contexts. See [Workflows](../advanced/workflows) and
+Nanyx generally looks quite a lot like F#: indentation-sensitive, expression-oriented, with types inferred and written only where they help. The pipe, `xs \map(f)`, is F#'s `|>`, and Nanyx's workflows (`proc { try ... }`) are F#'s computation expressions, rebuilt on contexts. See [Workflows](../language-guide/workflows) and
 [Piping](../tour/piping).
 
 # Extending a type
@@ -84,7 +84,7 @@ Nanyx generally looks quite a lot like F#: indentation-sensitive, expression-ori
 
 An attached definition, `def string.shout = ...`, can be added to any type from any module, as C# and Kotlin allow,
 and reads as `"hi" \shout`. Unlike them, it can never replace a definition the type already has. See
-[Attached definitions](../advanced/attached-definitions).
+[Attached definitions](../language-guide/attached-definitions).
 
 # Hosts
 

@@ -82,12 +82,19 @@ module Scripts =
             |> List.collect (fun item ->
                 match item.Kind with
                 | Def (ValueDef(_, name, _, _)) when entryValues.Contains name -> []
-                | Expr ({ Kind = FunctionCall(run, span, [ { Kind = Lambda(parameters, ({ Kind = Block statements } as block), takesUnit) } as lambda ]) } as call)
+                | Expr ({ Kind = FunctionCall(run, span, [ { Kind = Lambda(parameters, body, takesUnit) } as lambda ]) } as call)
                     when call.Id = entry.Attribute ->
-                    // The `()` that ends the body stays last.
-                    let written, final = List.splitAt (statements.Length - 1) statements
-                    let block = { block with Kind = Block ((written @ moved |> List.sortBy _.Span.Start) @ final) }
-                    let lambda = { lambda with Kind = Lambda(parameters, block, takesUnit) }
+                    let body =
+                        match body.Kind with
+                        // The `()` that ends the body stays last.
+                        | Block statements ->
+                            let written, final = List.splitAt (statements.Length - 1) statements
+                            { body with Kind = Block ((written @ moved |> List.sortBy _.Span.Start) @ final) }
+                        // Statements that wait were rewritten into one call, a top-level `concurrent { ... }`'s say
+                        // (#3737): the values run before it.
+                        | _ when moved.IsEmpty -> body
+                        | _ -> { body with Kind = Block (moved @ [ Statement.from body (ExprStatement body) ]) }
+                    let lambda = { lambda with Kind = Lambda(parameters, body, takesUnit) }
                     [ TopLevelItem.synthetic (Def (ValueDef(false, definitionName, annotation, lambda)))
                       { item with Kind = Expr { call with Kind = FunctionCall(run, span, [ named ]) } } ]
                 | _ -> [ item ])

@@ -41,6 +41,24 @@ let ``Entry attribute must precede a definition, and is reported at the attribut
     let span = diagnostic.Span.Value
     Assert.Equal((0, 6), (span.Start, span.End))
 
+[<Theory>]
+[<InlineData("entry")>]
+[<InlineData("test")>]
+let ``An attribute before a def with a syntax error is not reported as misplaced`` (attribute: string) =
+    let source =
+        $"""@{attribute}
+def main = {{
+  println(1 +)
+}}
+"""
+    let result = Compiler.compile (source.ReplaceLineEndings "\n")
+    Assert.Equal<string list>([ DiagnosticCodes.SyntaxError.Code ], result.Diagnostics |> List.map _.Code)
+
+[<Fact>]
+let ``An attribute at the end of the file is misplaced`` () =
+    let result = Compiler.compile "def main = { 1 }\n@entry"
+    Assert.Equal<string list>([ DiagnosticCodes.MisplacedAttribute.Code ], result.Diagnostics |> List.map _.Code)
+
 [<Fact>]
 let ``Entry attribute with an argument is an error, reported at the argument`` () =
     let result = Compiler.compile "@entry(#now)\ndef main = { 1 }"
@@ -78,7 +96,7 @@ let ``An unknown keyword kind is an error, reported at the attribute`` () =
     let diagnostic = (Compiler.compile source).Diagnostics |> List.exactlyOne
     Assert.Equal(DiagnosticCodes.UnknownKeywordKind.Code, diagnostic.Code)
     Assert.Equal("Unknown keyword kind '#later'", Diagnostics.headline diagnostic)
-    Assert.Equal("The kinds are `#bind`, `#bindF`, `#delay`, `#yield`", diagnostic.Message)
+    Assert.Equal("The kinds are `#bind`, `#bindF`, `#delay`, `#yield`, `#collect`", diagnostic.Message)
     Assert.Equal((16, 42), (diagnostic.Span.Value.Start, diagnostic.Span.Value.End))
 
 [<Theory>]

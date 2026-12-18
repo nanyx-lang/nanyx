@@ -1,7 +1,7 @@
 /// A string literal is a `char` where a `char` is expected when it is checked, as `def initial: char = "A"` is, and a
 /// `string` anywhere else (#2596). What expects one: the type a def's value, an argument or an item of a literal is
-/// checked against (see `ExpectedLiterals`), the value a literal pattern matches, and the other operand of `==` or of an
-/// ordering operator. Where it is a `char`, it must be exactly one Unicode scalar value (`NYX0284`). A literal whose
+/// checked against (see `ExpectedLiterals`), the value a literal pattern matches, the other operand of `==` or of an
+/// ordering operator, and a range's bounds, where the range is a `seq(char)` or its other bound a `char`. Where it is a `char`, it must be exactly one Unicode scalar value (`NYX0284`). A literal whose
 /// `char`-ness only comes later, as in `{ c -> c == "a" }` with nothing known of `c`, is a `string`.
 module internal NyxCompiler.CharLiterals
 

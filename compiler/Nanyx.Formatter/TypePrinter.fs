@@ -131,6 +131,7 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
         | TypeWhere(baseType, predicate) -> cat [ typeExpr baseType; text " where "; expression predicate ]
         | TypeOf value -> cat [ text "typeof "; expression value ]
         | TypeKeyword -> text "type"
+        | TypeContextKeyword -> text "context"
         | TypeNamedArgument(n, value) -> cat [ text n; text " = "; unionType value ]
         | TypeAssociated(context, n) -> cat [ atomType context; text ("." + n) ]
         | TypeArgument operand -> cat [ text "type "; typeExpr operand ]
@@ -141,7 +142,7 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
         | TypeQuotient _
         | TypeWithContext _ -> parenType t
 
-    /// Type arguments are a list of types, so one function argument needs no brackets: `map(a -> b)`, and nor does one
+    /// Type arguments are a list of types, so one function argument needs no brackets: `Map(a -> b)`, and nor does one
     /// record: `list(price: int)`.
     and typeArguments (args: TypeExpr list) : Doc =
         match args with
@@ -193,7 +194,14 @@ type TypePrinter(expression: Expression -> Doc, expressionFollowed: Expression -
 
     and recordTypeField (field: TypeRecordField) : Doc =
         match field with
-        | TypeField(n, false, Some t, None) when n.Length > 0 && Seq.forall Char.IsDigit n -> typeExpr t
+        | TypeField(n, false, Some t, defaultValue) when n.Length > 0 && Seq.forall Char.IsDigit n ->
+            match defaultValue with
+            | Some value -> cat [ typeExpr t; text " = "; expressionFollowed value ]
+            | None -> typeExpr t
+        // `x?: T`, a field marked optional (see `OptionalFieldSyntax`).
+        | TypeField(n, isMutable, Some fieldType, defaultValue) when (match fieldType, defaultValue with OptionalFieldSyntax.Declared _ -> true | _ -> false) ->
+            let written = match fieldType, defaultValue with OptionalFieldSyntax.Declared written -> written | _ -> fieldType
+            cat [ (if isMutable then text "mut " else Doc.empty); text (Names.written n); text "?: "; typeExpr written ]
         | TypeField(n, isMutable, typeOpt, defaultValue) ->
             cat [
                 (if isMutable then text "mut " else Doc.empty)

@@ -8,26 +8,32 @@ using OmniSharp.Extensions.LanguageServer.Protocol;
 using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 
 namespace Nanyx.LanguageServer.Handlers;
 
 /// <summary>
 /// Renames a name and every use of it (see <c>NyxCompiler.Refactorings.Rename</c>), in a document whose text
-/// type-checked: in every file of its package, compiled as <see cref="DocumentStore.CompilePackage"/> compiles them, or
-/// in the document alone for a file in no package. The renamed files are compiled before the edit is given, and a
+/// type-checked: in every file of its package and of each package under the workspace folders that depends on it,
+/// compiled as <see cref="DocumentStore.CompileWithDependents"/> compiles them, or in the document alone for a file in no
+/// package. The renamed files are compiled before the edit is given, and a
 /// rename that would make any name refer to something else is refused. A refusal is an error response with its reason, which the editor shows.
 /// Renaming a module renames its file too, where the file is named for it and the client can rename files.
 /// </summary>
 public sealed class RenameHandler : RenameHandlerBase
 {
     private readonly DocumentStore _documents;
+    private readonly WorkspaceIndex _index;
+    private readonly ILanguageServerFacade _server;
 
     /// <summary>Whether the client can rename a file in a <c>WorkspaceEdit</c> (<c>workspace.workspaceEdit.resourceOperations</c>).</summary>
     private bool _renamesFiles;
 
-    public RenameHandler(DocumentStore documents)
+    public RenameHandler(DocumentStore documents, WorkspaceIndex index, ILanguageServerFacade server)
     {
         _documents = documents;
+        _index = index;
+        _server = server;
     }
 
     public override Task<WorkspaceEdit?> Handle(RenameParams request, CancellationToken cancellationToken) =>
@@ -42,7 +48,8 @@ public sealed class RenameHandler : RenameHandlerBase
         }
 
         var offset = document.Positions.ToOffset(request.Position);
-        var package = _documents.CompilePackage(document.FileName);
+        var workspaceFiles = _index.Paths(() => WorkspaceIndex.FoldersOf(_server));
+        var package = _documents.CompileWithDependents(document.FileName, workspaceFiles);
         var result = package is null
             ? Rename.editsIn(
                 Rename.Scope.Module,
@@ -58,7 +65,7 @@ public sealed class RenameHandler : RenameHandlerBase
                 document.FileName,
                 offset,
                 request.NewName,
-                FuncConvert.FromFunc((FSharpList<Tuple<string, string>> renamed) => Recompiled(document.FileName, renamed)));
+                FuncConvert.FromFunc((FSharpList<Tuple<string, string>> renamed) => Recompiled(document.FileName, renamed, workspaceFiles)));
         if (result.IsError)
         {
             throw Refused(result.ErrorValue);
@@ -100,9 +107,12 @@ public sealed class RenameHandler : RenameHandlerBase
         return new WorkspaceEdit { DocumentChanges = new Container<WorkspaceEditDocumentChange>(operations) };
     }
 
-    /// <summary>The package of <paramref name="file"/> compiled again with the renamed texts, in the order they are given.</summary>
-    private FSharpList<CompileResult> Recompiled(string file, FSharpList<Tuple<string, string>> renamed) =>
-        ListModule.OfSeq(_documents.RecompilePackage(file, renamed.Select(entry => (entry.Item1, entry.Item2)).ToList())
+    /// <summary>
+    /// The package of <paramref name="file"/>, and those among <paramref name="workspaceFiles"/> that depend on it,
+    /// compiled again with the renamed texts, in the order they are given.
+    /// </summary>
+    private FSharpList<CompileResult> Recompiled(string file, FSharpList<Tuple<string, string>> renamed, IEnumerable<string> workspaceFiles) =>
+        ListModule.OfSeq(_documents.RecompilePackage(file, renamed.Select(entry => (entry.Item1, entry.Item2)).ToList(), workspaceFiles)
             ?? throw Refused("The compiler failed on the renamed package"));
 
     /// <summary>The error response for a refused rename: the request failed (<c>RequestFailed</c>, -32803), for the reason given.</summary>

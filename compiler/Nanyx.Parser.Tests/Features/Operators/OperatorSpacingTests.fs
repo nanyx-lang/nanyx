@@ -38,3 +38,16 @@ let ``Operators with a space on each side, and prefix operators against their op
     match parseModule source with
     | Result.Ok _ -> ()
     | Result.Error err -> failwith $"Parse failed: {err}"
+
+// A closing bracket straight after an operator ends the expression: what is missing is the operand on its right, which
+// is the error, as it is with a space before the bracket (#4022).
+[<Theory>]
+[<InlineData("def x = println(1 +)", ")")>]
+[<InlineData("def x = println(1 + )", ")")>]
+[<InlineData("def xs = [1, 2 *]", "]")>]
+[<InlineData("def f = { x -> x *}", "}")>]
+let ``An operator before a closing bracket is missing its right operand, not spacing`` (source: string) (at: string) =
+    let reported, text = parseErrorOf source
+    Assert.DoesNotContain("is not spaced", reported)
+    Assert.Contains("Expected an expression", reported)
+    Assert.Equal(at, text)

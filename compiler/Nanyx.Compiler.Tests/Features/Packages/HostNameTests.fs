@@ -37,7 +37,7 @@ let ``A host named .host and a library named otherwise read`` () =
 [<Fact>]
 let ``A dependency on a shipped package by its old name gives its new one`` () =
     let dependingOn (name: string) =
-        problemsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "{name}", version = "{Toolchain.version}")])"""
+        problemsOf $"""(package = (name = "demo", version = "0.1.0"), dependencies = [(package = "{name}", from = #version("{Toolchain.version}"))])"""
     Assert.Equal<(string * string) list>([ renamed, "'nanyx.console.core' is now 'nanyx.cli'" ], dependingOn "nanyx.console.core")
     Assert.Equal<(string * string) list>([ renamed, "'nanyx.http.core' is now 'nanyx.http'" ], dependingOn "nanyx.http.core")
     Assert.Equal<(string * string) list>(
@@ -49,7 +49,7 @@ let ``A dependency on a shipped package by its old name gives its new one`` () =
 [<Fact>]
 let ``A host named by its old name gives its new one`` () =
     let hostedBy (name: string) =
-        problemsOf $"""(package = (name = "demo", version = "0.1.0"), host = (package = "{name}", version = "{Toolchain.version}"))"""
+        problemsOf $"""(package = (name = "demo", version = "0.1.0"), host = (package = "{name}", from = #version("{Toolchain.version}")))"""
     Assert.Equal<(string * string) list>([ renamed, "The host 'nanyx.console' is now 'nanyx.cli.host'" ], hostedBy "nanyx.console")
     Assert.Equal<(string * string) list>([ renamed, "The host 'nanyx.playground' is now 'nanyx.playground.host'" ], hostedBy "nanyx.playground")
     Assert.Equal<(string * string) list>(

@@ -1,0 +1,42 @@
+--| The keys of a keyboard, as a key handler of `nanyx.html/attribute` is given them.
+
+  A [`Key`] is a character, as `#character("a")`, a key with a name of its own, as `#arrowUp`,
+  or another, by the name the browser gives it, as `#other("Shift")`. [`Key.fromName`] reads the
+  name the browser gives a key, its `KeyboardEvent.key`.
+export module key
+
+--| A key: one that types a character, with the character, as the shift key leaves it, so `"a"` or
+  `"A"`; the space bar, enter, escape, tab, backspace, delete and the four arrows; or another, with
+  the name the browser gives it, such as `"Shift"`, `"F5"` or `"PageDown"`.
+export type Key =
+  | #character(string)
+  | #space
+  | #enter
+  | #escape
+  | #tab
+  | #backspace
+  | #delete
+  | #arrowUp
+  | #arrowDown
+  | #arrowLeft
+  | #arrowRight
+  | #other(string)
+
+--| The key the browser names `name`, its `KeyboardEvent.key`: `Key.fromName("ArrowUp")` is
+  `#arrowUp`, `Key.fromName(" ")` is `#space`, `Key.fromName("q")` is `#character("q")` and
+  `Key.fromName("Shift")` is `#other("Shift")`. A name of one character, one Unicode scalar value,
+  is a character's key.
+export def Key.fromName: string -> Key = { name ->
+  match name
+    | " " -> #space
+    | "Enter" -> #enter
+    | "Escape" -> #escape
+    | "Tab" -> #tab
+    | "Backspace" -> #backspace
+    | "Delete" -> #delete
+    | "ArrowUp" -> #arrowUp
+    | "ArrowDown" -> #arrowDown
+    | "ArrowLeft" -> #arrowLeft
+    | "ArrowRight" -> #arrowRight
+    | _ -> if list.length(string.chars(name)) == 1 then #character(name) else #other(name)
+}

@@ -28,7 +28,7 @@ let missing (state: InferState) (node: NodeId) (name: Identifier) : Diagnostic =
 type private Infer = TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>
 
 /// `expr`, the call of a builder's `for` member a loop whose body uses a keyword is run by, when the loop is over a map
-/// or a set: the member takes a list, so the loop's `iterable` is read as the list `map.toList` or `set.toList` gives,
+/// or a set: the member takes a list, so the loop's `iterable` is read as the list `Map.toList` or `Set.toList` gives,
 /// and the call is recorded in `ReadAs` to be written with it (#2672). The iterable is inferred once to see what it is,
 /// and that inference set aside, as a spread's is (see `CollectionLiterals.inferSpread`). None for any other iterable,
 /// which the member is given as it is.

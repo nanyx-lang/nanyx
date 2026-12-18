@@ -4,7 +4,7 @@ description: "Why types are passed and inspected as they are, how a match on a T
 order: 16
 ---
 
-A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../tour/functions#inspecting-a-type)
+A `match` on a `Type(a)` inspects the type it stands for, as [Inspecting a type](../language-guide/type-arguments#inspecting-a-type)
 describes. This page gives the design behind type arguments and descriptions, and says how the compiler checks a match
 on one and what it compiles to. What is still planned is in issues: a nominal type of
 the caller's own module through `Typed` ([#2382](https://github.com/nanyx-lang/nanyx/issues/2382)), a type's own
@@ -19,8 +19,8 @@ Three problems led here. Code that follows a type's structure (serialisation, eq
 written by hand or built into the compiler. A decoder, `def deserialise: [Decode(a)] string -> a`, mentions its type
 only in its output, so the call site had no good way to say which `a` it wants, as Haskell's `read` and Rust's `parse`
 have none, and where nothing fixed `a` the user got an ambiguity error that is hard to read. And a constraint over
-collections had to carry the element type everywhere, `[Iter(c, a)]`, though it follows from the container. Associated
-types ([Contexts](../advanced/contexts#associated-types)) answer the last; type arguments answer the other two. Both are
+collections had to carry the element type everywhere, `[Iterable(c, a)]`, though it follows from the container. Associated
+types ([Contexts](../language-guide/contexts#associated-types)) answer the last; type arguments answer the other two. Both are
 the same thing: a record member whose value is a type.
 
 - **A type is passed as an argument,** a value of type `Type(a)`, `type Point` at the call, always written there. It is
@@ -75,12 +75,12 @@ Precedents: Jane Street's `typerep` for OCaml, GHC's `Type.Reflection`, and the 
   procedural macros and ppx. A built-in set of derivations would not let libraries add their own, such as JSON or SQL
   mapping.
 - **Structural context synthesis.** Context synthesis works by name: the compiler builds `Add(Point)` from `Point`'s
-  attached definitions. Only the [well-known contexts](../advanced/contexts#common-contexts), `Eq`, `Ord`, `Hash` and
+  attached definitions. Only the [well-known contexts](../language-guide/contexts#common-contexts), `Eq`, `Ord`, `Hash` and
   `ToString`, are also derived from structure, so that `Eq` of a record is built from the `Eq` of its fields. Opening
   that to any context would need no new syntax, but it cannot express library-specific behaviour such as JSON field
   names.
 - **Source generators.** C#'s source generators run user code at compile time that emits more source. The
-  [linter](../advanced/linters) infrastructure could host them, since linters will run Nanyx code at compile time.
+  [linter](../standard-tools/linters) infrastructure could host them, since linters will run Nanyx code at compile time.
   Generated code would have to exist before type checking, while linters run after it, so generators would need their
   own phase and a narrower view of the program. They remain an option for cases that type arguments cannot reach.
 
@@ -115,21 +115,27 @@ A `Type` value is a number at run time, an `IrInt`: the number of the type it st
 `__describe` function, lowered after every other function (`CoreIrLowerModule`), builds the description of the type of
 each number: a tag of `TypeValues.descriptionUnion`, with a record's `RecordInfo` and its fields, each field's type as
 a number in turn, so `__describe` goes on until every type numbered has one. The module holds descriptions of the
-types its `Type` values name and of the types of their parts, and of no others.
+types its `Type` values name and of the types of their parts, and of no others. A measured value, a `Time(int)`, is
+described as its storage, `#int`, the number of its dimension's default storage units it holds (`CoreIrLowerTypeMatch.tagOf`),
+for now ([Units and dimensions](../work-in-progress/units-and-dimensions#open-questions)).
 
 A type is numbered as seen from the file of the `type X` that names it (`CoreIrTypeIds`), and a description's parts
 are seen from there too: a nominal type seen from outside its home module (`ModuleOrigins.sourceFileName` of its home is
 not the file) is described as `#nominal`. So a function specialised at a nominal type can't pick its arm at compile
 time: it keeps every arm that could match, its structure's and `#nominal`'s, and matches on `__describe`. A
 description's `name` and `parameters` come from the alias or nominal type, its `doc` and its fields' `attributes`
-from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comments by `Compiler.withDocs`, and
+from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comments by `TypedItems.withDocs`, and
 `TypeDefInfo.FieldAttributes`, read by `TypeResolution.fieldAttributeArguments`), which the backend has as
-`LowerInput.TypeDefinitions`.
+`LowerInput.TypeDefinitions`. A field's `default` calls the function of the field's default, `TypeDefInfo.FieldDefaults`
+(see [Field defaults](field-defaults)), each time the description is built, and boxes what it gives in its canonical
+form through a closure over `CanonicalisingValue`; a field with none is `#none`. Since nothing else may call that
+function, `CoreIrLowerModule` lowers the definitions `__describe` names after it, as it does those any other function
+names.
 
 `FunctionLowering.Match` hands a match on a `Type` to `CoreIrLowerTypeMatch.lower`:
 
 - **A known type.** In a function specialised at a type it knows, the match picks its arm at compile time. Since
-  types that share an IR type, `list(int)` and `set(int)`, would otherwise share a specialisation, a function is
+  types that share an IR type, `list(int)` and `Set(int)`, would otherwise share a specialisation, a function is
   specialised by the types its type variables stand for where a `Type` value it is given or makes can stand for them,
   in a `Type(…)` or a `Typed(…)` its type names (`SpecKey.Described`), and a lambda lifted from it with it. An arm that
   narrows `a` matches if what it narrows it to fits the type, and what that finds of its skolems, the element type of a
@@ -142,7 +148,7 @@ from the type's definition (`TypeDefInfo.Doc`, filled from the module's doc comm
   is boxed back to the match's type (`FunctionLowering.Branch`), both through `CoreIrLowerBoxes.convert`. A map's or a
   set's store is a recursive type, which `convert` converts through a function of its own, the body its type unfolds
   to converted part by part, calling itself where the type holds itself (`recursiveConverterFunction`, `RecursiveConverting`):
-  so a map an arm narrows to `map(string, v)` has its keys unboxed, and one the arm makes has them boxed again on the way
+  so a map an arm narrows to `Map(string, v)` has its keys unboxed, and one the arm makes has them boxed again on the way
   back (#2881). A map or a set in its canonical form, its keys and values boxed in turn, is unboxed by its type
   (`CoreIrLowerBuild.decanonicalStore`), so a value that is a collection is read in its own canonical form.
 - **Canonical boxes.** For that to work whatever the value is, a boxed value of a collection holds its elements boxed:

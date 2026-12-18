@@ -11,8 +11,7 @@ gives the path of each thing in the directory, sorted, so it can be read straigh
 ```nanyx fragment
 match dir.list(path.of("notes"))
   | #some(paths) ->
-    for note in paths do
-      println(note)
+    for paths | note -> println(note)
   | #notFound -> println("No notes yet")
   | e -> eprintln("Couldn't list the notes: {e}")
 ```

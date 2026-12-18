@@ -46,9 +46,10 @@ let ``A code's reference link is its section of this page`` () =
     Assert.Equal(None, DiagnosticCodes.referenceUrl "default/unusedBindings")
 
 /// The codes whose sections have no example, because no program reports them: the file given to `nanyx` is missing, a
-/// standard library module is broken, or the backend has a bug; or because an example can't show them: a package is
-/// packed, published or run, a file is fetched from GitHub, versions are chosen from the package index, or a script
-/// names a dependency by its version.
+/// standard library module is broken, the compiler's checked library is another build's, or the backend has a bug; or
+/// because an example can't show them: a package is
+/// packed, published or run, a file is fetched from GitHub, versions are chosen from the package index, a script
+/// names a dependency by its version, a run is recorded or replayed, or an expression is evaluated at a breakpoint.
 let private withoutExamples =
     [ DiagnosticCodes.FileNotFound
       DiagnosticCodes.InvalidStandardLibraryModule
@@ -60,6 +61,14 @@ let private withoutExamples =
       DiagnosticCodes.PackageFileNotUtf8
       DiagnosticCodes.UnlistedVersion
       DiagnosticCodes.ShippedPackageDiffers
+      DiagnosticCodes.ShippedPackagesNotSeeded
+      DiagnosticCodes.CheckedLibraryOfAnotherBuild
+      DiagnosticCodes.RecordingOfAnotherProgram
+      DiagnosticCodes.ReplayDiverged
+      DiagnosticCodes.UnreadableRecording
+      DiagnosticCodes.RunNotRecordable
+      DiagnosticCodes.ValueNotEvaluable
+      DiagnosticCodes.EvaluationWithEffects
       DiagnosticCodes.BackendInternalError ]
     |> List.map _.Code
 
@@ -126,3 +135,18 @@ let ``Error reference example reports its section's code`` (line: int) =
         let reported = errors |> List.map _.Code |> List.distinct
         let shown = errors |> List.map (fun error -> $"{error.Code}: {error.Message}") |> String.concat "\n"
         Assert.True((reported = [ sectionAt line ]), $"errors.md:{line} should report only {sectionAt line}, but reported:\n{shown}")
+
+/// What `diagnostic` says: its message and its related locations' labels.
+let private textsOf (diagnostic: Diagnostic) = diagnostic.Message :: (diagnostic.Related |> List.map snd)
+
+[<Theory>]
+[<MemberData(nameof errorExamples)>]
+let ``Error reference example names no type variable by the compiler's number for it (#3052)`` (line: int) =
+    let example = docExamplesOf pagePath |> Map.find line
+    match example.Kind with
+    | Fragment
+    | Skip _
+    | Unformatted -> ()
+    | Program ->
+        let numbered = errorsOf example.Code |> List.collect textsOf |> List.filter (fun text -> Regex.IsMatch(text, @"\bt\d+\b"))
+        Assert.True(numbered.IsEmpty, $"errors.md:{line} names a type variable as the compiler numbers it:\n" + String.concat "\n" numbered)

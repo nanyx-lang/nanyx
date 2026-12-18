@@ -7,6 +7,7 @@ open System.IO
 open Xunit
 open TranspilerWasmTestHelpers
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 
 /// A program that crashes three calls deep, under the top level.
 let private threeDeep =

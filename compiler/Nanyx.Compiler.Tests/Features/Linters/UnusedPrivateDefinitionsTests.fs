@@ -10,7 +10,7 @@ let private code = "default/unusedPrivateDefinitions"
 /// text it is reported at. The other rules' diagnostics are left out. The module must type-check, or no linter would
 /// run.
 let private reported (source: string) =
-    let result = Compiler.compileWith Linters.everyLinter source
+    let result = Compiler.compileWith (everyLinter ()) source
     Assert.True(result.TypeChecked && not (result.Diagnostics |> List.exists Diagnostics.isError), sprintf "%A" result.Diagnostics)
     result.Diagnostics
     |> List.filter (fun diagnostic -> diagnostic.Code = code)
@@ -19,15 +19,21 @@ let private reported (source: string) =
         let span = diagnostic.Span.Value
         diagnostic.Message, source.Substring(span.Start, span.End - span.Start))
 
-/// `source` with the only fix of its only `unusedPrivateDefinitions` diagnostic applied, and the fix's title.
-let private fixed' (source: string) =
-    let diagnostic =
-        Assert.Single((Compiler.compileWith Linters.everyLinter source).Diagnostics |> List.filter (fun diagnostic -> diagnostic.Code = code))
-    let fix = Assert.Single(diagnostic.Fixes)
+/// `source` with the only fix of its `unusedPrivateDefinitions` diagnostics whose title starts with `verb` applied, and
+/// that fix's title. A context's unused member is reported too, with no fix.
+let private fixedWith (verb: string) (source: string) =
+    let fixes =
+        (Compiler.compileWith (everyLinter ()) source).Diagnostics
+        |> List.filter (fun diagnostic -> diagnostic.Code = code)
+        |> List.collect _.Fixes
+    let fix = Assert.Single(fixes |> List.filter (fun fix -> fix.Title.StartsWith verb))
     applyFix source fix, fix.Title
 
+/// `source` with its only `unusedPrivateDefinitions` diagnostic's fix that removes the definition applied, and its title.
+let private fixed' (source: string) = fixedWith "Remove" source
+
 [<Fact>]
-let ``An unused private def, type and context are reported at their names`` () =
+let ``An unused private def, type and context are reported at their names, each called what it is`` () =
     // The example from the official linter's page in the docs.
     let source =
         normalized """module shapes
@@ -39,7 +45,7 @@ export def area = { w, h -> w * h }
     Assert.Equal<(string * string) list>(
         [ "It is never used", "scale"
           "The type is never used", "Corner"
-          "The type is never used", "Logger"
+          "The context is never used", "Logger"
           "The context's member is never used", "log" ],
         reported source)
 
@@ -121,15 +127,28 @@ let ``The fix removes the definition's lines`` () =
     Assert.Equal("module m\nexport def x = 1\n", typeText)
 
 [<Fact>]
+let ``The other fix exports the definition, before its def, type or context`` () =
+    let text, title = fixedWith "Export" "module m\ndef scale = 2\nexport def x = 1\n"
+    Assert.Equal("Export `scale`", title)
+    Assert.Equal("module m\nexport def scale = 2\nexport def x = 1\n", text)
+    let typeText, _ = fixedWith "Export" "module m\ntype Corner = (x: int)\nexport def x = 1\n"
+    Assert.Equal("module m\nexport type Corner = (x: int)\nexport def x = 1\n", typeText)
+    let contextText, _ = fixedWith "Export" "module m\ncontext Scale = (factor: () -> int)\nexport def x = 1\n"
+    Assert.Equal("module m\nexport context Scale = (factor: () -> int)\nexport def x = 1\n", contextText)
+    // A doc comment on the line before is left where it is.
+    let documented, _ = fixedWith "Export" "module m\n--| Twice a number.\ndef twice = { n -> n * 2 }\nexport def x = 1\n"
+    Assert.Equal("module m\n--| Twice a number.\nexport def twice = { n -> n * 2 }\nexport def x = 1\n", documented)
+
+[<Fact>]
 let ``An unused context member has no fix`` () =
     let source = "module m\ncontext Scale = (factor: () -> int, offset: () -> int)\nexport def f: [Scale] int -> int = { n -> n * factor() }\n"
-    let diagnostic = (Compiler.compileWith Linters.everyLinter source).Diagnostics |> List.find (fun diagnostic -> diagnostic.Code = code)
+    let diagnostic = (Compiler.compileWith (everyLinter ()) source).Diagnostics |> List.find (fun diagnostic -> diagnostic.Code = code)
     Assert.Empty(diagnostic.Fixes)
 
 [<Fact>]
 let ``The rule can be turned off on its own`` () =
     let source = "module m\ndef scale = 2\n"
-    let result = Compiler.compileWith { Linters.everyLinter with Severities = Map.ofList [ code, None ] } source
+    let result = Compiler.compileWith { (everyLinter ()) with Severities = Map.ofList [ code, None ] } source
     Assert.Empty(result.Diagnostics)
 
 [<Fact>]

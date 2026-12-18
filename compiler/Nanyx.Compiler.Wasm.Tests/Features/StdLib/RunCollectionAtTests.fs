@@ -9,17 +9,17 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - at on a list, a sequence, an array and a slice gives #some or #notFound`` () =
     let source = """
-import nanyx/slice
+import nanyx/collections
 
 @entry
 def main = {
   def xs = [10, 20, 30]
   println((list.at(xs, 1), list.at(xs, -1), list.at(xs, 3), xs \at(0)))
-  def s = 10..12
-  println((seq.at(s, 2), seq.at(s, -1), seq.at(s, 3), (1..) \seq.at(4)))
+  def s = seq[10..12]
+  println((seq.at(s, 2), seq.at(s, -1), seq.at(s, 3), seq[1..] \seq.at(4)))
   def ys = Array[10, 20, 30]
   println((array.at(ys, 2), array.at(ys, -1), array.at(ys, 3), ys(0), ys(3)))
-  def part = ys \slice(1, 3)
+  def part = ys \slice(1..<3)
   println((Slice.at(part, 1), Slice.at(part, -1), Slice.at(part, 2)))
 }
 """
@@ -33,16 +33,14 @@ def main = {
 [<Fact>]
 let ``Run - at on an MArray, an MList and an MSlice gives #some or #notFound`` () =
     let source = """
-import nanyx/marray
-import nanyx/mlist
-import nanyx/mslice
+import nanyx/collections.mutable
 
 @entry
 def main = {
   def result = memory {
     def xs = MArray.init(3, { i -> i * 10 })
     def items = MList.fromList([1, 2, 3])
-    def part = xs \slice(1, 3)
+    def part = xs \slice(1..<3)
     (
       (MArray.at(xs, 2), MArray.at(xs, -1), MArray.at(xs, 3)),
       (MList.at(items, 0), MList.at(items, -1), MList.at(items, 3)),

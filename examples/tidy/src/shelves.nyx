@@ -1,0 +1,31 @@
+--| Which shelf a file goes on, by its extension. Nothing here reads a file or needs a context.
+export module shelves
+
+import nanyx.fs/path as path
+
+--| The shelf, a folder beside the files, that a file named with `extension` goes on, or `#none` for
+  one Tidy leaves where it is.
+export def shelfFor: string -> #some(string) | #none = { extension ->
+  match string.lowercase(extension)
+    | "md" -> #some("Notes")
+    | "txt" -> #some("Notes")
+    | "csv" -> #some("Data")
+    | "json" -> #some("Data")
+    | "log" -> #some("Logs")
+    | "nyx" -> #some("Code")
+    | "js" -> #some("Code")
+    | "py" -> #some("Code")
+    | _ -> #none
+}
+
+--| The shelf the file at `at` goes on. A hidden file, whose name starts with `.`, such as Tidy's own
+  journal, has none.
+export def shelfOf: Path -> #some(string) | #none = { at ->
+  match (path.fileName(at), path.extension(at))
+    | (#some(name), #some(extension)) ->
+      if string.startsWith(name, ".") then #none else shelfFor(extension)
+    | _ -> #none
+}
+
+--| Where a second copy of a file goes, whatever its extension.
+export def duplicates: string = "Duplicates"

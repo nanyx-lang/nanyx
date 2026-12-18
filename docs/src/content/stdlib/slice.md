@@ -4,13 +4,13 @@ description: Slices, views of part of an array that share its storage
 order: 10.52
 ---
 
-Import it as `nanyx/slice`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1, 4)` views the elements from index 1 up to 4, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. Reach for a `Slice` to work on part of an array without copying it: `xs \slice(1..<4)` views the elements from index 1 up to but not including 4, and `xs \slice(1..)` all of them from 1, and a slice of a slice copies nothing either. `Slice.toArray` copies the run, which lets go of the larger array.
 
 ```nanyx
-import nanyx/slice
+import nanyx/collections
 
 def xs = Array[1, 2, 3, 4, 5]
-def middle = xs \slice(1, 4) -- 2, 3, 4
+def middle = xs \slice(1..<4) -- 2, 3, 4
 def first = Slice.at(middle, 0) -- #some(2)
 
 println(Slice.length(middle))
@@ -28,16 +28,18 @@ the same time however long the run is. A slice holds the array it views, so the 
 alive as long as the slice is used, and [`Slice.toArray`](#slicetoarray) copies the run into an array of its
 own, which lets go of the larger one.
 
-Bounds clamp: `array.slice(xs, from, to)` is the elements from `from` up to but not including
-`to`, each bound moved into `0` to the length, and an empty slice when `to` is before `from`.
+A slice is taken by an `Interval` of indices: `xs \slice(1..<4)` is the elements from 1 up to
+but not including 4, `xs \slice(1..3)` the same, and `xs \slice(2..)` everything from 2. The
+indices clamp, each moved into `0` to the length, and an empty slice when the end is before the
+start.
 Reading one element, [`Slice.at`](#sliceat), gives `#notFound` past the end, never a trap.
 
 A function that makes new elements, such as [`Slice.map`](#slicemap), [`Slice.filter`](#slicefilter) or [`Slice.sort`](#slicesort),
 gives them in an `Array` of their own. [`Slice.take`](#slicetake) and [`Slice.skip`](#sliceskip) give a slice of the same
 array, as [`Slice.slice`](#sliceslice) does, and copy nothing.
 
-Each function is attached to `Slice`, so with `import nanyx/slice` it is called as
-`Slice.length(s)`, or as `s \length`; `xs \slice(1, 4)` makes a slice of the array `xs`, and the
+Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
+`Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`, and the
 literal `Slice[1, 2, 3]` a slice of all of a new array.
 
 ## `Slice`
@@ -49,11 +51,13 @@ type Slice(a) = private (items: array(a), start: int, length: int)
 ## `array.slice`
 
 ```nanyx fragment
-def array.slice: array(a), int, int -> Slice(a)
+def array.slice: array(a), Interval(int) -> Slice(a)
 ```
 
-The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage: each bound
-is moved into `0` to the length of `xs`, so `xs \slice(1, 100)` is everything after the first.
+The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage: `xs \slice(1..<4)`
+is the elements from index 1 up to but not including 4, and `xs \slice(1..)` everything after
+the first. The indices are moved into `0` to the length of `xs`, so a slice past the end is
+shorter.
 
 ## `Slice.fromArray`
 
@@ -99,11 +103,11 @@ is negative or past its end.
 ## `Slice.slice`
 
 ```nanyx fragment
-def Slice.slice: Slice(a), int, int -> Slice(a)
+def Slice.slice: Slice(a), Interval(int) -> Slice(a)
 ```
 
-The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-sharing the same storage. The bounds clamp into `s`, as [`array.slice`](#arrayslice)'s do.
+The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+same storage. The indices clamp into `s`, as [`array.slice`](#arrayslice)'s do.
 
 ## `Slice.fold`
 
@@ -117,11 +121,11 @@ last result, or `initial` for an empty slice.
 ## `Slice.reduce`
 
 ```nanyx fragment
-def Slice.reduce: [c] Slice(a), ([c] (a, a) -> a) -> #some(a) | #none
+def Slice.reduce: [c] Slice(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `s` combined with `f`, in order, starting from the first: a slice of `1` to `5`
-reduced with `{ * }` is `#some(120)`, and an empty slice, having no first element, gives `#none`.
+reduced with `{ * }` is `#some(120)`, and an empty slice, having no first element, gives `#empty`.
 To start from another value, use [`Slice.fold`](#slicefold).
 
 ## `Slice.foldBack`
@@ -143,14 +147,39 @@ def Slice.foldWhile: [c] Slice(a), b, ([c] (b, a) -> #some(b) | r) -> #some(b) |
 and anything else it gives ends the fold there and is its result, as it is. A fold that runs to the
 end gives `#some(acc)`. `step` isn't called again after it stops.
 
+## `Slice.begin`
+
+```nanyx fragment
+def Slice.begin: Slice(a) -> int
+```
+
+`0`, the index where a walk of `s` through its `Iterable` starts.
+
+## `Slice.step`
+
+```nanyx fragment
+def Slice.step: Slice(a), int -> #next(a, int) | #done
+```
+
+The element of `s` at the index `at` and the index after it, or `#done` past the end. A slice is
+`Iterable` by [`Slice.begin`](#slicebegin) and it, so a `for` loop walks one.
+
+## `Slice.loop`
+
+```nanyx fragment
+def Slice.loop: [k] Slice(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each element of `s`, in order, until it gives something other than `#continue`,
+which is the result; `#done` when it reaches the end.
+
 ## `Slice.toSeq`
 
 ```nanyx fragment
 def Slice.toSeq: Slice(a) -> seq(a)
 ```
 
-The elements of `s`, in order, each read when the sequence is pulled. A slice is `Iterable` by
-it, so a `for` loop walks one.
+The elements of `s`, in order, each read when the sequence is pulled.
 
 ## `Slice.toList`
 
@@ -210,8 +239,8 @@ def Slice.selectOne: [c, d] Slice(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFo
 ```
 
 The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the first
-yield: `f` runs on no element after the one it yields for.
+none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this stops at
+the first yield: `f` runs on no element after the one it yields for.
 
 ## `Slice.find`
 

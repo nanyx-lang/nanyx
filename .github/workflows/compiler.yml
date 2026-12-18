@@ -15,6 +15,10 @@ on:
       - "docs/src/pages/playground.astro"
       - "docs/src/lib/playground/**"
       - "docs/site/playground-*.mjs"
+      # And it draws the docs' diagrams with the Mermaid the site pins.
+      - "docs/site/diagrams*.mjs"
+      - "docs/src/lib/diagrams.ts"
+      - "docs/package-lock.json"
       - ".github/workflows/compiler.yml"
   # Pull requests run nothing: the tests take too long. Run them on your branch before you merge, locally or with
   # `gh workflow run Compiler --ref <branch>`.
@@ -97,6 +101,12 @@ jobs:
 
       # The Wasm tests run in the job below, and the timing tests in the Timing workflow.
       - name: Test
+        # On the Windows runner a test host can take more than vstest's default 90 seconds to connect when the four test
+        # projects' hosts start at once: the Parser tests' host twice aborted the run so, with no test having started
+        # (#3235). Nothing in that project runs at start-up or discovery (its corpus is parsed lazily, by its first
+        # test), and its tests are listed locally faster than the formatter's, so the hosts are given longer to connect.
+        env:
+          VSTEST_CONNECTION_TIMEOUT: 300
         run: dotnet test Nyx.Compiler.slnx --no-build --configuration Release -p:SkipWasmTests=true --filter "Category!=Timing"
 
       # A WASI 0.3 component must run outside nanyx too: each example package is built as one and run under Wasmtime,
@@ -113,8 +123,9 @@ jobs:
           project="$PWD/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj"
           nanyx() { dotnet run --project "$project" --no-build --configuration Release -- "$@"; }
           for manifest in ../examples/*/*.nyxp; do
-            # A package under the HTTP host serves rather than prints: the next step checks it.
-            if grep -q '"nanyx.http.host"' "$manifest"; then continue; fi
+            # A package under the HTTP host serves rather than prints: the next step checks it. One under the browser
+            # host runs in a page, which the Wasm tests build.
+            if grep -q '"nanyx.http.host"\|"nanyx.browser.host"' "$manifest"; then continue; fi
             package=$(dirname "$manifest")
             component="$RUNNER_TEMP/$(basename "$package").wasm"
             nanyx build "$package" --out "$component"
@@ -184,6 +195,39 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: ComponentInterop/run.sh "$RUNNER_TEMP/interop"
 
+      # `nanyx build --native` appends a program's component, compiled ahead of time, to the native runner, a Wasmtime of
+      # its own (compiler/Nanyx.NativeRunner). Each example package that prints is built so and run, and must print what
+      # nanyx run does (see docs/src/content/work-in-progress/native-executables.md).
+      - name: Cache the native runner's dependencies and build
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            compiler/Nanyx.NativeRunner/target
+          key: native-runner-${{ runner.os }}-${{ hashFiles('compiler/Nanyx.NativeRunner/Cargo.lock') }}
+
+      - name: Run the example packages as native executables
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          (cd Nanyx.NativeRunner && cargo build --release --locked)
+          cp Nanyx.NativeRunner/target/release/nanyx-native-runner Nanyx.Compiler.Cli/bin/Release/net10.0/
+          project="$PWD/Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj"
+          nanyx() { dotnet run --project "$project" --no-build --configuration Release -- "$@"; }
+          for manifest in ../examples/*/*.nyxp; do
+            if grep -q '"nanyx.http.host"\|"nanyx.browser.host"' "$manifest"; then continue; fi
+            package=$(dirname "$manifest")
+            executable="$RUNNER_TEMP/native/$(basename "$package")"
+            nanyx build "$package" --native --no-server --out "$executable"
+            expected=$(cd "$package" && nanyx run < /dev/null)
+            actual=$(cd "$package" && "$executable" < /dev/null)
+            if [ "$expected" != "$actual" ]; then
+              echo "::error::$package prints something else as a native executable"
+              diff <(echo "$expected") <(echo "$actual")
+              exit 1
+            fi
+          done
+
   # The Wasm tests take the longest by far (most of them compile and run a program), so they get runners to themselves
   # rather than share their cores with the other test projects: 3 shards per OS, each with some of the test project's
   # areas, its directories under Features/ and E2E. .github/scripts/wasm-shards.py says which shard each area is in: to
@@ -230,8 +274,10 @@ jobs:
 
   # The playground host's runner, in headless Chromium: the compiler built for the browser compiles programs under the
   # playground host, and the runner runs them in a web worker (see compiler/Nanyx.Browser/playground-test.mjs). Then
-  # the docs site, built with that compiler, and its playground page (docs/site/playground-test.mjs). The build it
-  # tested is the release's nanyx-browser.zip, which the docs site's playground runs (docs/site/playground-compiler.mjs).
+  # the docs site, built with that compiler and the demos, and its playground page and demos
+  # (docs/site/playground-test.mjs), and the docs' diagrams (docs/site/diagrams-test.mjs). The builds it tested are the
+  # release's nanyx-browser.zip, which the docs site's playground runs (docs/site/playground-compiler.mjs), and
+  # nanyx-demos.zip, the demos it serves (docs/site/demos.mjs).
   browser-test:
     name: Browser test
     runs-on: ubuntu-latest
@@ -269,29 +315,63 @@ jobs:
       - name: Test
         run: node Nanyx.Browser/playground-test.mjs
 
-      # The published page, with the shipped packages and the playground host's runner. The publish writes no .br or .gz
-      # copies, which the zip would leave out anyway.
+      # The published page, with the shipped packages, the official linter's lint build and the playground host's
+      # runner. The publish writes no .br or .gz copies, which the zip would leave out anyway.
       - name: Package
         working-directory: compiler/Nanyx.Browser/bin/Release/net10.0/publish/wwwroot
         run: |
           mkdir -p "$GITHUB_WORKSPACE/compiler/dist"
           zip -qr "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" . -x '*.br' -x '*.gz'
-          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" packages/nanyx.playground.host/runner/playground.js compiler.js _framework/dotnet.js
+          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-browser.zip" packages/nanyx.playground.host/runner/playground.js compiler.js _framework/dotnet.js lint-build-files.txt 'lint-builds/*.wasm'
 
-      - name: Test the playground page
+      # The demos the docs site serves under /demos, each a browser app of examples/ that docs/site/demos.mjs names, built
+      # by the compiler this run tested, refusing any error, into a directory of the demo's name: the release's
+      # nanyx-demos.zip, which the site unpacks from the release its playground runs. Listing them needs none of the
+      # site's dependencies, which aren't installed yet. A demo that depends on a package from the index, as Unfold does
+      # on nanyx.json, has it pulled into the package cache first, at the version its lockfile names.
+      - name: Build the demos
+        run: |
+          rm -rf "$RUNNER_TEMP/demos" && mkdir -p "$RUNNER_TEMP/demos"
+          listed="$(node ../docs/site/demos.mjs list)"
+          while read -r name package; do
+            [ -n "$name" ] || continue
+            dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release -- pull "../$package"
+            dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --configuration Release -- build "../$package" --release
+            cp -r "../$package/out" "$RUNNER_TEMP/demos/$name"
+          done <<< "$listed"
+          if [ -z "$(ls -A "$RUNNER_TEMP/demos")" ]; then
+            echo "::error::No demo was built: docs/site/demos.mjs lists none, or listing them failed"
+            exit 1
+          fi
+          (cd "$RUNNER_TEMP/demos" && zip -qr "$GITHUB_WORKSPACE/compiler/dist/nanyx-demos.zip" .)
+          unzip -l "$GITHUB_WORKSPACE/compiler/dist/nanyx-demos.zip"
+
+      - name: Test the playground page and the demos
         working-directory: docs
         env:
           NANYX_BROWSER_ZIP: ${{ github.workspace }}/compiler/dist/nanyx-browser.zip
+          NANYX_DEMOS_ZIP: ${{ github.workspace }}/compiler/dist/nanyx-demos.zip
         run: |
           npm ci
           npm install --no-save playwright@1.49.1
           npm run build
           node site/playground-test.mjs
 
+      # Every diagram on the docs' pages, drawn by the Mermaid the site loads (docs/site/diagrams-test.mjs).
+      - name: Test the docs' diagrams
+        working-directory: docs
+        run: node site/diagrams-test.mjs
+
       - uses: actions/upload-artifact@v4
         with:
           name: nanyx-browser
           path: compiler/dist/nanyx-browser.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nanyx-demos
+          path: compiler/dist/nanyx-demos.zip
           if-no-files-found: error
 
   # The compiler's version, and whether it is new: a version with no compiler/<version> tag yet. A push to main with a new
@@ -324,7 +404,7 @@ jobs:
         if: steps.version.outputs.new == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          CHANGELOG: ../docs/src/content/overview/changelog.md
+          CHANGELOG: ../docs/src/content/meta/changelog.md
         run: |
           mkdir -p notes
           awk -v heading="# $VERSION" '
@@ -333,7 +413,7 @@ jobs:
             found { print }
           ' "$CHANGELOG" | sed -e 's|](\.\./|](https://nanyx.dev/docs/|g' -e '/./,$!d' > notes/release-notes.md
           if ! grep -q '[^[:space:]]' notes/release-notes.md; then
-            echo "::error file=docs/src/content/overview/changelog.md::The changelog has no section for $VERSION. Add a '# $VERSION' section to docs/src/content/overview/changelog.md (see AGENTS.md)."
+            echo "::error file=docs/src/content/meta/changelog.md::The changelog has no section for $VERSION. Add a '# $VERSION' section to docs/src/content/meta/changelog.md (see AGENTS.md)."
             exit 1
           fi
           cat notes/release-notes.md
@@ -371,7 +451,14 @@ jobs:
           key: nuget-publish-${{ matrix.rid }}-${{ runner.os }}-${{ hashFiles('compiler/**/*.fsproj', 'compiler/**/*.csproj', 'compiler/*.props', 'compiler/*.targets') }}
           restore-keys: nuget-publish-${{ matrix.rid }}-${{ runner.os }}-
 
-      # One self-contained, single-file executable per platform, so users need no .NET runtime.
+      # One self-contained, single-file executable per platform, so users need no .NET runtime. ReadyToRun compiles it
+      # ahead of time: a command lasts about a second, and without it the first 0.8 s or so of each is the JIT compiling
+      # the compiler (a check of a small script takes 0.73 s rather than 1.16 s, a run 1.03 s rather than 1.85 s). In a
+      # single-file publish the SDK makes it one composite image of the framework and the compiler, which starts fastest.
+      # Trimming is partial, as the playground's: only the framework is trimmed, which takes about 19 MB off the download
+      # and costs no startup. The compiler, FSharp.Core and the other packages are kept whole, since the checked library
+      # is read by reflection over them, so the trimmer's warnings about them, which assume they are trimmed, are
+      # suppressed. See the Work in progress page "Executable size".
       - name: Publish
         run: >
           dotnet publish Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj
@@ -379,6 +466,10 @@ jobs:
           --runtime ${{ matrix.rid }}
           --self-contained
           -p:PublishSingleFile=true
+          -p:PublishReadyToRun=true
+          -p:PublishTrimmed=true
+          -p:TrimMode=partial
+          -p:SuppressTrimAnalysisWarnings=true
           -p:IncludeNativeLibrariesForSelfExtract=true
           -p:DebugType=none
           --output publish/${{ matrix.rid }}
@@ -389,7 +480,7 @@ jobs:
 
       # Also proves the embedded Wasmtime native library survives single-file publishing, and that the packages the
       # compiler ships (packages/, beside the binary) are where it finds them: a script and a new package both run
-      # under the console host.
+      # under the console host. And that the official linter's first lint loads the lint build the binary ships.
       - name: Smoke test the published binary
         if: matrix.rid == 'linux-x64'
         run: |
@@ -403,6 +494,13 @@ jobs:
           output="$(./publish/linux-x64/nanyx run smoke)"
           echo "$output"
           [ "$output" = "Hello, World!" ]
+          # The official linter's lint build is beside the binary, and its first lint loads it: none is built into the
+          # package cache (see LintBuilds.fs), which keeps only the build as Wasmtime compiled it (.lint/compiled).
+          ls publish/linux-x64/lint-builds/*.wasm publish/linux-x64/lint-builds/build
+          printf '::linter nanyx.lint\n\nprintln("linted")\n' > linted.nyx
+          NANYX_PACKAGES="$RUNNER_TEMP/smoke-packages" ./publish/linux-x64/nanyx check linted.nyx
+          [ -z "$(find "$RUNNER_TEMP/smoke-packages/.lint" -name '*.wasm')" ]
+          ls "$RUNNER_TEMP"/smoke-packages/.lint/compiled/*.cwasm
 
       # The packages the compiler ships, each packed as the release publishes it to the package index: the release
       # carries <name>-<version>.nyxpkg beside the binaries, and the index's sync records it from there, as it does any
@@ -455,8 +553,9 @@ jobs:
           if-no-files-found: error
 
   # Merging a version bump is the release: main publishes the binaries it just built and tested
-  # as compiler/<version>, with the browser build, nanyx-browser.zip, and the shipped packages' .nyxpkg files, which the
-  # package index's sync records from the release, unless that tag already exists. Nothing is rebuilt for a release.
+  # as compiler/<version>, with the browser build, nanyx-browser.zip, the docs site's demos, nanyx-demos.zip, and the
+  # shipped packages' .nyxpkg files, which the package index's sync records from the release, unless that tag already
+  # exists. Nothing is rebuilt for a release.
   release:
     name: Release
     needs: [test, wasm-test, browser-test, version, publish]

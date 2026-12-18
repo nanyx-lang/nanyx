@@ -7,7 +7,7 @@ order: 10.5
 Its functions are attached to `array`, so they need no import. Reach for an array over a [list](prelude-lists) when you read elements by index: `array.at` takes the same time wherever the element is, where `list.at` walks to it. An array can't grow or change; make a new one instead.
 
 ```nanyx
-import nanyx/array
+import nanyx/collections
 
 def xs = array.fromList([10, 20, 30])
 
@@ -23,7 +23,7 @@ println(xs \map({ x -> x // 10 }))
 -- [1, 2, 3]
 ```
 
-An array is callable: `xs(i)` is `array.at(xs, i)`, so it gives `#some(a) | #notFound` and never traps. Use it as `xs(0) ?? fallback`. `array.at` is in the prelude, so a call of an array works in a module that doesn't import `nanyx/array`.
+An array is callable: `xs(i)` is `array.at(xs, i)`, so it gives `#some(a) | #notFound` and never traps. Use it as `xs(0) ?? fallback`. `array.at` is in the prelude, so a call of an array works in a module that doesn't import `nanyx/collections`.
 
 `array.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: Array(int) = array.create(3)`. `==` compares two arrays element by element. An array has no order and no hash, so it can't be sorted against another, or put in a set or used as a map's key.
 
@@ -60,7 +60,7 @@ An array of the elements of `xs`, in order.
 def array.fromSeq: [c] ([c] seq(a)) -> array(a)
 ```
 
-An array of the elements of `s`, pulled now, in order: `(1..5) \Array.fromSeq` is
+An array of the elements of `s`, pulled now, in order: `seq[1..5] \Array.fromSeq` is
 `[1, 2, 3, 4, 5]`. It requires the contexts the sequence's steps do. An endless sequence never
 ends: cut it with `seq.take`.
 
@@ -113,7 +113,10 @@ An array of `count` elements, each the `Default` of its type: `array.create(3)` 
 def array.map: [c] array(a), ([c] a -> b) -> array(b)
 ```
 
-An array of `f` of each element of `xs`, in order.
+An array of `f` of each element of `xs`, in order. When nothing else refers to `xs` and each
+`f(x)` takes the room an element does (an `int` for an `int`, or a `string` for a `record`, say),
+each is written over `x` in `xs`'s own block, which is given back, rather than into a new one.
+An array something else refers to is copied first, so the result is the same either way.
 
 ## `array.fold`
 
@@ -127,11 +130,11 @@ on to the last: `array.fold(xs, 0, { total, x -> total + x })` adds them up.
 ## `array.reduce`
 
 ```nanyx fragment
-def array.reduce: [c] array(a), ([c] (a, a) -> a) -> #some(a) | #none
+def array.reduce: [c] array(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `xs` combined with `f`, in order, starting from the first: `Array[1, 2, 3, 4, 5]
-\array.reduce { * }` is `#some(120)`, and an empty array, having no first element, gives `#none`.
+\array.reduce { * }` is `#some(120)`, and an empty array, having no first element, gives `#empty`.
 To start from another value, use [`array.fold`](#arrayfold).
 
 ## `array.foldBack`
@@ -169,7 +172,9 @@ Whether `xs` holds no elements.
 def array.filter: [c] array(a), ([c] a -> bool) -> array(a)
 ```
 
-An array of the elements of `xs` that `keep` holds for, in order.
+An array of the elements of `xs` that `keep` holds for, in order. When nothing else refers to
+`xs`, they are moved to the front of its own block, which is given back, shortened; an array
+something else refers to is copied first, so the result is the same either way.
 
 ## `array.filterMap`
 
@@ -196,8 +201,8 @@ def array.selectOne: [c, d] array(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFo
 ```
 
 The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the first
-yield: `f` runs on no element after the one it yields for.
+none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this stops at
+the first yield: `f` runs on no element after the one it yields for.
 
 ## `array.find`
 
@@ -246,7 +251,8 @@ Whether an element of `xs` is equal to `x`. Elements are compared with `==`, by 
 def array.reverse: array(a) -> array(a)
 ```
 
-An array of the elements of `xs`, last first.
+An array of the elements of `xs`, last first. When nothing else refers to `xs`, its own block
+is reversed and given back; an array something else refers to is copied first.
 
 ## `array.sortWith`
 
@@ -256,8 +262,10 @@ def array.sortWith: [c] array(a), ([c] (a, a) -> #less | #equal | #greater) -> a
 
 An array of the elements of `xs` in the order `order` gives: `order(a, b)` says whether `a` comes
 before `b` (`#less`), after it (`#greater`), or either way (`#equal`), as `compare` does. The sort
-is stable: elements `order` finds equal keep their order. It is [`MArray.sortWith`](mslice#marraysortwith)'s merge sort,
-on a copy of the elements.
+is stable: elements `order` finds equal keep their order. When nothing else refers to `xs`, its own
+block is sorted and given back, with no other array made; an array something else refers to is
+copied first. Blocks of 20 are sorted by insertion, then merged in place, by rotations: it calls
+`order` in proportion to n log n times, and moves elements in proportion to n (log n)² times.
 
 ## `array.sortBy`
 
@@ -266,7 +274,8 @@ def array.sortBy: [Ord(b), c] array(a), ([c] a -> b) -> array(a)
 ```
 
 An array of the elements of `xs` in ascending order of `key`. The sort is stable: elements with
-the same key keep their order.
+the same key keep their order. It sorts `xs`'s own block when nothing else refers to it, as
+[`array.sortWith`](#arraysortwith) does.
 
 ## `array.sort`
 
@@ -274,7 +283,8 @@ the same key keep their order.
 def array.sort: [Ord(a)] array(a) -> array(a)
 ```
 
-An array of the elements of `xs` in ascending order of their `Ord`. The sort is stable.
+An array of the elements of `xs` in ascending order of their `Ord`. The sort is stable. It sorts
+`xs`'s own block when nothing else refers to it, as [`array.sortWith`](#arraysortwith) does.
 
 ## `array.take`
 

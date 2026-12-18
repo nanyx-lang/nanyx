@@ -26,3 +26,6 @@ pnpm-debug.log*
 
 # the playground's compiler, which the build unpacks from a compiler release (site/playground-compiler.mjs)
 public/playground/compiler/
+
+# the demos, which the build unpacks from the same release (site/demos.mjs)
+public/demos/

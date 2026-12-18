@@ -9,14 +9,17 @@ The prelude, `nanyx/prelude`, is imported into every module, so what it defines 
 - this page: `crash`, `ignore`, `bool.fromString` and `memory`
 - [contexts](prelude-contexts): equality, ordering, hashing, joining, and converting to and from text
 - [numbers](prelude-numbers): arithmetic on `int` and `float`, powers, bitwise functions on ints, and reading floats
-- [sized numbers](prelude-sized-numbers): arithmetic on `I8` to `U64` and `F32`
+- [sized numbers](prelude-sized-numbers): arithmetic on `Int8` to `UInt64` and `Float32`
 - [chars](prelude-chars): a `char`'s code point, its text, and whether it is a digit, a letter or whitespace
 - [time](prelude-time): the `Time` dimension and its units, `ns` to `d`
 - [instant](prelude-instant): `Instant`, a point in time, and ISO 8601
+- [format](prelude-format): writing a value by a format spec, `format(3.14159, ".2f")`
 - [conversions](prelude-conversions): between `int`, `float` and the sized number types
 - [lists](prelude-lists): functions on `list(a)`
 - [sequences](prelude-sequences): lazy sequences, `seq(a)`, and ranges
-- [maps and sets](prelude-maps): functions on `map(k, v)` and `set(a)`
+- [intervals](prelude-intervals): `Interval(a)`, the values of an ordered type between two ends
+- [lazy values](prelude-lazy): `Lazy(a)`, a pure value worked out the first time it is read, and kept
+- [maps and sets](prelude-maps): functions on `Map(k, v)` and `Set(a)`
 - [arrays](prelude-arrays): `array.at`, which calling an array is
 - [results and options](prelude-results): `proc`, and the helpers for option-like unions
 

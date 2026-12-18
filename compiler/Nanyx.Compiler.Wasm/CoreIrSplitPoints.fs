@@ -25,15 +25,18 @@ type SplitPlan =
       /// The variables each state keeps in the frame while the function is stopped: those in scope there that the code
       /// after it reads.
       Saved: Map<int, Var list>
-      /// The temporaries kept in locals, by id: those whose value holds a split point, and those that wait to be used
-      /// while it is computed, which would otherwise be on the stack when the function stops.
+      /// The temporaries kept in locals, by id: those whose value holds a split point, those that wait to be used
+      /// while it is computed, which would otherwise be on the stack when the function stops, and those a split point
+      /// keeps, which are read after it.
       StoredTemps: Set<int>
       /// How many states there are.
       Count: int }
 
 /// The intrinsics that can stop the task running (see `WasmScheduler`): a wait for a task, and the end of a scope.
 let private waitingIntrinsics =
-    set [ NyxCompiler.Intrinsics.taskWait; NyxCompiler.Intrinsics.scopeExit; NyxCompiler.Intrinsics.hostWait; NyxCompiler.Intrinsics.scopeWaitAny ]
+    set
+        [ NyxCompiler.Intrinsics.taskWait; NyxCompiler.Intrinsics.scopeExit; NyxCompiler.Intrinsics.hostWait; NyxCompiler.Intrinsics.scopeWaitAny
+          NyxCompiler.Intrinsics.handle; NyxCompiler.Intrinsics.capture; NyxCompiler.Intrinsics.resume ]
 
 /// Whether `expr` is a split point, given the functions that are state machines.
 let isSplit (machines: Set<string>) (expr: Expr) : bool =
@@ -83,7 +86,7 @@ let private guardsOf (expr: Expr) : Expr list =
 
 /// Whether `expr` holds a split point anywhere in it.
 let private holdsSplit (machines: Set<string>) (expr: Expr) : bool =
-    CoreIrRewrite.allExprs expr |> Seq.exists (isSplit machines)
+    CoreIrRewrite.existsExpr (isSplit machines) expr
 
 /// The functions among `functions` other than `start` that call one for which `seeds` holds of an expression in it,
 /// or that call such a function.
@@ -93,11 +96,11 @@ let private reaching (seeds: Expr -> bool) (start: string) (functions: Function 
         |> List.map (fun func ->
             let callees = HashSet<string>()
             let mutable waits = false
-            for expr in CoreIrRewrite.allExprs func.Body do
+            func.Body |> CoreIrRewrite.iterExprs (fun expr ->
                 match expr.Kind with
                 | Call(name, _) -> callees.Add name |> ignore
                 | _ when seeds expr -> waits <- true
-                | _ -> ()
+                | _ -> ())
             func.Name, (waits, callees))
         |> List.filter (fun (name, _) -> name <> start)
     let rec grow (machines: Set<string>) =
@@ -136,14 +139,14 @@ let checkFunctionValues (start: string) (functions: Function list) : unit =
             internalError $"the function value `{name}` can stop where it waits, but its type `{IrType.show ty}` says it can't"
         | _ -> ()
     for func in functions do
-        for expr in CoreIrRewrite.allExprs func.Body do
+        func.Body |> CoreIrRewrite.iterExprs (fun expr ->
             match expr.Kind with
             | MakeClosure(name, _, _) -> check name expr.Type
             | _ -> ()
             for atom in CoreIrRewrite.directAtoms expr do
                 match atom with
                 | AStaticClosure(name, _, ty) -> check name ty
-                | _ -> ()
+                | _ -> ())
 
 /// The value a link of a chain computes, if it computes one: a `Let`'s or a `Do`'s.
 let private linkValue (link: Expr) : Expr option =
@@ -247,6 +250,10 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
         let first = next
         if isSplit machines expr then
             let keep = scope |> Map.filter (fun id _ -> after.Contains id) |> Map.values |> List.ofSeq
+            // A temporary kept across the split point is kept in a local: the list a `for` loop walks, when it is not a
+            // name, is read again after each wait in the loop's body (#3511).
+            for var in keep do
+                if var.Kind = Temp then stored.Add var.Id |> ignore
             states.[expr] <- next
             let count = statesOf yieldAtEveryWait expr
             if count = 2 then
@@ -273,13 +280,16 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
                     let bound = arm.Patterns |> List.collect Pattern.binds
                     walk (bound |> List.fold (fun acc var -> acc |> Map.add var.Id var) scope) after arm.Body
             | ForEach loop ->
-                let looping = Set.union after (readsOf expr)
+                // What the next turn of the loop reads of what is bound outside it. What the body binds is bound again
+                // each turn, so a split point keeps it only for what follows in the same turn: a value the body made
+                // and gave away is not the frame's to drop.
+                let looping = Set.union after (readsOf expr |> Set.filter scope.ContainsKey)
                 let inLoop = streamVars loop |> List.fold (fun acc var -> acc |> Map.add var.Id var) scope
                 walk inLoop (Set.unionMany [ looping; streamVars loop |> List.map _.Id |> Set.ofList ]) loop.Body
             | While loop ->
                 if holdsSplit machines loop.Condition then
                     CoreIrLowerTypes.cannot "a call that can wait in a while loop's condition"
-                walk scope (Set.union after (readsOf expr)) loop.Body
+                walk scope (Set.union after (readsOf expr |> Set.filter scope.ContainsKey)) loop.Body
             | Release(released, body) -> walk (withToken released scope) after body
             | Dup(_, body)
             | Drop(_, body)
@@ -289,8 +299,55 @@ let plan (machines: Set<string>) (yieldAtEveryWait: bool) (func: Function) : Spl
             | _ -> ()
         if next > first then ranges.[expr] <- (first, next - 1)
 
+    // A temporary kept in a local is computed where it is bound, so the temporaries bound before it that still wait to be
+    // used there are kept in locals too, in the order they are bound: otherwise the emitter would store it while they
+    // wait (see `CoreIrEmit.Sequence`). A temporary a split point keeps, as a closure dropped after the call is, needs
+    // this where the call is a local's value, with the call's other arguments bound before it (#3811).
+    let rec storeBefore (expr: Expr) =
+        let links, last = Chain.split expr
+        let waiting = ResizeArray<Var>()
+        for link in links do
+            match link.Kind with
+            | Let(var, value, _) ->
+                for temp in CoreIrEmitReads.tempsUsedBy value do
+                    waiting.RemoveAll(fun v -> v.Id = temp.Id) |> ignore
+                if var.Kind = Temp && stored.Contains var.Id then
+                    for temp in waiting do
+                        stored.Add temp.Id |> ignore
+                    waiting.Clear()
+                elif var.Kind = Temp then waiting.Add var
+                else waiting.Clear()
+                storeIn value
+            | Do(value, _) ->
+                waiting.Clear()
+                storeIn value
+            | _ -> ()
+        storeIn last
+
+    // The chains inside `expr`, each gone over by `storeBefore`.
+    and storeIn (expr: Expr) =
+        match expr.Kind with
+        | Let _
+        | Do _ -> storeBefore expr
+        | If(_, ifTrue, ifFalse) ->
+            storeBefore ifTrue
+            storeBefore ifFalse
+        | Match(_, arms) -> arms |> List.iter (fun arm -> storeBefore arm.Body)
+        | ForEach loop -> storeBefore loop.Body
+        | While loop ->
+            storeBefore loop.Condition
+            storeBefore loop.Body
+        | Dup(_, body)
+        | Drop(_, body)
+        | Release(_, body)
+        | FreeToken(_, body)
+        | DropAfter(body, _)
+        | Reuse(_, body) -> storeIn body
+        | _ -> ()
+
     let parameters = func.Params |> List.fold (fun acc var -> acc |> Map.add var.Id var) Map.empty
     walk parameters Set.empty func.Body
+    storeBefore func.Body
     if next = 1 then None
     else
         Some

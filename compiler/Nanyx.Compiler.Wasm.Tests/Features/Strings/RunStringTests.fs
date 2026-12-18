@@ -28,7 +28,7 @@ let ``Run - an interpolated string inside a hole leaves the holes around it alon
     // Each hole is evaluated before the string is written; a string inside a later hole used to overwrite the
     // earlier holes' values (#326), printing them empty or trapping.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def pad: string, int -> string = { text, width -> string.padStart(text, width = width, fill = " ") }
 
@@ -142,7 +142,7 @@ println("{x * 10} again")
 let ``Run - string literals inside interpolation holes`` () =
     // Regression: literals nested in `{...}` were not collected into the data section (#49).
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def main = {
   println("len {string.length("abc")} and {string.uppercase("x")}")
@@ -157,7 +157,7 @@ let ``Run - interpolation holes that allocate or have effects run once`` () =
     // Regression: holes used to be evaluated twice, and an allocating hole in the second pass
     // overwrote the output buffer, so `"a {s ++ "!"} c"` printed just `b!`.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def s = "b"
 def shout: [Console] string -> string = { v ->
@@ -235,7 +235,7 @@ main()
 let ``Run - strings are copied with memory.copy, not a byte at a time`` () =
     // The runtime's byte copy and an interpolated string's string holes use one `memory.copy` each (#1300).
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def word = "nanyx"
 def empty = ""
@@ -248,3 +248,16 @@ println("[{empty}]<{word}>{joined}")
     Assert.Contains("memory.copy", wat)
     Assert.DoesNotContain("loop $interp_copy", wat)
     runSource source |> assertRan "nanyx nanyx\nnyx na\n[]<nanyx>nanyx nanyx\n"
+
+[<Fact>]
+let ``Run - padStart and padEnd pad to a width in characters, as a format spec's width does`` () =
+    // They used to count bytes, so a string or a fill with a multi-byte character came out short (#3878).
+    let source =
+        normalized """println("[{string.padStart("£5", width = 4, fill = " ")}]")
+println("[{"£5":>4}]")
+println("[{string.padEnd("£5", width = 4, fill = ".")}]")
+println("[{string.padStart("5", width = 4, fill = "£")}]")
+println("[{string.padEnd("é", width = 4, fill = "€x")}]")
+println("[{string.padStart("héllo", width = 3, fill = "-")}]")
+"""
+    runSource source |> assertRan "[  £5]\n[  £5]\n[£5..]\n[£££5]\n[é€x€]\n[héllo]\n"

@@ -52,7 +52,7 @@ module internal ExpressionRewrites =
 
     /// Every expression that inference read as another (`readAs`, by the node of the one written) written as that
     /// one: `0` in `x + 0` becomes `zero`, `x ** n` becomes `__pow(x, n)` (see `ArithmeticOperators`), and a call of a
-    /// map, `m(k)`, becomes `map.get(m, k)` (see `Maps`). A call an operator is read as takes the operands as they are
+    /// map, `m(k)`, becomes `Map.at(m, k)` (see `Maps`). A call an operator is read as takes the operands as they are
     /// rewritten, since one may be read as another too, and so does a call that a call is read as with the callee
     /// first: the map's lookup takes the call's arguments as they are rewritten. A call that is already what it is read as
     /// keeps its arguments as they are rewritten: `(x ** 2) ** 3`.
@@ -85,6 +85,12 @@ module internal ExpressionRewrites =
                 match kind with
                 | FunctionCall(name, _, [ operand ]) when name = CollectionSyntax.spread -> spreadAsRead node operand
                 | other -> other)
+        // The items of `current`, a literal, whose items are rewritten as `kind`: `[a..b]` is a spread of its range as
+        // written, though its range is rewritten as the call it is read as (see `CollectionSyntax.LoneRange`).
+        let segmentsOf (current: Expression) (kind: ExpressionKind) =
+            match current.Kind, kind with
+            | CollectionSyntax.LoneRange _, ListExpr [ range ] -> Some [ Choice1Of2 []; Choice2Of2 range ]
+            | _ -> CollectionSyntax.segments { current with Kind = kind }
         if readAs.IsEmpty then
             expr
         else
@@ -92,27 +98,36 @@ module internal ExpressionRewrites =
             |> mapExpressionKinds (fun current kind ->
                 match kind, readAs |> Map.tryFind current.Id with
                 | FunctionCall(name, _, [ operand ]), _ when name = CollectionSyntax.spread -> spreadAsRead current operand
-                // A literal read as the call that builds the type expected of it (see `CollectionLiterals.targeted`) takes
-                // its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
-                | _, Some { Kind = CollectionSyntax.Construct _ & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }
-                    when (CollectionSyntax.segments { current with Kind = kind }).IsSome ->
-                    let written = CollectionSyntax.withSegments items (CollectionSyntax.segments { current with Kind = kind }).Value |> spreadsAsRead
+                // `seq[a..b]` read as the sequence of the range's values (see `InferCalls.inferCall`) takes the range as
+                // it is rewritten.
+                | CollectionSyntax.Construct(_, _, { Kind = ListExpr [ range ] }), Some { Kind = FunctionCall(callee, span, [ _ ]) } when
+                    callee = ForSyntax.sequenceItself ->
+                    FunctionCall(callee, span, [ range ])
+                // A literal read as the call that builds the type expected of it, or a type variable's through `FromArray`
+                // (see `CollectionLiterals.targeted`), takes its items as they are rewritten, in the list of them the call is given, whose spreads are read too.
+                | _, Some { Kind = (CollectionSyntax.Construct _ | CollectionSyntax.ThroughFromArray _) & FunctionCall(callee, span, [ { Kind = FunctionCall(arrayOf, arraySpan, [ items ]) } as array ]) }
+                    when (segmentsOf current kind).IsSome ->
+                    let written = CollectionSyntax.withSegments items (segmentsOf current kind).Value |> spreadsAsRead
                     FunctionCall(callee, span, [ { array with Kind = FunctionCall(arrayOf, arraySpan, [ written ]) } ])
                 // A list literal read as the list of its items with its spreads read (see `CollectionLiterals.spreading`)
                 // takes its items as they are rewritten, and its spreads are read too. The typed tree can hold that list
                 // already, as it does in a top-level def's value, whose spreads are rewritten as they are.
                 | BinaryOp(_, _, left, right), Some { Kind = BinaryOp(_, _, readLeft, readRight) } when left.Id = readLeft.Id && right.Id = readRight.Id -> kind
-                | _, Some ({ Kind = BinaryOp _ } as read) when (CollectionSyntax.segments { current with Kind = kind }).IsSome ->
-                    (CollectionSyntax.withSegments read (CollectionSyntax.segments { current with Kind = kind }).Value |> spreadsAsRead).Kind
+                | _, Some ({ Kind = BinaryOp _ } as read) when (segmentsOf current kind).IsSome ->
+                    (CollectionSyntax.withSegments read (segmentsOf current kind).Value |> spreadsAsRead).Kind
                 // `a ?? b` is read as a call that takes `b` in a lambda (see `CoalesceOperator`), which keeps its node.
                 | CoalesceOperator.Call(left, right), Some { Kind = FunctionCall(callee, span, [ _; Kind (Lambda(parameters, _, takesUnit)) as fallback ]) } ->
                     FunctionCall(callee, span, [ left; { fallback with Kind = Lambda(parameters, right, takesUnit) } ])
                 | BinaryOp(_, _, left, right), Some { Kind = FunctionCall(callee, span, [ _; _ ]) } -> FunctionCall(callee, span, [ left; right ])
                 // A call read with an argument passed through a call, as a builder's `for` over a map is given the list
-                // `map.toList` makes of it (see `WorkflowMembers.loopOverStore`), keeps its arguments as they are
+                // `Map.toList` makes of it (see `WorkflowMembers.loopOverStore`), keeps its arguments as they are
                 // rewritten, the one passed through the call as read.
                 | FunctionCall(_, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when wrapsAnArgument args readArgs ->
                     FunctionCall(callee, span, List.map2 rewrapped args readArgs)
+                // So does a pipe read as such a call, as `t \toFloat` of a measured value is read with the value's number
+                // (see `MeasuredConversions`): the value piped, and the arguments after it, as they are rewritten.
+                | Pipe(value, _, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when wrapsAnArgument (value :: args) readArgs ->
+                    FunctionCall(callee, span, List.map2 rewrapped (value :: args) readArgs)
                 // The typed tree can hold the call already, as it does in a top-level def's value: it keeps its arguments
                 // as they are rewritten, rather than becoming the call as first read, whose operands are not.
                 | FunctionCall(name, _, args), Some { Kind = FunctionCall(callee, _, readArgs) } when name = callee && args.Length = readArgs.Length -> kind
@@ -123,6 +138,9 @@ module internal ExpressionRewrites =
                 | FunctionCall(_, _, args), Some { Kind = FunctionCall(callee, span, readArgs) } when
                     readArgs.Length = args.Length && List.forall2 (fun (arg: Expression) (read: Expression) -> arg.Id = read.Id) args readArgs ->
                     FunctionCall(callee, span, args)
+                // A `use` of an instance with a capturing member is read as its code handled (see `ResumingUses`), which
+                // is that code as it is rewritten.
+                | (UseIn _ | Block _), Some read when ResumingUses.isHandled read -> ResumingUses.rewritten readAs read current kind
                 // A call of a record's function field is read as a block that calls it (see `FieldCalls`).
                 | FunctionCall(_, _, args), Some read ->
                     match read with
@@ -158,11 +176,12 @@ module internal ExpressionRewrites =
         let found = ResizeArray<string>()
         let rec add (node: NodeId) =
             for instance in instances |> Map.tryFind node |> Option.defaultValue [] do
-                match instance with
+                match instance |> Option.map ContextInstance.unwrapped with
                 | Some (InstanceSynthesized members) -> found.AddRange(List.map snd members)
-                | Some (InstanceDerived(_, definition, at)) ->
-                    found.Add definition
-                    add at
+                | Some (InstanceDerived members) ->
+                    for _, definition, at in members do
+                        found.Add definition
+                        at |> Option.iter add
                 | _ -> ()
         expr
         |> mapExpressionKinds (fun current kind ->
@@ -208,6 +227,9 @@ module internal ExpressionRewrites =
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.unbox -> FunctionCall(CellSyntax.setBox, None, [ cell; value ])
             | AssignSyntax.Call(Kind (FunctionCall(form, _, [ cell ])), value) when form = CellSyntax.read -> FunctionCall(AssignSyntax.builtIn, None, [ cell; value ])
             | MutSyntax.Call value when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ value ])
+            // A `mut` a deferred error made a trap, as one outside a `memory` block is, is still boxed, of the cell's type
+            // (the node's), so that a lambda that captures the cell is compiled as usual and stops where it is made (#3915).
+            | CrashSyntax.Call _ when boxedValues.Contains current.Id -> FunctionCall(CellSyntax.box, None, [ { current with Kind = kind } ])
             // Passing a cell passes its box.
             | CellPassingSyntax.Argument(Kind (FunctionCall(form, _, [ cell ]))) when form = CellSyntax.unbox -> cell.Kind
             | other -> other)
@@ -238,9 +260,11 @@ module internal ExpressionRewrites =
 
     /// `module'` with the names lambdas give their contexts written as the backend reads them (see `ContextNames`): a
     /// lambda's body under `context l` starts by keeping each member of `l`'s context in a local, and `use l` loads
-    /// those locals as a `use` of a record written out does, `use (log = <the local>)`. A `use` of a name for a context
-    /// without members, a `memory` block's `Memory`, loads nothing, so it goes: the type checker has settled whose
-    /// cells a `mut` after it makes.
+    /// those locals as a `use` of a record written out does, `use (log = <the local>)`, or, for an instance of a
+    /// parameterised context, as `use Show(show = <the local>)` does. A `use` of a name for a context without members,
+    /// such as a `memory` block's `Memory`, loads nothing, so it goes: the type checker has settled whose cells a `mut`
+    /// after it makes. So does one that changes nothing (see `InferState.UnchangedLoads`), so that a lambda that loads the
+    /// instance its def was given calls the def's members as one that captures them does, known where they are known.
     let writeContextNames (state: InferState.InferState) (module': Module) : Module =
         if state.ContextNames.IsEmpty then
             module'
@@ -259,9 +283,15 @@ module internal ExpressionRewrites =
                         match instance.Members with
                         | [] -> None
                         | members ->
-                            // Nodes of their own: the name's node has the name's type.
                             let fields = members |> List.map (fun (memberName, _) -> NamedField(memberName, Expression.synthetic (IdentifierExpr (local index memberName))))
-                            Some (Expression.synthetic (RecordExpr fields)))
+                            match instance.Instance with
+                            // A parameterised context's instance is loaded as `use Show(show = ...)` is, on the name's
+                            // node, which the instance is recorded by (see `ContextNames.recordLoad`).
+                            | Some _ -> Some { value with Kind = FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]) }
+                            // A context without parameters' instance is loaded as `use Log(log = ...)` is, so that the
+                            // backend keys its members by the context, as it does the def's own (#3480). Nodes of their
+                            // own: the name's node has the name's type.
+                            | None -> Some (Expression.synthetic (FunctionCall(instance.Context, None, [ Expression.synthetic (RecordExpr fields) ]))))
                 | _ -> None
             let rewrite =
                 mapExpressionKinds (fun current kind ->
@@ -283,6 +313,7 @@ module internal ExpressionRewrites =
                         statements
                         |> List.choose (fun statement ->
                             match statement.Kind with
+                            | UseStatement value when state.UnchangedLoads.Contains value.Id -> None
                             | UseStatement value ->
                                 match loaded value with
                                 | Some (Some record) -> Some { statement with Kind = UseStatement record }
@@ -290,6 +321,7 @@ module internal ExpressionRewrites =
                                 | None -> Some statement
                             | _ -> Some statement)
                         |> Block
+                    | UseIn(value, body) when state.UnchangedLoads.Contains value.Id -> body.Kind
                     | UseIn(value, body) ->
                         match loaded value with
                         | Some (Some record) -> UseIn(record, body)

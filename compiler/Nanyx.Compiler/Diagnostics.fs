@@ -85,7 +85,6 @@ module DiagnosticCodes =
     let UnknownKeywordKind = code 19 "Unknown keyword kind" Severity.Error
     let CodeInManifest = code 20 "Code in a manifest" Severity.Error
     let UnknownManifestField = code 21 "Unknown manifest field" Severity.Error
-    let MissingManifestField = code 22 "Missing manifest field" Severity.Error
     let InvalidManifestValue = code 23 "Invalid manifest value" Severity.Error
     let UnsupportedManifestField = code 24 "Manifest field not supported yet" Severity.Error
     let ModuleNotPublic = code 25 "Module not public" Severity.Error
@@ -118,9 +117,23 @@ module DiagnosticCodes =
     let UnlistedVersion = code 51 "Unlisted version" Severity.Warning
     /// A package the compiler ships, at a version the package index records with another SHA-256.
     let ShippedPackageDiffers = code 303 "Shipped package that differs from the index's" Severity.Warning
+    /// The packages the compiler ships can't be seeded into the package cache, so no package from the index is read.
+    let ShippedPackagesNotSeeded = code 309 "Shipped packages that can't be seeded" Severity.Error
+    /// The checked standard library beside the compiler, which another build of it wrote, so that it isn't read and every
+    /// compile checks the library from its source (see `CheckedLibrary`).
+    let CheckedLibraryOfAnotherBuild = code 313 "Checked library of another build of the compiler" Severity.Warning
     let NeedsOtherCompiler = code 52 "Package that needs another compiler" Severity.Error
     let HostNameConvention = code 53 "Host package not named for a host" Severity.Error
     let RenamedPackage = code 54 "Shipped package named by its old name" Severity.Error
+    // Triple-quoted strings (see `StringPieces`).
+    let UnclosedTripleQuotedString = code 55 "Triple-quoted string never closed" Severity.Error
+    let TextAfterOpeningQuotes = code 56 "Text after the opening quotes of a string across lines" Severity.Error
+    let LineLeftOfClosingQuotes = code 57 "Line indented less than a string's closing quotes" Severity.Error
+    let QuotesInTripleQuotedString = code 58 "Quotes a triple-quoted string can't hold" Severity.Error
+    /// A `@resumes` attribute that doesn't say how often its member's continuation may be resumed (see `Resumes`).
+    let UnknownResumption = code 59 "Unknown resumption" Severity.Error
+    /// A member marked `@resumes` whose type doesn't end with its continuation and give what it gives.
+    let ResumesMemberType = code 60 "Capturing member whose type doesn't declare its continuation" Severity.Error
 
     // Resolving names.
     let UnknownIdentifier = code 101 "Unknown identifier" Severity.Error
@@ -142,6 +155,7 @@ module DiagnosticCodes =
     let UnknownPattern = code 118 "Capitalised tag that names no pattern" Severity.Error
     let AmbiguousPattern = code 119 "Tag that more than one pattern returns" Severity.Error
     let ReExportClash = code 120 "Name a whole-module re-export gives twice" Severity.Error
+    let OutsideLocalImport = code 121 "Name imported only in a block" Severity.Error
 
     // Types.
     let TypeMismatch = code 201 "Type mismatch" Severity.Error
@@ -178,7 +192,7 @@ module DiagnosticCodes =
     let NotACellArgument = code 234 "mut argument is not a cell" Severity.Error
     let MisplacedCellType = code 235 "Cell type inside another type" Severity.Error
     let UndeterminedContextType = code 236 "Context on a type no parameter or result has" Severity.Error
-    let EntryDoesNotFitHost = code 237 "Entry point does not fit the host" Severity.Error
+    let EntryDoesNotFitHost = code 237 "Host can't run the entry point" Severity.Error
     let HostRuntimeOutsideHost = code 238 "HostRuntime required outside a host" Severity.Error
     let ScriptRunValue = code 239 "Value the script computes as it runs, named outside it" Severity.Error
     let ContextsWithoutType = code 240 "Contexts written without a type on a value" Severity.Error
@@ -202,7 +216,6 @@ module DiagnosticCodes =
     let InvalidCollectionSpread = code 258 "Spread of something that can't be iterated" Severity.Error
     let UnionWithTwoRests = code 259 "Union with more than one rest variable" Severity.Error
     let ProtectedShape = code 260 "Value of a nominal type's shape outside its module" Severity.Error
-    let PatternInsidePattern = code 261 "Custom pattern inside another pattern" Severity.Error
     let PatternRequiresContexts = code 262 "Custom pattern that requires a context" Severity.Error
     let NoMatchOutsidePattern = code 263 "`_` as a value outside a pattern's body" Severity.Error
     let PatternArguments = code 264 "Custom pattern given arguments wrongly" Severity.Error
@@ -216,7 +229,7 @@ module DiagnosticCodes =
     let TypeChosenAtRunTime = code 272 "Type value not known at compile time" Severity.Error
     let TypeDescriptionPattern = code 273 "Match on a type's description with a pattern it can't have" Severity.Error
     let PackagedTypeEscapes = code 274 "A packaged type leaves the function that opened it" Severity.Error
-    let ComponentRootContextsDiffer = code 275 "Component root provides other contexts than its core root" Severity.Error
+    let ComponentRootContextsDiffer = code 275 "Component root provides a context its core root doesn't" Severity.Error
     let ReservedExternModule = code 276 "Foreign function of the compiler's own module" Severity.Error
     let ComponentBoundaryType = code 277 "Type that can't cross a component's boundary" Severity.Error
     let ComponentImportOutsideComponent = code 278 "Component import called outside a component" Severity.Error
@@ -239,17 +252,73 @@ module DiagnosticCodes =
     let NotADimension = code 296 "Part of a derived dimension that is no dimension" Severity.Error
     let UnitOfDerivedDimension = code 297 "Unit of a derived dimension that its parts' units don't define" Severity.Error
     let UnitWorthNothing = code 298 "Unit worth nothing" Severity.Error
-    let NoStorageUnit = code 299 "Dimension with no unit to store it in" Severity.Error
     let UnitNotWholeStorageUnits = code 300 "Unit that is no whole number of the storage unit" Severity.Error
 
     // Calls.
     let ArgumentCount = code 304 "Call with the wrong number of arguments" Severity.Error
     let NotAFunction = code 305 "Call of a value that isn't a function" Severity.Error
 
+    // Units, continued.
+    let UnitPastStorage = code 306 "Unit more than its dimension's storage holds" Severity.Error
+
+    // Format specs.
+    let BadFormatSpec = code 307 "Format spec its value's type doesn't take" Severity.Error
+
     // Tests.
     let NotATest = code 310 "Test that isn't a test's type" Severity.Error
     let ReferenceToTest = code 311 "Reference to a test" Severity.Error
     let TestContextNotProvided = code 312 "Context the test host doesn't provide" Severity.Error
+
+    // Recording a run and replaying it.
+    /// A recording made by another compiler, or of a program whose sources or build options have changed since.
+    let RecordingOfAnotherProgram = code 320 "Recording of another program" Severity.Error
+    /// A replay the program didn't follow: it asked for something other than what the recording holds next.
+    let ReplayDiverged = code 321 "Replay that diverged" Severity.Error
+    let UnreadableRecording = code 322 "Unreadable recording" Severity.Error
+    /// `--record` or `--replay` given with a flag it can't go with, or for a program a recording can't hold yet.
+    let RunNotRecordable = code 323 "Run that can't be recorded" Severity.Error
+
+    // Evaluating an expression where the debugger stopped.
+    /// A local the expression names that can't be rebuilt as the value it is: a function, a mutable array, a value cut
+    /// short, or one whose printed form doesn't read back as it.
+    let ValueNotEvaluable = code 324 "Value an expression at a breakpoint can't use" Severity.Error
+    /// An expression that calls what requires a context: what it calls must be pure.
+    let EvaluationWithEffects = code 325 "Expression at a breakpoint that has effects" Severity.Error
+    /// A type's bound that names something other than a context applied to the type's own parameters, as
+    /// `type [Console] Hide(a)` does (see `TypeBounds`).
+    let InvalidTypeBound = code 326 "Invalid bound" Severity.Error
+    /// A bounded type given an argument outside its bound, `Length(string)` for `type [Num(a)] Length(a)`, written or
+    /// made by its constructor (see `TypeBounds`).
+    let TypeArgumentOutsideBound = code 327 "Type argument outside its type's bound" Severity.Error
+
+    // String patterns.
+    /// A string pattern, `"{a}{b}"`, whose holes can't be told apart: two with nothing between them, the first without
+    /// a width (see `StringPatterns`).
+    let UnreadableStringPattern = code 328 "String pattern that can't be read" Severity.Error
+
+    // Field defaults.
+    /// A default on a field of a type, `timeout: Time = 30.s`, whose value needs a context (see `FieldDefaults`).
+    let FieldDefaultNeedsContext = code 329 "Default that needs a context" Severity.Error
+    /// A default on a positional field, as in `(int = 0, label: string)`.
+    let PositionalFieldDefault = code 330 "Default on a positional field" Severity.Error
+    /// A default on a field of a type no `type` declares, as an annotation's, or of one declared in a block.
+    let DefaultWithoutTypeName = code 331 "Default without a type's name" Severity.Error
+    /// `x? = o`, which gives an option as it is, for a field that isn't marked optional with `?`.
+    let NotAnOptionalField = code 332 "Option given to a field that isn't optional" Severity.Error
+    /// `p with (x = v)`, where `x` is a field marked optional with `?` and `v` isn't an option.
+    let OptionalFieldInWith = code 333 "Optional field set in a with" Severity.Error
+    /// A default or `?` on a parameter of the lambda of a def that has a signature, which writes them instead.
+    let DefaultInAnnotatedLambda = code 334 "Default in the lambda of a def with a signature" Severity.Error
+    /// A default or `?` on a parameter of a lambda that isn't a def's value.
+    let DefaultInLambda = code 335 "Default in a lambda that isn't a def's" Severity.Error
+    /// A range beside other items in a square-bracket literal, which is expanded only as the literal's one item.
+    let RangeBesideItems = code 336 "Range beside other items in a literal" Severity.Error
+    /// A lazy value whose function can reach the lazy value itself, which would hold the cell that holds it (see
+    /// `LazyCycles`).
+    let LazySelfReference = code 337 "Lazy value that refers to itself" Severity.Error
+    /// A statement a builder's block would collect, through a `#collect` member, whose type nothing has settled where it
+    /// is checked, so whether it is `()`, which is not collected, is not known (see `CollectStatements`).
+    let UncollectableStatement = code 340 "Statement whose type isn't known where a block collects it" Severity.Error
 
     // Generating code.
     let UnsupportedByBackend = code 301 "Not supported by the WebAssembly backend" Severity.Error
@@ -262,11 +331,12 @@ module DiagnosticCodes =
           InvalidStandardLibraryModule; UnknownAttribute; MisplacedAttribute; InvalidDirective; DirectiveInPackage
           CodeInModuleBlock; UnexpectedAttributeArgument; PathImportWithoutAlias
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
-          CodeInManifest; UnknownManifestField; MissingManifestField; InvalidManifestValue; UnsupportedManifestField
+          CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
-          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
+          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackagesNotSeeded; CheckedLibraryOfAnotherBuild; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
           DuplicateDefinition; NotABuiltInType; InitialisationCycle; InvalidTypeName; DuplicateField; UnknownPattern; AmbiguousPattern; ReExportClash
+          OutsideLocalImport
           TypeMismatch; AnnotationTooGeneral; NonExhaustiveMatch; MissingCatchAllArm; MissingContextMembers
           InvalidWorkflow; WorkflowKeywordOutsideWorkflow; InvalidBuiltInCall; InvalidRecordUpdate
           MisplacedTypeof; UndeclaredContext; NominalConstructedOutsideItsModule; WrongPatternCount
@@ -277,15 +347,20 @@ module DiagnosticCodes =
           NotACellArgument; MisplacedCellType; UndeterminedContextType; EntryDoesNotFitHost; HostRuntimeOutsideHost; ScriptRunValue; ContextsWithoutType
           InvalidExtern; ExternWithoutHostRuntime; ConflictingExterns; PrivateContextMember; ContextNameAsValue; UnknownContextName
           ContextAsType; InstanceOutsideUse; UseOfNonInstance; OwnInstanceReplaced; OperatorRequiredByMember; InvalidTypeScope; ContextsOnValueType; AttachedDefinitionInScope; OperatorArity
-          UndeclaredTypeScope; NoFromArray; InvalidCollectionSpread; UnionWithTwoRests; ProtectedShape; PatternInsidePattern; PatternRequiresContexts; NoMatchOutsidePattern; PatternArguments
+          UndeclaredTypeScope; NoFromArray; InvalidCollectionSpread; UnionWithTwoRests; ProtectedShape; PatternRequiresContexts; NoMatchOutsidePattern; PatternArguments
           InvalidAssociatedType; AmbiguousAssociatedType; UnknownAssociatedType; UnfixedAssociatedType; AssociatedTypeFixedTwice
           InvalidTypeParameter; MissingTypeArgument; TypeChosenAtRunTime; TypeDescriptionPattern; PackagedTypeEscapes
           ComponentRootContextsDiffer; ReservedExternModule; ComponentBoundaryType; ComponentImportOutsideComponent; TaskHoldsMemory
           ParameterNamesNoField; TopLevelCell; OldFormTypeParameter; ValueContextTypeOpen; NotOneChar
           UnitsNotFromOne; MisplacedUnitAttribute; UnitCycle; UnitOfAnotherDimension; DimensionStorageNotNumber; UnknownUnit
-          NegativePowerOfFraction; StorageOnlyInResult; ConstrainedDimensionStorage; DerivedDimensionStorages; NotADimension; UnitOfDerivedDimension; UnitWorthNothing; NoStorageUnit; UnitNotWholeStorageUnits
-          ArgumentCount; NotAFunction
+          NegativePowerOfFraction; StorageOnlyInResult; ConstrainedDimensionStorage; DerivedDimensionStorages; NotADimension; UnitOfDerivedDimension; UnitWorthNothing; UnitNotWholeStorageUnits
+          ArgumentCount; NotAFunction; UnitPastStorage; BadFormatSpec
           NotATest; ReferenceToTest; TestContextNotProvided
+          RecordingOfAnotherProgram; ReplayDiverged; UnreadableRecording; RunNotRecordable
+          ValueNotEvaluable; EvaluationWithEffects
+          InvalidTypeBound; TypeArgumentOutsideBound; UnreadableStringPattern
+          FieldDefaultNeedsContext; PositionalFieldDefault; DefaultWithoutTypeName; NotAnOptionalField; OptionalFieldInWith
+          DefaultInAnnotatedLambda; DefaultInLambda; RangeBesideItems; LazySelfReference; UncollectableStatement
           UnsupportedByBackend; BackendInternalError ]
 
     /// The section of the docs' error reference about the compiler code `code`, such as
@@ -320,9 +395,23 @@ module Diagnostics =
     /// `diagnostic` with `subject` as the name its headline shows: "Missing context 'Console'".
     let about (subject: string) (diagnostic: Diagnostic) = { diagnostic with Subject = Some subject }
 
-    /// The syntax error `error` is (NYX0001), whose headline names the token the parser found, if it found one.
+    /// The code of the parse error of kind `kind`: a syntax error (NYX0001), or a mistake in a triple-quoted string.
+    let codeOfParseError (kind: ParseErrorKind) =
+        match kind with
+        | SyntaxMistake -> DiagnosticCodes.SyntaxError
+        | UnclosedTripleQuotedString -> DiagnosticCodes.UnclosedTripleQuotedString
+        | TextAfterOpeningQuotes -> DiagnosticCodes.TextAfterOpeningQuotes
+        | LineLeftOfClosingQuotes -> DiagnosticCodes.LineLeftOfClosingQuotes
+        | QuotesInTripleQuotedString -> DiagnosticCodes.QuotesInTripleQuotedString
+
+    /// The codes a parse error can have.
+    let parseErrorCodes =
+        [ SyntaxMistake; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString ]
+        |> List.map (fun kind -> (codeOfParseError kind).Code)
+
+    /// The diagnostic for the parse error `error`, whose headline names the token the parser found, if it found one.
     let ofParseError (error: ParseError) =
-        let diagnostic = at DiagnosticCodes.SyntaxError error.Span error.Message
+        let diagnostic = at (codeOfParseError error.Mistake) error.Span error.Message
         match error.Found with
         | Some found -> about found diagnostic
         | None -> diagnostic
@@ -340,6 +429,11 @@ module Diagnostics =
     let withRelated (span: SourceSpan) (message: string) (diagnostic: Diagnostic) =
         if SourceSpan.isNone span then diagnostic
         else { diagnostic with Related = diagnostic.Related @ [ span, message ] }
+
+    /// `diagnostic`, a mismatch, saying it is in the field `field` of what `owner` names, as `of the entry point 'main'`:
+    /// a literal checked against a record's field reports what differs in it, and this says which field that is.
+    let inField (field: string) (owner: string) (diagnostic: Diagnostic) =
+        { diagnostic with Message = $"{diagnostic.Message}\n  in field '{field}' {owner}" }
 
     /// `diagnostic` as the module it is in reports it, rather than through an import of that module.
     let inItsModule (diagnostic: Diagnostic) = { diagnostic with Import = None }

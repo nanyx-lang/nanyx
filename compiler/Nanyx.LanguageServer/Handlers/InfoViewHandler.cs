@@ -197,6 +197,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         NyxCompiler.ContextFlow.Flow? flow = null;
         NyxCompiler.ContextFlow.Highlights? highlights = null;
         NyxCompiler.Documentation.Reader? docs = null;
+        string? partDoc = null;
         string? fileName = null;
         if (document.LastGood is { Compiled: { } compiled } lastGood && document.NearestInLastGood(offset) is { } nearest)
         {
@@ -215,10 +216,18 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
             flow = contexts.Flow?.Value;
             highlights = contexts.Highlights;
             docs = lastGood.DocReader(uri, nearest, _standardLibrary);
+            // A field read, `p.x`, or a tag, `#circle(r)`, has the doc comment its type's definition gives it.
+            if (expression is { Symbol: null }
+                && (NyxCompiler.Hover.fieldAt(compiled, expression.Span.End - 1) ?? NyxCompiler.Hover.tagAt(compiled, expression.Span.Start))?.Value is { } part)
+            {
+                partDoc = docs.ForPart(part.Item1, part.Item2)?.Value;
+            }
         }
 
         Location? Locate(Parser.Program.SourceSpan span) => LocationOf(uri, document, span);
         string Signature(string name, string type) => LaidOut(request.Width, name, type);
+        // A symbol's name as `name: type` writes it: an operator or a sentence in backticks (see `Names.written`).
+        string Written(string name) => Parser.Program.Names.written(name);
         string? DocOf(NyxCompiler.Symbol symbol) => docs?.ForSymbol(symbol)?.Value;
 
         // A custom pattern's def is written as the pattern was declared, whose keyword links to the declaration (see
@@ -231,10 +240,10 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         // A type's definition writes its name, `type Bag.elem = int`.
         InfoViewItem Name(InfoView.ScopedName name) => AsDeclared(name.Name, name.Type?.Value, new()
         {
-            Text = name.Type?.Value is not { } type ? name.Name
+            Text = name.Type?.Value is not { } type ? Written(name.Name)
                 : name.Kind.IsTypeDefinition ? type
-                : Signature(name.Name, type),
-            Name = new InfoViewName(0, name.Name.Length),
+                : Signature(Written(name.Name), type),
+            Name = new InfoViewName(0, Written(name.Name).Length),
             Detail = Describe(name.Kind),
             Location = Locate(name.Declaration),
             Documentation = DocOf(name.Symbol)
@@ -276,8 +285,8 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                     [
                         AsDeclared(called.Symbol.Name, type, new InfoViewItem
                         {
-                            Text = Signature(called.Symbol.Name, type),
-                            Name = new InfoViewName(0, called.Symbol.Name.Length),
+                            Text = Signature(Written(called.Symbol.Name), type),
+                            Name = new InfoViewName(0, Written(called.Symbol.Name).Length),
                             Location = Locate(called.Span),
                             Documentation = DocOf(called.Symbol)
                         }, null)
@@ -341,9 +350,9 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                         [
                             AsDeclared(expression.Name, expression.Type, new InfoViewItem
                             {
-                                Text = Signature(expression.Name, expression.Type),
+                                Text = Signature(expression.Symbol is null ? expression.Name : Written(expression.Name), expression.Type),
                                 Location = Locate(expression.Span),
-                                Documentation = expression.Symbol?.Value is { } symbol ? DocOf(symbol) : null
+                                Documentation = expression.Symbol?.Value is { } symbol ? DocOf(symbol) : partDoc
                             }, null) with { Name = null }
                         ]
                     }
@@ -425,8 +434,8 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 var signature = scope.Type?.Value is { } type
                     ? AsDeclared(scope.Symbol?.Value.Name ?? "", type, new InfoViewItem
                     {
-                        Text = Signature(scope.Symbol?.Value.Name ?? "", type),
-                        Name = scope.Symbol?.Value is { } named ? new InfoViewName(0, named.Name.Length) : null,
+                        Text = Signature(scope.Symbol?.Value is { } written ? Written(written.Name) : "", type),
+                        Name = scope.Symbol?.Value is { } named ? new InfoViewName(0, Written(named.Name).Length) : null,
                         Location = Locate(scope.Span),
                         Documentation = scope.Symbol?.Value is { } def ? DocOf(def) : null
                     }, null)
@@ -459,6 +468,14 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 kind = "module";
                 documentation = docs?.ForModule(fileName!)?.Value;
                 Add("names", "Definitions and imports", names);
+                Add("types", "Types", scope.Types.Select(type => new InfoViewItem
+                {
+                    Text = type.Name,
+                    Name = new InfoViewName(0, type.Name.Length),
+                    Detail = type.Kind,
+                    Location = Locate(type.Declaration),
+                    Documentation = DocOf(type.Symbol)
+                }).ToList());
                 Add("contexts", "Contexts", contexts);
             }
 
@@ -484,7 +501,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
         }
 
         // The line's messages come first, and only when it has any.
-        var messages = Messages(uri, document, request.Position.Line);
+        var messages = Messages(_documents, uri, document, request.Position.Line);
         IEnumerable<InfoViewScope> messagesScope = messages.Count == 0
             ? []
             : [new InfoViewScope { Kind = "messages", Heading = "Messages", Sections = [], Messages = messages }];
@@ -611,22 +628,22 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
     /// The messages on <paramref name="line"/> of the document, each in full (see <see cref="InfoViewMessage"/>): those
     /// published on it, from this text's own compile, whose range takes in the line.
     /// </summary>
-    private static IReadOnlyList<InfoViewMessage> Messages(DocumentUri uri, OpenDocument document, int line)
+    private static IReadOnlyList<InfoViewMessage> Messages(DocumentStore documents, DocumentUri uri, OpenDocument document, int line)
     {
         var converted = document.ConvertedDiagnostics(uri);
         return converted.Own
             .Zip(converted.Origins)
             .Where(pair => pair.First.Range.Start.Line <= line && line <= pair.First.Range.End.Line)
-            .Select(pair => Message(uri, document, pair.First, pair.Second))
+            .Select(pair => Message(documents, uri, document, pair.First, pair.Second))
             .ToList();
     }
 
     /// <summary>
     /// <paramref name="published"/> in full: the headline and the body are the published message's first line and the
     /// rest, and <paramref name="origin"/>, the compiler's diagnostic it was made from, if any, gives the suggestions
-    /// and the fixes. A fix that edits another file is left out, as its quick fix is.
+    /// and the fixes, each with the edit its quick fix makes, in other files too (see <see cref="CodeActionHandler.EditOf"/>).
     /// </summary>
-    private static InfoViewMessage Message(DocumentUri uri, OpenDocument document, Diagnostic published, NyxCompiler.Diagnostic? origin)
+    private static InfoViewMessage Message(DocumentStore documents, DocumentUri uri, OpenDocument document, Diagnostic published, NyxCompiler.Diagnostic? origin)
     {
         var text = (published.Message.String ?? "").ReplaceLineEndings("\n");
         var lineEnd = text.IndexOf('\n');
@@ -648,8 +665,7 @@ public sealed class InfoViewHandler : IJsonRpcRequestHandler<InfoViewParams, Inf
                 .Select(related => new InfoViewItem { Text = related.Message, Detail = Place(uri, related.Location), Location = related.Location })
                 .ToList() ?? [],
             Fixes = origin?.Fixes
-                .Select(fix => CodeActionHandler.FixEdit(uri, document, fix) is { } edit ? new InfoViewFix { Title = fix.Title, Edit = edit } : null)
-                .OfType<InfoViewFix>()
+                .Select(fix => new InfoViewFix { Title = fix.Title, Edit = CodeActionHandler.EditOf(documents, uri, document, fix.Edits) })
                 .ToList() ?? []
         };
     }

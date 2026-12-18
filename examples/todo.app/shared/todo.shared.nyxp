@@ -1,0 +1,3 @@
+--| The types and checks the todo app's server and client both use: each depends on this package by its path, so the
+  two agree on what a todo is by construction.
+package = (name = "todo.shared", version = "0.1.0", sources = ["src/**/*.nyx"])

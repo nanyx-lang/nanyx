@@ -1,5 +1,5 @@
 /// What each name in a module is, for an editor to colour it by: a function, a parameter, a variable, a field, a tag, a
-/// type, a context, a module, an operator or a workflow keyword, as the type checker resolved it. Positions are
+/// type (a dimension among them), a context, a module, a unit of measure, an operator or a workflow keyword, as the type checker resolved it. Positions are
 /// character offsets into the source as the parser saw it, with line endings normalised to `\n`, as for `Hover`.
 module NyxCompiler.SemanticTokens
 
@@ -28,6 +28,9 @@ type TokenType =
     | Operator
     /// A workflow keyword, `try` or `return`, which calls the builder's member of its name.
     | Keyword
+    /// A unit of measure, `km`: in its `unit` line, and the unit part of a number written with it, `km` in `2km`. Not
+    /// one of the protocol's standard types: the editor maps it to a scope of its grammar.
+    | Unit
     /// A name that names nothing in scope: an unknown value, function, member, type, context or module, or the type an
     /// attached definition is attached to that isn't there. Not one of the protocol's standard types: the editor maps it
     /// to the colour its theme gives errors.
@@ -86,10 +89,13 @@ let private unknownNameCodes =
     |> List.map _.Code
     |> Set.ofList
 
+/// A name a diagnostic reports as naming nothing: the code of the diagnostic, the name, and where it is written.
+type UnresolvedName = { Code: string; Name: string; Written: SourceSpan }
+
 /// The name each of `diagnostics` reports as naming nothing, in the file `file` whose text is `source`: the last part of
 /// the name it is about, where it is written last in the diagnostic's span (`missing` in `m.missing`), or the span's
 /// own last part if the name isn't written there.
-let private unresolved (file: string) (source: string) (diagnostics: Diagnostic list) : Token list =
+let unresolvedNames (file: string) (source: string) (diagnostics: Diagnostic list) : UnresolvedName list =
     diagnostics
     |> List.choose (fun diagnostic ->
         match diagnostic.Span with
@@ -102,9 +108,12 @@ let private unresolved (file: string) (source: string) (diagnostics: Diagnostic 
                 |> Option.filter (fun (name, at) -> name <> "" && at >= 0)
                 |> Option.defaultWith (fun () -> let name = ownPart text in name, text.Length - name.Length)
             match at with
-            | name, at when name <> "" -> Some { Span = spanFrom source span (span.Start + at) (span.Start + at + name.Length); Type = TokenType.Unresolved; Modifiers = [] }
+            | name, at when name <> "" -> Some { Code = diagnostic.Code; Name = name; Written = spanFrom source span (span.Start + at) (span.Start + at + name.Length) }
             | _ -> None
         | _ -> None)
+
+let private unresolved (file: string) (source: string) (diagnostics: Diagnostic list) : Token list =
+    unresolvedNames file source diagnostics |> List.map (fun name -> { Span = name.Written; Type = TokenType.Unresolved; Modifiers = [] })
 
 /// Every name in the compiled root module, the file `file` whose text is `source`, that an editor colours by what it
 /// is, in the order they are written: each name that refers to a symbol, at its declaration and at each use, and each
@@ -164,8 +173,7 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
                 | ContextMember ->
                     if typeOf symbol.Id |> Option.forall isFunction then Some (TokenType.Function, [])
                     else Some (TokenType.Variable, [ TokenModifier.Readonly ])
-                // A unit is written as part of a number, which is a token of its own.
-                | UnitOfMeasure -> None
+                | UnitOfMeasure -> Some (TokenType.Unit, [])
             typeAndModifiers
             |> Option.map (fun (tokenType, modifiers) ->
                 { Span = span
@@ -192,7 +200,9 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
             typed.Symbols
             |> Map.values
             |> Seq.filter (fun symbol ->
-                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol))
+                // A pattern's def has a made-up name that its declaration doesn't write: its tags are its tokens.
+                symbol.Declaration.File = file && not (SourceSpan.isNone symbol.Declaration) && not (ReservedNames.isHidden symbol)
+                && (PatternSyntax.shapeOf symbol.Name).IsNone)
             |> Seq.toList
             |> List.collect (fun symbol ->
                 match symbol.Kind with
@@ -233,6 +243,10 @@ let inModule (file: string) (source: string) (result: CompileResult) : Token lis
                             | PositionalField _ -> None)
                         |> List.map (fun span -> { Span = span; Type = TokenType.Property; Modifiers = [] })
                     | TagExpr(name, _) -> [ { Span = firstChars (name.Length + 1) expr.Span; Type = TokenType.EnumMember; Modifiers = [] } ]
+                    // The unit part of a number, `km` in `2km`: the number keeps its own colour.
+                    | LiteralExpr(UnitLit(_, unit)) when (textOf expr.Span).EndsWith(unit, System.StringComparison.Ordinal) ->
+                        let library = typed.Units |> Map.tryFind unit |> Option.bind (fun info -> info.Symbol) |> Option.bind typed.Symbols.TryFind |> Option.exists isLibrary
+                        [ { Span = lastChars unit.Length expr.Span; Type = TokenType.Unit; Modifiers = (if library then [ TokenModifier.DefaultLibrary ] else []) } ]
                     | WorkflowBindExpr(keyword, _) when (textOf expr.Span).StartsWith(keyword, System.StringComparison.Ordinal) ->
                         [ { Span = firstChars keyword.Length expr.Span; Type = TokenType.Keyword; Modifiers = [] } ]
                     | WorkflowReturnExpr _ when (textOf expr.Span).StartsWith(WorkflowSyntax.returnKeyword, System.StringComparison.Ordinal) ->

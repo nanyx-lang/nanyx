@@ -17,12 +17,17 @@ open Parser.Program
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 
 /// A context member known where a function is called.
 type KnownMember =
     /// A closure over `wrapper`, the wrapper of the top-level function `wrapped`, at the type `at`: a call to it is a
     /// call to `wrapped` at that type.
     | KnownFunction of wrapper: string * wrapped: string * at: Ty
+    /// A closure over `wrapper`, the wrapper of `wrapped`, a definition that requires contexts, derived from the parts
+    /// of a type (`Interval.step` as `Iterable`'s member for `Interval(int)`), at the type `at`, where every member of
+    /// the contexts it requires is known, as `inner` says: a call to it is a call to `wrapped` specialised on them.
+    | KnownDerived of wrapper: string * wrapped: string * at: Ty * inner: (ContextMemberKey * KnownMember) list
     /// `closure`, the static closure over `lifted`, a lifted lambda that captures nothing: a call to it is a call to
     /// `lifted` with the closure as its environment.
     | KnownLambda of lifted: string * closure: Atom
@@ -43,7 +48,7 @@ module KnownMember =
 
 /// What a function is lowered for: a definition, at type arguments (none when it is not generic), and specialised on the
 /// members known for some of the contexts it requires, by their keys. The others it takes as parameters. Types that
-/// share an IR type, `list(int)` and `set(int)`, have different descriptions, so the type arguments a `Type` value can
+/// share an IR type, `list(int)` and `Set(int)`, have different descriptions, so the type arguments a `Type` value can
 /// stand for are in `Described` too, as types (see `SpecKey.describedVariables`), and so are those of the function a
 /// lambda is lifted from.
 type SpecKey =
@@ -80,29 +85,58 @@ let rec private withoutOpenRests (ty: Ty) =
     | TyRecursive(body, args) -> TyRecursive(body, List.map withoutOpenRests args)
     | _ -> Ty.map withoutOpenRests ty
 
+/// The contexts without parameters `memberTy`, a context member's type where it is passed, requires: those its declared
+/// type writes, and those an associated context it names stands for there (`first: [effect] c -> int`, see
+/// `NyxCompiler.AssociatedContexts`). A member's own context variable, as `k` in `each: [k] (c, [k] elem -> ()) -> ()`,
+/// is bound by no call, so it adds none.
+let private plainContextsOf (memberTy: Ty option) : Ty list =
+    match memberTy |> Option.map Unifier.unalias with
+    | Some (TyFunc(_, _, contexts)) -> FunctionContexts.flatten contexts |> List.filter (function FunctionContexts.PlainContext _ -> true | _ -> false)
+    | _ -> []
+
+/// Whether the definition `wrapped` requires contexts: it declares some, or its type has context variables.
+let private requiresContexts (input: LowerInput) (wrapped: string) =
+    input.ContextParameters.ContainsKey wrapped
+    || input.DefinitionTypes |> Table.tryFind wrapped |> Option.exists (FunctionContexts.variablesIn >> Map.isEmpty >> not)
+
+/// Whether a closure over `wrapper` as a context member of type `memberTy` passes its callers' members on to the
+/// definition it wraps: the definition requires contexts that the member's type requires too, so a direct call, which
+/// passes none, would not do (see `wrappedAt`).
+let passesMembersOn (input: LowerInput) (wrapper: string) (memberTy: Ty option) =
+    requiresContexts input (wrappedOf input wrapper) && not (plainContextsOf memberTy).IsEmpty
+
 /// The top-level function that `wrapper` wraps, and the type a closure over the wrapper is at as a context member of
-/// type `memberTy`: the function's own type, or, for a generic function, `memberTy`.
+/// type `memberTy`: the function's own type, or, for a generic function, `memberTy`. A definition that requires
+/// contexts the member's type requires too is passed their members by the member's callers, as a function value is, so
+/// the closure is at a type that requires them; one that declares others would need them found where the instance is.
 let wrappedAt (input: LowerInput) (wrapper: string) (memberTy: Ty option) : string * Ty =
     let wrapped = wrappedOf input wrapper
-
-    // A member that requires contexts of its own would need them found where the instance is.
-    if input.ContextParameters.ContainsKey wrapped then cannot $"a context member '{wrapped}', which requires contexts"
-    match input.DefinitionTypes |> Map.tryFind wrapped, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
-    | Some ty, _ when (freeVars ty).IsEmpty -> wrapped, ty
-    | Some _, Some ty -> wrapped, ty
+    let passed = plainContextsOf memberTy
+    let passedNames = passed |> List.choose (function FunctionContexts.PlainContext name -> Some name | _ -> None) |> Set.ofList
+    match input.ContextParameters |> Table.tryFind wrapped with
+    | Some (parameters, _) when not (parameters |> List.forall (fun parameter -> match parameter.Key with PlainMember(context, _) -> passedNames.Contains context | _ -> false)) ->
+        cannot $"a context member '{wrapped}', which requires contexts"
+    | _ -> ()
+    let carrying (ty: Ty) =
+        match Unifier.unalias ty with
+        | TyFunc(input', output, own) when requiresContexts input wrapped && not passed.IsEmpty -> TyFunc(input', output, own @ passed |> List.distinct)
+        | _ -> ty
+    match input.DefinitionTypes |> Table.tryFind wrapped, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
+    | Some ty, _ when (freeVars ty).IsEmpty -> wrapped, carrying ty
+    | Some _, Some ty -> wrapped, carrying ty
     | _ -> cannot $"passing the generic function '{wrapped}' as a context member"
 
 /// The type arguments of the wrapper a closure over the known function `wrapped` at `at` calls: none when `wrapped` is
 /// not generic, and `at` when it is.
 let wrapperTypeArguments (input: LowerInput) (toIrType: Ty -> IrType) (wrapped: string) (at: Ty) =
-    match input.DefinitionTypes |> Map.tryFind wrapped with
+    match input.DefinitionTypes |> Table.tryFind wrapped with
     | Some ty when (freeVars ty).IsEmpty -> []
     | _ -> [ toIrType at ]
 
 /// The member that is the value of the top-level definition `definition` (`Point.`0``), as a context member of type
 /// `memberTy`: the value at its own type, or, for a generic value (`list.default: list(a)`), at `memberTy`.
 let knownValue (input: LowerInput) (definition: string) (memberTy: Ty option) : KnownMember =
-    match input.DefinitionTypes |> Map.tryFind definition, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
+    match input.DefinitionTypes |> Table.tryFind definition, memberTy |> Option.map (withoutOpenRests >> unconstrainedAsUnit) with
     | Some ty, _ when (freeVars ty).IsEmpty -> KnownValue(definition, ty)
     | Some _, Some ty -> KnownValue(definition, ty)
     | _ -> cannot $"passing the generic value '{definition}' as a context member where the type it is needed at is not known"
@@ -113,6 +147,9 @@ let knownAmong (input: LowerInput) (parameters: ContextParameter list) (argument
     List.zip3 parameters arguments memberTys
     |> List.choose (fun (parameter, argument, memberTy) ->
         match argument with
+        // A definition its callers pass members on to is called through its wrapper (see `wrappedAt`): a direct call
+        // would be given none.
+        | ClosureOverWrapper wrapper when passesMembersOn input wrapper memberTy -> None
         | ClosureOverWrapper wrapper ->
             let wrapped, at = wrappedAt input wrapper memberTy
             Some (parameter.Key, KnownFunction(wrapper, wrapped, at))
@@ -161,6 +198,7 @@ let usedOf (ids: Set<int>) (body: Expr) : Set<int> =
         | CallImport(_, atoms)
         | MakeClosure(_, _, atoms) -> List.iter atom atoms
         | CopyArrayInto(target, at, source) -> List.iter atom [ target; at; source ]
+        | WriteArrayData(target, at, values) -> List.iter atom (target :: at :: values)
         | MakeRecord fields -> fields |> List.iter (snd >> atom)
         | UpdateRecord(record, updates) -> atom record; updates |> List.iter (snd >> atom)
         | Assign(target, value)
@@ -197,10 +235,10 @@ let usedOf (ids: Set<int>) (body: Expr) : Set<int> =
 /// is one: a captured member, which the lambda is specialised on by the parameter's key when the function knows it
 /// (#2311).
 let ownerParameter (input: LowerInput) (lambda: string) (name: string) : ContextParameter option =
-    match input.Lifted |> Map.tryFind lambda with
+    match input.Lifted |> Table.tryFind lambda with
     | Some (LiftedLambda(_, _, owner, _)) ->
         input.ContextParameters
-        |> Map.tryFind owner
+        |> Table.tryFind owner
         |> Option.bind (fun (parameters, _) -> parameters |> List.tryFind (fun parameter -> parameter.Name = name))
     | _ -> None
 
@@ -221,3 +259,32 @@ let knownCaptures (input: LowerInput) (lambda: string) (knownOf: string -> Known
     // environment, and the others keep their places in it.
     let kept = captured |> List.rev |> List.skipWhile (knownCapture >> Option.isSome) |> List.rev
     known, kept
+
+/// Of the members of the instances the lambda of type `lambdaTy` requires, which its callers pass, those the function
+/// that makes it knows as definitions (`knownOf` says what each variable of `members`, the function's members in scope,
+/// is known as), by the lambda's keys: the lambda is specialised on them too, so that what it passes them on to is, as a
+/// `memory` block's loop over a collection its def requires `Iterable` of is. Only a parameterised context's instance
+/// member that is a definition, which is the same wherever the lambda is called: a member a `use` gives is the instance
+/// of the `use` around the call, which may be another. Not for a local function generic in variables of its own, whose
+/// calls find instances at their own types.
+let knownPassed (lambdaTy: IrType) (members: Map<ContextMemberKey, Var>) (knownOf: Var -> KnownMember option) =
+    match lambdaTy with
+    | IrFunction(_, _, required, _) ->
+        required
+        |> List.filter (fun (key, _) -> match key with InstanceMember _ -> true | _ -> false)
+        |> List.choose (fun (key, _) ->
+            // The scope has a generic function's own keys, `Iterable_c_...` where the lambda takes
+            // `Iterable_Countdown_...`: the one member that is the same member at other type arguments.
+            let compatible () =
+                match members |> Map.toList |> List.filter (fst >> ContextMemberKey.sameMember key) |> List.distinctBy (fun (_, var) -> var.Id) with
+                | [ _, var ] -> Some var
+                | _ -> None
+            members
+            |> Map.tryFind key
+            |> Option.orElseWith compatible
+            |> Option.bind knownOf
+            |> Option.bind (fun knownMember ->
+                match knownMember with
+                | KnownFunction _ | KnownDerived _ -> Some (key, knownMember)
+                | _ -> None))
+    | _ -> []

@@ -1,0 +1,16 @@
+--| The units Lost Ping measures its room in: `Distance`, in pixels, `px`, and the speeds and
+  accelerations made of it and the prelude's `Time`. A pixel is the screen's, not a length in the
+  world, so it is the game's own dimension and not the standard library's.
+export module units
+
+--| A distance on the screen, a `float` number of pixels.
+export dimension Distance(float)
+
+--| A pixel, as CSS draws one.
+@baseUnit export unit px: Distance
+
+--| How fast something moves: a distance a time.
+export dimension Speed = Distance / Time
+
+--| How fast a speed changes: a distance a time, a time.
+export dimension Acceleration = Distance / (Time * Time)

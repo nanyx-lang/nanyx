@@ -1,0 +1,400 @@
+@partial module prelude
+
+-- Part of the prelude, which is prelude.nyx and each file beside it marked @partial.
+
+-- Interval ---------------------------------------------------------------------------------------
+
+--| One end of an [`Interval`]: a value it includes, a value it leaves out, or none, at the start
+  of an interval that has no start or the end of one that has no end.
+export type Bound(a) = #including(a) | #excluding(a) | #open
+
+--| The values of an ordered type between a start and an end: the instants of a working day, the
+  numbers from 0 to 1, the versions from 2.0 up. Either end includes its value, leaves it out, or
+  is open, so that the interval goes on without end that way. One whose start is after its end is
+  empty, and contains nothing.
+
+  `Interval.of(1, 10)` includes both ends and `Interval.between(start, end)` leaves its end out,
+  so that intervals that meet, as an hour's and the next hour's do, share no value. An interval of a type whose values come one after another,
+  an [`Enumerable`] one such as `int` or `char`, can be counted through, as a `for` loop does;
+  one of any type that a difference moves, an [`Offset`] one, can be counted through in steps
+  with [`Interval.by`].
+export type [Ord(a)] Interval(a) = (start: Bound(a), end: Bound(a))
+
+--| The values from `first` to `last`, both included.
+export def Interval.of: a, a -> Interval(a) = { first, last ->
+  Interval(start = #including(first), end = #including(last))
+}
+
+--| The values from `first` up to `last`, which it leaves out, so that `between(a, b)` and
+  `between(b, c)` share no value. `between(a, a)` is empty.
+export def Interval.between: a, a -> Interval(a) = { first, last ->
+  Interval(start = #including(first), end = #excluding(last))
+}
+
+--| The values from `first` up, without end.
+export def Interval.from: a -> Interval(a) = { first ->
+  Interval(start = #including(first), end = #open)
+}
+
+--| The values after `x`, which it leaves out, without end.
+export def Interval.after: a -> Interval(a) = { x ->
+  Interval(start = #excluding(x), end = #open)
+}
+
+--| The values before `x`, which it leaves out, without start.
+export def Interval.before: a -> Interval(a) = { x ->
+  Interval(start = #open, end = #excluding(x))
+}
+
+--| Every value, with neither start nor end: what [`Interval.intersect`] starts from.
+export def Interval.all: Interval(a) = Interval(start = #open, end = #open)
+
+-- Whether `x` is at or after the start `start`, as an interval's start includes it.
+def atOrAfterStart: [Ord(a)] Bound(a), a -> bool = { start, x ->
+  match start
+    | #including(s) -> x >= s
+    | #excluding(s) -> x > s
+    | #open -> true
+}
+
+-- Whether `x` is at or before the end `end`, as an interval's end includes it.
+def atOrBeforeEnd: [Ord(a)] Bound(a), a -> bool = { end, x ->
+  match end
+    | #including(e) -> x <= e
+    | #excluding(e) -> x < e
+    | #open -> true
+}
+
+--| Whether `i` contains `x`: `(1..10) \contains(10)` is `true`, and
+  `(1..<10) \contains(10)` is `false`.
+export def Interval.contains: Interval(a), a -> bool = { i, x ->
+  atOrAfterStart(i.start, x) and atOrBeforeEnd(i.end, x)
+}
+
+--| Whether `i` starts after `x`, so that `x` is before every value it contains:
+  `Interval.after(5) \startsAfter(5)` is `true`.
+export def Interval.startsAfter: Interval(a), a -> bool = { i, x ->
+  not atOrAfterStart(i.start, x)
+}
+
+--| Whether `i` ends before `x`, so that `x` is after every value it contains:
+  `(1..<10) \endsBefore(10)` is `true`.
+export def Interval.endsBefore: Interval(a), a -> bool = { i, x ->
+  not atOrBeforeEnd(i.end, x)
+}
+
+--| Whether `i` contains no value: its start is after its end, or at it with either left out. An
+  interval of a type with values between any two, such as `float`, is empty only then; one of
+  `int`s that leaves out both 1 and 2 is empty too, which this doesn't see.
+export def Interval.isEmpty: Interval(a) -> bool = { i ->
+  match (i.start, i.end)
+    | (#including(s), #including(e)) -> s > e
+    | (#including(s), #excluding(e)) | (#excluding(s), #including(e)) | (#excluding(s), #excluding(e)) -> s >= e
+    | _ -> false
+}
+
+-- The later of two starts, the one fewer values are at or after.
+def laterStart: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
+  match (x, y)
+    | (#open, _) -> y
+    | (_, #open) -> x
+    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#excluding(a), #including(b)) -> (if a >=
+      b
+      then x
+      else y)
+    | (#including(a), #excluding(b)) -> if a > b then x else y
+}
+
+-- The earlier of two starts, the one more values are at or after.
+def earlierStart: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
+  match (x, y)
+    | (#open, _) | (_, #open) -> #open
+    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#including(a), #excluding(b)) -> (if a <=
+      b
+      then x
+      else y)
+    | (#excluding(a), #including(b)) -> if a < b then x else y
+}
+
+-- The earlier of two ends, the one fewer values are at or before.
+def earlierEnd: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
+  match (x, y)
+    | (#open, _) -> y
+    | (_, #open) -> x
+    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#excluding(a), #including(b)) -> (if a <=
+      b
+      then x
+      else y)
+    | (#including(a), #excluding(b)) -> if a < b then x else y
+}
+
+-- The later of two ends, the one more values are at or before.
+def laterEnd: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
+  match (x, y)
+    | (#open, _) | (_, #open) -> #open
+    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#including(a), #excluding(b)) -> (if a >=
+      b
+      then x
+      else y)
+    | (#excluding(a), #including(b)) -> if a > b then x else y
+}
+
+--| The values both `i` and `j` contain: empty if they share none.
+  `(1..10) \intersect(5..20)` is `5..10`.
+export def Interval.intersect: Interval(a), Interval(a) -> Interval(a) = { i, j ->
+  Interval(start = laterStart(i.start, j.start), end = earlierEnd(i.end, j.end))
+}
+
+--| Whether `i` and `j` share a value.
+export def Interval.overlaps: Interval(a), Interval(a) -> bool = { i, j ->
+  not Interval.isEmpty(Interval.intersect(i, j))
+}
+
+--| The smallest interval that contains both `i` and `j`, and the values between them:
+  `(1..3) \hull(7..9)` is `1..9`. An empty one adds nothing.
+export def Interval.hull: Interval(a), Interval(a) -> Interval(a) = { i, j ->
+  if Interval.isEmpty(i)
+    then j
+    else if Interval.isEmpty(j)
+      then i
+      else Interval(start = earlierStart(i.start, j.start), end = laterEnd(i.end, j.end))
+}
+
+--| `x` moved into `i`: the value at its start if `x` is before it, the value at its end if `x` is
+  after it, and `x` itself otherwise. An end that leaves out its value still moves `x` to it.
+export def Interval.clamp: Interval(a), a -> a = { i, x ->
+  if not atOrAfterStart(i.start, x)
+    then valueAt(i.start, x)
+    else if not atOrBeforeEnd(i.end, x) then valueAt(i.end, x) else x
+}
+
+--| The first index `i` takes of a run of `length` values, as a slice reads it: the first it
+  includes, moved into `0` to `length`. `(2..<5) \startIndexIn(10)` is 2, `Interval.after(2)`'s is
+  3, and `(-5..3) \startIndexIn(10)` and `(12..) \startIndexIn(10)` are 0 and 10.
+export def Interval.startIndexIn: Interval(int), int -> int = { i, length ->
+  match i.start
+    | #including(s) -> (if s < 0 then 0 else if s > length then length else s)
+    | #excluding(s) -> (if s < 0 then 0 else if s >= length then length else s + 1)
+    | #open -> 0
+}
+
+--| The index after the last one `i` takes of a run of `length` values, as a slice reads it, moved
+  into `0` to `length`: `(2..<5) \endIndexIn(10)` is 5, `(2..5) \endIndexIn(10)` 6 and
+  `(2..) \endIndexIn(4)` 4. With [`Interval.startIndexIn`], the indices from the start up to but
+  not including the end are the ones `i` takes; an end before the start takes none.
+export def Interval.endIndexIn: Interval(int), int -> int = { i, length ->
+  match i.end
+    | #including(e) -> (if e < 0 then 0 else if e >= length then length else e + 1)
+    | #excluding(e) -> (if e < 0 then 0 else if e > length then length else e)
+    | #open -> length
+}
+
+-- The value at `bound`, or `otherwise` if it is open.
+def valueAt: Bound(a), a -> a = { bound, otherwise ->
+  match bound
+    | #including(x) | #excluding(x) -> x
+    | #open -> otherwise
+}
+
+--| How far `i` reaches: its end less its start, `#unbounded` when either is open. An empty one's
+  is its start less its start, nothing. `(1..10) \length` is `#some(9)`, and an
+  interval of instants' length is a `Time`.
+export def Interval.length: [Sub(a)] Interval(a) -> #some(delta) | #unbounded = { i ->
+  match (i.start, i.end)
+    | (#including(s), #including(e)) | (#including(s), #excluding(e)) | (#excluding(s), #including(e)) | (#excluding(s), #excluding(e)) -> (if s >
+      e
+      then #some(s - s)
+      else #some(e - s))
+    | _ -> #unbounded
+}
+
+--| `i` as a range writes it, `1..10`, `1..<10` or `1..`, each end written by `show`; any other as
+  its constructor writes it, `Interval(start = #excluding(1), end = #open)`.
+export def Interval.toString: [ToString(a)] Interval(a) -> string = { i ->
+  match (i.start, i.end)
+    | (#including(s), #including(e)) -> "{s}..{e}"
+    | (#including(s), #excluding(e)) -> "{s}..<{e}"
+    | (#including(s), #open) -> "{s}.."
+    | _ -> "Interval(start = {boundText(i.start)}, end = {boundText(i.end)})"
+}
+
+-- `bound` as its tag writes it.
+def boundText: [ToString(a)] Bound(a) -> string = { bound ->
+  match bound
+    | #including(x) -> "#including({x})"
+    | #excluding(x) -> "#excluding({x})"
+    | #open -> "#open"
+}
+
+-- `bound` moved by `d`.
+def shiftedBound: [Offset(a)] Bound(a), delta -> Bound(a) = { bound, d ->
+  match bound
+    | #including(x) -> #including(offset(x, d))
+    | #excluding(x) -> #excluding(offset(x, d))
+    | #open -> #open
+}
+
+--| `i` with both its ends moved by `d`: `(1..3) \shift(10)` is `11..13`.
+export def Interval.shift: [Offset(a)] Interval(a), delta -> Interval(a) = { i, d ->
+  Interval(start = shiftedBound(i.start, d), end = shiftedBound(i.end, d))
+}
+
+-- The first value an interval whose start is `start` contains, `#last` if its start leaves out the
+-- last value of its type.
+def firstCounted: [Enumerable(a)] Bound(a) -> #some(a) | #last = { start ->
+  match start
+    | #including(s) -> #some(s)
+    | #excluding(s) -> next(s)
+    | #open -> crash("An interval with no start can't be counted through: give it a start")
+}
+
+-- The values from `x` on up to `end`, each the `next` of the one before, until the last value of
+-- their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
+def countedFrom
+  : [Enumerable(a), Ord(a)] a, Bound(a) -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), x, end ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        if atOrBeforeEnd(end, x)
+          then #next(
+            x
+            match next(x)
+              | #some(y) -> countedFrom(y, end)
+              | #last -> seq.empty()
+          )
+          else #done
+      }
+    )
+  }
+
+--| The values of `i`, from its start, each the `next` of the one before: `(1..5) \toSeq` is 1, 2,
+  3, 4 and 5. One with no end goes on to the last value of its type, without end if it has none,
+  and one with no start crashes, as it has no first value.
+export def Interval.toSeq: [Enumerable(a)] Interval(a) -> seq(a) = { i ->
+  match firstCounted(i.start)
+    | #some(x) -> countedFrom(x, i.end)
+    | #last -> seq.empty()
+}
+
+-- `f` called on each value from `x` on up to `end`, each the `next` of the one before, until the
+-- last value of their type. It matches `next(x)` at once, so that, inlined, no `#some` is made.
+def loopCountedFrom
+  : [Enumerable(a), Ord(a), k] a, Bound(a), ([k] a -> #continue | r) -> #done | r
+  = { x, end, f ->
+    if not atOrBeforeEnd(end, x) then #done else
+      match f(x)
+        | #continue ->
+          match next(x)
+            | #some(y) -> loopCountedFrom(y, end, f)
+            | #last -> #done
+        | result -> result
+  }
+
+--| The first value of `i`, where a walk of it through its [`Iterable`] starts, or `#last` when its
+  start leaves out the last value of its type. One with no start crashes, as it has no first
+  value.
+export def Interval.begin: [Enumerable(a)] Interval(a) -> #some(a) | #last = { i ->
+  firstCounted(i.start)
+}
+
+--| The value in `cursor` and the [`Enumerable`] `next` of it, or `#done` past the end of `i` or
+  the last value of its type. An interval of an [`Enumerable`] type is [`Iterable`] by
+  [`Interval.begin`] and it, so a `for` loop counts through one.
+export def Interval.step
+  : [Enumerable(a)] Interval(a), (#some(a) | #last) -> #next(a, (#some(a) | #last)) | #done
+  = { i, cursor ->
+    match cursor
+      | #some(x) -> (if atOrBeforeEnd(i.end, x) then #next(x, next(x)) else #done)
+      | #last -> #done
+  }
+
+--| `f` called on each value of `i`, as [`Interval.toSeq`] gives them, until it gives something
+  other than `#continue`, which is the result; `#done` when it reaches the end.
+export def Interval.loop
+  : [Enumerable(a), k] Interval(a), ([k] a -> #continue | r) -> #done | r
+  = { i, f ->
+    match firstCounted(i.start)
+      | #some(x) -> loopCountedFrom(x, i.end, f)
+      | #last -> #done
+  }
+
+--| The first and the last value a `for` loop over `i` counts through, the values `Interval.loop`
+  gives, with the last before the first for an interval of none: what such a loop over an
+  `Interval(int)` is read as, counting from one to the other as over a range written in place. One
+  with no start crashes, as it has no first value.
+export def __intervalCounted: Interval(int) -> (int, int) = { i ->
+  match firstCounted(i.start)
+    | #last -> (1, 0)
+    | #some(first) ->
+      match i.end
+        | #including(last) -> (first, last)
+        | #excluding(last) -> (if last == int.minValue then (1, 0) else (first, last - 1))
+        | #open -> (first, int.maxValue)
+}
+
+-- The values `offset(first, scale(step, n))` from `n` on, up to `end`.
+def stepsUpTo
+  : [Offset(a), Ord(a)] a, delta, int, Bound(a) -> seq(a)
+  = { context f: Offset(a), context o: Ord(a), first, step, n, end ->
+    def x = offset(first, scale(step, n))
+
+    Sequence(
+      next = {
+        use f
+        use o
+        if atOrBeforeEnd(end, x) then #next(x, stepsUpTo(first, step, n + 1, end)) else #done
+      }
+    )
+  }
+
+-- The values `offset(first, scale(step, n))` from `n` on, up to the `last`th, which is never past the
+-- end, so none past it is worked out.
+def stepsTo
+  : [Offset(a)] a, delta, int, int -> seq(a)
+  = { context f: Offset(a), first, step, n, last ->
+    Sequence(
+      next = {
+        use f
+
+        if n > last then #done else
+          def x = offset(first, scale(step, n))
+
+          #next(x, if n == last then seq.empty() else stepsTo(first, step, n + 1, last))
+      }
+    )
+  }
+
+--| The values of `i` in steps of `step` from its start: `day \by(15min)` is every quarter of an
+  hour of an interval of instants, `day`, and `(0.0..1.0) \by(0.1)` is eleven
+  floats. The `n`th value is the start moved by `step` taken `n` times, so floats don't drift, and
+  an interval with an end stops at the last value at or before it, without working out one past
+  it ([`Offset`]'s `stepsWithin`), so it doesn't overflow at the end of its type's range. A start
+  left out is stepped past. A step that doesn't move forward, NaN among them, crashes, as does an
+  interval with no start.
+export def Interval.by: [Offset(a)] Interval(a), delta -> seq(a) = { i, step ->
+  def first, skipped =
+    match i.start
+      | #including(s) -> (s, 0)
+      | #excluding(s) -> (s, 1)
+      | #open -> crash("An interval with no start can't be counted through: give it a start")
+
+  def next = offset(first, step)
+
+  -- A NaN step moves to a value that `compare` may still order after the start, but that isn't one
+  -- step from it.
+  if not (next > first) or stepsWithin(first, step, next) != 1 then crash(
+    "Interval.by needs a step that moves forward"
+  ) else
+    match i.end
+      | #open -> stepsUpTo(first, step, skipped, i.end)
+      | #including(e) -> stepsTo(first, step, skipped, stepsWithin(first, step, e))
+      | #excluding(e) ->
+        def last = stepsWithin(first, step, e)
+
+        if last >= 0 and not (offset(first, scale(step, last)) < e)
+          then stepsTo(first, step, skipped, last - 1)
+          else stepsTo(first, step, skipped, last)
+}

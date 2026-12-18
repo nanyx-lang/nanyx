@@ -49,8 +49,8 @@ let internal symbolAndNameAt (file: string) (result: CompileResult) (offset: int
             |> List.tryPick (fun expr -> referencedAt expr.Id (nameSpan expr))
             |> Option.orElseWith (fun () ->
                 Hover.typeExprsAt offset syntax |> List.tryPick (fun typeExpr -> referencedAt typeExpr.Id (typeNameSpan typeExpr)))
-        match referenced with
-        | Some _ -> referenced
+        match referenced |> Option.orElseWith (fun () -> Hover.importedNameAt file syntax typed offset) with
+        | Some _ as found -> found
         | None ->
             typed.Symbols
             |> Map.values
@@ -59,6 +59,12 @@ let internal symbolAndNameAt (file: string) (result: CompileResult) (offset: int
             |> Seq.tryHead
             |> Option.map (fun symbol -> symbol, symbol.Declaration)
     | _ -> None
+
+/// The symbol named at `offset`, with the span of the name, as `symbolAndNameAt` finds it, or the name that ends there:
+/// an editor's cursor is often just after the name it is on.
+let internal symbolAndNameNear (file: string) (result: CompileResult) (offset: int) : (Symbol * SourceSpan) option =
+    symbolAndNameAt file result offset
+    |> Option.orElseWith (fun () -> if offset > 0 then symbolAndNameAt file result (offset - 1) else None)
 
 /// The symbol for the name at `offset` in the compiled root module: what it refers to, or, on a declaration's
 /// own name, the symbol it declares. `file` is the file the root module was compiled as (empty for source
@@ -72,16 +78,43 @@ let symbolAt (file: string) (result: CompileResult) (offset: int) : Symbol optio
 let internal typeDefinitionOf (typed: TypedModule) (symbol: Symbol) : TypeDefInfo option =
     typed.TypeDefs |> Map.tryPick (fun _ info -> if info.Symbol = Some symbol.Id then Some info else None)
 
-/// The definition of the type `symbol` names, `info`, as `type Name(params) = <the type it stands for>` (or
+/// Which kind of nominal type, or context, a type is: declared with `protected` or with `private` after its `=`.
+type NominalKind =
+    | ProtectedType
+    | PrivateType
+
+module NominalKind =
+    /// The word that declares it: `protected` or `private`.
+    let keyword (kind: NominalKind) =
+        match kind with
+        | ProtectedType -> "protected"
+        | PrivateType -> "private"
+
+/// Which kind of nominal type `info` is, if it is one.
+let internal nominalKindOf (info: TypeDefInfo) : NominalKind option =
+    if info.IsPrivate then Some PrivateType
+    elif info.IsNominal then Some ProtectedType
+    else None
+
+/// The keyword that declares the type `info`: `type`, `context` or `scoped context`.
+let internal typeKeyword (info: TypeDefInfo) =
+    if info.IsScoped then "scoped context"
+    elif info.IsContext then "context"
+    else "type"
+
+/// The definition of the type `info`, named `name`, as `type Name(params) = <the type it stands for>` (or
 /// `context Name = ...` or `scoped context Name = ...`), with `protected` or `private` before the type a nominal one
 /// stands for, written by `writeShape`, after the scoped context whose scope it belongs to, if any (`[Memory] private
-/// box(a)`), and a note for a nominal type that says its kind and the module that declares it. `isHome` says whether it
-/// is read in that module: a private type's shape is left out anywhere else.
-let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (info: TypeDefInfo) (isHome: bool) : string * string option =
-    let keyword =
-        if info.IsScoped then "scoped context"
-        elif info.IsContext then "context"
-        else "type"
+/// box(a)`), and a note for a nominal type that says its kind and the module that declares it, and the module block, if
+/// one does (`module transactions =`). `isHome` says whether it is read in that module's file, which the note names.
+/// `hidesPrivateShape` writes a private type's shape as `...`, as hover does in every module, its own included: `type
+/// UserId = private ...`. Its fields' defaults and `?` are written as its definition writes them, each default cut to
+/// `…` past `cutAt` characters if given (see `FieldDefaults.shownWithDefaults`).
+let internal writtenTypeDefinition (cutAt: int option) (writeShape: Ty -> string) (name: string) (info: TypeDefInfo) (isHome: bool) (hidesPrivateShape: bool) : string * string option =
+    let writeShape (shape: Ty) =
+        let shape, spliced = FieldDefaults.shownWithDefaults info.DefaultTexts info.OptionalFields cutAt shape
+        spliced (writeShape shape)
+    let keyword = typeKeyword info
     // A context's associated types are its last parameters, which it declares as members (see `AssociatedTypes`).
     let parameters =
         match info.Parameters |> List.truncate (info.Parameters.Length - info.AssociatedTypes.Length) |> List.choose (fun var -> var.Name) with
@@ -94,19 +127,24 @@ let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (
             let fields = associated |> List.fold (fun acc name -> acc |> Map.add name (TyPrimitive "type")) fields
             { info with Underlying = TyRecord(fields, FieldOrder(associated @ order)) }
         | _ -> info
-    let kind =
-        if info.IsPrivate then "private"
-        elif info.IsNominal then "protected"
-        else ""
+    let kind = nominalKindOf info |> Option.map NominalKind.keyword |> Option.defaultValue ""
     let scopedKind =
         match info.ScopedBy, info.ContextVariable |> Option.bind _.Name with
         | Some scope, _ -> $"[{scope}] {kind}"
         | None, Some contexts -> $"[{contexts}] {kind}"
         | None, None -> kind
-    let declared = if isHome then "this module" else Unifier.moduleText info.Home
-    // A private type's shape is its home module's to know.
+    let declared =
+        // A module block's definitions are known by names qualified with the block's, `main.transactions.Tx` (see
+        // `ModuleBlocks.expandMidFileModules`), and a nominal type's name is qualified by nothing else.
+        let file = if isHome then "this module" else Unifier.moduleText info.Home
+        match info.Name.LastIndexOf '.' with
+        | dot when dot > 0 && info.IsNominal ->
+            let block = Names.ownPart (info.Name.Substring(0, dot))
+            let where = if isHome then "this file" else file
+            $"module '{block}' in {where}"
+        | _ -> file
     let definition =
-        if info.IsPrivate && not isHome then $"{keyword} {symbol.Name}{parameters}"
+        if info.IsPrivate && hidesPrivateShape then $"{keyword} {name}{parameters} = {scopedKind} ..."
         elif info.IsNominal then
             // One that names itself is written with its own name there (see `RecursiveNominals`), and without the
             // contexts it carries there, which are its own.
@@ -118,9 +156,9 @@ let internal writtenTypeDefinition (writeShape: Ty -> string) (symbol: Symbol) (
                     TyNominal(nominal, args, underlying, isPrivate)
                 | TyRecursive _ -> ty
                 | _ -> Ty.map asWritten ty
-            let shape = asWritten (RecursiveNominals.underlying (TyNominal(id, [], info.Underlying, info.IsPrivate)))
-            $"{keyword} {symbol.Name}{parameters} = {scopedKind} {writeShape shape}"
-        else $"{keyword} {symbol.Name}{parameters} = {writeShape info.Underlying}"
+            let shape = asWritten (RecursiveNominals.underlying (TyNominal(id, [], info.Underlying, TypeDefInfo.facts info)))
+            $"{keyword} {name}{parameters} = {scopedKind} {writeShape shape}"
+        else $"{keyword} {name}{parameters} = {writeShape info.Underlying}"
     let note =
         let what = if info.IsContext then keyword else "type"
         if info.IsNominal then Some $"A {kind} {what}, declared in {declared}." else None
@@ -131,22 +169,63 @@ let internal typeDefsBesides (info: TypeDefInfo) (typeDefs: Map<string, TypeDefI
     typeDefs |> Map.filter (fun _ other -> TypeDefInfo.nominalId other <> TypeDefInfo.nominalId info)
 
 /// The definition of the type `symbol` names, `info`, in the compiled root module, compiled as `file`, as hover writes it
-/// (see `writtenTypeDefinition`), with made-up type variables named by `names`, and the note after it.
-let internal typeDefinitionWritten (names: TypeNotation) (file: string) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) : string * string option =
-    writtenTypeDefinition (Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names) symbol info (symbol.Declaration.File = file)
+/// at `offset` in `syntax` (see `writtenTypeDefinition`), with made-up type variables named by `names`, and the note after
+/// it: the type by the name it is declared under (see `Signatures.declaredName`), and those it names by the names the code
+/// there writes them by (see `Signatures.relativeAt`).
+/// A private type's shape is left out, in its own module too.
+let internal typeDefinitionWritten (names: TypeNotation) (file: string) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) : string * string option =
+    let writeShape = Signatures.relativeAt typed.TypeDefs syntax offset >> Unifier.tyToDisplayStringIn (typeDefsBesides info typed.TypeDefs) names
+    writtenTypeDefinition (Some Hover.defaultCut) writeShape (Signatures.declaredName syntax symbol) info (symbol.Declaration.File = file) true
 
 /// What hovering a type's name shows: its definition, as `writtenTypeDefinition` writes it, with made-up type
 /// variables named by `names`, over the span of the name. The name can be in an annotation, a type definition (its
 /// own or another's) or a signature's contexts, and the type can be the module's own or an imported one. `None` when
 /// no type's name is at `offset`.
 let typeDefinitionAt (names: TypeNotation) (file: string) (result: CompileResult) (offset: int) : Hover.HoverInfo option =
-    match result.Typed, symbolAndNameAt file result offset with
-    | Some typed, Some (symbol, span) when symbol.Kind = TypeDefinition ->
+    match result.Syntax, result.Typed, symbolAndNameAt file result offset with
+    | Some syntax, Some typed, Some (symbol, span) when symbol.Kind = TypeDefinition ->
         typeDefinitionOf typed symbol
         |> Option.map (fun info ->
-            let definition, note = typeDefinitionWritten names file typed symbol info
+            let definition, note = typeDefinitionWritten names file syntax offset typed symbol info
             { Type = definition; Span = span; Note = note })
     | _ -> None
+
+/// The types and contexts `ty` names, each once, in the order it writes them: a nominal type's or an alias's name, then
+/// those in its arguments, but not in what it stands for.
+let rec private namedIn (ty: Ty) : Choice<NominalId, string> list =
+    let within = List.collect namedIn
+    match ty with
+    | TyNominal(id, args, _, _) -> Choice1Of2 id :: within args
+    | TyAlias(name, args, _)
+    | TyApply(name, args) -> Choice2Of2 name :: within args
+    | _ -> within (Ty.children ty)
+
+/// The symbol of the definition of each type the value at `offset` in the compiled root module has, as Go to Type
+/// Definition goes to it: of a value's name (a def, a parameter, a pattern variable), the type it is declared with, and
+/// anywhere else, the type of the innermost expression there, such as a field access. A type with arguments gives each
+/// type it names that has a definition, in the order it writes them (`list(Point)` gives `Point`; `list` has none). Empty
+/// when no value is at `offset`, or the module did not type-check.
+let typeDefinitionsAt (file: string) (result: CompileResult) (offset: int) : Symbol list =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let ofSymbol =
+            symbolAt file result offset
+            |> Option.filter (fun symbol -> symbol.Kind <> TypeDefinition && symbol.Kind <> ContextMember && symbol.Kind <> ImportedModule)
+            |> Option.bind (fun symbol ->
+                typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.orElse (typed.ImportedTypes |> Map.tryFind symbol.Id))
+        let ty =
+            ofSymbol
+            |> Option.orElseWith (fun () -> Hover.expressionsAt offset syntax |> List.tryPick (fun expr -> typed.ExprTypes |> Map.tryFind expr.Id))
+        let definitionOf (named: Choice<NominalId, string>) =
+            match named with
+            | Choice1Of2 id -> typed.TypeDefs |> Map.tryPick (fun _ info -> if info.IsNominal && TypeDefInfo.nominalId info = id then Some info else None)
+            | Choice2Of2 name -> typed.TypeDefs |> Map.tryFind name
+            |> Option.bind (fun info -> info.Symbol)
+            |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        ty
+        |> Option.map (namedIn >> List.distinct >> List.choose definitionOf >> List.distinctBy _.Id)
+        |> Option.defaultValue []
+    | _ -> []
 
 /// Every name in the compiled root module that refers to a symbol, with the symbol, in the order they are written: a
 /// call's or pipe's function name, an operator, an identifier or qualified name, a qualified context member's name, or

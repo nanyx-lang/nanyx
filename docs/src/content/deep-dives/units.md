@@ -4,7 +4,7 @@ description: "How the compiler reads and checks dimensions, units and numbers wi
 order: 22
 ---
 
-[Units of measure](../advanced/units-of-measure) describes the language, and [Units and
+[Units of measure](../language-guide/units-of-measure) describes the language, and [Units and
 dimensions](../work-in-progress/units-and-dimensions) in Work in progress what is still open. This page says what
 the compiler does with it today: it reads all of it, checks the declarations of dimensions and units, reads dimensions
 in types, types numbers with units, types arithmetic on measured values, writes them as text, and reads derived
@@ -55,12 +55,17 @@ scale of the unit it is a multiple of: a unit of one of the module's own dimensi
 multiple, and any other to its dimension's default storage unit, as an imported unit is. Then `Units.storageUnits` picks
 each own dimension's **default storage unit**: the unit `@storageUnit` marks, or else the largest unit that every unit
 declared with the dimension is a whole number of, the greatest common divisor of their scales
-(`Rational.greatestCommonDivisor`), which must be one of them. Every scale is divided by it (`Units.inStorageUnits`), a
-derived dimension's by each part's raised to the part's power, so the default storage unit's scale is one
-(`UnitInfo.isStorage`). Only the units declared with a dimension count: a unit another module declares of it,
+(`Rational.greatestCommonDivisor`). If no declared unit is that one, it is made up: it has no name and no `UnitInfo`, and
+messages write it as an exact decimal of the smallest unit it is one of, `0.2mm` for `mm` and `inch = 25.4mm`
+(`Rational.smallestDecimalOf`, `UnitInfo.storageText`). There always is one, as every scale is a written decimal times
+another unit's, so a decimal multiple of the unit the others are defined from, and so is their greatest common divisor.
+Every scale is divided by it (`Units.inStorageUnits`), a
+derived dimension's by each part's raised to the part's power, so a declared default storage unit's scale is one
+(`UnitInfo.isStorage`), and where it is made up no unit's is. Only the units declared with a dimension count: a unit another module declares of it,
 `unit tick: Time = 10ns`, is checked against the dimension's default storage unit and never changes it, as adding a
 unit in one module must not change what every `Time(int)` holds, an `Instant`'s nanoseconds among them. The **default
-display unit** is the unit `@baseUnit` marks, or else the default storage unit. `Units.declare` reports:
+display unit** is the unit `@baseUnit` marks, or else the default storage unit, or, where that is made up, the smallest
+unit it is a decimal of. `Units.declare` reports:
 
 - a dimension of the module's with no units, a second unit of one that is no multiple of another, and a unit of a
   dimension another module declares that is no multiple ([`NYX0286`](../standard-tools/errors#nyx0286));
@@ -74,9 +79,6 @@ display unit** is the unit `@baseUnit` marks, or else the default storage unit. 
 - a unit of a derived dimension with no definition, or marked `@baseUnit` or `@storageUnit`
   ([`NYX0297`](../standard-tools/errors#nyx0297));
 - a unit defined as nothing, `0ms`, or divided by nothing ([`NYX0298`](../standard-tools/errors#nyx0298));
-- a dimension no unit of which every unit declared with it is a whole number of, naming the unit it needs as a decimal
-  of the smallest unit it can be written in, `0.2mm` for `mm` and `inch = 25.4mm`
-  ([`NYX0299`](../standard-tools/errors#nyx0299));
 - a unit that is no whole number of the unit `@storageUnit` marks, and a unit declared outside its dimension's module
   that is no whole number of the dimension's default storage unit ([`NYX0300`](../standard-tools/errors#nyx0300));
 - a unit of a name that is no dimension (`NYX0109`), and a unit declared twice (`NYX0113`).
@@ -94,21 +96,26 @@ import's unit replaces the prelude's of its name rather than making it ambiguous
 
 # Numbers with units
 
-`Infer` types `500ms` as a measured value of `ms`'s dimension, `TyMeasure([Time, 1], s)`, and `90.0kmh` one of
+`Infer` types `500ms` as a measured value of `ms`'s dimension, `TyMeasure([Time, 1], s)`, and `90kmh` one of
 `[Length, 1; Time, -1]`, whose storage `s` is recorded as
 a number literal's type is (`NumericLiterals.typeOf`), so it is the number the code around it expects, as a plain
-literal's is. A constrained dimension's literal is of the dimension's storage. One nothing settles is of the number it is
-written as: `int` for `500ms`, `float` for `0.5s` (`NumericLiterals.defaultType`).
+literal's is. A constrained dimension's literal is of the dimension's storage. One nothing settles is an `int` when its
+number of default storage units (`NumericLiterals.inStorageUnits`) is whole and fits one, however it is written, so
+`500ms` and `0.5s` both are, and a `float` when it isn't, as `0.25ns` and `90kmh` are (`NumericLiterals.defaultType`).
+Literals with units that are of one storage are a `float` together if one of them is, or a plain `float` literal is of
+it, so that `2.0 * 1.5s` and `[0.5s, 0.25ns]` agree (`NumericLiterals.sharedDefaults`). A literal of the storage a `/`
+gives, as the last `1s` of `10m / 2s / 1s` is, is defaulted after the others and the fractions they make
+(`OperatorResults.settleLiterals`), so it takes the quotient's `fraction`: a `float` once `10m` and `2s` are `int`.
 
 Once every type is known, `NumericLiterals.check` works out each one's number of default storage units exactly, the
 written number
 times its unit's `Scale`, and reads the literal as that plain number from then on (`ReadAs`), so the backend sees
-`500000000` where `500ms` is written and lays the measured value out as its storage. In an integer storage the number
+`500000000` where `500ms` is written and lays the measured value out as its storage. In a float storage, a number in a
+unit that is a whole number of default storage units is the `float` of the number times the unit's scale, as
+`number * 1unit` is, so that a float quantity's text reads back as it (see [Printing](#printing)). In an integer storage the number
 must be whole, so `1.5ns` is an error that says how to store it as a `float`, and it must fit the storage, as a plain
 literal must. A plain literal where a measured value is expected is an error: a number with no unit is never a measured
-value. `dbg` writes a measured value as its dimension around its number of default storage units, `Time(500000000)`,
-and a derived dimension in brackets, `(Length / Time)(1.0)`, so that it doesn't read as `Length` over `Time(1.0)`
-(`Dimension.applied`).
+value. `dbg` writes a measured value as its `toString` does (see [Printing](#printing)).
 
 # Arithmetic
 
@@ -116,7 +123,7 @@ An operator attached to the left operand's type, a type of its own that is no nu
 are, as any attached operator is (see `OperatorCalls`): `` Stamp.`+`: Stamp, Time(int) -> Stamp `` is what `s + 3s` calls,
 and `Infer` asks for it before the units rule. Otherwise, `MeasuredArithmetic.read` types an arithmetic operator with a
 measured operand as the operator on the storages, which is
-what it is at run time, and gives the result its dimension as the table in [Arithmetic](../advanced/units-of-measure#arithmetic) says: `Infer`
+what it is at run time, and gives the result its dimension as the table in [Arithmetic](../language-guide/units-of-measure#arithmetic) says: `Infer`
 types the operator on operands of the storages' types, through the storage's own `+` (built in for a number type, the
 instance's member for a generic storage), and wraps the result. So `t / 2` on a `Time(a)` is a `Time` of what `/`
 gives on an `a`, its `fraction`, and `t / u` that `fraction` itself; the backend compiles the storage's operator on the
@@ -131,14 +138,17 @@ Beside a value of a generic storage, a number with a unit is its number of defau
 `zero`, and a plain number that scales a measured value is read as beside its storage
 (`ArithmeticOperators.readLiterals`), so `t + 5ms` and `t * 2` hold in a `[Num(a)] Time(a)` function.
 
-Every dimension has `Add` and `Sub`, `Units.contexts`, and a call finds a dimension's instance of them at its storage
-(`Units.storageArguments`), so `[Add(a)] a, a -> a` sums times and `zero` is the zero of a dimension. It has no `Num`.
+Every dimension has `Add`, `Sub`, `Negate` and `Offset`, `Units.contexts`, and a call finds a dimension's instance of them at
+its storage (`Units.storageArguments`), so `[Add(a)] a, a -> a` sums times and `zero` is the zero of a dimension. Their
+associated types, `Sub`'s and `Offset`'s `delta`, are the dimension itself, not its storage: a time less a time is a time.
+It has no `Num`.
 Equality and ordering compare a measured value as its storage (see `WellKnownContexts`); at a generic storage they
 need the storage's `Eq` or `Ord`, which a signature writes.
 
 # Printing
 
-A measured value has no `toString` attached, so a hole of one, `"{t}"`, or a call that requires `ToString` of it, finds
+A measured value has no `toString` attached, so a hole of one, `"{t}"`, a call that requires `ToString` of it, or a pipe
+to `toString` (through the prelude's `__toStringOf`, see `PipedMemberSyntax`), finds
 one derived from its structure, as a record's is (`StructuralInstances`): a definition the compiler writes for the
 type, with the dimension's units the module can write in it (`Units.seenOf`), the largest first. Its body reads the
 value's number of default storage units with the intrinsic `__nanyx_measured_storage`, which `Infer` types as its argument's
@@ -146,16 +156,74 @@ storage, since no scheme can name every dimension, and which the backend compile
 is its storage.
 
 For an `int` storage, or a sized integer that converts to one, the definition calls the prelude's
-`__measuredIntToString` with the number, the units' names and their scales, the default display unit's name, and the
-text to write around a number of default storage units: it writes the number in the first unit it is a whole number
-of, `2min` for `120s`, zero in the default display unit, `0s`, and a number no unit fits in the default storage unit. A
-`float` or `F32` storage calls `__measuredFloatToString`, which writes the number in the first unit its magnitude is at
-least 1 of, `1.5s`, `2.0min` for `120.0s`, and in the last, the smallest, when it is under 1 of every unit, `0.25ns`,
-as a float is written, and zero as `0.0s`. A number within a millionth of a millionth of a whole one, relatively,
-counts as that whole one, as float arithmetic rounds: `90.0kmh + 10.0m / 1.0s` is `3.4999999999999996e-8` of a metre a
-nanosecond, and is written `35.0m/s`. Any other storage, a type variable's among them, is written in the default storage unit through its own `ToString`, so the
+`__measuredIntToString` with the number, the units' names and their scales, the default display unit's name, the units
+again from the smallest where the default storage unit is made up, and the text to write around a number of default
+storage units: it writes the number in the first unit it is a whole number of, `2min` for `120s`, zero in the default
+display unit, `0s`, and a number no unit fits in the default storage unit. Where that is made up, a number no unit fits
+is written as an exact decimal of the smallest unit it is one of instead: 13 of 0.2mm is `2.6mm`. A
+`float` or `Float32` storage calls `__measuredFloatToString`, which writes the number in the first unit its magnitude is at
+least 1 of, `1.5s`, `2.0min` for `120s`, and in the last, the smallest, when it is under 1 of every unit, `0.25ns`,
+as a float is written, and zero as `0.0s`. Its number of the unit has the fewest significant digits that read back as
+the value (`readBack`), as a plain `float`'s text does: the number of the unit, rounded to 1 significant digit, then 2,
+and so on to 17, until one times the unit's scale is the value. That is how a number with a unit is read where it is
+stored as a float, the `float` of its number times the scale (`NumericLiterals.storedAs`), so the text reads back as the
+value: `0.30000000000000004s` is `300.00000000000006ms` (#3299). A value no `float` of the unit is, as a scale that is
+not a power of two leaves some, is written in the next unit, and past the last in the default storage unit, which every
+value is. A derived dimension's unit, smaller than its default storage unit, is read back by dividing by how many of it
+make one, and a value no number of it is is written as the nearest, since no literal is written in it: `90kmh + 10m /
+1s` is `34.99999999999999m/s`. Any other storage, a type variable's among them, is written in the default storage unit through its own `ToString`, so the
 definition for a `Time(a)` requires `ToString(a)`. A module that can't write its dimension's default storage unit writes
-a number of default storage units as `dbg` does, `Time(1500000000)`.
+the dimension around a number of default storage units, `Time(1500000000)`, and a derived dimension in brackets,
+`(Length / Time)(1.0)`, so that it doesn't read as `Length` over `Time(1.0)` (`Dimension.applied`).
+
+Which prelude function writes a value, and with which units, is worked out once, in `MeasuredText.plan`, from the
+dimension, whether the storage is an integer, a float or neither, and the units, those `MeasuredText.unitsFor` picks of
+the ones the module sees: the derived definition turns the plan into a call in Nanyx, and `dbg`'s printer
+(`CoreIrLowerDbg`), which the debugger's locals, a test's output and live mode write values through too, into the same
+call in the backend's IR. So the two write a value the same, with one caveat: a printer is one function for each type,
+wherever it is called from, so it writes in the units the program's root module sees (`LowerInput.Units`), where a
+derived `toString` writes in those of the module it is in. A printer is compiled for the storage the function it is in
+is specialised at, so a `dbg` in a generic function writes a `Time(a)` called with a `Time(int)` as an `int`'s, `1500ms`.
+The function's `toString` has only `ToString(a)`, so for a storage that is a variable the derived definition reads the
+storage's text back with `int.fromString`, or else `float.fromString`, and writes the number with the plan for an
+integer or a float (`StructuralInstances.measuredText`): `1500ms` too. A text that is neither is written as it is, in
+the default storage unit. Linking keeps the functions the
+printers call (`MeasuredText.printerFunctions`), whatever the program names, as it keeps a map's `toList`; a program
+that writes no measured value doesn't reach them, and its code is as it was.
+
+The prelude's `Format` is derived for a measured value the same way, but only for one whose storage converts to a
+`float` without loss: an `int`, a sized integer narrower than 64 bits, a `float` or a `Float32` (`StructuralInstances.formattedShapeOf`).
+The derived `tryFormat` calls the prelude's `__measuredTryFormat` with the number as a `float`, the spec, the names
+and scales of the units a spec may name (the dimension's own, a derived dimension's own declared units among them), the
+units to pick from when the spec names none (the same, or for a derived dimension its parts' display units multiplied
+and divided), the default display unit's name, the text around a number of default storage units, and the dimension's
+name for a `BadFormat`, and, for a composite unit, each unit of each of the dimension's base parts with the part's
+position and its scale, and each part's power and name, in the order `Dimension.text` writes them. The helper takes the
+unit named after the spec's last space, or else reads the text there as a composite (`fmtComposite`), summing each part's
+power and multiplying the scales, and takes it when the powers are the dimension's. It writes the number in the unit
+with `float.tryFormat`'s reader, and appends the unit as written. A name no unit has is `#badFormat` at the name, and a
+composite of another dimension says what its units make. The compiler's `FormatSpecs` reads the same, from the same data
+(`FormatSpecChecks`), and the shared spec table tests both.
+
+A `Time`'s spec whose type is `t` writes it as a clock (#3790): `__measuredTryFormat` hands it to `fmtClock`, in
+`prelude-time.nyx`, which writes the segments `[d.][hr:]min:s` with the segment lists' writer (`fmtSegmentsOf`), then
+pads the first number for `0` and fills the width, with `00:` or spaces. With no precision the clock is rounded to the
+nanosecond first. A pace, a dimension whose parts are `Time` to the power 1 and one other to -1 (`clockPer`, from the
+parts and powers the derived `tryFormat` passes for composite units), goes to `fmtPace` when its spec before the last
+space ends in `t`: it finds the unit after the `/`, or, with none, the one after the `/` in the derived dimension's
+display unit, among the denominator's units, writes the number times that unit's scale as a clock, and appends `/` and
+the name. `FormatSpecs` names the dimension by its text, `Time`, as the helper does, finds a pace by its parts, and adds
+to NYX0307 on any other value that `t` is a `Time`'s.
+
+`Scan` is derived too, for a measured value stored as an `int` or a `float` (`StructuralInstances.scannedShapeOf`), so a
+string pattern's hole and a `scan` read one back. The derived `tryScan` calls `__measuredTryScan` with the text, the
+spec, the dimension's name, whether the storage is an `int`, and what a pace needs of the parts' units and the display
+unit. That reads a clock loosely, after taking off a pace's `/` and unit, writes the number it read by
+the spec again and keeps it only if that gives the text back, as every `tryScan` does; any other spec, or another
+dimension, is `#badScan`. The definition then makes the number, rounded for an `int`, a value of its type with the
+intrinsic `__nanyx_measured_of`, the inverse of `__nanyx_measured_storage`, which `Infer` types as the measured type
+expected of it, here the definition's own result, and the backend compiles as its argument. A hole with a `t` spec and
+no type written reads a `Time(int)` (`FormatSpecs.holeType`).
 
 # Derived dimensions
 
@@ -168,8 +236,9 @@ way.
 
 `TypeResolution` reads a product or quotient as the measured value of the product or quotient of its sides'
 dimensions (`Dimension.multiply`, `Dimension.divide`), which add or take off exponents and keep the base dimensions in
-order, each once, with none whose exponent is zero: `Length * Time / Time` is `Length`, and a dimension of nothing is a
-plain number (`Dimension.measured`). Two measured values are of one type when their dimension lists and storages are one,
+order of their names, each once, with none whose exponent is zero: `Length * Time / Time` is `Length`, and a dimension of
+nothing is a plain number (`Dimension.measured`). The order is by name, and by home module only between two dimensions of
+one name, so a dimension is written the same however its program is compiled, from files or from memory. Two measured values are of one type when their dimension lists and storages are one,
 so `Speed(float)` and `Length(float) / Time(float)` are one type.
 
 The parts share one storage. `DimensionSignatures` gives the bare parts of a derived dimension in a signature the
@@ -191,8 +260,8 @@ defined, is [`NYX0297`](../standard-tools/errors#nyx0297).
 and multiplying and dividing them as the definition does: `1km / 1hr` is of `Length / Time`, and is 1_000 metres over
 3_600_000_000_000 nanoseconds, so a kilometre an hour is `1/3600000000` of a metre a nanosecond. A definition of
 another dimension than the unit's is [`NYX0289`](../standard-tools/errors#nyx0289). A unit of a derived dimension is
-a literal's unit as another is, so `90.0kmh` is `Length(float) / Time(float)`, stored as its number of the parts'
-default storage units; `90kmh` in an `int` is no whole number of them, an error that names them, `m/ns`.
+a literal's unit as another is, so `90kmh` is `Length(float) / Time(float)`, stored as its number of the parts'
+default storage units, which is no whole number; where an `int` is expected it is an error that names them, `m/ns`.
 
 `MeasuredArithmetic.read` types `*` on two measured values as the storage's `*`, of the product of their dimensions, and
 `/` as the storage's `/`, of their quotient, at the storage's fraction, so `100m / 3s` is not rounded. `//` rounds only
@@ -204,7 +273,7 @@ module sees, and the names of the display units are joined as `Dimension.written
 spaces, and a divisor of more than one part in brackets. Their scale is the product of the parts' display units'
 scales, each raised to its part's power. A `float` is multiplied by how many display units a storage unit is, which
 rounds less than dividing, and written by `__measuredFloatToString` in that one unit: `100.0m / 9.58s` is
-`10.438413361169102m/s`, and `90.0kmh` is `25.0m/s`. An `int` is written by `__measuredRatioToString`, given the scale
+`10.438413361169102m/s`, and `90kmh` is `25.0m/s`. An `int` is written by `__measuredRatioToString`, given the scale
 as a numerator and a denominator: in the display units if it is a whole number of them, `2000mm * 1000mm` is `2m*m`,
 and otherwise in the parts' default storage units, the only ones it is exact in, `1500mm*mm`. A module that can't write
 a part's default display unit writes the value as `dbg` does, `(Length / Time)(1.04e-8)`.

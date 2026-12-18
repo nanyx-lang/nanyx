@@ -9,7 +9,8 @@ open Parser.Program
 /// so on. Such an operand is lowered whole into one temporary (see `Atoms`). What it finds of each expression it looks
 /// at is kept in `found`, so that asking it of each operand of a long chain in turn looks at each part of the chain
 /// once (#2351). `callStores` says it of a call the syntax alone can't tell of: one through a function value whose
-/// type holds boxes, which holds its arguments in locals (see `CallValue`).
+/// type holds boxes, which holds its arguments in locals (see `CallValue`), and a `++`, which joins strings as an
+/// interpolated string does (see `CoreIrLowerOperators.storesHoles`).
 let rec storesBeforeValue (callStores: Expression -> bool) (found: System.Collections.Generic.Dictionary<Expression, bool>) (expr: Expression) =
     match found.TryGetValue expr with
     | true, stores -> stores
@@ -25,10 +26,11 @@ and private storesBeforeValueOf callStores found (expr: Expression) =
     | Block _
     | ExpressionKind.Match _ -> true
     | IfExpr(cond, _, _) -> storesBeforeValue cond
+    | BinaryOp("++", _, left, right) -> callStores expr || storesBeforeValue left || storesBeforeValue right
     | BinaryOp(_, _, left, right) -> storesBeforeValue left || storesBeforeValue right
     // `dbg` holds its value in a local while it prints it, a `for` loop stores its elements, and a `while` loop's
     // condition and body run again each time round.
-    | FunctionCall(name, _, _) when name = DbgSyntax.builtIn || name = ForSyntax.builtIn -> true
+    | FunctionCall(name, _, _) when name = DbgSyntax.builtIn || name = DbgSyntax.shown || name = ForSyntax.builtIn -> true
     // A collection literal's array is held in a local while its items are written into it.
     | FunctionCall(name, _, [ _ ]) when name = CollectionSyntax.arrayOf -> true
     | WhileSyntax.Call _ -> true
@@ -38,6 +40,8 @@ and private storesBeforeValueOf callStores found (expr: Expression) =
     // intrinsic holds the box, or what it holds, in one (see `CoreIrRegions`).
     | FunctionCall(name, _, _) when name = CellSyntax.box || name = Intrinsics.boxNew || CoreIrRegions.isMutableArrayIntrinsic name -> true
     | FunctionCall(_, _, args) -> callStores expr || args |> List.exists storesBeforeValue
+    // A pipe is lowered as the call it stands for, `x \dbg` as `dbg(x)` (see `Complex`), so it stores if that does.
+    | Pipe(value, name, range, args) -> storesBeforeValueOf callStores found { expr with Kind = FunctionCall(name, range, pipeCallArguments value args) }
     | TupleExpr items
     | ListExpr items -> items |> List.exists storesBeforeValue
     | RecordExpr fields ->
@@ -76,10 +80,10 @@ let rec deferredMessages (expr: Expression) : string list =
     | _ -> SyntaxTree.childrenOf expr |> fst |> all
 
 /// The type a type annotation names, if it is a primitive or a type the module defines: `string`, `(int)`, `Point`.
-let rec typeOfAnnotation (namedTypes: Map<string, Ty>) (typeExpr: TypeExpr) : Ty option =
+let rec typeOfAnnotation (namedTypes: LowerReads.Table<string, Ty>) (typeExpr: TypeExpr) : Ty option =
     match typeExpr.Kind with
     | TypeName ("int" | "string" | "bool" | "float" | "unit" as name) -> Some (TyPrimitive name)
-    | TypeName name -> namedTypes |> Map.tryFind name |> Option.orElse (if SizedNumber.isName name || name = Chars.name then Some (TyPrimitive name) else None)
+    | TypeName name -> namedTypes.TryFind name |> Option.orElse (if SizedNumber.isName name || name = Chars.name then Some (TyPrimitive name) else None)
     | TypeUnit -> Some (TyPrimitive "unit")
     | TypeTuple [ single ] -> typeOfAnnotation namedTypes single
     | _ -> None

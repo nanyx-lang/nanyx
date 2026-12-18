@@ -11,8 +11,9 @@ open Parser.Program.DataValues
 /// repository root, which every build of the compiler copies beside it, and the published `nanyx` has beside it in its
 /// archive. The console host is one (see `Hosts`), and its interface package, `nanyx.cli`, another.
 module ShippedPackages =
-    /// Where they are: beside the compiler.
-    let directory = Path.Combine(AppContext.BaseDirectory, "packages")
+    /// Where they are: beside the compiler, with its directory's long name, however the compiler was started (see
+    /// `LongPaths`), so that a path to one of them is spelt one way.
+    let directory = Path.Combine(LongPaths.ofPath AppContext.BaseDirectory, "packages")
 
     /// Where the package `name` would be if the compiler shipped it.
     let directoryOf (name: string) = Path.Combine(directory, name)
@@ -20,6 +21,10 @@ module ShippedPackages =
     /// The names of the packages the compiler ships, in order.
     let names () : string list =
         if Directory.Exists directory then Directory.GetDirectories directory |> Array.map Path.GetFileName |> Array.sort |> List.ofArray else []
+
+    /// Whether the package `name` at `version` is one this compiler ships: its dependencies are then the compiler's own
+    /// shipped packages, which it seeds, so it has no lockfile to read or write.
+    let isThisCompilers (name: string) (version: string) = version = Toolchain.version && List.contains name (names ())
 
     /// A fingerprint of the files of every package the compiler ships, each path and its text with LF line endings: what
     /// the packages it seeds into the package cache are packed from (see `PackageStore.shippedIndex`), so that a compiler
@@ -30,7 +35,7 @@ module ShippedPackages =
              for name in names () do
                  let root = directoryOf name
                  for file in Directory.GetFiles(root, "*", SearchOption.AllDirectories) |> Array.map (fun file -> Path.GetRelativePath(root, file).Replace('\\', '/')) |> Array.sort do
-                     let text = File.ReadAllText(Path.Combine(root, file)).Replace("\r\n", "\n")
+                     let text = SharedFiles.readText(Path.Combine(root, file)).Replace("\r\n", "\n")
                      hash.AppendData(Text.Encoding.UTF8.GetBytes $"{name}/{file}\n{text.Length}\n{text}")
              Convert.ToHexString(hash.GetHashAndReset()).Substring(0, 16).ToLowerInvariant())
 
@@ -39,7 +44,7 @@ module ShippedPackages =
     /// The manifest of the shipped package `name`, as data.
     let private manifestOf (name: string) =
         let path = Path.Combine(directoryOf name, name + ".nyxp")
-        DataValue.read path (File.ReadAllText path)
+        DataValue.read path (SharedFiles.readText path)
 
     /// The packages the shipped package `name` depends on, as its manifest lists them: a shipped package depends only on
     /// others the compiler ships, by name. The manifest is checked as any other is (see `Manifest`) by the tests of the

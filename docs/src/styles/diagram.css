@@ -1,0 +1,31 @@
+/* A diagram, a block fenced ```mermaid (site/diagrams.mjs): its source, until the browser draws it (src/lib/diagrams.ts). */
+
+.prose figure.diagram {
+  margin: 1.5rem 0;
+}
+
+.diagram-drawing {
+  display: flex;
+  padding: 1rem;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius);
+  background: hsl(var(--card));
+  overflow-x: auto;
+}
+
+/* A label as Mermaid measured it, outside the page's prose, whose paragraphs are spaced wider: so that it fits its box. */
+.prose .diagram-drawing p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.diagram-drawing svg {
+  margin: 0 auto;
+  height: auto;
+  min-width: var(--diagram-min-width, 0);
+}
+
+/* Once drawn, the source (in the copy button's wrapper, once that is there) is hidden. */
+.diagram[data-drawn] > :not(.diagram-drawing) {
+  display: none;
+}

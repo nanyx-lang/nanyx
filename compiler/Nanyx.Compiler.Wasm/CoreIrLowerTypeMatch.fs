@@ -32,9 +32,9 @@ type TypeMatchTools =
       ToIrType: Ty -> IrType
       TypeIds: CoreIrTypeIds.TypeIds
       /// The type definitions in scope, by name (see `LowerInput.TypeDefinitions`).
-      TypeDefinitions: Map<string, TypeDefInfo>
+      TypeDefinitions: LowerReads.Table<string, TypeDefInfo>
       /// The types of the nodes, as the type checker has them: an arm's pattern has the type the arm narrows `a` to.
-      ExprTypes: Map<NodeId, Ty>
+      ExprTypes: LowerReads.Table<NodeId, Ty>
       /// Makes a type the checker never learns, by its number, the type a match found it is, from here on.
       BindPackaged: int -> Ty -> unit
       /// The type of an expression, at the function's type arguments.
@@ -69,7 +69,8 @@ let rec private bindLocals (tools: TypeMatchTools) (name: string) (values: Expr 
     | value :: rest -> bindLocal tools name value (fun local -> bindLocals tools name rest (fun atoms -> k (AVar local :: atoms)))
 
 /// The tag of the description of `ty`, a type with nothing left to settle. A nominal type is described by what it is
-/// made from.
+/// made from, and a measured value, for now, by its storage, as the number of its dimension's default storage units it
+/// holds (#3836).
 let rec private tagOf (ty: Ty) : string =
     let ty = Unifier.unalias ty
     match TypeValues.builtInDescriptions |> List.tryFind (snd >> (=) ty), ty with
@@ -82,7 +83,8 @@ let rec private tagOf (ty: Ty) : string =
     | None, (TyTag _ | TyUnion _) -> TypeValues.unionTag
     | None, TyRecord _ -> TypeValues.recordTag
     | None, (TyNominal _ as nominal) -> tagOf (RecursiveNominals.underlying nominal)
-    | None, other -> cannot $"a description of the type '{Unifier.tyToString other}'"
+    | None, TyMeasure(_, storage) -> tagOf storage
+    | None, other -> cannot $"a description of the type '{Unifier.typeText Map.empty other}'"
 
 /// What the types the checker never learns in `narrowed`, the type an arm says `a` is, are where `a` is `actual`: none
 /// if the arm doesn't match it.
@@ -100,7 +102,7 @@ let private armFinds (tools: TypeMatchTools) (standsFor: Ty) (pattern: Parser.Pr
     | ElsePattern
     | IdentifierPattern _ -> Some Map.empty
     | TagPattern(tag, _) ->
-        match tools.ExprTypes |> Map.tryFind pattern.Id with
+        match tools.ExprTypes.TryFind pattern.Id with
         | Some narrowed -> packagedIn narrowed standsFor Map.empty
         | None -> if tagOf standsFor = tag then Some Map.empty else None
     | _ -> cannot "this pattern in a match on a type"
@@ -168,7 +170,7 @@ let lower (tools: TypeMatchTools) (scope: Scope) (expr: Expression) (value: Expr
                     { Patterns = [ matched ]; Body = tools.Branch { scope with Vars = vars } body ty }
                 let lowered = chosen |> List.map lowerArm
                 let catchesAll = lowered |> List.exists (fun arm -> arm.Patterns = [ PWildcard ])
-                let trap = { Patterns = [ PWildcard ]; Body = Expr.make (Crash [ "No arm of this match on a type matches it" ]) ty }
+                let trap = { Patterns = [ PWildcard ]; Body = Expr.make (Crash([ "No arm of this match on a type matches it" ], false)) ty }
                 let described = Expr.make (Call(describeFunction, [ AVar typeVar ])) description
                 bindLocal tools "__description" described (fun descriptionVar ->
                     k (Expr.make (Match([ descriptionVar ], lowered @ (if catchesAll then [] else [ trap ]))) ty))))
@@ -202,8 +204,8 @@ let private text (text: string) = Expr.make (Atom(AString text)) IrString
 /// The definition of the alias or nominal type `ty` is, if it has one in scope.
 let private definitionOf (tools: TypeMatchTools) (ty: Ty) : TypeDefInfo option =
     match ty with
-    | TyAlias(name, _, _) -> tools.TypeDefinitions |> Map.tryFind name
-    | TyNominal(id, _, _, _) -> tools.TypeDefinitions |> Map.tryFind id.Name |> Option.filter (fun info -> info.Home = id.Home)
+    | TyAlias(name, _, _) -> tools.TypeDefinitions.TryFind name
+    | TyNominal(id, _, _, _) -> tools.TypeDefinitions.TryFind id.Name |> Option.filter (fun info -> info.Home = id.Home)
     | _ -> None
 
 /// The module `home` as a type's description names it: a standard-library module by its import path, a file by its name.
@@ -250,6 +252,20 @@ let private descriptionOf (tools: TypeMatchTools) (ty: Ty, view: string) : Expr 
                 makeList tools (IrList pairTy) pairs (fun arguments ->
                     makeRecord tools attributeTy (Map.ofList [ "name", text attribute.Name; "arguments", Expr.make (Atom arguments) (IrList pairTy) ]) k))
         items, IrList attributeTy
+    // The field's default, if the type gives it one: `#some` of what its function gives, boxed in its canonical form, or
+    // `#none`.
+    let defaultOf (fieldName: string) (fieldType: Ty) (k: Expr -> Expr) =
+        let defaultTy = tools.ToIrType (TyUnion [ TyTag("some", Some boxedTy); TyTag("none", None) ])
+        match definition |> Option.bind (_.FieldDefaults >> Map.tryFind fieldName) with
+        | Some defName ->
+            let valueTy = tools.ToIrType fieldType
+            let given = Expr.make (Call(tools.Callee defName (TyFunc(TyPrimitive "unit", fieldType, [])), [])) valueTy
+            let boxing = tools.Request ("__canonical_value_" + Identifiers.sanitizeIdentifier (Unifier.tyToString fieldType)) (CanonicalisingValue fieldType)
+            bindLocal tools "__default" given (fun value ->
+                bindLocal tools "__boxing" (closure boxing (IrFunction(valueTy, IrBox, [], false))) (fun boxer ->
+                    bindLocal tools "__boxed" (Expr.make (CallClosure(boxer, [ AVar value ], Borrowing)) IrBox) (fun boxed ->
+                        k (Expr.make (MakeTag("some", AVar boxed)) defaultTy))))
+        | None -> k (Expr.make (Atom(ATag "none")) defaultTy)
     match tagOf ty, Unifier.unalias ty with
     // A nominal type shows nothing more than its name outside its home module.
     | _, TyNominal(id, _, _, _) when not (shownTo view id.Home) ->
@@ -283,10 +299,11 @@ let private descriptionOf (tools: TypeMatchTools) (ty: Ty, view: string) : Expr 
                 let getter = tools.Request $"__get_{tools.TypeIds.Of(ty, view)}_{fieldName}" (FieldGetting(ty, fieldName))
                 let attributes, attributesTy = attributesOf fieldName
                 makeList tools attributesTy attributes (fun attributeList ->
-                    let values =
-                        [ "name", text fieldName; "type", typeId fieldType; "get", closure getter getTy
-                          "attributes", Expr.make (Atom attributeList) attributesTy ]
-                    makeRecord tools fieldTy (Map.ofList values) k))
+                    defaultOf fieldName fieldType (fun fieldDefault ->
+                        let values =
+                            [ "name", text fieldName; "type", typeId fieldType; "get", closure getter getTy
+                              "attributes", Expr.make (Atom attributeList) attributesTy; "default", fieldDefault ]
+                        makeRecord tools fieldTy (Map.ofList values) k)))
         let maker = tools.Request $"__make_{tools.TypeIds.Of(ty, view)}" (MakingRecord ty)
         naming (Some ("fields", fieldItems, fieldTy)) (fun values ->
             let values = values |> Map.add makeMember (closure maker (IrFunction(IrList IrBox, IrBox, [], false)))
@@ -325,7 +342,7 @@ let describingFunction (tools: TypeMatchTools) (functionName: string) : Function
     while next < tools.TypeIds.Count do
         arms.Add { Patterns = [ PInt(int64 next) ]; Body = descriptionOf tools (tools.TypeIds.At next) }
         next <- next + 1
-    arms.Add { Patterns = [ PWildcard ]; Body = Expr.make (Crash [ "A type that has no description" ]) description }
+    arms.Add { Patterns = [ PWildcard ]; Body = Expr.make (Crash([ "A type that has no description" ], false)) description }
     { Name = functionName
       Source = functionName
       TypeArguments = []

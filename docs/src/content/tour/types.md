@@ -1,7 +1,7 @@
 ---
 title: "Types"
 description: "Nanyx's type system"
-order: 2
+order: 13
 ---
 
 Nanyx features a strong static type system with Hindley-Milner type inference. Types are descriptive and readable, and you can use record types for structure and tag unions for variants.
@@ -45,67 +45,15 @@ def name: string = "Alice"
 def active: bool = true
 ```
 
-There is no separate `number` type. Generic code over numbers requires a [context](../advanced/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
+There is no separate `number` type. Generic code over numbers requires a [context](../language-guide/contexts): `Add(a)` to add, `Sub(a)` to subtract, or `Num(a)` to multiply and divide as well. `int` and `float` are the built-in types that have all three.
 
-`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `I8`, `I16`, `I32`, `U8`, `U16`, `U32`, `U64` and `F32`. A literal takes the type the code around it expects, `def small: U8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `I32.toInt` or `int.toU8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../advanced/sized-numbers).
+`int` is a 64-bit integer and `float` a 64-bit floating-point number, on every platform. Numbers of other fixed widths are types of their own: `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16`, `UInt32`, `UInt64` and `Float32`. A literal takes the type the code around it expects, `def small: UInt8 = 200`, their arithmetic stops the program when the result does not fit, and each converts to the others with a definition named after the target, `Int32.toInt` or `int.toUInt8`, which gives `#outOfRange` when the value may not fit; see [Sized numbers](../language-guide/sized-numbers).
 
-# Characters
+# Characters and other names
 
-`char` is one Unicode scalar value: a code point from 0 to 0x10FFFF that isn't a surrogate, as Rust's `char` is. It
-is not a UTF-16 code unit, and not what a reader sees as one character, which may be several scalar values. A string
-is UTF-8 bytes, as before; a `char` is one of the scalar values it holds.
+`char` is one Unicode scalar value. It has no literal of its own: a string literal is a `char` where one is expected, as `200` is a `UInt8` where one is expected ([Characters](../language-guide/types-in-depth#characters)).
 
-There is no literal of its own: a string literal is a `char` where a `char` is expected, as `200` is a `U8` where a
-`U8` is expected. Anywhere else it is a `string`, so `def c = "A"` is a string.
-
-```nanyx
-def initial: char = "A"
-def smile: char = "\u{1F600}"
-
-def isVowel: char -> bool = { c ->
-  match c
-    | "a" | "e" | "i" | "o" | "u" -> true
-    | _ -> false
-}
-
-println(isVowel(initial))
-println(initial < "B")
--- false
--- true
-```
-
-What expects a `char` is a definition's written type, a parameter's, a list or record that is expected to hold chars,
-the value a pattern matches, and the other side of `==`, `<` and the other comparisons. There, the literal must be
-exactly one scalar value: `""`, `"ab"`, a literal with holes, and `"é"` written as `e` and a combining accent are each
-the error [NYX0284](../standard-tools/errors#nyx0284).
-
-A char's code point is `char.toInt(c)`, and `char.toString(c)` is the string of it; `string.chars` gives a string's
-chars, and `string.fromChars` a string of them (see [chars](../stdlib/prelude-chars)).
-
-A literal is a `char` only where the code around it already expects one when it is checked. In a function whose
-parameter's type nothing gives yet, `{ c -> c == "a" }`, the literal is a string, so `c` is a string too, and giving the
-function a `char` is a type mismatch. Write the parameter's type: `{ c: char -> c == "a" }`.
-
-# Built-in type names
-
-Each built-in type has a capitalised name, which is the type, and a lowercase alias, a keyword that means exactly that type, as `string` means `String` in .NET:
-
-| Alias | Type |
-|---|---|
-| `string` | `String` |
-| `list` | `List` |
-| `seq` | `Sequence` |
-| `map` | `Map` |
-| `set` | `Set` |
-| `int` | `I64` |
-| `float` | `F64` |
-| `bool` | `Boolean` |
-
-The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def String.trim` and `def string.trim` (see [Attached definitions](../advanced/attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
-
-`Int`, `Float`, `Bool` and `Char` are not types at all: writing one is the error `NYX0114`, with a fix that writes `int`, `float`, `bool` or `char`.
-
-The type of `()` is written `()`, as in `() -> int`, and has no other name: `unit` and `Unit` are `NYX0114` too, with a fix that writes `()`.
+The lowercase names are aliases, keywords that each mean a capitalised type: `string` is `Utf8String`, `int` is `Int64`, `list` is `List` ([Built-in type names](../language-guide/types-in-depth#built-in-type-names)).
 
 # Record types
 
@@ -127,9 +75,7 @@ def stop: int -> undefined = { x ->
 def double = { n -> if n > 0 then n * 2 else stop(n) } -- int -> int
 ```
 
-The items of a list literal are joined the same way, so `[1, crash("no")]` is a `list(int)`, and `[crash("no")]` is one where a `list(int)` is expected. It only works one way: nothing but an expression that never gives a value can be given where an `undefined` is expected.
-
-Using a value of type `undefined`, as in `crash("no").name`, or `x + 1` after `def x = crash("no")`, is not an error either: the value is worked out first and stops the program, so what uses it is never reached. `???`, the placeholder for [code not written yet](../getting-started/basics#unimplemented-code), has this type too.
+`???`, the placeholder for [code not written yet](./error-handling#unimplemented-code), has this type too. How `undefined` joins with other types inside lists, tags, records and nominal types is under [How `undefined` joins](../language-guide/types-in-depth#how-undefined-joins).
 
 # Tuple types
 
@@ -207,18 +153,32 @@ def size: Tree(a) -> int = {
 
 A type can name itself only inside a tag's payload, where each value ends at a tag that holds no more of it, such as `#num` or `#leaf`. Anywhere else, as in `type Pair = (int, Pair)`, it is the error `NYX0228`. Like every alias, a recursive type is the type it stands for: two types with the same tags, such as `Expr` and a `Term = #num(int) | #add(Term, Term)`, are the same type.
 
-Two types can't yet refer to each other, and the WebAssembly backend does not compile a type that holds itself at other type arguments, such as `#node(T(list(a)))` inside `T(a)`.
+Types can name each other in the same way, through records, lists and tags, which is how a syntax tree with more than one kind of node is written. Each cycle must pass through a tag's payload, or a nominal type, so that a value of them ends:
+
+```nanyx
+type Expr = (line: int, kind: #num(int) | #block(list(Statement)))
+
+type Statement = #print(Expr) | #def(string, Expr)
+
+def size: Expr -> int = { e ->
+  match e.kind
+    | #num(_) -> 1
+    | #block(statements) -> 1 + list.sum(list.map(statements, statementSize))
+}
+
+def statementSize: Statement -> int = {
+  | #print(e) -> size(e)
+  | #def(_, e) -> size(e)
+}
+
+println(size(line = 1, kind = #block([#print(line = 2, kind = #num(3))]))) -- 2
+```
+
+The WebAssembly backend does not compile a nested type yet: one that holds itself at larger type arguments, such as `#node(T(list(a)))` inside `T(a)`. It reports `NYX0301` instead. [Nested types](../work-in-progress/nested-types) is the plan for them.
 
 # Option types
 
-Nanyx has no null values. Use tag unions to represent optional values instead:
-
-```nanyx fragment
-def findUser: UserId -> #some(User) | #notFound = { id ->
-  def found = ... -- lookup logic
-  if found then #some(user) else #notFound
-}
-```
+Nanyx has no null values, and no `Option` type. A value that might not exist is a tag union with a `#some`, such as `#some(User) | #none` or `#some(User) | #notFound`; see [Option-like types](./error-handling#option-like-types).
 
 # Generic types
 
@@ -250,10 +210,10 @@ Type variables are automatically created when used in a function definition.
 The first letter of a name in a type says what kind of name it is:
 
 - **A capital letter starts a type's name**, such as `Shape`, `UserId` or `Lookup(a)`. Every type and context you define must start with one: `type point` is an error ([NYX0116](../standard-tools/errors#nyx0116)).
-- **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../advanced/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
-- **Longer lowercase names** are reserved for [associated types](../advanced/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
+- **A single lowercase letter**, such as `a`, `b` or `c`, is a type variable. The parameters of a type or a [context](../language-guide/contexts) are type variables, so each of them is a single lowercase letter too: `type Pair(a, b)`, `context Store(c, i)`. A longer name, `type Box(item)`, is an error where it is written.
+- **Longer lowercase names** are reserved for [associated types](../language-guide/contexts#associated-types), so one written in a type that no context in scope has as an associated type is an error too.
 
-The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `map`, `set`, `any` and `undefined`. These names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
+The exceptions are the built-in types whose names are lowercase keywords for convenience: `int`, `float`, `string`, `bool`, `list`, `seq`, `any` and `undefined`. The map and set types are written `Map(k, v)` and `Set(a)`: `map` and `set` in a type are an error ([NYX0114](../standard-tools/errors#nyx0114-not-a-built-in-type)), and still reserved. These lowercase names, and `unit`, are reserved by the language, so none of them can be the name of a type variable, an associated type or a type you define.
 
 # Type aliases
 
@@ -287,28 +247,7 @@ type Transformer(a, b) = a -> b
 type Mapper(a, b) = (list(a), (a -> b)) -> list(b)
 ```
 
-## Function type precedence
-
-In a type, `,` binds tighter than `->`, and `|` binds tighter than both. That means these two annotations are the same type:
-
-```nanyx
-def add: int, int -> int = { x, y ->
-  x + y
-}
-
-def sameAdd: int, int -> int = { x, y ->
-  x + y
-}
-```
-
-Both describe a function whose single argument is a two-field record of ints. The same rule holds inside brackets, so `(int, a -> b)` is that kind of function too, in brackets, like `| a, b -> ...` in a match is a tuple pattern that goes to its body. Brackets only group; they never change what `,` and `->` mean. So:
-
-- A function that is an item of a tuple, a type argument or a tag payload has brackets of its own: `(list(a), (a -> b)) -> list(b)`, `map(string, (a -> b))`.
-- A union never needs them: `#some(int) | #none -> int` is a function from the union.
-- In a record and in a lambda's parameter list the comma already separates fields and parameters, so a function with several parameters has them bracketed there: `(combine: (a, a) -> a)`.
-- A record of named fields that is a type's only argument can share its brackets, as a tag's payload does: `list(name: string)` is `list((name: string))`, and the formatter writes it so. A tuple can't, because `list(int, string)` would be two arguments.
-
-The compiler prints a type with the fewest brackets the rule allows, with a signature's parameters bare: `#some(int) | r, (int -> string) -> #some(string) | r`.
+In a type, `,` binds tighter than `->`, so `int, int -> int` and `(int, int) -> int` are the same type; the rule and where brackets are needed are under [Function type precedence](../language-guide/types-in-depth#function-type-precedence).
 
 # typeof
 

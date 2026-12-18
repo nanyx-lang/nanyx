@@ -18,6 +18,15 @@ let ofListName (element: IrType) = Intrinsics.arrayOfList + "_" + sanitizeIdenti
 /// The name of the function that makes a list of an array of `element`s' elements.
 let toListName (element: IrType) = Intrinsics.arrayToList + "_" + sanitizeIdentifier (IrType.mangle element)
 
+/// The code that takes the length of a new array of `element`s, an int of at least 0 on the stack, and stops the
+/// program out of memory when the array's block, its length word and its elements, would not fit in 32 bits. It is
+/// checked as an int, before it is cut to 32 bits, so that the block is never smaller than its length says (#3644).
+/// It calls `alloc`, which `newCell`, which makes the array, calls too.
+let lengthCheck (element: IrType) =
+    let first = CoreIrLayout.arrayElementOffset element 0
+    let longest = (int64 System.UInt32.MaxValue - int64 first) / int64 (max 1 (CoreIrLayout.size element))
+    [ $"i64.const {longest}"; "i64.gt_u"; "if"; yield! outOfMemory "  "; "end" ] |> String.concat "\n    "
+
 /// The element types of the arrays the functions of a module make from lists and turn into lists, each once, in the
 /// order they are first needed.
 let collect (functions: Function list) : IrType list =

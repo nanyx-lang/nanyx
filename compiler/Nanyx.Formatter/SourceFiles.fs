@@ -12,21 +12,31 @@ let private skippedFolders = set [ "bin"; "obj"; "node_modules" ]
 let isSkipped (name: string) =
     name.StartsWith "." || skippedFolders |> Set.exists (fun skipped -> String.Equals(skipped, name, StringComparison.OrdinalIgnoreCase))
 
-/// Every `.nyx` file under `folder`, by full path, outside the skipped folders: each folder's files in order of name,
-/// then its folders'. A folder that can't be read is passed over.
-let rec under (folder: string) : string seq =
+/// Every file under `folder` with one of `extensions`, by full path, outside the skipped folders: each folder's files in
+/// order of name, then its folders'. A folder that can't be read is passed over.
+let rec private withExtensionsUnder (extensions: string list) (folder: string) : string seq =
     seq {
+        let hasExtension (file: string) =
+            extensions |> List.exists (fun extension -> String.Equals(Path.GetExtension file, extension, StringComparison.OrdinalIgnoreCase))
         let entries =
             try
-                Some (Directory.EnumerateFiles(folder, "*.nyx") |> Seq.sort |> List.ofSeq, Directory.EnumerateDirectories folder |> Seq.sort |> List.ofSeq)
+                Some (Directory.EnumerateFiles folder |> Seq.filter hasExtension |> Seq.sort |> List.ofSeq, Directory.EnumerateDirectories folder |> Seq.sort |> List.ofSeq)
             with :? IOException | :? UnauthorizedAccessException -> None
         match entries with
         | Some (files, folders) ->
             yield! files |> Seq.map Path.GetFullPath
             for child in folders do
-                if not (isSkipped (Path.GetFileName child)) then yield! under child
+                if not (isSkipped (Path.GetFileName child)) then yield! withExtensionsUnder extensions child
         | None -> ()
     }
+
+/// Every `.nyx` file under `folder`, by full path, outside the skipped folders: each folder's files in order of name,
+/// then its folders'. A folder that can't be read is passed over.
+let under (folder: string) : string seq = withExtensionsUnder [ ".nyx" ] folder
+
+/// Every file `nanyx format` formats under `folder`, found as `under` finds them: its `.nyx` files and its `.nyxp`
+/// manifests.
+let formattedUnder (folder: string) : string seq = withExtensionsUnder [ ".nyx"; ".nyxp" ] folder
 
 /// Whether `file` is under one of `folders`, outside the skipped folders.
 let isUnder (folders: string seq) (file: string) =

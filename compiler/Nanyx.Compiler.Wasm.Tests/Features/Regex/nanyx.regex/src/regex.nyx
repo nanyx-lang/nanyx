@@ -28,7 +28,7 @@
   in RE2, and `(?i)` matches both cases of the ASCII, Latin-1, Greek and Cyrillic letters.
 @partial export module regex
 
-import nanyx/text
+import nanyx/string
 
 -- Regexes ---------------------------------------------------------------------------------------
 
@@ -196,7 +196,7 @@ type Piece = #text(string) | #number(int) | #name(string)
 
 --| The pieces of the replacement `with`.
 def templateOf: string -> list(Piece) = { with ->
-  def bytes = string.slice(with, 0, string.length(with))
+  def bytes = string.slice(with, 0..)
   list.reverse(piecesFrom(with, bytes, 0, 0, []))
 }
 

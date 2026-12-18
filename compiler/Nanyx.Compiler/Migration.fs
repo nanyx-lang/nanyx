@@ -71,6 +71,7 @@ module Migration =
     type private Setting =
         | LinterOn of linter: string
         | RuleSeverity of linter: string * rule: string * severity: string
+        | HostCheckSeverity of check: string * severity: string
         | FormatterSetting of key: string * value: string
         | HostEntry of name: string * source: DependencySource
         | DependencyEntry of name: string * source: DependencySource
@@ -79,6 +80,7 @@ module Migration =
         match setting with
         | LinterOn linter -> $"linter {linter}"
         | RuleSeverity(linter, rule, _) -> $"linter {linter}: lint {rule}"
+        | HostCheckSeverity(check, _) -> $"lint {check}"
         | FormatterSetting(key, _) -> $"format {key}"
         | HostEntry _ -> "host"
         | DependencyEntry(name, _) -> $"dependency {name}"
@@ -90,6 +92,7 @@ module Migration =
         match setting with
         | LinterSetting(package, _) -> Result.Ok(LinterOn package.Text)
         | LintSetting(linter, rule, severity) -> Result.Ok(RuleSeverity(linter.Text, rule.Text, dataText severity))
+        | HostCheckSetting(check, severity) -> Result.Ok(HostCheckSeverity(check.Text.Substring(Linters.host.Name.Length + 1), dataText severity))
         | FormatSetting(key, value) -> Result.Ok(FormatterSetting(key.Text, dataText value))
         | HostSetting(package, place) -> sourceOf toolVersion scriptDirectory place |> Result.map (fun source -> HostEntry(package.Text, source))
         | DependencySetting(package, place) -> sourceOf toolVersion scriptDirectory place |> Result.map (fun source -> DependencyEntry(package.Text, source))
@@ -125,6 +128,11 @@ module Migration =
     /// entry runs under the console host at the compiler's version, `toolVersion`, unless a `::host` names another.
     let private manifestText (toolVersion: string) (root: string) (name: string) (sources: string list) (hasEntry: bool) (settings: Setting list) =
         let quotedSources = sources |> List.map Manifest.quotedString |> String.concat ", "
+        // A package at the compiler's version: one it ships needs no `from`.
+        let atToolVersion (package: string) =
+            match VersionRequirement.tryParse toolVersion with
+            | Some requirement -> Manifest.entryText root package (FromIndex requirement)
+            | None -> $"(package = {Manifest.quotedString package})"
         let linters =
             settings
             |> List.choose (function LinterOn linter -> Some linter | RuleSeverity(linter, _, _) -> Some linter | _ -> None)
@@ -133,26 +141,37 @@ module Migration =
                 let rules =
                     settings
                     |> List.choose (function RuleSeverity(linter, rule, severity) when linter = package -> Some $"{rule} = {severity}" | _ -> None)
+                let entry = atToolVersion package
                 match rules with
-                | [] -> $"(package = {Manifest.quotedString package}, version = {Manifest.quotedString toolVersion})"
-                | rules ->
-                    $"""(package = {Manifest.quotedString package}, version = {Manifest.quotedString toolVersion}, settings = (rules = ({String.concat ", " rules})))""")
+                | [] -> entry
+                | rules -> entry.Substring(0, entry.Length - 1) + $""", settings = (rules = ({String.concat ", " rules})))""")
         let host =
             settings
             |> List.tryPick (function HostEntry(name, source) -> Some(name, source) | _ -> None)
             |> Option.map (fun (name, source) -> Manifest.entryText root name source)
-            |> Option.orElse (if hasEntry then Some $"(package = {Manifest.quotedString Hosts.consolePackage}, version = {Manifest.quotedString toolVersion})" else None)
-        let dependencies = settings |> List.choose (function DependencyEntry(name, source) -> Some(Manifest.entryText root name source) | _ -> None)
+            |> Option.orElse (if hasEntry then Some(atToolVersion Hosts.consolePackage) else None)
+        let isModule (source: DependencySource) =
+            match source with
+            | OnGitHub reference -> reference.File.IsSome
+            | _ -> false
+        let entries ofModules =
+            settings
+            |> List.choose (function
+                | DependencyEntry(name, source) when isModule source = ofModules -> Some(Manifest.entryText root name source)
+                | _ -> None)
+        let dependencies = entries false
+        let modules = entries true
+        let checks = settings |> List.choose (function HostCheckSeverity(check, severity) -> Some $"{check} = {severity}" | _ -> None)
         let formatter = settings |> List.choose (function FormatterSetting(key, value) -> Some $"{key} = {value}" | _ -> None)
-        [ yield "("
-          yield $"  package = (name = {Manifest.quotedString name}, version = \"0.1.0\", sources = [{quotedSources}])"
-          if not linters.IsEmpty then yield $"""  linters = [{String.concat ", " linters}]"""
+        [ yield $"package = (name = {Manifest.quotedString name}, version = \"0.1.0\", sources = [{quotedSources}])"
+          if not linters.IsEmpty then yield $"""linters = [{String.concat ", " linters}]"""
+          if not checks.IsEmpty then yield $"""lint = ({String.concat ", " checks})"""
           match host with
-          | Some host -> yield $"  host = {host}"
+          | Some host -> yield $"host = {host}"
           | None -> ()
-          if not dependencies.IsEmpty then yield $"""  dependencies = [{String.concat ", " dependencies}]"""
-          if not formatter.IsEmpty then yield $"""  formatter = ({String.concat ", " formatter})"""
-          yield ")" ]
+          if not dependencies.IsEmpty then yield $"""dependencies = [{String.concat ", " dependencies}]"""
+          if not modules.IsEmpty then yield $"""modules = [{String.concat ", " modules}]"""
+          if not formatter.IsEmpty then yield $"""formatter = ({String.concat ", " formatter})""" ]
         |> String.concat "\n"
         |> fun text -> text + "\n"
 
@@ -217,7 +236,7 @@ module Migration =
                 |> List.fold (fun (text: string) (import: ImportItem) ->
                     match import.Source with
                     | PathImport path ->
-                        match FileImports.resolvePath (Path.GetDirectoryName script.Path) import with
+                        match FileImports.resolvePath (Path.GetDirectoryName script.Path) import path with
                         | Result.Ok file when modules.ContainsKey(Path.GetFullPath file) ->
                             let quoted = $"\"{path}\""
                             let at = text.IndexOf quoted
@@ -281,7 +300,7 @@ module Migration =
     /// wrong. What a directive names that can't be had yet, a package to download or a directory that isn't there, is
     /// written to the manifest all the same, to be reported when the package is built.
     let private readScript (store: PackageStore) (root: string) (path: string) : Result<Script, string list> =
-        let source = Manifest.normalized (File.ReadAllText path)
+        let source = Manifest.normalized (SharedFiles.readText path)
         let refused = [ DiagnosticCodes.InvalidDirective; DiagnosticCodes.OldFormDirective; DiagnosticCodes.LintWithoutLinter ] |> List.map _.Code
         let wrong = (Script.readFrom store path source).Diagnostics |> List.filter (fun problem -> List.contains problem.Code refused)
         match wrong, parseModuleFileWithNames path source with

@@ -132,3 +132,47 @@ def each: list(int), ([Emit(int)] int -> ()) -> int = { xs, f ->
 println([1, 2, 3] \each { x -> emit(x) })
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "3\n"
+[<Fact>]
+let ``Run - a use's member starts a task that reads a Clock a use earlier in the same memory block loads`` () =
+    // #3804: the memory block does not require `Clock`, which the task the member starts reads.
+    let source = """import nanyx/clock as (Clock)
+
+context Later = (startLater: [Async] ([Async, Clock] () -> int) -> ())
+
+def run: [Async, Console] ([Async, Clock, Later] () -> ()) -> () = { body ->
+  memory {
+    mut pending = []
+    use Clock(now = { _ -> Instant.epoch }, ticks = { _ -> 5ms }, sleep = { _ -> () })
+    use Later(startLater = { work -> pending := [Async.start({ work() }), ...pending] })
+    body()
+    for pending | task -> println(Async.await(task))
+  }
+}
+
+run({ startLater({ if ticks() == 5ms then 5 else 0 }) })
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "5\n"
+[<Fact>]
+let ``Run - a use's member that does not require Async given a lambda that waits stops there, with no internal error`` () =
+    // The member is called through a context variable's instance, as a test's are, so it is a function value the
+    // backend would otherwise hold as one that doesn't wait (#3491).
+    let source =
+        """context Store = (remove: int -> ())
+
+def gone: [Store] int -> () = { n -> remove(n) }
+
+def withStore: [Async, Clock, c] ([c, Store] () -> a) -> a = { block ->
+  use Store(remove = { n -> sleep(1ms) })
+  block()
+}
+
+println("start")
+withStore { gone(1) }
+println("after")
+"""
+    let outcome = runSource (source.ReplaceLineEndings "\n")
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Equal("start\n", outcome.StandardOutput)
+    Assert.Contains("error NYX0227: ", outcome.StandardError)
+    Assert.Contains("(deferred from compile time)", outcome.StandardError)
+    Assert.DoesNotContain("NYX0302", outcome.StandardError)

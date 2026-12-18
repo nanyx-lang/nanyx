@@ -12,14 +12,14 @@ open TranspilerWasmTestHelpers
 let private selecting =
     normalized
         """def selected: int -> int = { n ->
-  def ys = list.fromSeq(0..n) \list.select { x ->
+  def ys = list.fromSeq(seq[0..n]) \list.select { x ->
     emit(x)
     if x % 2 == 0 then emit(x + 1)
   }
   list.length(ys)
 }
 
-def listed: int -> int = { n -> list.length(list.fromSeq(0..n)) }
+def listed: int -> int = { n -> list.length(list.fromSeq(seq[0..n])) }
 """
 
 [<Fact>]

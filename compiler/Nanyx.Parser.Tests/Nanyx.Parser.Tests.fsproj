@@ -24,11 +24,15 @@
     <Compile Include="Features\Corpus\DescentBlockTests.fs" />
     <Compile Include="Features\Corpus\DescentControlTests.fs" />
     <Compile Include="Features\Corpus\DescentTopLevelTests.fs" />
+    <Compile Include="Features\Corpus\FailedReadingTests.fs" />
     <Compile Include="Features\CustomPatterns\CustomPatternTests.fs" />
     <Compile Include="Features\Directives\DirectiveTests.fs" />
     <Compile Include="Features\Errors\BracketErrorTests.fs" />
     <Compile Include="Features\Errors\FoundTokenTests.fs" />
+    <Compile Include="Features\Errors\ExpectedTokenTests.fs" />
+    <Compile Include="Features\Errors\ReassignmentTests.fs" />
     <Compile Include="Features\Errors\RecoveryTests.fs" />
+    <Compile Include="Features\Errors\FunctionHeaderTests.fs" />
     <Compile Include="Features\Except\ExceptTests.fs" />
     <Compile Include="Features\FieldAccess\FieldAccessTests.fs" />
     <Compile Include="Features\Functions\FunctionCallTests.fs" />
@@ -40,10 +44,12 @@
     <Compile Include="Features\Integration\IntegrationTests.fs" />
     <Compile Include="Features\Keywords\GrammarKeywordTests.fs" />
     <Compile Include="Features\Lambdas\LambdaTests.fs" />
+    <Compile Include="Features\Lambdas\LambdaDefaultTests.fs" />
     <Compile Include="Features\Layout\LayoutTests.fs" />
     <Compile Include="Features\Lexer\LexerTests.fs" />
     <Compile Include="Features\Literals\LiteralsTests.fs" />
     <Compile Include="Features\Literals\StringEscapeTests.fs" />
+    <Compile Include="Features\Literals\FormatSpecTests.fs" />
     <Compile Include="Features\Loops\WhileLoopTests.fs" />
     <Compile Include="Features\Loops\LoopBodyTests.fs" />
     <Compile Include="Features\Loops\ForLoopArmTests.fs" />
@@ -53,7 +59,10 @@
     <Compile Include="Features\Matches\MatchTests.fs" />
     <Compile Include="Features\Matches\AndPatternTests.fs" />
     <Compile Include="Features\Matches\RecordPatternTests.fs" />
+    <Compile Include="Features\Matches\StringPatternTests.fs" />
+    <Compile Include="Features\Matches\ScanTests.fs" />
     <Compile Include="Features\Misc\MiscTests.fs" />
+    <Compile Include="Features\Misc\LargeStackTests.fs" />
     <Compile Include="Features\Modules\ModuleBlockTests.fs" />
     <Compile Include="Features\Multiline\MultilineTests.fs" />
     <Compile Include="Features\Names\BacktickedNameTests.fs" />
@@ -69,6 +78,8 @@
     <Compile Include="Features\Records\RecordTests.fs" />
     <Compile Include="Features\Records\FieldNameSpanTests.fs" />
     <Compile Include="Features\Records\RecordSpreadTests.fs" />
+    <Compile Include="Features\Records\FieldDefaultTests.fs" />
+    <Compile Include="Features\Records\OptionalFieldTests.fs" />
     <Compile Include="Features\Samples\SampleTests.fs" />
     <Compile Include="Features\Spans\SpanTests.fs" />
     <Compile Include="Features\Tags\TagTests.fs" />
@@ -76,6 +87,7 @@
     <Compile Include="Features\Tuples\TupleTests.fs" />
     <Compile Include="Features\Types\TypeTests.fs" />
     <Compile Include="Features\Types\ProtectedTypeTests.fs" />
+    <Compile Include="Features\Types\BoundedTypeTests.fs" />
     <Compile Include="Features\Types\TypeSignatureTests.fs" />
     <Compile Include="Features\Types\AssociatedTypeTests.fs" />
     <Compile Include="Features\Types\TypeArgumentTests.fs" />

@@ -24,6 +24,26 @@ error NYX0201: Type mismatch
 
 On a terminal, the headline and the underline are coloured, unless the `NO_COLOR` environment variable is set.
 
+Some errors are explained by a second place in the code, a related location: the first definition of a name defined
+twice, or the declaration of a name that is private. The command line shows each one after the body, under a note
+that says what it is, with its own line of source underlined:
+
+```text
+error NYX0113: Duplicate definition 'total'
+   --> main.nyx:10:5
+    |
+ 10 | def total = 2
+    |     ^^^^^
+    = The name 'total' is already defined in this module
+    = note: 'total' is first defined here
+   --> main.nyx:1:5
+    |
+  1 | def total = 1
+    |     ^^^^^
+```
+
+An editor links to it from the error, as related information.
+
 Where the compiler can tell what was meant, the body says so. An unknown name is followed by the names in scope closest
 to it (`'totl' is not in scope: did you mean 'total'?`), and a character that only looks like one Nanyx reads, such as
 U+2212 for `-`, is named. In an editor, these and other errors come with a fix that makes the edit for you: writing the
@@ -63,8 +83,24 @@ messages say what the mistake is and what to write instead.
 def total = (1 + 2  -- error NYX0001: the closing parenthesis is missing
 ```
 
+A line that gives a name already bound a new value with `=`, as `x = 20` does after `def x = 10`, says that a def can't be
+reassigned: the value a def binds never changes.
+
+```nanyx
+def x = 10
+x = 20  -- error NYX0001: A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`
+```
+
+A def written as a function header, as other languages write a function, says how to write it: a function is a lambda
+that a `def` binds.
+
+```nanyx
+def f(a: int) = a + 1  -- error NYX0001: A function is a lambda that a `def` binds, not a name with parameters: write `def f = { a: int -> a + 1 }`
+```
+
 To fix it, write what the message says is expected. When the position is at the end of the file, a bracket or brace
-is usually left open further up.
+is usually left open further up. To give a name a new value, bind a new name with `def`, or, inside a `memory` block,
+make it a cell with `mut` and change it with `:=` ([Memory](../language-guide/memory)).
 
 # NYX0002: File not found
 
@@ -75,13 +111,18 @@ To fix it, check the path given to the command, which is read from the directory
 # NYX0003: Import not found
 
 An import names a file or a module that does not exist. For a file-path import, the path is read from the importing
-file's directory, and `.nyx` is added to it.
+file's directory, and `.nyx` is added to it. The error names the whole path of the file it looked for, as
+`/work/app/helpers.nyx`.
 
 ```nanyx
 import "./helpers" as helpers  -- error NYX0003: There is no file at this path, which is read from the importing file's directory
 
 def total = 1
 ```
+
+A module import names a module by the name it declares, never a file: outside a package, as in a script, it finds only
+the standard library's modules and those of the packages the script's `::install` lines name, so `import helpers` there
+is this error even with `helpers.nyx` beside the script. The message says how to import that file instead.
 
 To fix it, correct the path or the module's name, or create the file. An import of a shipped package's module by the
 package's old name, from before the shipped packages were renamed ([`NYX0054`](#nyx0054)), says what to import now:
@@ -127,7 +168,7 @@ To fix it, import one of the modules the message lists. The [standard library](.
 A module of the standard library is broken: it declares a different module name from the one it is imported by, it
 imports something other than the standard library, or the prelude's contexts share a member in a way that leaves an
 operator with no one context to be read through
-([Operators find their context](../advanced/contexts#operators-find-their-context)).
+([Operators find their context](../language-guide/contexts#operators-find-their-context)).
 
 A program cannot cause this error. It is reported when the standard library itself is changed, and it is fixed there.
 
@@ -170,6 +211,11 @@ def total = 1
 
 To fix it, write the directive as the message describes: here, the directory the package is in, `../util`.
 
+A script names the exact version of a package it uses, since it has no lockfile to record one, so a range such as
+`::install nanyx.regex 0.4` is this error too. In the editor, its fix writes the newest version the index lists that
+the range accepts, such as `0.4.2`, and the editor completes a version on a `::install` line from the versions the
+index lists, newest first.
+
 # NYX0010: Directive in a package
 
 A file that is part of a package has a `::` directive. Directives are for a script, which has no manifest; in a
@@ -183,7 +229,7 @@ module main
 
 export def total = 1
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, move the setting to the package's manifest, and remove the directive.
@@ -235,7 +281,7 @@ name.
 
 ```nanyx
 -- file: main.nyx
-import "./helpers" as h  -- error NYX0015: './helpers' declares the module name 'helpers', so it is imported by its name, not by file path: write `import helpers`
+import "./helpers" as h  -- error NYX0015: './helpers' declares the module name 'helpers', so it is imported by its name, with `import helpers` in a file of its package, not by file path
 
 def total = h.one
 -- file: helpers.nyx
@@ -244,7 +290,9 @@ module helpers
 export def one = 1
 ```
 
-To fix it, import the module by its name, as the message suggests.
+To fix it, import the module by its name from a file of the same package. A script has no package, so it can't import
+a named module by its name either: give the files a [package manifest](../getting-started/files-and-projects#packages-and-module-imports),
+or take the `module` line out of `helpers.nyx` to make it a script module, which is imported by its path.
 
 # NYX0016: Entrypoint imported
 
@@ -272,7 +320,7 @@ every file is a module, and the program starts at the package's `@entry` definit
 -- file: main.nyx
 def total = 1  -- error NYX0017: 'main.nyx' is in the package 'app', so it must declare a module name: start it with `module main`
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, start the file with the `module` line the message suggests, and move top-level statements into a
@@ -298,7 +346,7 @@ module shapes
 
 export def two = 2
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, rename one of the modules, or start each file with `@partial module shapes` to make them parts of one
@@ -308,11 +356,11 @@ module ([Modules](../tour/modules)).
 
 A workflow keyword's `@customKeywordType` names a kind the compiler does not know, or names none, or marks a def that is
 attached to no context, or names a kind other than `#delay` before a def attached to one. The kinds are listed in
-[Workflows](../advanced/workflows#keyword-kinds).
+[Workflows](../language-guide/workflows#keyword-kinds).
 
 ```nanyx
 context Lazy = (
-  @customKeywordType(#later)  -- error NYX0019: The kinds are `#bind`, `#bindF`, `#delay`, `#yield`
+  @customKeywordType(#later)  -- error NYX0019: The kinds are `#bind`, `#bindF`, `#delay`, `#yield`, `#collect`
   force: [c] (int, ([c] int -> int)) -> int
 )
 ```
@@ -339,57 +387,39 @@ definition, an import or a `::` directive is code. A manifest that is not Nanyx 
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  formatter = (lineWidth = 80 + 20)  -- error NYX0020: The operator `+` is code, but this file holds only data
-)
+package = (name = "demo", version = "0.1.0")
+formatter = (lineWidth = 80 + 20)  -- error NYX0020: The operator `+` is code, but this file holds only data
 ```
 
 To fix it, write the value itself: `lineWidth = 100`.
 
 # NYX0021: Unknown manifest field
 
-A record in the manifest has a field it doesn't take: the manifest itself, its `package`, a linter or host entry, a
-linter's `settings`, or its `rules`. The message lists the fields it takes.
+A linter's or a host's `settings` in the manifest names something it doesn't take: a rule the linter doesn't have, or a
+setting the host doesn't take. The message lists those it does. The rest of a manifest is checked by its type, so a
+field it doesn't have anywhere else is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", src = ["*.nyx"])  -- error NYX0021: Package has no field 'src': its fields are 'name', 'version', 'sources', 'tests', 'repository', 'nanyx', 'host', 'hostLibrary'
-)
+package = (name = "demo", version = "0.1.0")
+linters = [(package = "nanyx.lint", settings = (rules = (unusedBindngs = #error)))]  -- error NYX0021
 ```
 
-To fix it, correct the field's name, or remove it.
-
-# NYX0022: Missing manifest field
-
-The manifest has no `package`, its `package` has no `name` or `version`, or a linter or host entry has no `package`
-or `version`.
-
-```nanyx
--- file: demo.nyxp
-(
-  package = (name = "demo")  -- error NYX0022: Package has no version, which it needs
-)
-```
-
-To fix it, add the field: `version = "0.1.0"`.
+To fix it, correct the name, or remove it.
 
 # NYX0023: Invalid manifest value
 
-A field of the manifest has a value of the wrong kind, such as a string where a list is expected, or a value its rule
-does not allow: a package name that isn't lower case with words separated by dots, a version that isn't a semantic
-version, a severity that isn't `#error`, `#warning`, `#info`, `#hint` or `#off`, or a linter or host package the
-compiler doesn't have. A package listed twice in `dependencies` is one too, at the repeat.
+A field of the manifest is of the right type but has a value that can't be used: a package name that isn't lower case
+with words separated by dots, a version that isn't a semantic version, a repository that isn't `owner/name`, or an
+entry for a package the compiler doesn't ship that has no `from`. A package listed twice in `dependencies` is one too,
+at the repeat. A value of the wrong type, such as a string where a list goes, is a type error, `NYX0201`.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", sources = "*.nyx")  -- error NYX0023: Package's sources must be a list of strings, not the string "*.nyx"
-)
+package = (name = "Demo", version = "0.1.0")  -- error NYX0023: Package's name "Demo" must be lower case, with words separated by dots, as `acme.web`
 ```
 
-To fix it, write the value the message asks for: `sources = ["*.nyx"]`.
+To fix it, write the value the message asks for: `name = "demo"`.
 
 # NYX0024: Manifest field not supported yet
 
@@ -411,12 +441,10 @@ import acme.util/secrets  -- error NYX0025: The module 'secrets' of the package 
 
 def run = { () -> ignore(mark) }
 -- file: app.nyxp
-(
-  package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
-  dependencies = [(package = "acme.util", path = "util")]
-)
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
+dependencies = [(package = "acme.util", from = #path("util"))]
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 
@@ -429,6 +457,13 @@ export def mark = "!"
 
 To fix it, import one of the package's public modules, or, if you maintain the package, declare the module with
 `export module`.
+
+The standard library's files are the same: a program imports them through its [public
+modules](../stdlib/standard-library), and the error names the one that re-exports the file:
+
+```nanyx
+import nanyx/stack  -- error NYX0025: The module 'nanyx/stack' is internal to the standard library: import it from 'nanyx/collections', with `import nanyx/collections`
+```
 
 # NYX0026: Package is not a direct dependency
 
@@ -443,15 +478,11 @@ import acme.util/strings  -- error NYX0026: The package 'acme.util' is not a dep
 
 def run = { () -> ignore(shout("hi")) }
 -- file: app.nyxp
-(
-  package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
-  dependencies = [(package = "acme.loud", path = "loud")]
-)
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
+dependencies = [(package = "acme.loud", from = #path("loud"))]
 -- file: loud/loud.nyxp
-(
-  package = (name = "acme.loud", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../util")]
-)
+package = (name = "acme.loud", version = "0.1.0")
+dependencies = [(package = "acme.util", from = #path("../util"))]
 -- file: loud/louder.nyx
 export module louder
 
@@ -459,7 +490,7 @@ import acme.util/strings
 
 export def louder = { s: string -> shout(shout(s)) }
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 
@@ -475,17 +506,13 @@ so there can't be a cycle.
 
 ```nanyx
 -- file: a/a.nyxp
-(
-  package = (name = "acme.a", version = "0.1.0")
-  dependencies = [(package = "acme.b", path = "../b")]  -- error NYX0027: Packages can't depend on each other in a cycle: 'acme.a' -> 'acme.b' -> 'acme.a'
-)
+package = (name = "acme.a", version = "0.1.0")
+dependencies = [(package = "acme.b", from = #path("../b"))]  -- error NYX0027: Packages can't depend on each other in a cycle: 'acme.a' -> 'acme.b' -> 'acme.a'
 -- file: a/main.nyx
 export module main
 -- file: b/b.nyxp
-(
-  package = (name = "acme.b", version = "0.1.0")
-  dependencies = [(package = "acme.a", path = "../a")]
-)
+package = (name = "acme.b", version = "0.1.0")
+dependencies = [(package = "acme.a", from = #path("../a"))]
 -- file: b/other.nyx
 export module other
 ```
@@ -499,28 +526,24 @@ and another in another. A build has one version of each package.
 
 ```nanyx
 -- file: app/app.nyxp
-(
-  package = (name = "app", version = "0.1.0")
-  dependencies = [
-    (package = "acme.util", path = "../util")
-    (package = "acme.loud", path = "../loud")
-  ]
-)
+package = (name = "app", version = "0.1.0")
+dependencies = [
+  (package = "acme.util", from = #path("../util"))
+  (package = "acme.loud", from = #path("../loud"))
+]
 -- file: app/main.nyx
 export module main
 -- file: loud/loud.nyxp
-(
-  package = (name = "acme.loud", version = "0.1.0")
-  dependencies = [(package = "acme.util", path = "../copy")]  -- error NYX0028: The build reaches the package 'acme.util' by two paths, ...
-)
+package = (name = "acme.loud", version = "0.1.0")
+dependencies = [(package = "acme.util", from = #path("../copy"))]  -- error NYX0028: The build reaches the package 'acme.util' by two paths, ...
 -- file: loud/louder.nyx
 export module louder
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: util/strings.nyx
 export module strings
 -- file: copy/util.nyxp
-(package = (name = "acme.util", version = "0.1.0"))
+package = (name = "acme.util", version = "0.1.0")
 -- file: copy/strings.nyx
 export module strings
 ```
@@ -535,10 +558,8 @@ ships, such as `nanyx.cli.host`, is a package from the package index like any ot
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  linters = [(package = "nanyx.lint", version = "0.1.0")]  -- error NYX0029: The compiler ships 'nanyx.lint' ..., not 0.1.0: ...
-)
+package = (name = "demo", version = "0.1.0")
+linters = [(package = "nanyx.lint", from = #version("0.1.0"))]  -- error NYX0029: The compiler ships 'nanyx.lint' ..., not 0.1.0: ...
 ```
 
 To fix it, write the version the message names, which `nanyx --version` prints too. `nanyx new` writes it for you.
@@ -567,10 +588,10 @@ module main
 @entry  -- error NYX0031: 'main' is an entry point, but its package names no host, so it is a library, which has none: ...
 def main = { () }
 -- file: app.nyxp
-(package = (name = "app", version = "0.1.0", sources = ["*.nyx"]))
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
-To fix it, name the host the program runs under in the manifest, `host = (package = "nanyx.cli.host", version = "...")`
+To fix it, name the host the program runs under in the manifest, `host = (package = "nanyx.cli.host", from = #version("..."))`
 at the compiler's version, which `nanyx new` writes, or remove the `@entry` if the package is a library.
 
 # NYX0032: Contexts joined with `&` or `+`
@@ -591,9 +612,7 @@ its public modules. One that declares none with `export module` can't be used at
 
 ```nanyx
 -- file: util.nyxp
-(
-  package = (name = "acme.util", version = "0.1.0", sources = ["*.nyx"])  -- error NYX0033: 'acme.util' is a library, since its manifest names no host, but it exports no module: ...
-)
+package = (name = "acme.util", version = "0.1.0", sources = ["*.nyx"])  -- error NYX0033: 'acme.util' is a library, since its manifest names no host, but it exports no module: ...
 -- file: strings.nyx
 module strings
 
@@ -605,8 +624,8 @@ application, which names its host, needn't export anything.
 
 # NYX0034: Manifest written as TOML
 
-A package's `.nyxp` manifest is a Nanyx record, not TOML. A manifest whose first line is a TOML
-table header, `[package]`, or a key, `name = "shop"`, is reported as TOML, at that line. A source file of the package
+A package's `.nyxp` manifest is a Nanyx record, its fields one to a line, not TOML. A manifest whose first line is a TOML
+table header, `[package]`, is reported as TOML, at that line. A source file of the package
 reports it too, from `nanyx check`, `nanyx run` and the editor, since the package can't be read without its manifest.
 
 ```nanyx
@@ -616,18 +635,16 @@ module main
 @entry
 def main = { println("hi") }
 -- file: shop.nyxp
-[package]  -- error NYX0034: The manifest is a Nanyx record, `( package = (...) ... )`, not TOML
+[package]  -- error NYX0034: The manifest is a Nanyx record, its fields one to a line, `package = (...)`, not TOML
 name = "shop"
 version = "0.1.0"
 ```
 
-To fix it, write the manifest as a record:
+To fix it, write each table as a field whose value is a record:
 
 ```nanyx fragment
-(
-  package = (name = "shop", version = "0.1.0")
-  host = (package = "nanyx.cli.host", version = "...")
-)
+package = (name = "shop", version = "0.1.0")
+host = (package = "nanyx.cli.host", from = #version("..."))
 ```
 
 # NYX0035: Directive written in the old form
@@ -675,20 +692,18 @@ space and characters that can't be seen, `×`, `÷`, `≤`, `≥`, `≠` and `�
 
 # NYX0038: GitHub reference not pinned to a commit
 
-A dependency on GitHub, a package or one file, names a tag or a branch, or nothing, without the commit it means. What a
-tag or a branch names can move, and two machines with the same manifest must build the same program, so a reference
-is pinned by a full commit SHA: its `rev`, or a `commit` beside a tag or a branch.
+A dependency on GitHub, a package or one file, gives as its `commit` a tag or a branch, or no commit at all. What a tag
+or a branch names can move, and two machines with the same manifest must build the same program, so a reference is
+pinned by a full commit SHA, its `commit`.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.web", github = "acme/web", rev = "v1.2.0")]  -- error NYX0038: 'acme/web' names "v1.2.0", which is not a full commit SHA, ...
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.web", from = #github(repo = "acme/web", commit = "v1.2.0"))]  -- error NYX0038: 'acme/web' names "v1.2.0", which is not a full commit SHA, ...
 ```
 
-To fix it, add the commit the tag or branch points at, `commit = "1f8ae8b3…"`, or write the commit as the `rev`. In an
-editor, the error's fix looks the commit up and writes it in.
+To fix it, give the commit the tag or branch points at, `commit = "1f8ae8b3…"`. In an editor, the error's fix looks the
+commit up and writes it in.
 
 # NYX0039: GitHub reference in a package to publish
 
@@ -700,13 +715,13 @@ To fix it, depend on a published version of the package, or copy the file into t
 
 # NYX0040: File referenced from GitHub that breaks a file's rules
 
-A file a manifest depends on from GitHub, `(module = "retry", github = "acme/snippets/retry.nyx", ...)`, breaks a rule
-for such a file. It declares a module name of its own, which it can't, since the manifest names it and no package can
-export it; or it imports something other than the standard library, which it can't, since it has no manifest to say
-what it depends on.
+A file a manifest's `modules` lists, `(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", ...))`, breaks a
+rule for such a file. It imports something other than the standard library, which it can't, since it has no manifest to
+say what it depends on; or it declares a module name of its own, which makes it a package of one file named by its
+entry, and that name isn't a package's, lower case with words separated by dots.
 
-To fix it, depend on a version of the file without its `module` line or its other imports, or, if it needs more than
-the standard library, on the package it comes from.
+To fix it, depend on a version of the file without its other imports, or, if it needs more than the standard library,
+on the package it comes from. For a file that declares a module name, name its entry as a package is named, `px.units`.
 # NYX0041: Locked package not in the package cache
 
 A dependency named by its version is the version `nanyx.lock` locks, unpacked in the package cache, and that version
@@ -716,17 +731,13 @@ it from the cache, and never downloads.
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0041: 'nanyx.lock' locks 'acme.util' 1.2.0, but it isn't in the package cache, ...
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.util", from = #version("1.2"))]  -- error NYX0041: 'nanyx.lock' locks 'acme.util' 1.2.0, but it isn't in the package cache, ...
 -- file: nanyx.lock
-(
-  version = 1
-  packages = [
-    (package = "acme.util", version = "1.2.0", sha256 = "9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa", dependencies = [])
-  ]
-)
+version = 1
+packages = [
+  (package = "acme.util", version = "1.2.0", sha256 = "9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa9f2c41aa", dependencies = [])
+]
 -- file: demo.nyx
 export module demo
 
@@ -734,7 +745,9 @@ export def one = 1
 ```
 
 To fix it, run `nanyx pull`, which downloads each package the lockfile locks, and each GitHub reference, into the cache.
-For a script, `nanyx pull script.nyx` downloads what its directives pin, and `nanyx run` does so before it runs it.
+For a script, `nanyx pull script.nyx` downloads what its directives pin and the files and packages on GitHub its
+`::install` lines name. `nanyx run`, `build`, `check` and `test` do the same before they build, so the editor is where
+this error is usually seen.
 
 # NYX0042: Sources that match no file
 
@@ -747,7 +760,7 @@ names no `sources`, they are `**/*.nyx`, every Nanyx file under it.
 
 def total = 1
 -- file: util/util.nyxp
-(package = (name = "acme.util", version = "0.1.0", sources = ["src/*.nyx"]))
+package = (name = "acme.util", version = "0.1.0", sources = ["src/*.nyx"])
 ```
 
 This reports `'.../util.nyxp' selects its sources with 'src/*.nyx', which match no file`. To fix it, write `sources` that
@@ -763,7 +776,7 @@ More than one source file of a package declares an `@entry`, and a package runs 
 
 def total = 1
 -- file: tool/tool.nyxp
-(package = (name = "acme.tool", version = "0.1.0"))
+package = (name = "acme.tool", version = "0.1.0")
 -- file: tool/build.nyx
 module build
 
@@ -789,12 +802,10 @@ another version of `nanyx`.
 
 ```nanyx
 -- file: demo.nyxp
-(package = (name = "demo", version = "0.1.0"))  -- error NYX0044: The lockfile's format is the int 2, but this nanyx reads format 1
+package = (name = "demo", version = "0.1.0")  -- error NYX0044: The lockfile's format is the int 2, but this nanyx reads format 1
 -- file: nanyx.lock
-(
-  version = 2
-  packages = []
-)
+version = 2
+packages = []
 -- file: demo.nyx
 export module demo
 
@@ -807,17 +818,19 @@ dependencies accept.
 # NYX0045: Package with nothing to run
 
 `nanyx run` is given a package with no `@entry`, so there is nothing to run: a library, whose manifest names no host,
-or an application whose files declare no `@entry`. No example can show it, since it is reported by `nanyx run`, not by
-checking the package.
+or an application whose files declare no `@entry`. `nanyx run` and `nanyx build` report it for a
+[test package](../tour/packages#test-packages) too. A single test file is not an error: `nanyx run` runs its tests. No
+example can show it, since it is reported by `nanyx run`, not by checking the package.
 
 To fix it, run an application, or add an `@entry` to one of its files and name the host it runs under in its manifest,
-as `host = (package = "nanyx.cli.host", version = "...")`.
+as `host = (package = "nanyx.cli.host", from = #version("..."))`. Run a test package's tests with `nanyx test`.
 
 # NYX0046: Keyword member whose type doesn't fit its kind
 
 A `#delay` or `#bindF` keyword passes the expression after it to its member as a function of no parameters (see
-[Keyword kinds](../advanced/workflows#keyword-kinds)), but the member's type doesn't take one: a `#delay` member's type
-must be of the form `(() -> a) -> r`, and a `#bindF` member's `(() -> a, a -> r) -> r`.
+[Keyword kinds](../language-guide/workflows#keyword-kinds)), but the member's type doesn't take one: a `#delay` member's type
+must be of the form `(() -> a) -> r`, and a `#bindF` member's `(() -> a, a -> r) -> r`. A `#collect` member is given
+each statement it collects and gives `()` in its place, so its type must be of the form `a -> ()`.
 
 ```nanyx
 context Lazy = (
@@ -827,7 +840,7 @@ context Lazy = (
 ```
 
 To fix it, make the member take a function of no parameters, as `later: (() -> int) -> int`, or give it the kind that
-takes a value, `#bind`.
+takes a value, `#bind`. For a `#collect` member, make it take one value and give `()`, as `add: int -> ()`.
 
 # NYX0047: Version conflict
 
@@ -854,10 +867,8 @@ nothing has chosen its version yet. `nanyx build` and `nanyx run` lock it themse
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "acme.util", version = "1.2")]  -- error NYX0048: The dependency 'acme.util' 1.2 is not locked in 'nanyx.lock': run `nanyx pull` to choose its version and lock it
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "acme.util", from = #version("1.2"))]  -- error NYX0048: The dependency 'acme.util' 1.2 is not locked in 'nanyx.lock': run `nanyx pull` to choose its version and lock it
 -- file: demo.nyx
 export module demo
 
@@ -915,24 +926,51 @@ package cache and locked as any package from the index is, with the SHA-256 of i
 packs to another SHA-256 than the one the package index records for the same version, the copy its release attached:
 
 ```text
-warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.51.0'
-  = This compiler's nanyx.cli 0.51.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
+warning NYX0303: Shipped package that differs from the index's 'nanyx.cli 0.85.0'
+  = This compiler's nanyx.cli 0.85.0 isn't the one the package index has: the copy it ships packs to the SHA-256 3f1c…, and the index records 9a0e…. …
 ```
 
 The compiler builds with its own copy, which a lockfile it writes locks, so another machine that downloads the version
 from the index gets other bytes. A compiler built from source whose `packages/` have changed since its release does this.
 A released compiler doesn't, since its copies are the ones its release published: report it if yours does.
 
+# NYX0309: Shipped packages that can't be seeded
+
+The compiler seeds the packages it ships into the package cache before a build reads any package from the package index,
+and it couldn't. The message says why, as that the cache can't be written to:
+
+```text
+error NYX0309: Shipped packages that can't be seeded 'nanyx.cli.host'
+  = 'nanyx.cli.host' can't be read, since the packages the compiler ships can't be seeded into the package cache, '…/.nanyx/packages': …
+```
+
+To fix it, make the cache, `.nanyx/packages` in your home directory or the directory `NANYX_PACKAGES` names, one you can
+write to.
+
+# NYX0313: Checked library of another build of the compiler
+
+A warning, not an error: the command goes on. The compiler finds the standard library already checked in
+`checked-library.bin` beside it, which the build that makes it writes, and reads it only if that very build of the
+compiler wrote it. This one was written by another, so every compile checks the standard library from its source, which
+takes seconds:
+
+```text
+warning NYX0313: Checked library of another build of the compiler 'checked-library.bin'
+  = The checked standard library beside the compiler, '…/checked-library.bin', was written by another build of it, so it isn't read and every compile checks the standard library from its source, which takes seconds. …
+```
+
+A compiler published with its own assembly trimmed has one, since trimming rewrites the assembly after the library is
+written. Publish it as a release is, with `-p:TrimMode=partial`, which trims only the framework (see the publish step in
+`.github/workflows/compiler.yml`).
+
 # NYX0052: Package that needs another compiler
 
 The package's manifest says, with `nanyx` in its `package`, that it builds with a compiler newer than the one running,
-or with one compiler only, as `nanyx = "=0.51.0"`, which isn't the one running. The message names both versions:
+or with one compiler only, as `nanyx = "=0.85.0"`, which isn't the one running. The message names both versions:
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0", nanyx = "99.0")  -- error NYX0052: The package builds with nanyx 99.0 or later
-)
+package = (name = "demo", version = "0.1.0", nanyx = "99.0")  -- error NYX0052: The package builds with nanyx 99.0 or later
 ```
 
 To fix it, install a newer compiler, or the one the package names. If the package does build with this one, lower its
@@ -941,14 +979,12 @@ To fix it, install a newer compiler, or the one the package names. If the packag
 # NYX0053: Host package not named for a host
 
 A host's name ends in `.host`, and only a host's does: the library a host runs programs against takes the short name,
-`nanyx.cli`, and the host is `nanyx.cli.host` ([Hosts](../advanced/hosts)). A package whose manifest declares a `host`
+`nanyx.cli`, and the host is `nanyx.cli.host` ([Hosts](./hosts)). A package whose manifest declares a `host`
 under another name is an error at its name, as is a package named `.host` that declares none:
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "acme.server", version = "0.1.0", host = (root = "server.host"))  -- error NYX0053: The package 'acme.server' declares a `host`, so its name must end in `.host`
-)
+package = (name = "acme.server", version = "0.1.0", host = (root = "server.host"))  -- error NYX0053: The package 'acme.server' declares a `host`, so its name must end in `.host`
 ```
 
 To fix it, rename the package: a host to `acme.server.host`, or a library to a name without `.host`. If a package
@@ -964,15 +1000,107 @@ the new one. `nanyx.http` is the library's name now, so it is an error only wher
 
 ```nanyx
 -- file: demo.nyxp
-(
-  package = (name = "demo", version = "0.1.0")
-  dependencies = [(package = "nanyx.console.core", version = "0.51.0")]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
-)
+package = (name = "demo", version = "0.1.0")
+dependencies = [(package = "nanyx.console.core", from = #version("0.85.0"))]  -- error NYX0054: 'nanyx.console.core' is now 'nanyx.cli'
 ```
 
 To fix it, write the new name, and change the imports of its modules to match: `nanyx.console.core/console` is
 `nanyx.cli/console`, and `nanyx.http.core/request` is `nanyx.http/request`. An import that still names the old package
 is [`NYX0003`](#nyx0003), whose message gives the import by the new name.
+
+# NYX0055: Triple-quoted string never closed
+
+A [triple-quoted string](../tour/numbers-and-strings#triple-quoted-strings) ends with as many quotes as it opens with,
+and one across lines ends with them at the start of a line of their own. One that reaches the end of the file without
+them is an error at its opening quotes:
+
+```nanyx
+-- error NYX0055: This string is never closed: end it with `'''` at the start of a line of its own
+def notes = '''
+  first
+  second
+```
+
+To fix it, write the closing quotes, the same number as the opening ones, on a line of their own.
+
+# NYX0056: Text after the opening quotes of a string across lines
+
+A triple-quoted string is on one line, `"""text"""`, or across lines, where its text starts on the line after its
+opening quotes. One that holds text after its opening quotes and isn't closed on that line is an error at that text:
+
+```nanyx
+-- error NYX0056: A triple-quoted string not closed on its line runs across lines, and its text starts on the line after its opening quotes
+def notes = '''first
+  second
+  '''
+```
+
+To fix it, move the text to the next line, or close the string on its first line.
+
+# NYX0057: Line indented less than a string's closing quotes
+
+The indentation before a triple-quoted string's closing quotes is trimmed from every line of it, so each line that
+isn't blank must start with it. A line indented less is an error at its indentation:
+
+```nanyx
+-- error NYX0057: This line is indented less than the string's closing quotes
+def notes = '''
+    first
+  second
+    '''
+```
+
+To fix it, indent the line at least as far as the closing quotes, or move the closing quotes left.
+
+# NYX0058: Quotes a triple-quoted string can't hold
+
+A triple-quoted string ends at a run of as many quotes as it opens with, so it can't hold such a run in its text. In a
+string across lines, a run that doesn't start a line is an error, and so is a run of more quotes than the string
+opened with where it ends:
+
+```nanyx
+-- error NYX0058: A string that runs across lines is closed by `'''` at the start of a line of its own
+def notes = '''
+  it says ''' here
+  '''
+```
+
+To fix it, open and close the string with one quote more than the longest run in its text: `''''` holds `'''`. A
+string on one line can't end its text with a quote, so write one that does across lines.
+
+# NYX0059: Unknown resumption
+
+`@resumes` before a member of a context says how often the member's handler may resume the continuation it is given:
+`#never`, `#once` or `#many`. This one names something else, or nothing:
+
+```nanyx
+context Dice = (
+  answer: type
+  @resumes(#twice)  -- error NYX0059: It is one of `#never`, `#once`, `#many`
+  roll: [c] (int, ([c] int -> answer)) -> answer
+)
+```
+
+To fix it, write one of the three: `@resumes(#once)` for a handler that carries on at most once, `@resumes(#many)` for
+one that may run the rest of the code several times, and `@resumes(#never)` for one that only ever ends it.
+
+# NYX0060: Capturing member whose type doesn't declare its continuation
+
+A member marked `@resumes` is a capturing one: its handler is given the rest of the handled code, its continuation.
+The member's type declares it, as its last parameter, a function of what the member gives back where it is called,
+and the member's result is that function's, what the `use` that handles it gives. This member's type doesn't end with
+a function, or gives something else:
+
+```nanyx
+context Dice = (
+  @resumes(#once)  -- error NYX0060: 'roll' is a capturing member, whose last parameter is its continuation, the rest of the handled code, and whose result is the continuation's, but its last parameter isn't a function: its type must be of the form `[c] (a, ([c] b -> answer)) -> answer`
+  roll: int -> int
+)
+```
+
+To fix it, write the continuation and the answer, as
+`roll: [c] (int, ([c] int -> answer)) -> answer` with `answer: type` among the context's members, or take the
+attribute away for a member that runs and returns. Code that calls the member leaves the continuation out: `roll(6)`.
 
 # NYX0101: Unknown identifier
 
@@ -1038,6 +1166,23 @@ module money =
 def leaked = money.secret  -- error NYX0104: 'money.secret' is not exported from module 'money'
 ```
 
+The same goes for an imported module's definitions: a name it defines without `export` is not one an import brings in.
+
+```nanyx
+-- file: main.nyx
+module main
+
+import greetings as g
+
+def greeting = g.hello  -- error NYX0104: 'greetings' defines 'hello' but does not export it: ...
+-- file: greetings.nyx
+module greetings
+
+def hello = "hello"
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
+```
+
 To fix it, mark the definition `export` in its module, or use something the module exports.
 
 # NYX0105: Ambiguous name
@@ -1046,6 +1191,8 @@ A name is exported by more than one of the modules a file imports, so the compil
 
 ```nanyx
 -- file: main.nyx
+module main
+
 import english
 import french
 
@@ -1058,6 +1205,8 @@ export def hello = "hello"
 module french
 
 export def hello = "bonjour"
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, import all but one of the modules with `as`, and reach their names through the alias.
@@ -1065,10 +1214,12 @@ To fix it, import all but one of the modules with `as`, and reach their names th
 # NYX0106: Ambiguous attached function
 
 A value is piped to a name that more than one imported module attaches to its type
-([Attached definitions](../advanced/attached-definitions)).
+([Attached definitions](../language-guide/attached-definitions)).
 
 ```nanyx
 -- file: main.nyx
+module main
+
 import loud
 import louder
 
@@ -1081,10 +1232,12 @@ export def string.shout: string -> string = { s -> s ++ "!" }
 module louder
 
 export def string.shout: string -> string = { s -> s ++ "!!" }
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 A bare name that two contexts in scope attach a definition by is ambiguous too
-([Attached to a context](../advanced/attached-definitions#attached-to-a-context)):
+([Attached to a context](../language-guide/attached-definitions#attached-to-a-context)):
 
 ```nanyx
 context Greeter = protected ()
@@ -1159,17 +1312,20 @@ To fix it, move the definition into the block, or into a block of its own that t
 
 The program has `???`, which stands for code not written yet. It has the type `undefined`, which fits wherever a value
 of any type is expected, so the rest of the program can be checked, and nothing that uses it is another error. It cannot
-be run in a release build.
+be run in a release build. When the code around it says what type goes there, the error says so, and names what in
+scope would fit, each a quick fix in the editor
+([Unimplemented code](../tour/error-handling#unimplemented-code)).
 
 ```nanyx
-def total: int -> int = { x -> ??? }  -- error NYX0111: `???` stands for code not written yet
+def total: int -> int = { x -> ??? }  -- error NYX0111: `???` stands for code not written yet: an `int` goes here, such as `x`
 ```
 
 To fix it, write the code.
 
 # NYX0113: Duplicate definition
 
-A module defines a name twice.
+A module defines a name twice. Values and types are named apart, so a def and a type may share a name, but a dimension
+is a type: it shares its name with no other type or dimension.
 
 ```nanyx
 def total = 1
@@ -1180,8 +1336,11 @@ To fix it, rename or remove one of the definitions.
 
 # NYX0114: Not a built-in type
 
-A type is written `Int`, `Float`, `Bool` or `Char`, or `unit` or `Unit`. Those are not types: the built-in types are
-`int`, `float`, `bool` and `char`, and the type of `()` is written `()`. An editor offers to write the right name.
+A type is written `Int`, `Float`, `Bool`, `Char` or `String`, or `unit` or `Unit`. Those are not types: the built-in types
+are `int`, `float`, `bool`, `char` and `string` (or `Utf8String`), and the type of `()` is written `()`. Or a type is
+written by a name it once had: a [sized number](../language-guide/sized-numbers) by `I8` to `U64`, `F32` or `F64` rather than
+`Int8` to `UInt64`, `Float32` or `Float64`, or a map or a set by `map` or `set`, in a type or before a dot, rather than
+`Map` or `Set`. An editor offers to write the right name.
 
 ```nanyx
 def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: write 'int'
@@ -1191,7 +1350,16 @@ def count: Int = 3  -- error NYX0114: A built-in type's name is in lower case: w
 def nothing: unit -> int = { _ -> 0 }  -- error NYX0114: The type of `()` is written '()', not 'unit'
 ```
 
-To fix it, write the type in lower case, or write `()`.
+```nanyx
+def small: U8 = 200  -- error NYX0114: 'U8' is the former name of 'UInt8': write 'UInt8'
+```
+
+```nanyx
+def seen: set(int) = []  -- error NYX0114: 'set' is the former name of 'Set': write 'Set'
+```
+
+To fix it, write the type in lower case, write `()`, or write the type's name now. A value named `map` or `set`, as a
+parameter can be, is the value, and isn't reported.
 
 # NYX0115: Initialisation cycle
 
@@ -1233,7 +1401,7 @@ To fix it, rename or remove one of the two.
 
 # NYX0118: Capitalised tag that names no pattern
 
-A capitalised tag, such as `#Even`, is a [custom pattern](../advanced/custom-patterns)'s, and no pattern in scope
+A capitalised tag, such as `#Even`, is a [custom pattern](../language-guide/custom-patterns)'s, and no pattern in scope
 returns this one. An ordinary tag is written in lower case.
 
 ```nanyx
@@ -1248,7 +1416,7 @@ error, which names the block and says to write `export pattern` there.
 
 # NYX0119: Tag that more than one pattern returns
 
-Two [custom patterns](../advanced/custom-patterns) in scope return the same tag, so a match on the tag couldn't tell
+Two [custom patterns](../language-guide/custom-patterns) in scope return the same tag, so a match on the tag couldn't tell
 which pattern to run. The error is at the second of two patterns a module declares, or, for two that it imports, where
 the tag is used.
 
@@ -1277,15 +1445,38 @@ module shapes
 
 export def area: int -> int = { n -> n * n }
 export def perimeter: int -> int = { n -> 4 * n }
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, re-export only the rest of what the module gives: the fix rewrites `export shapes` as
 `export shapes (perimeter)`. Or rename the definition.
 
+# NYX0121: Name imported only in a block
+
+A name is brought in only by an [import written in a block](../tour/modules#importing-in-a-block), a function's body
+say, and is used outside that block. Such an import reaches from where it is written to the end of its block.
+
+```nanyx
+def root = { (x: float) ->
+  import nanyx/math as (sqrt)
+  sqrt(x)
+}
+
+def half = { (x: float) -> sqrt(x) / 2.0 }  -- error NYX0121: 'sqrt' is imported only by the import at line 2, which reaches to the end of its block: import it here too
+```
+
+To fix it, import the module in this block too, or once at the top of the module.
+
 # NYX0201: Type mismatch
 
 A value's type is not the type its place needs: an argument is not what the function takes, a definition's value is
-not the type its annotation says, or two branches give back different types. The message names the two types.
+not the type its annotation says, or two branches give back different types. The message names the two types. Where
+one of them is the type a definition's annotation writes for its value, or the return type it writes for its lambda,
+the error points back at where it is written, "the type written here", as a related location. So does an argument of
+another type than the function takes: it points at the type the function writes for that parameter, in its type or as
+its lambda's parameter's annotation, in whichever file declares it ("the type 'f' takes here"), and a lambda argument
+also at the types it writes for its own parameters.
 
 ```nanyx
 def count: int = "three"  -- error NYX0201: 'string' vs 'int'
@@ -1293,6 +1484,97 @@ def count: int = "three"  -- error NYX0201: 'string' vs 'int'
 
 To fix it, change the value, or the annotation, so that the two types agree. Where the types come from far apart, an
 annotation on a definition in between shows which of them is wrong.
+
+A record literal checked against a record type whose fields' types are known checks each field's value where it is
+written, so each field that is wrong is reported at its value, with its own message, however many there are. Where the
+two types differ inside a value that isn't written out there, a record, a tuple, a tag's payload or a function, the
+message says where, from the outside in: "in field 'origin'", "in the input of field 'step'", "in field 'y' of the
+payload of '#ok'". Two records that don't have the same fields are named by the type they were written as, where they
+were, and the message lists the fields each has no place for, with their types, and the fields both have whose types
+differ. A long list stops after four, with how many more there are.
+
+```nanyx
+type Point = (x: int, y: int)
+type Shape = (origin: Point, name: string)
+
+def shape: Shape = (origin = (x = 1), name = "s")  -- error NYX0201: '(x: int)' has no 'y: int'
+```
+
+```nanyx
+type Point = (x: int, y: int)
+type Shape = (origin: Point, name: string)
+
+def drawn = (origin = (x = 1), name = "s")
+def shape: Shape = drawn  -- error NYX0201: in field 'origin': '(x: int)' has no 'y: int'
+```
+
+A call that gives an argument by a name its callee doesn't have, or leaves out one that has no default, names the type
+it builds or the def it calls. A def's arguments are its parameters:
+
+```nanyx
+type Opt = (url: string, timeout: int = 3)
+
+def a = Opt(url = "a", timout = 5)  -- error NYX0201: 'timout' is not a field of Opt: did you mean 'timeout'?
+```
+
+```nanyx
+def greet: (string, title: string = "Mr") -> string = { n, title -> "{title} {n}" }
+
+def s = greet("Ann", colour = "red")  -- error NYX0201: greet has no parameter 'colour'
+```
+
+Two fields of one record value can make a type variable two different types. The message then names both fields and
+the type each makes it, rather than blaming the field checked second. It is reported at the field that is likely wrong,
+a value written out against one whose type is written elsewhere, as `init`'s here, and otherwise at the first, with the
+second as a related location:
+
+```nanyx
+type State = (count: int, message: string)
+
+def apply: (init: a, step: a -> a) -> a = { r -> r.step(r.init) }
+def step: State -> State = { s -> s }
+def a = apply((init = (count = 0), step = step))  -- error NYX0201: field 'init' makes 'α' a '(count: int)', but the input of field 'step' makes it a 'State': '(count: int)' has no 'message: string'
+```
+
+A plain number where a [measured value](../language-guide/units-of-measure) is expected is reported at the expression that
+gives it, saying what the place it is given needs: a field of a record, an argument of a function. A help line says how to
+make the number a value of the dimension, by multiplying it by one of the dimension's units, its default display unit
+first, and a quick fix does it. Where the number is read from a field, a second line says that a field of the dimension
+would keep its unit throughout. A number literal is written with the unit instead, `500ms`:
+
+```nanyx
+dimension GBP(int)
+@baseUnit unit gbp: GBP
+
+type Priced = (name: string, cost: GBP)
+type Product = (name: string, price: int)
+
+def priced: Product -> Priced = { p -> Priced(name = p.name, cost = p.price * 2) }  -- error NYX0201: 'cost' of 'Priced' is a 'GBP', but 'p.price * 2' is an 'int'
+```
+
+```
+  = help: a number becomes a 'GBP' when it is multiplied by one of its units: 'p.price * 2 * 1gbp'
+  = help: 'p.price' is an 'int'; a 'price' that is a 'GBP' would keep its unit throughout
+```
+
+The other way round, a measured value where a plain number is expected, the help divides it by a unit, `t / 1ms`, or
+`t // 1ms` for a whole number.
+
+Where the type expected is a protected or private [nominal type](../language-guide/nominal-and-protected-types) of another
+module, a second line says that only that module makes values of it, and names the definitions attached to the type that
+make one, up to three, or says that none does. A value of the type's shape is the error NYX0260 instead.
+
+Where a `match`'s arms, an `if`'s branches or a list's items give different types, the error is at the first one that
+differs from those before it, and says what it gives and what they give. Each one before it is a related location,
+saying what it gives, which an editor links to and the command line shows under the error:
+
+```nanyx
+def describe = { n: int ->
+  match n
+    | 0 -> "zero"
+    | _ -> 2  -- error NYX0201: This arm gives 'int', but the arms before it give 'string'
+}
+```
 
 An `if` with no `else` gives `()` when its condition is false, so one whose `then` branch gives something else is
 reported at the `if`, saying that it has no `else`:
@@ -1326,12 +1608,14 @@ type Color = #red | #green | #blue
 def c: Color = #gren  -- error NYX0201: '#gren' is not one of the tags of 'Color': '#red', '#green' or '#blue': did you mean '#green'?
 ```
 
-A lambda with `yield` in it is a lazy sequence, and a builder such as `list.select` or `list.build` takes a function
-that calls `emit` for each value instead ([Building a collection](../advanced/sequences-and-queries#building-a-collection)).
-Giving it a lambda that yields is reported at the first `yield`:
+A block with `yield` in it is a lazy sequence, and a builder such as `list.select` or `list.build` takes a function
+that calls `emit` for each value instead ([Building a collection](../language-guide/sequences-and-queries#building-a-collection)).
+Giving it a block that yields is reported at the first `yield`:
 
 ```nanyx
-def positives = [1, -2, 3] \list.select { x -> if x > 0 then yield x }  -- error NYX0201: This `yield` makes the lambda a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `emit(x)` for `yield x`
+def evens = list.build {
+  for 1..6 | n -> if n % 2 == 0 then yield n  -- error NYX0201: This `yield` makes the block a lazy sequence, but it is given where a function that calls `emit` is expected, as a builder such as `list.select` or `list.build` takes: write `x`, or `emit(x)`, for `yield x`
+}
 ```
 
 A keyword call such as `start! e` is a call of the def named by the keyword, `start({ e })`, so a local, a parameter or a
@@ -1359,7 +1643,16 @@ needs a particular type, or the same type as another variable.
 def same: a -> b = { x -> x }  -- error NYX0202: The annotation of 'same' is more general than its inferred type, where 'b' would have to be 'a'
 ```
 
-To fix it, write the type the body has (here `a -> a`), or leave the annotation out and let the type be inferred.
+Where the body makes a variable a particular type, the message names the code that does, and points at it:
+
+```nanyx
+def divide: [Num(a, fraction = float)] a, a -> a = { x, y -> x / y }  -- error NYX0202: The annotation of 'divide' is more general than its inferred type, where 'a' would have to be 'float', which 'x / y' makes it
+```
+
+`Num`'s `/` gives a `fraction`, a `float` here, so `divide` can't give back an `a`.
+
+To fix it, write the type the body has (here `a -> a`, or `a, a -> float` for `divide`), or leave the annotation out and
+let the type be inferred.
 
 # NYX0203: Non-exhaustive match
 
@@ -1395,17 +1688,18 @@ An operation needs a context that the type of its value does not have: two value
 type has no order, are compared with `==` but contain functions, or are used as a map's keys but cannot be hashed.
 Where the type is a type variable of the definition, the message says which context to add to its type, and an
 editor offers to add it. The headline names the context with the type it's needed at, as in
-`Missing context 'Ord(map(string, int))'` or `Missing context 'ToString(Point)'`.
+`Missing context 'Ord(Map(string, int))'` or `Missing context 'ToString(Point)'`.
 
 ```nanyx
 def less = ["a" => 1] < ["a" => 1]  -- error NYX0205: 'map(string, int)' cannot be ordered with <: maps have no order
 ```
 
 To fix it, use values whose type has the context, give a nominal type the definition it needs (such as `==`), or add
-the context to the definition's type, as the message says ([Contexts](../advanced/contexts)).
+the context to the definition's type, as the message says ([Contexts](../language-guide/contexts)).
 
 A call also needs a context that nothing in scope supplies. A plain context is supplied by any context with its
-members, but a `protected` or `private` one only by an instance of itself, which only its own module can make:
+members, but a `protected` or `private` one only by an instance of itself, which only its own module can make. For one
+with parameters, definitions attached to a type elsewhere don't supply it either:
 
 ```nanyx
 context Tx = protected (commit: () -> ())
@@ -1423,7 +1717,7 @@ To fix it, load an instance of the context itself, or require it in the type of 
 
 A call to a library's function that requires a context the program's host doesn't provide is this error too, at the
 call: a library that writes `[Console]` or `[FileSystem]` can't be used under a host without them
-([Hosts](../advanced/hosts)).
+([Hosts](./hosts)).
 
 ```text
 error NYX0205: Missing context 'Console'
@@ -1440,7 +1734,7 @@ To fix it, run the program under a host that provides the context, or don't call
 
 A builder block, such as `opt { ... }`, is not one its builder can run: the context the builder runs it under lacks a
 member the block needs (a keyword it uses, `zero` for a block that can end without `return`, or `for` for a loop whose
-body uses a keyword), or a keyword is somewhere the rest of the block cannot follow it ([Workflows](../advanced/workflows)).
+body uses a keyword), or a keyword is somewhere the rest of the block cannot follow it ([Workflows](../language-guide/workflows)).
 
 ```nanyx
 context Opt = (
@@ -1480,6 +1774,15 @@ def quarter = { n ->
 ```
 
 To fix it, put the code in a builder block, such as `proc { ... }`, or match on the value instead.
+
+`yield` is one too: only a `seq { ... }` block is a lazy sequence, so a lambda that gives one writes its body as one:
+
+```nanyx
+def countdown = { n ->
+  yield n  -- error NYX0207: `yield` can only be used inside a builder block, such as `seq { ... }`: write the lambda's body as `seq { ... }` for a lazy sequence, or `x` or `emit(x)` for `yield x` in a builder such as `list.select`
+  yield n - 1
+}
+```
 
 # NYX0208: Invalid built-in call
 
@@ -1524,16 +1827,16 @@ def greet: string -> () = { name -> println("Hello, {name}") }  -- error NYX0211
 ```
 
 To fix it, add the context to the definition's type, as in `[Console] string -> ()`, or load an instance with `use`
-([Contexts](../advanced/contexts)).
+([Contexts](../language-guide/contexts)).
 
 A module-level def that starts a task without naming `start` gets this error too, at the call that starts it: only a
-def whose body names `start` is the scope of its tasks ([Async](../advanced/async#each-def-is-a-scope)). Start the task
+def whose body names `start` is the scope of its tasks ([Async](../language-guide/async#each-def-is-a-scope)). Start the task
 with `start` in the def itself.
 
 # NYX0212: Nominal type constructed outside its module
 
 A nominal type, one declared `protected` or `private`, is constructed, updated with `with`, or a private one taken
-apart (by a pattern, a field read or a spread), outside the module that defines it. Only its own module can make its values ([Nominal types](../advanced/nominal-and-protected-types)).
+apart (by a pattern, a field read or a spread), outside the module that defines it. Only its own module can make its values ([Nominal types](../language-guide/nominal-and-protected-types)).
 
 ```nanyx
 module money =
@@ -1550,34 +1853,45 @@ where the type is expected, without the constructor, is NYX0260.
 
 # NYX0213: Wrong number of patterns
 
-An arm of a match on several values, such as a lambda's parameters or a loop over several lists, has a different
+An arm of a match on several values, such as a lambda's arguments or a loop over several lists, has a different
 number of patterns from the number of values. In a `match`, an arm can also have a single pattern, which matches all
 the values as a tuple: `| _ ->` matches whatever they are, and `| t ->` binds their tuple.
 
 ```nanyx
-def first = { a, b -> | x -> x }  -- error NYX0213: This arm has 1 pattern, but the match is on 2 values: ...
+def first = { | x -> x | a, b -> a }  -- error NYX0213: This arm has 1 pattern, but the match is on 2 values: ...
 ```
 
-To fix it, give the arm a pattern for each value, as in `| x, _ -> x`.
+A lambda's arms match as many arguments as the arm with the most patterns has. To fix it, give the arm a pattern
+for each value, as in `| x, _ -> x`.
 
 # NYX0214: Guard pattern is not a predicate
 
-A guard pattern, a lambda written as a pattern, does not take exactly one parameter. A guard is a test of the value
-matched.
+A guard pattern, a lambda written as a pattern, takes neither one parameter nor one for each item of the tuple it
+tests. A guard is a test of the value matched: one parameter takes the whole value, and on a tuple, or a match of
+several values, a guard can take one parameter for each item instead.
 
 ```nanyx
 def check: int -> int = { n ->
   match n
-    | { a, b -> a > b } -> 1  -- error NYX0214: A guard pattern is a predicate on the value matched, ...
+    | { a, b -> a > b } -> 1  -- error NYX0214: This guard takes 2 parameters, but the value it tests is one value, of type 'int': ...
     | _ -> 0
 }
 ```
 
-To fix it, write a lambda of one parameter, such as `{ x -> x > 0 }` or `{ > 0 }`.
+To fix it, write a lambda of one parameter, such as `{ x -> x > 0 }` or `{ > 0 }`, or, on a tuple, one of a parameter
+for each of its items.
 
 # NYX0215: Name bound twice in a pattern
 
-Two parts of an and-pattern (`p & q`) bind the same name.
+A pattern binds the same name twice: two items of a tuple, a list or a tag's payload, two holes of a string pattern, or
+two parts of an and-pattern (`p & q`). A name matches any value, so `(a, a)` doesn't match a pair of equal values: the
+error is at the second binding, and points at the first. A `scan` whose template names a hole twice is the same error,
+as the record it gives has a field for each hole by its name.
+
+```nanyx
+match ("x", "y")
+  | (a, a) -> println(a)  -- error NYX0215: This pattern binds 'a' already, and a name binds one value: give this one another name, and compare the two in the arm if they must be equal
+```
 
 ```nanyx
 def pick: (int, int) -> int = { p ->
@@ -1586,7 +1900,8 @@ def pick: (int, int) -> int = { p ->
 }
 ```
 
-To fix it, give each part its own names.
+To fix it, give each binding its own name, and compare them in the arm if they must be equal. Each arm of a match
+binds its own names, so two arms may bind the same one.
 
 # NYX0216: Misplaced type hole
 
@@ -1651,7 +1966,7 @@ To fix it, end the block with the expression whose value it gives back, or with 
 # NYX0221: mut outside a memory block
 
 A cell is declared with `mut` outside a `memory { ... }` block. A cell needs the context `Memory`, which only a
-memory block provides ([Memory](../advanced/memory)).
+memory block provides ([Memory](../language-guide/memory)).
 
 ```nanyx
 def count = {
@@ -1716,8 +2031,12 @@ def pass: ([Console] int -> int) -> int = { f -> runPure(f) }  -- error NYX0227:
 To fix it, write the contexts the function may require on the type expected, as in `([Console] int -> int)`, or a
 context variable for any, as in `[c] (int -> int)`.
 
+A `use` may give a member a function that needs more contexts than the member's type writes, but not one that waits:
+a function that requires `Async`, given for a member whose type doesn't, is this error at the function, since what
+calls the member would not wait for it. Write `[Async]` on the member's type.
+
 The same goes for a value of a type generic in contexts (see
-[Types generic in contexts](../advanced/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a
+[Types generic in contexts](../language-guide/contexts#types-generic-in-contexts)): a `[Console] Thunk(int)` given where a
 `Thunk(int)` is expected is an error, as its functions require `Console`. So are two such values that must be the
 same type but carry different contexts, as when one's type is still being inferred where the other is passed: the
 message names both types and the contexts only one of them carries.
@@ -1734,10 +2053,10 @@ To fix it, put the recursion inside a tag, as in `type List = #empty | #cons(int
 
 # NYX0229: Literal out of range
 
-A number literal does not fit in its type, such as `300` for a `U8` ([Sized numbers](../advanced/sized-numbers)).
+A number literal does not fit in its type, such as `300` for a `UInt8` ([Sized numbers](../language-guide/sized-numbers)).
 
 ```nanyx
-def small: U8 = 300  -- error NYX0229: '300' does not fit in U8 (0 to 255)
+def small: UInt8 = 300  -- error NYX0229: '300' does not fit in UInt8 (0 to 255)
 ```
 
 To fix it, use a value in the type's range, or a larger type.
@@ -1745,7 +2064,7 @@ To fix it, use a value in the type's range, or a larger type.
 # NYX0230: Option-like right operand of ??
 
 The right operand of `??` is itself option-like. `??` only unwraps: the right operand is the value to use when the
-left is not `#some` ([Option-like types](../advanced/option-like-types)).
+left is not `#some` ([Option-like types](../tour/error-handling#option-like-types)).
 
 ```nanyx
 def lookup: string -> #some(int) | #missing = { k -> #missing }
@@ -1763,6 +2082,17 @@ def f = { r -> (...r, a = 1) }  -- error NYX0231: A spread (`...`) needs a recor
 ```
 
 To fix it, annotate the value's type, so that its fields are known.
+
+A spread of an open record, one whose type ends with `...`, can set the fields it is known to have, `(...p, x = 2)`,
+and makes a record of its own type. It can't add another field, or be joined with another record, since the fields it
+may have besides aren't known:
+
+```nanyx
+def f: (x: int, ...r) -> int = { p ->
+  def q = (...p, z = 1)  -- error NYX0231: A spread of a record that may have more fields can only set the fields it is known to have, and 'z' isn't one of them: write the record's type with all its fields, closed, as in `(x: int, y: int)`, to make a record of other fields
+  q.x
+}
+```
 
 # NYX0232: Scoped context is neither protected nor private
 
@@ -1789,7 +2119,19 @@ def leak = memory {
 
 To fix it, give back what the cells hold, rather than the cells or a function over them.
 
-A def is the scope of the tasks it starts ([Async](../advanced/async#each-def-is-a-scope)), so a task, or a lambda
+A block that gives back a value of its own, a reference or a value of a type in `Memory`'s scope, is reported at that
+value, with its type, and for a reference the call that reads it:
+
+```nanyx
+import nanyx/memory
+
+def leak = memory {
+  def r = MRef.new(42)
+  r  -- error NYX0233: 'r' has the type 'MRef(int)', which belongs to this 'memory' block, so it can't be given back from it: return 'MRef.get(r)' instead
+}
+```
+
+A def is the scope of the tasks it starts ([Async](../language-guide/async#each-def-is-a-scope)), so a task, or a lambda
 that starts one, can't leave the def either:
 
 ```nanyx
@@ -1845,9 +2187,9 @@ body never calls them.
 def same: [Foo(_)] a -> a = { x -> x }  -- error NYX0236: The body of 'same' does not make this '_' a type its parameters or result name, ...
 ```
 
-# NYX0237: Entry point does not fit the host
+# NYX0237: Host can't run the entry point
 
-The definition marked `@entry` does not have the type its [host](../advanced/hosts) runs. The host is a
+The definition marked `@entry` does not have the type its [host](./hosts) runs. The host is a
 function that takes the entry point, so the entry point must fit the type of its parameter. A command-line program runs
 under the console host, `nanyx.cli.host/cli.host`, whose entry point takes nothing and may require `Console`.
 
@@ -1862,18 +2204,48 @@ The error is reported at `@entry`, and shows the type the host expects and the t
 contexts it requires, and names each context the entry point requires that the host doesn't provide. To fix it, give the entry point the shape the host
 expects: for a command-line program, a function that takes nothing.
 
+An entry point that writes no type has the contexts its host provides, as a def has those its type declares. A call in
+it that needs another context is the error, at the call, as it is in a def that doesn't declare the context
+([NYX0211](#nyx0211)):
+
+```nanyx
+module main
+
+module transactions =
+  export scoped context Tx = private ()
+
+import transactions
+
+def writeToDb: [Tx, Console] string -> () = { item -> println("Wrote {item}") }
+
+@entry
+def main = {
+  writeToDb("Hi")  -- error NYX0237: 'writeToDb' requires the context 'Tx', which the host 'nanyx.cli.host/cli.host' doesn't provide to the entry point 'main': ...
+}
+```
+
+To fix it, make the call where something supplies the context: inside a call that supplies a scoped one, or after a
+`use` that loads an instance of any other. An entry point whose type is written, or that has another shape too, is
+told so at `@entry`.
+
+An entry point that is a record, as the [browser host](./hosts#the-browser-host)'s `init`, `update` and
+`view` are, is checked a field at a time: a field that doesn't fit is the error, at that field, with the type the host
+expects of it and the one it has.
+
+A component build, `nanyx build`, runs the entry point under the host's component root, which may provide fewer contexts
+than `nanyx run` does, and says so: the HTTP host's component root doesn't provide `KeyValue` yet, so a program that
+keeps state in it runs under `nanyx run` but can't be built as a component
+([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)).
+
 # NYX0238: HostRuntime required outside a host
 
 A definition or call requires `HostRuntime`, the context a host is written on. The toolchain provides it only to the
 modules of the host's package, the package whose `run` runs the program's entry point, and of the
-[host libraries](../advanced/hosts#host-libraries) it depends on, so that a library can only reach the outside world
+[host libraries](./hosts#host-libraries) it depends on, so that a library can only reach the outside world
 through the contexts the host provides.
 
 ```nanyx
-import (
-  nanyx/host.memory
-  nanyx/host.runtime
-)
+import nanyx/host
 
 def peek = { address -> readByte(address) }  -- error NYX0238: 'peek' requires the context 'HostRuntime', which only a host's package, and the host libraries it depends on, may require: ...
 ```
@@ -1915,20 +2287,20 @@ To fix it, write the function type with its contexts, `def greet: [Console] stri
 
 A def marked `@extern("module", "name")` declares a foreign function: a function the embedder provides, which the
 compiled module imports. It has a written type and no value, and the type takes and returns only WebAssembly's value
-types, written `I32`, `I64`, `F32` and `F64`, or `()` for no result. Strings, records and lists don't cross the
+types, written `Int32`, `Int64`, `Float32` and `Float64`, or `()` for no result. Strings, records and lists don't cross the
 boundary: a host passes addresses and lengths in the module's memory instead.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("env", "log")
-def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, I32, I64, F32 and F64, not 'string'
+def log: [HostRuntime] string -> ()  -- error NYX0241: A foreign function takes and returns only WebAssembly's value types, Int32, Int64, Float32 and Float64, not 'string'
 ```
 
 The same code is reported for a foreign function written with a value, one without a type, and an `@extern` that
 doesn't give the import's module and name as two strings.
 
-To fix it, write the type in value types, `def log: [HostRuntime] I32, I32 -> ()`, passing the string's address and
+To fix it, write the type in value types, `def log: [HostRuntime] Int32, Int32 -> ()`, passing the string's address and
 length.
 
 # NYX0242: Foreign function without HostRuntime
@@ -1938,11 +2310,11 @@ call a foreign function, and a library reaches the outside world only through th
 
 ```nanyx
 @extern("wasi_snapshot_preview1", "sched_yield")
-def schedYield: () -> I32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
+def schedYield: () -> Int32  -- error NYX0242: A foreign function's type must require 'HostRuntime', so that only a host can call it: write [HostRuntime] before it
 ```
 
-To fix it, import `nanyx/host.runtime` and write `[HostRuntime]` before the type:
-`def schedYield: [HostRuntime] () -> I32`.
+To fix it, import `nanyx/host` and write `[HostRuntime]` before the type:
+`def schedYield: [HostRuntime] () -> Int32`.
 
 # NYX0243: Import declared with different types
 
@@ -1950,13 +2322,13 @@ Two foreign functions name the same import, its module and name, with different 
 each function once, at one type.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def exitWith: [HostRuntime] I64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (I64) -> (), but 'procExit' imports it as (I32) -> ()
+def exitWith: [HostRuntime] Int64 -> ()  -- error NYX0243: 'exitWith' imports "proc_exit" from "wasi_snapshot_preview1" as (Int64) -> (), but 'procExit' imports it as (Int32) -> ()
 ```
 
 To fix it, declare the import once, with the type the embedder gives it, and call that one.
@@ -1965,7 +2337,7 @@ To fix it, declare the import once, with the type the embedder gives it, and cal
 
 A member of a `private` context is called, or read, outside the module that declares the context. Any module can
 require a private context and call the functions that require it, but only its own module can use what an instance
-holds ([Contexts](../advanced/contexts)).
+holds ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 module db =
@@ -1987,7 +2359,7 @@ members any module can call.
 
 A name a lambda gives a context with `context l` is used other than by `use l` or `use l in ...`. It names the
 instance whoever calls the lambda supplies, which is never a value: it can't be passed, returned, stored or compared
-([Contexts](../advanced/contexts)).
+([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2013,13 +2385,18 @@ context Tick = (tick: () -> ())
 def run: [Log, Tick] () -> () = { context l -> () }  -- error NYX0246: 'l' could name any of 'Log' and 'Tick', which this lambda is given: say which, as in `context l: Log`
 ```
 
-To fix it, say which context the name is for, `context l: Log`, or name one the lambda's type requires.
+To fix it, say which context the name is for, `context l: Log`, or name one the lambda's type requires. Of two
+instances of one parameterised context, say which by its types, `context s: Show(int)`.
+
+A name is for a context the lambda's type, or its def's, writes: one with members, an instance of a parameterised
+context, or one with no members, and a `memory` block's `Memory`. A context variable (`[c]`), another scoped context,
+and what a def that doesn't write its type was inferred to need can't be named, so naming one is this error too.
 
 # NYX0247: Context written as a type
 
 A context's name is written where a type goes: a parameter's, a result's or a field's type, an annotation, or a type
 argument. A context is not a type: its name can be written only in a context list, as in `[Log]`, and as the
-constructor in a `use` ([Contexts](../advanced/contexts)).
+constructor in a `use` ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2034,7 +2411,7 @@ handler, a function that runs a lambda under a `use`:
 # NYX0248: Context instance written outside a use
 
 A context's constructor is called anywhere but as the instance a `use` loads. An instance is never a value, so it
-can't be held in a def, passed or returned ([Contexts](../advanced/contexts)).
+can't be held in a def, passed or returned ([Contexts](../language-guide/contexts)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2050,7 +2427,7 @@ To fix it, write the instance in the `use` that loads it, `use Log(log = { m -> 
 
 A `use` loads something other than a context's constructor or a name a lambda bound with `context`: a record, a def's
 name, a call's result or a field. A call of a name that is not in scope at all is NYX0108 instead. A `use` loads only a declared context, with its instance written there, so loose
-members are never in scope ([Contexts](../advanced/contexts#loading-a-context)).
+members are never in scope ([Contexts](../language-guide/contexts#loading-a-context)).
 
 ```nanyx
 context Log = (log: string -> ())
@@ -2069,7 +2446,7 @@ function that runs a lambda under the `use`, as NYX0248 shows.
 A `use` loads an instance of a context for a type that already has its own: one built from its attached definitions,
 derived from its parts, or the compiler's own. A type's own instance always wins, so `1 == 2` is false and a set is
 read with the `Hash` it was built with wherever they are written
-([A type's own instance wins](../advanced/contexts#a-types-own-instance-wins)).
+([A type's own instance wins](../language-guide/contexts#a-types-own-instance-wins)).
 
 ```nanyx
 def n = use Eq(int)(`==` = { x, y -> true }) in 1  -- error NYX0250: 'int' already has `==`, which a `use` can't replace: for a different equality, wrap the value in a protected type with its own `==`, or pass the comparison to a `...By` function
@@ -2084,7 +2461,7 @@ still give an instance to a type that has none of its own, such as `Eq` for a re
 A context list holds contexts and context variables. An operator required by the member it reads, as in
 `` [`+`: a, a -> a] ``, is an error: it was only another way of writing the prelude's context that has the member,
 which the compiler finds for a function's operators anyway (see
-[Operators find their context](../advanced/contexts#operators-find-their-context)).
+[Operators find their context](../language-guide/contexts#operators-find-their-context)).
 
 ```nanyx
 def add: [`+`: a, a -> a] a, a -> a = { x, y -> x + y }  -- error NYX0251: An operator is required by its context, not by its member: write 'Add(a)' for '`+`'
@@ -2097,9 +2474,9 @@ To fix it, write the context, which the error's fix does: `[Add(a)]` for `` `+` 
 
 A type declaration writes a context before its kind, `type Cursor = [Tx] protected (...)`, to say that each value of
 the type belongs to the scope of the `Tx` it was made under (see
-[Types in a scope](../advanced/contexts#types-in-a-scope)). That context must be a scoped context, and there can be
+[Types in a scope](../language-guide/contexts#types-in-a-scope)). That context must be a scoped context, and there can be
 only one. A context variable written there instead, `type Thunk(a) = [k] protected (...)`, makes the type generic in
-contexts ([Types generic in contexts](../advanced/contexts#types-generic-in-contexts)); a type has only one, and not a
+contexts ([Types generic in contexts](../language-guide/contexts#types-generic-in-contexts)); a type has only one, and not a
 scoped context's scope as well.
 
 ```nanyx
@@ -2133,10 +2510,10 @@ To fix it, write the contexts on the function that requires them, or leave them 
 An attached definition has a name the type already has in scope: from an import, or, for a built-in type, from the
 standard library, whether or not its module is imported. An attached definition can extend a type with a new name,
 but never redefine one it has, so `"abc" \length` is always the string's length
-([Extending a type](../advanced/attached-definitions#extending-a-type)).
+([Extending a type](../language-guide/attached-definitions#extending-a-type)).
 
 ```nanyx
-def string.length: string -> int = { s -> 42 }  -- error NYX0254: 'string.length' is already in scope for 'string', from nanyx/text, and an attached definition can extend a type but not redefine what it has: give it another name
+def string.length: string -> int = { s -> 42 }  -- error NYX0254: 'string.length' is already in scope for 'string', from nanyx/string, and an attached definition can extend a type but not redefine what it has: give it another name
 ```
 
 To fix it, give the definition a name of its own, or, to change how a value behaves, wrap it in a protected type
@@ -2159,10 +2536,10 @@ To fix it, take two parameters. To pass an operator more values, make one operan
 A protected or private type's representation, as its declaration writes it, holds a value of a type in a scoped
 context's scope, such as an `MRef`, an `MArray` or a user's `[Tx]` type, but the declaration doesn't write that
 context. Like a function type, a type never hides a context: the declaration says which scope its values belong to
-(see [Types in a scope](../advanced/contexts#types-in-a-scope)).
+(see [Types in a scope](../language-guide/contexts#types-in-a-scope)).
 
 ```nanyx
-import nanyx/mref
+import nanyx/memory
 
 type Stack(a) = private MRef(list(a))  -- error NYX0256: 'Stack' holds a value of type 'MRef', which belongs to a 'Memory' scope: declare it `type Stack(a) = [Memory] private ...`
 ```
@@ -2187,7 +2564,7 @@ To fix it, attach a `fromArray` to the type, which takes an `Array` of the items
 # NYX0258: Spread of something that can't be iterated
 
 A spread in a literal, `[...xs, 4]`, copies the elements of something that can be iterated: a list, an array, a set, a
-map, a sequence, or a type that attaches `toSeq`, which makes it [`Iterable`](../stdlib/prelude-sequences). A record, a
+map, a sequence, or a type that attaches `begin` and `step`, which make it [`Iterable`](../stdlib/prelude-sequences). A record, a
 tag or a function has no elements to spread.
 
 ```nanyx
@@ -2195,8 +2572,8 @@ def p = (x = 1, y = 2)
 def a = Array[...p, 3]  -- error NYX0258: A spread in a square-bracket literal takes something that can be iterated, such as a list, an array, a set or a sequence, not a '(x: int, y: int)'
 ```
 
-To fix it, spread a collection of the values, such as `[p.x, p.y]`. A named type that has no `toSeq` is reported as
-NYX0205 instead, saying the `toSeq` is missing: attach one to spread it.
+To fix it, spread a collection of the values, such as `[p.x, p.y]`. A named type that has no `begin` or `step` is
+reported as NYX0205 instead, saying which is missing: attach them to spread it.
 
 # NYX0259: Union with more than one rest variable
 
@@ -2214,7 +2591,7 @@ To fix it, write one rest, and let the unions it is joined from share it: `(#som
 # NYX0260: Value of a nominal type's shape outside its module
 
 A value of a protected or private type's shape is given where the type is expected, outside the module that defines
-the type. Only that module makes values of it ([Nominal types](../advanced/nominal-and-protected-types)), so a record
+the type. Only that module makes values of it ([Nominal types](../language-guide/nominal-and-protected-types)), so a record
 with the same fields is still not one. The message names the definitions attached to the type that make one.
 
 ```nanyx
@@ -2234,29 +2611,11 @@ def p: Point = (x = 3, y = 4)  -- error NYX0260: 'Point' is protected, so only t
 
 To fix it, make the value with one of the definitions the message names. When there is one, it takes the fields in
 order, and it returns the type itself, an editor offers to rewrite the record as a call to it: `Point.at(3, 4)`. A value
-of another shape is an ordinary type mismatch (NYX0201).
-
-# NYX0261: Custom pattern inside another pattern
-
-A [custom pattern](../advanced/custom-patterns)'s tag is written inside another pattern, such as a tag's payload or a
-tuple's element. A match runs a custom pattern on one of the values it matches, so its tag goes at the top of an
-arm's pattern for that value, alone or as a part of an and-pattern there.
-
-```nanyx
-pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
-
-def f = { x ->
-  match x
-    | #some(#Even) -> 1  -- error NYX0261: `#Even` is a custom pattern, which a match runs on one of the values it matches
-    | _ -> 2
-}
-```
-
-To fix it, take the inner value apart first, and match the pattern on it: `| #some(n) -> match n | #Even -> ...`.
+of another shape is a type mismatch (NYX0201), whose second line says the same of who makes values of the type.
 
 # NYX0262: Custom pattern that requires a context
 
-The body of a [custom pattern](../advanced/custom-patterns) calls something that requires a context, such as
+The body of a [custom pattern](../language-guide/custom-patterns) calls something that requires a context, such as
 `println`. A pattern is pure, so that it never matters how often a match runs it.
 
 ```nanyx
@@ -2271,7 +2630,7 @@ its result.
 
 # NYX0263: `_` as a value outside a pattern's body
 
-`_` is written where a value goes, outside the body of a [partial pattern](../advanced/custom-patterns#partial-patterns).
+`_` is written where a value goes, outside the body of a [partial pattern](../language-guide/custom-patterns#partial-patterns).
 There, it means "no match", but anywhere else it means nothing.
 
 ```nanyx
@@ -2282,9 +2641,9 @@ To fix it, write the value meant, such as `()` for the unit value or `#none` for
 
 # NYX0264: Custom pattern given arguments wrongly
 
-A [custom pattern](../advanced/custom-patterns#patterns-with-arguments)'s tag is used with arguments the pattern
-doesn't take, without the arguments it does take, or with a pattern, such as `_`, where an argument goes. The message
-says which.
+A [custom pattern](../language-guide/custom-patterns#patterns-with-arguments)'s tag is used with arguments the pattern
+doesn't take, without the arguments it does take, with a pattern, such as `_`, where an argument goes, or with an
+argument that is no literal, name, or tuple, list or tag of those, such as a call. The message says which.
 
 ```nanyx
 pattern int -> int -> #DivisibleBy | _ = { divisor -> { n -> n % divisor == 0 } }
@@ -2298,13 +2657,16 @@ def isFizz = { (n: int) ->
 
 To fix it, write the arguments in the first brackets after the tag, `#DivisibleBy(3)`, and the payload to take apart,
 if the pattern returns one, in a second pair: `#SplitOn(",")(first, second)`. A pattern that takes no arguments has
-only the payload's brackets.
+only the payload's brackets. Bind any other value with a `def` before the `match` and pass its name, as an editor's
+quick fix does.
 
 # NYX0265: Associated type declared wrongly
 
-A context's [associated type](../advanced/contexts#associated-types) is declared with a default, or with a name that
+A context's [associated type](../language-guide/contexts#associated-types) is declared with a default, or with a name that
 can't be one: a built-in type's, such as `list`, or one that isn't lowercase and longer than one letter. Or `type` is
-written as the type of something other than a context's member.
+written as the type of something other than a context's member. The same goes for an
+[associated context](../language-guide/contexts#associated-contexts), `effect: context`, which is also fixed with a list of
+contexts in brackets, `effect = [Console]`, never with a type.
 
 ```nanyx
 context Container(c) = (elem: type = int, get: c -> elem)  -- error NYX0265: An associated type can't have a default
@@ -2318,23 +2680,19 @@ alias, `type Bag.elem = int`. Name it as a type variable is named, but longer: `
 A signature names an associated type bare, as `elem`, where two contexts in its list have one of that name.
 
 ```nanyx
-context Iter(c) = (elem: type, next: c -> #some(elem, c) | #done)
-
-def pick: [Iter(c), Iter(d)] c, d, elem -> elem = { xs, ys, fallback -> fallback }  -- error NYX0266: 'elem' is an associated type of 'Iter(c)' and 'Iter(d)'
+def pick: [Iterable(c), Iterable(d)] c, d, elem -> elem = { xs, ys, fallback -> fallback }  -- error NYX0266: 'elem' is an associated type of 'Iterable(c)' and 'Iterable(d)'
 ```
 
-To fix it, write which one, as the message shows: `Iter(c).elem` or `Iter(d).elem`.
+To fix it, write which one, as the message shows: `Iterable(c).elem` or `Iterable(d).elem`.
 
 # NYX0267: Associated type the context does not have
 
-A constraint fixes an associated type the context doesn't have, as `Iter(c, item = int)`, or one of its members that
-isn't a type, as `Iter(c, next = int)`; or a signature names the associated type of a context it doesn't require, as
-`Iter(d).elem` in a signature whose list has only `Iter(c)`.
+A constraint fixes an associated type the context doesn't have, as `Iterable(c, item = int)`, or one of its members that
+isn't a type, as `Iterable(c, step = int)`; or a signature names the associated type of a context it doesn't require, as
+`Iterable(d).elem` in a signature whose list has only `Iterable(c)`.
 
 ```nanyx
-context Iter(c) = (elem: type, next: c -> #some(elem, c) | #done)
-
-def total: [Iter(c, item = int)] c -> int = { xs -> 0 }  -- error NYX0267: 'Iter' has none of this name
+def total: [Iterable(c, item = int)] c -> int = { xs -> 0 }  -- error NYX0267: 'Iterable' has none of this name
 ```
 
 To fix it, name an associated type the context declares, or add the context whose associated type the signature
@@ -2342,7 +2700,7 @@ names to its list.
 
 # NYX0268: Instance that leaves an associated type unfixed
 
-An instance of a context with an [associated type](../advanced/contexts#associated-types) doesn't say what it is: no
+An instance of a context with an [associated type](../language-guide/contexts#associated-types) doesn't say what it is: no
 member's type mentions it, and nothing else fixes it.
 
 ```nanyx
@@ -2363,7 +2721,9 @@ fix it by name: `use Sized(Bag, elem = int)(...)`.
 # NYX0269: Instance that fixes an associated type two ways
 
 Two members of an instance fix one of the context's associated types as different types, or a member fixes it as
-another type than the attached alias `type Bag.elem = ...` says.
+another type than the attached alias `type Bag.elem = ...` says. Or an instance requires a context in its
+[associated context](../language-guide/contexts#associated-contexts) that the signature, as in `[Walk(c, effect = [])]`, fixes
+it without.
 
 ```nanyx
 context Pair(c) = (elem: type, first: c -> elem, second: c -> elem)
@@ -2379,11 +2739,12 @@ def go: [Pair(c)] c -> () = { xs -> () }
 def ran = go(Bag(items = []))  -- error NYX0269: The instance 'Pair(Bag)' fixes its associated type 'elem' two ways
 ```
 
-To fix it, make the members agree on the associated type.
+To fix it, make the members agree on the associated type, or let the signature's associated context have room for
+what the instance requires.
 
 # NYX0270: Type parameter declared wrongly
 
-A function's named [type parameter](../tour/functions#type-arguments) whose type names its own name, `into: Type(into)`,
+A function's named [type parameter](../language-guide/type-arguments) whose type names its own name, `into: Type(into)`,
 has the name of a built-in type, a default, or `mut`. The name is a type variable of the signature, so it can't be
 `list` or `string`, and the caller always passes the type.
 
@@ -2396,7 +2757,7 @@ To fix it, give the type parameter another name, such as `into`, or write its ty
 
 # NYX0271: Type argument left out
 
-A call leaves out a [type argument](../tour/functions#type-arguments) its function takes. A type argument is never
+A call leaves out a [type argument](../language-guide/type-arguments) its function takes. A type argument is never
 left out, even where the type the call gives back says what it is.
 
 ```nanyx
@@ -2413,7 +2774,7 @@ To fix it, pass the type, as the message says: `deserialise(type int, "abc")`.
 
 # NYX0272: Type value not known at compile time
 
-A [type argument](../tour/functions#type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
+A [type argument](../language-guide/type-arguments) is chosen with `if` or `match`, or a list holds `Type` values of
 different types. A `Type` value is known at compile time, so it can't depend on a value the program has only when it
 runs.
 
@@ -2436,7 +2797,7 @@ def kind: Type(a) -> string = { t ->
 }
 ```
 
-To fix it, use the tags the [type's description](../tour/functions#inspecting-a-type) has, and bind a payload to a
+To fix it, use the tags the [type's description](../language-guide/type-arguments#inspecting-a-type) has, and bind a payload to a
 name.
 
 # NYX0274: A packaged type leaves the function that opened it
@@ -2457,18 +2818,19 @@ def values: a, Type(a) -> int = { value, t ->
 
 To fix it, use the value where it is opened, with the field's `type`.
 
-# NYX0275: Component root provides other contexts than its core root
+# NYX0275: Component root provides a context its core root doesn't
 
-A host's [component root](../advanced/hosts#writing-a-host), which `nanyx build` builds a WebAssembly component from,
-provides a context in its `run` that the host's core root doesn't, or doesn't provide one the core root does. A program
-that runs under the one would then not run under the other. It is reported at the component root's `run`, when a program
-is built as a component.
+A host's [component root](./hosts#writing-a-host), which `nanyx build` builds a WebAssembly component from,
+provides a context in its `run` that the host's core root doesn't. A program written for the component would then not
+run under `nanyx run`. It is reported at the component root's `run`, when a program is built as a component. A component
+root may provide fewer contexts than its core root: a program that requires one it lacks is
+[`NYX0237`](#nyx0237) at its entry point, in a component build.
 
 ```nanyx fragment
 export module shout.host.wasi
 
 import (
-  nanyx/host.runtime
+  nanyx/host
   shout.log as (Log)
   shout.extra as (Extra)
 )
@@ -2479,7 +2841,7 @@ export def run: [HostRuntime] ([Extra, Log] () -> a) -> () = { entry ->
 }
 ```
 
-To fix it, provide the same contexts in both roots.
+To fix it, provide the context in the core root too, or not in the component root.
 
 # NYX0276: Foreign function of the compiler's own module
 
@@ -2489,11 +2851,11 @@ module, for a host's component root to take the request it answers and give the 
 declare one. It is reported at the declaration.
 
 ```nanyx
-import nanyx/host.runtime
+import nanyx/host
 
 -- error NYX0276: 'argument' imports from "nanyx:component", which is the compiler's own, for a host's component root: ...
 @extern("nanyx:component", "argument")
-def argument: [HostRuntime] () -> I32
+def argument: [HostRuntime] () -> Int32
 ```
 
 To fix it, import from another module: the one whose function you mean.
@@ -2537,7 +2899,7 @@ A task is started with a function that uses a `memory` block's cells or referenc
 `race`, or by anything that starts a task with the function it is given, such as a local `def spawn = { f -> start(f) }`
 or `start` under another name. Tasks share only immutable values, so that another task can never change what one holds
 while it waits, and a task can't run on once the block has freed what it holds
-([Async](../advanced/async#tasks-share-only-values)).
+([Async](../language-guide/async#tasks-share-only-values)).
 
 ```nanyx
 def counts = { _ ->
@@ -2569,7 +2931,7 @@ in brackets: `{ (x = a, y = b) -> a + b }`.
 # NYX0281: Cell declared at the top level
 
 A cell is declared with `mut` at the top level. A cell needs the context `Memory`, which only a `memory { ... }` block
-provides, and no block can be around a top-level definition ([Memory](../advanced/memory#no-global-mutable-state)).
+provides, and no block can be around a top-level definition ([Memory](../language-guide/memory#no-global-mutable-state)).
 
 ```nanyx
 mut count = 0  -- error NYX0281: A cell can't be declared at the top level, where no `memory` block can be around it: ...
@@ -2580,10 +2942,10 @@ holding: `def count = memory { mut n = 0 ... n }`.
 
 # NYX0282: Type parameter written the old way
 
-A function's parameter that takes a [type argument](../tour/functions#type-arguments) is written the old way, `type a`
+A function's parameter that takes a [type argument](../language-guide/type-arguments) is written the old way, `type a`
 for a positional one or `into: type` for a named one, which earlier releases took with a warning. A parameter that takes a
 type is written with its type, `Type(a)`, as any other parameter is, so `name: type` only ever declares a context's
-[associated type](../advanced/contexts#associated-types).
+[associated type](../language-guide/contexts#associated-types).
 
 ```nanyx
 context Decode(a) = (decode: string -> a)
@@ -2625,14 +2987,14 @@ def obj = parse("Ada")  -- error NYX0283: 'parse' requires 'Decode' of a type no
 ```
 
 To fix it, write the type on the def, `def obj: Person = parse("Ada")`, or give the function a
-[type argument](../tour/functions#type-arguments) and pass the type: `parse(type Person, "Ada")`.
+[type argument](../language-guide/type-arguments) and pass the type: `parse(type Person, "Ada")`.
 
 # NYX0284: Char literal that is not one character
 
 A string literal is written where a `char` is expected, and it is not exactly one Unicode scalar value. A `char` is
 one scalar value, so the literal must be one: not empty, not two characters, not a literal with holes, and not a
 letter written with a combining accent after it, which is two scalar values however it looks
-([Characters](../tour/types#characters)).
+([Characters](../language-guide/types-in-depth#characters)).
 
 ```nanyx
 def initial: char = "Ab"  -- error NYX0284: A char is one Unicode scalar value, ...
@@ -2644,7 +3006,7 @@ To fix it, write one character, or use a `string` where the value is more than o
 
 A dimension's units are defined from one unit of it, the one that is no multiple of another. A dimension has no units,
 two of its units are no multiple of another, or a unit of a dimension declared in another module is no multiple of a
-unit of it ([Units of measure](../advanced/units-of-measure#dimensions-and-units)).
+unit of it ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)).
 
 ```nanyx
 dimension Time  -- error NYX0286: 'Time' has no units: ...
@@ -2734,8 +3096,8 @@ To fix it, correct the unit's name, declare it with `unit`, or import the module
 # NYX0292: Negative power of a type whose fraction is another
 
 `x ** -n` is written on a value of a type whose `/` gives another type, its `fraction`
-([Num(a)](../advanced/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
-of the type itself, as it does on `float` and `F32`, whose fraction is themselves.
+([Num(a)](../language-guide/contexts#numa)). A negative power is `1 / x ** n`, which is a `fraction`, while `**` gives a value
+of the type itself, as it does on `float` and `Float32`, whose fraction is themselves.
 
 ```nanyx
 type Count = protected (n: int)
@@ -2761,7 +3123,7 @@ not a literal stops the program when it runs.
 
 A signature names a dimension whose storage, the number type that holds its values, is a type variable that no
 parameter's type has, so nothing a call passes says what it is. A dimension written without its storage in a function's
-result is of the storage its body makes it ([Units of measure](../advanced/units-of-measure#dimensions-in-types)), but a
+result is of the storage its body makes it ([Units of measure](../language-guide/units-of-measure#dimensions-in-types)), but a
 foreign function, declared with `@extern`, has no body to say.
 
 ```nanyx
@@ -2855,28 +3217,11 @@ unit instant: Speed = 1m / 0s  -- error NYX0298: `0s` is nothing, so 'instant' w
 
 To fix it, define it from a number of units that isn't zero.
 
-# NYX0299: Dimension with no unit to store it in
-
-A dimension's values are stored as a number of its default storage unit: the largest unit that every unit declared
-with the dimension is a whole number of. No declared unit is one, so there is none to store its values in
-([Units of measure](../advanced/units-of-measure#dimensions-and-units)). An inch is 25.4 millimetres, so neither is a
-whole number of the other.
-
-```nanyx
-dimension Distance  -- error NYX0299: No unit of 'Distance' is one that every other is a whole number of, ...
-
-unit mm: Distance
-unit inch: Distance = 25.4mm
-```
-
-To fix it, declare the unit the message names, which every unit of the dimension is a whole number of:
-`unit tenthMm: Distance = 0.2mm`.
-
 # NYX0300: Unit that is no whole number of the storage unit
 
 A unit is no whole number of its dimension's default storage unit, where it must be one: the dimension marks its
 default storage unit `@storageUnit`, or is declared in another module, so a unit declared here mustn't change what a
-value of it holds ([Units of measure](../advanced/units-of-measure#dimensions-and-units)).
+value of it holds ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)).
 
 ```nanyx
 dimension Clock
@@ -2914,6 +3259,39 @@ def twice = limit(2)  -- error NYX0305: 'limit' is an int, not a function, so it
 
 To fix it, call a function, or use the value without calling it.
 
+# NYX0306: Unit more than its dimension's storage holds
+
+A unit is more of its dimension's default storage unit than the dimension's storage can hold: past a `float`'s largest,
+about 1.8e308, or an `int`'s, 9223372036854775807. Every value of the dimension is held as a number of its default
+storage unit ([Units of measure](../language-guide/units-of-measure#dimensions-and-units)), so no value of such a unit could
+be. A unit much smaller than the others makes them so, since it is then the default storage unit.
+
+```nanyx
+dimension Length(float)
+
+@baseUnit unit m: Length  -- error NYX0306: 'm' is about 1.0e320 of 'tiny', the default storage unit of 'Length', ...
+unit tiny: Length = 1.0e-320m
+```
+
+To fix it, define the dimension's units closer in size, or, for a dimension stored as an integer, store it as a `float`.
+
+# NYX0307: Format spec its value's type doesn't take
+
+A spec written in a string's hole, after a `:`, is one the type of the value it writes, or a [string pattern](../language-guide/string-patterns)'s hole reads, doesn't take: a precision for an
+integer, a sign for text, a type letter the value has no form for, a unit, or a composite of units, that a unit quantity's dimension doesn't have in
+the module. The compiler reads the spec as the value's
+[`tryFormat`](../stdlib/prelude-format) would, and reports where in it the spec goes wrong and what could come there.
+
+```nanyx
+def count = 42
+def s = "{count:.2d}"  -- error NYX0307: '.2d' is no format spec for a 'int': at 0, it could have no precision: ...
+```
+
+To fix it, write a spec the type takes: `{count:05d}` pads the integer with zeros, and `{count:.2f}` writes it as a
+float with two decimals. A spec for a value of a type variable, or of a type with a `tryFormat` of its own, is checked
+as the program runs, by `format`. `t` writes a `Time` as a clock ([Clocks](../language-guide/units-of-measure#clocks)): on
+any other value the message says so, and a clock's spec takes only `0`, a width and a precision before it.
+
 # NYX0310: Test that isn't a test's type
 
 A def marked `@test` takes arguments or gives back a value. A test is run with nothing and gives back `()`: it is a
@@ -2945,20 +3323,288 @@ To fix it, move what the test and the other code share into a def that isn't mar
 # NYX0312: Context the test host doesn't provide
 
 A test requires a context that the test host doesn't provide it. A test runs under the test host, which provides
-`Console` and `Random` only, so any other context a test requires it must provide itself, even one its program's own
+`Async`, `Console` and `Random` only, so any other context a test requires it must provide itself, even one its program's own
 host provides.
 
 ```nanyx
 @test
-def readsArguments = {  -- error NYX0312: The test 'readsArguments' requires the context 'Env', which the test host does not provide: ...
-  assert(args() == [])
+def readsArguments = {
+  assert(args() == [])  -- error NYX0312: 'args' is a member of the context 'Env', which the test host does not provide to the test 'readsArguments': ...
 }
 ```
 
+The error is at each call that needs the context, or at the test where a context it requires is needed at no call the
+compiler can point to.
+
 To fix it, load an instance of the context in the test with `use`, such as a fake that records what the code does
 with it, and assert on what it recorded. A test that is meant to read the package's files or the environment can be
-marked `@test(#io)` instead, which runs it with the console host's real `Console`, `Env` and `FileSystem`, and `Async`:
+marked `@test(#io)` instead, which runs it with the console host's real `Console`, `Env` and `FileSystem`:
 where every context a test lacks is one of those, the message says so, and an editor offers to mark it.
+
+# NYX0320: Recording of another program
+
+`nanyx run --replay` was given a recording made by another compiler, or of the program before its code or its build
+options changed. A recording replays only on the compiler that made it, for the program it was made of, since the
+program's calls would be different. The message says which:
+
+```text
+error NYX0320: Recording of another program
+  = the recording is of another program: the program's code or its build options have changed since it was made
+```
+
+A browser app's saved timeline whose build's model's or messages' types differ from this build's is refused the same way
+([Saving a timeline](./hosts#saving-a-timeline)): `--live` reads its messages as this build's types are.
+
+To fix it, record the run again with `nanyx run --record`, with this compiler and the program as it is now
+([Recording and replay](./recording)), or replay it with `--live`, which replays the program as it is now and goes on
+live where it asks for something else ([Going on live](./recording#going-on-live)).
+
+# NYX0321: Replay that diverged
+
+A program being replayed asked for something other than what the recording holds next: another call, or the same call
+with other arguments, such as another file's path. The message names the call, how many calls the program had made, and
+what differs, and the stack follows. A recording that ends before the program does, because it was cut short, stops the
+replay the same way:
+
+```text
+error NYX0321: Replay that diverged
+  = the program called 'path_open' as its call 12 with 'data.txt', where the recording has 'data.txx'
+```
+
+A program replayed on the compiler that recorded it makes the same calls, so this means the recording was changed, or
+the program read something a recording doesn't hold. Record the run again. With `--live`, a replay doesn't stop there:
+it goes on live ([Going on live](./recording#going-on-live)). A trace replayed after an edit
+([`nanyx traces replay`](./command-line#nanyx-traces)) stops so where the code now reads something the traced run
+didn't: the stack says where.
+
+# NYX0322: Unreadable recording
+
+The file `nanyx run --replay` was given isn't there, isn't a recording, is of a format this compiler doesn't read, or
+ends in the middle of its header. A recording cut short after its header still replays, up to where it ends.
+
+To fix it, give `--replay` a file `nanyx run --record` made.
+
+# NYX0323: Run that can't be recorded
+
+`nanyx run --record` or `--replay` was given with a flag it can't go with, `--profile`, `--check-memory`, `--memory` or
+`--dbg-to`, or both at once, `--live` without `--replay` or with `--debug`, or for a program a recording can't hold yet:
+one that is served. The command
+exits with 2, and the program doesn't run:
+
+```text
+error NYX0323: Run that can't be recorded
+  = --record writes a recording and --replay reads one: give one or the other
+```
+
+To fix it, run the program without the other flag, or without `--record` ([What can't be recorded
+yet](./recording#what-cant-be-recorded-yet)).
+
+# NYX0324: Value an expression at a breakpoint can't use
+
+An expression evaluated where the debugger stopped names a local whose value can't be rebuilt as it is: a function, a
+value no printer writes, a mutable array, or a local of a frame further out whose value was cut short, or one the frame has no value for at that line. Or its value,
+written again, doesn't read the same. The
+message names the local and why:
+
+```text
+error NYX0324: Value an expression at a breakpoint can't use: 'cells' can't be used: it is a mutable array, which an expression would only get a copy of
+```
+
+To fix it, write the expression without that local, or stop in the frame that has it whole
+([Evaluating at a breakpoint](./debugger#evaluating-at-a-breakpoint)).
+
+# NYX0325: Expression at a breakpoint that has effects
+
+An expression evaluated where the debugger stopped needs a context, such as `Console` to print or `FileSystem` to read a
+file. An expression there can only call what is pure, so that evaluating it changes nothing outside the program:
+
+```text
+error NYX0325: Expression at a breakpoint that has effects: it needs the context 'Console', and an expression at a breakpoint can only call what is pure, so that evaluating it changes nothing outside
+```
+
+To fix it, evaluate the pure part of the expression, without the call that needs the context.
+
+# NYX0326: Invalid bound
+
+A type's bound, the list of contexts between `type` and its name, names something other than a context applied to the
+type's own parameters. A bound says which contexts the type's arguments must have, so a context applied to none of them
+would say nothing about the type, and a bound never makes a context available to the type's values:
+
+```nanyx
+type [Console] Hide(a) = (show: a -> ())  -- error NYX0326: `Console` names none of 'Hide''s parameters: a bound says which contexts the type's parameters must have, as in `type [Num(a)] Hide(a)`, and gives the type's values nothing
+```
+
+It is also reported for a name that isn't a context, a name that isn't one of the type's parameters, and a context given
+more or fewer types than it takes.
+
+To fix it, apply each context to the type's parameters, as in `type [Num(a)] Length(a)`, or leave the bound out
+([Bounded types](../language-guide/contexts#bounded-types)).
+
+# NYX0327: Type argument outside its type's bound
+
+A bounded type is written, or made by its constructor, with an argument that doesn't have a context its bound requires:
+
+```nanyx
+type [Num(a)] Length(a) = (base: a)
+
+def label: Length(string) -> string = { l -> l.base }  -- error NYX0327: This type writes 'Length' at string, which has no instance of 'Num' of its own: `type [Num(a)] Length(a)` requires `Num(a)` of the type itself, and a `use` can't supply it
+```
+
+To fix it, use an argument that has the context, such as `Length(int)`, or give the argument's type an instance of it
+([Bounded types](../language-guide/contexts#bounded-types)).
+
+# NYX0328: String pattern that can't be read
+
+A [string pattern](../language-guide/string-patterns) has two holes with nothing between them, and the first has no width, so
+nothing says where it ends and the next starts:
+
+```nanyx
+def split = { (s: string) ->
+  match s
+    | "{first}{rest}" -> first  -- error NYX0328: `{first}` has another hole straight after it, so where it ends can't be told: ...
+    | _ -> ""
+}
+```
+
+To fix it, put text between the holes, `"{first} {rest}"`, or give the first a width in its spec, which it then reads
+exactly that many characters of: `"{year:04d}{month:02d}"` reads `"202611"`.
+
+# NYX0329: Default that needs a context
+
+A [field's default](../tour/records#fields-with-defaults) calls something that needs a context. A literal that leaves
+the field out would then do something it doesn't write, such as print or read the clock:
+
+```nanyx
+type Job = (name: string, started: () = println("started"))  -- error NYX0329: A default can't need a context, since a literal or a call that leaves it out would then do what it doesn't write, and this one needs 'Console': ...
+```
+
+To fix it, make the value where the record is made, and pass it.
+
+# NYX0330: Default on a positional field
+
+A positional field has a default. A positional field is always given, so its default would never be used:
+
+```nanyx
+type Labelled = (int = 0, label: string)  -- error NYX0330: Only a named field or parameter can have a default: ...
+```
+
+To fix it, give the field a name, `(count: int = 0, label: string)`, or leave its default out.
+
+# NYX0331: Default without a type's name
+
+A default is written on a field of a record type that no `type` declares: in a field's own type, in a record type an
+annotation writes, or in a type declared in a block. A default belongs to the name of the type that declares it, so
+only the fields of a top-level `type` have them:
+
+```nanyx
+type Server = (name: string, limits: (requests: int = 100, bytes: int))  -- error NYX0331: Only a field of a type that a `type` declares, or a def's parameter, can have a default, ...
+```
+
+To fix it, declare a type with the field, `type Limits = (requests: int = 100, bytes: int)`, write the default there,
+and use the type: `limits: Limits`.
+
+# NYX0332: Option given to a field that isn't optional
+
+`x? = o` gives an option to a [field marked optional](../tour/records#fields-that-may-be-absent) with `?` as it is, and
+the field it names isn't one, or the record has no type that says which fields are:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name? = #some("Rex"))  -- error NYX0332: `x? = ...` gives an option as it is to a field or a parameter marked optional with `?`, and this isn't one: ...
+```
+
+To fix it, give the field a value of its type, `name = "Rex"`.
+
+# NYX0333: Optional field set in a with
+
+`with` sets an optional field to a value that isn't an option. `with` sets a field to what it is given as it is, since
+the record it updates may not carry its type's name, so it doesn't wrap the value in `#some` as a literal of the type
+does:
+
+```nanyx
+type Pet = (name: string, nickname?: string)
+
+def rex = Pet(name = "Rex")
+def named = rex with (nickname = "Rexy")  -- error NYX0333: 'nickname' is marked optional with `?`, so it holds `#some(...)` or `#none`, ...
+```
+
+To fix it, give it an option, `rex with (nickname = #some("Rexy"))`, or make the record with the type's constructor and
+a spread, `Pet(...rex, nickname = "Rexy")`, which wraps the value.
+
+# NYX0334: Default in the lambda of a def with a signature
+
+The lambda that is the value of a def with a signature writes a default, or `?`, on a parameter. The signature says
+what the def's parameters are, defaults and `?` among them, so they are written there:
+
+```nanyx
+def scale: (int, by: int) -> int = { n, by = 2 -> n * by }  -- error NYX0334: The def has a signature, which writes its parameters' defaults and `?`, so its lambda can't write a default: ...
+```
+
+To fix it, write the default in the signature, `(int, by: int = 2) -> int`, and take it out of the lambda. The fix
+the editor offers does both.
+
+# NYX0335: Default in a lambda that isn't a def's
+
+A lambda that isn't a def's value writes a default, or `?`, on a parameter. What a call fills in belongs to the name it
+calls, and nothing calls this lambda by a name:
+
+```nanyx
+def doubled = [1, 2] \list.map { n = 0 -> n * 2 }  -- error NYX0335: Only the lambda that is a def's value can write a default on a parameter, ...
+```
+
+To fix it, leave the default out, or make the lambda a def's value and call the def.
+
+# NYX0336: Range beside other items in a literal
+
+A square-bracket literal has a range beside other items, or beside a spread. A range that is a literal's one item is
+expanded, so `[1..5]` is the list of the numbers from 1 to 5; whether one beside others stands for its values or for
+itself isn't decided yet, so it is neither:
+
+```nanyx
+def xs = [0, 2..4]  -- error NYX0336: A range in a square-bracket literal is expanded only when it is the literal's one item, ...
+```
+
+To fix it, join a literal of the range to the others with `++`, as in `[0] ++ [2..4]`.
+
+# NYX0337: Lazy value that refers to itself
+
+The function of a [lazy value](../stdlib/prelude-lazy) reaches the lazy value itself: a local `rec` def names itself
+in it, or a top-level value is read by its own lazy value's function, directly or through the functions it calls.
+Worked out, the lazy value would hold the cell that holds it, a cycle that reference counting never frees, and reading
+it while it is being worked out would never end.
+
+```nanyx
+type Stream = protected (head: int, tail: Lazy(Stream))
+
+def ones = {
+  rec ones = lazy { Stream(head = 1, tail = ones) }  -- error NYX0337: The function of the lazy value 'ones' refers to 'ones' itself, ...
+  ones
+}
+```
+
+To fix it, make the recursion go through a function, as a function that makes the next lazy value, or use a
+[`seq`](../deep-dives/lazy-sequences), whose tails are functions. A lazy value that reads another lazy value is fine.
+
+# NYX0340: Statement whose type isn't known where a block collects it
+
+A lambda given a context with a `#collect` member, as `list.build`'s block is given `Emit`, collects each statement
+whose value isn't `()` (see [Collecting statements](../language-guide/workflows#collecting-statements)). Whether a statement
+is `()` isn't known while its type is still a variable that nothing has settled, so the block can't tell whether to
+collect it, and it doesn't guess:
+
+```nanyx
+def results = { f ->
+  list.build {
+    1
+    f()  -- error NYX0340: This block collects each statement whose value is not `()` with 'emit', but nothing says yet what this one's type is: ...
+  }
+}
+```
+
+To fix it, write the member's call to collect the value, as `emit(f())`, or give the statement a type, as a signature
+that says what `f` gives back does: `def results: (() -> int) -> list(int)`. A value of a type variable a signature
+writes, such as the `a` of `(() -> a) -> list(a)`, is collected.
 
 # NYX0301: Not supported by the WebAssembly backend
 
@@ -2968,7 +3614,7 @@ is.
 ```nanyx
 type Nest(a) = #leaf(a) | #deeper(Nest(list(a)))
 
-def depth: Nest(int) -> int = { t -> 1 }  -- error NYX0301: It can't compile a recursive type that holds itself at other type arguments yet
+def depth: Nest(int) -> int = { t -> 1 }  -- error NYX0301: It can't compile 'Nest(int)', a nested type, which holds itself at larger type arguments, yet
 ```
 
 To fix it, write the code another way until the backend supports it.

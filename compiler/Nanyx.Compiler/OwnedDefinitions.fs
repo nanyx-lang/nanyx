@@ -1,7 +1,7 @@
 /// A type's owned definitions are in scope wherever its values are, whether or not their module is imported (#1514,
 /// "Extending a type" in the docs' Attached definitions page). A definition is owned when it is attached in the module that
 /// defines its type, or, for a built-in type, in the standard library: `Point.norm` in `Point`'s module, `string.length`
-/// in `nanyx/text`. So a module that gets a `Point` from a function of another module pipes it to `norm` without
+/// in `nanyx/string`. So a module that gets a `Point` from a function of another module pipes it to `norm` without
 /// importing `Point`'s module, and `"abc" \length` needs no import. Each module that owns definitions of a type the
 /// module can see is merged as a made-up import that selects only those definitions (see `Library.checkModule`).
 module internal NyxCompiler.OwnedDefinitions
@@ -35,7 +35,7 @@ let owners (keyOf: ModuleOrigin -> string) (merged: Set<string>) (env: TypeEnv) 
         |> List.filter (fun (name, _) -> name.LastIndexOf '.' > 0 && TypeResolution.isBuiltInTypeName (name.Substring(0, name.LastIndexOf '.')))
         |> List.collect snd
         |> List.distinct
-        // An import path, `nanyx/text`, names the module `text`.
+        // An import path, `nanyx/string`, names the module `string`.
         |> List.map (fun path -> StandardLibraryModule (path.Substring(path.IndexOf '/' + 1)))
     builtInOwners @ (visibleTypes env state |> List.map snd)
     |> List.distinct

@@ -32,7 +32,8 @@ let storeAsList
         fun (store: Atom) -> Expr.make (Call(name, [ store ])) (toIrType listTy))
 
 /// `for xs, ys | arms`: the body runs for each step, with each iterable's element in a local the body names by its
-/// parameter. A range counts from its start (to its end, if it has one); a list walks its cells; a map's or a set's
+/// parameter. A range counts from its start (to its end, if it has one); a list walks its cells; an array its elements,
+/// by index; a map's or a set's
 /// store walks its trie (see `StoreWalk`), which `walksStore` says an iterable is, and whether a set's. `depth` is how many
 /// loops enclose this one, which names its locals; `atoms` lowers the iterables' operands, and `lowerBody` the body,
 /// given `vars` with each parameter bound to its element's local.
@@ -75,12 +76,14 @@ let forEach
     // Each iterable's operands, and how to make its source and element type from their atoms.
     let source (iterable: Expression) : Expression list * (Atom list -> ForSource * IrType) =
         match iterable.Kind with
-        | RangeSyntax.Call(first, Some last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1]), IrInt
-        | RangeSyntax.Call(first, None) -> [ first ], fun atoms -> OverRangeFrom atoms.Head, IrInt
+        | RangeSyntax.Call(first, RangeEnd.Through last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1], true), IrInt
+        | RangeSyntax.Call(first, RangeEnd.Before last) -> [ first; last ], fun atoms -> OverRange(atoms.[0], atoms.[1], false), IrInt
+        | RangeSyntax.Call(first, RangeEnd.Open) -> [ first ], fun atoms -> OverRangeFrom atoms.Head, IrInt
         | _ ->
             match tyOf iterable, walksStore iterable with
             | storeTy, Some keys -> [ iterable ], fun atoms -> OverStore(atoms.Head, storeWalk storeTy keys), storeElement storeTy keys
             | IrList elementTy, None -> [ iterable ], fun atoms -> OverList atoms.Head, elementTy
+            | IrArray elementTy, None -> [ iterable ], fun atoms -> OverArray atoms.Head, elementTy
             | other, None -> cannot $"a `for` loop over a value of type '{IrType.show other}'"
     let walkers =
         iterables |> List.mapi (fun index _ ->
@@ -143,7 +146,9 @@ let forEachPulling
     let walker (iterable: Expression) (parameter: Identifier) : Expression list * (Atom list -> (Var * Expr) list * ((Var -> Expr) -> Expr)) =
         let element ty = local $"__for_{parameter}" ty
         match iterable.Kind with
-        | RangeSyntax.Call(first, last) ->
+        | RangeSyntax.Call(first, rangeEnd) ->
+            let last = RangeSyntax.last rangeEnd
+            let past = match rangeEnd with RangeEnd.Before _ -> ">=" | _ -> ">"
             let operands = first :: Option.toList last
             operands, fun atoms ->
                 let counter = local "__for_counter" IrInt
@@ -152,16 +157,32 @@ let forEachPulling
                 let step (next: Var -> Expr) =
                     let value = element IrInt
                     let following = local "__for_following" IrInt
-                    let moveOn = Expr.letIn following (Expr.make (Prim(Binary "+", [ AVar counter; AInt 1L ])) IrInt) (Expr.make (Assign(counter, AVar following)) IrUnit)
+                    let count = Expr.letIn following (Expr.make (Prim(Binary "+", [ AVar counter; AInt 1L ])) IrInt) (Expr.make (Assign(counter, AVar following)) IrUnit)
+                    // A range that reaches its last value stops there, before counting past it: that value could be
+                    // `int.maxValue`.
+                    let moveOn =
+                        let endsAt (lastValue: Atom) =
+                            let atLast = local "__for_at_last" IrBool
+                            Expr.letIn atLast (Expr.make (Prim(Binary "==", [ AVar counter; lastValue ])) IrBool) (Expr.make (If(AVar atLast, stop, count)) IrUnit)
+                        match rangeEnd with
+                        | RangeEnd.Through _ -> endsAt (AVar finish)
+                        | RangeEnd.Before _ -> count
+                        | RangeEnd.Open -> endsAt (AInt System.Int64.MaxValue)
                     let body = Expr.letIn value (Expr.make (Atom(AVar counter)) IrInt) (Expr.doThen (next value) moveOn)
                     if last.IsNone then body
                     else
-                        let past = local "__for_past" IrBool
-                        Expr.letIn past (Expr.make (Prim(Binary ">", [ AVar counter; AVar finish ])) IrBool) (Expr.make (If(AVar past, stop, body)) IrUnit)
+                        let pastEnd = local "__for_past" IrBool
+                        Expr.letIn pastEnd (Expr.make (Prim(Binary past, [ AVar counter; AVar finish ])) IrBool) (Expr.make (If(AVar pastEnd, stop, body)) IrUnit)
                 walking, step
         | _ ->
-            // A map or a set walked in step with a sequence is walked as the list its `toList` gives.
-            let asList = storeAsList iterable
+            // A map or a set walked in step with a sequence is walked as the list its `toList` gives, and so is an
+            // array, whose index would need locals of its own here.
+            let asList =
+                storeAsList iterable
+                |> Option.orElse (
+                    match tyOf iterable with
+                    | IrArray elementTy -> Some (fun (array: Atom) -> Expr.make (CallRuntime(Intrinsics.arrayToList, [ array ], true)) (IrList elementTy))
+                    | _ -> None)
             let ty = match asList with Some toList -> (toList AUnit).Type | None -> tyOf iterable
             [ iterable ], fun atoms ->
                 let rest = local "__for_rest" ty

@@ -11,13 +11,13 @@ let ``Run - each integer type's maxValue and minValue are its bounds`` () =
         """@entry
 def main = {
   println("{int.minValue} {int.maxValue}")
-  println("{I8.minValue} {I8.maxValue}")
-  println("{I16.minValue} {I16.maxValue}")
-  println("{I32.minValue} {I32.maxValue}")
-  println("{U8.minValue} {U8.maxValue}")
-  println("{U16.minValue} {U16.maxValue}")
-  println("{U32.minValue} {U32.maxValue}")
-  println("{U64.minValue} {U64.maxValue}")
+  println("{Int8.minValue} {Int8.maxValue}")
+  println("{Int16.minValue} {Int16.maxValue}")
+  println("{Int32.minValue} {Int32.maxValue}")
+  println("{UInt8.minValue} {UInt8.maxValue}")
+  println("{UInt16.minValue} {UInt16.maxValue}")
+  println("{UInt32.minValue} {UInt32.maxValue}")
+  println("{UInt64.minValue} {UInt64.maxValue}")
 }
 """
     |> runSource
@@ -34,29 +34,29 @@ def main = {
 """)
 
 [<Fact>]
-let ``Run - converting I32.maxValue to int and back fits, and one more is out of range`` () =
+let ``Run - converting Int32.maxValue to int and back fits, and one more is out of range`` () =
     normalized
         """@entry
 def main = {
-  println(int.toI32(I32.toInt(I32.maxValue)))
-  println(int.toI32(I32.toInt(I32.maxValue) + 1))
-  println(int.toI32(I32.toInt(I32.minValue) - 1))
+  println(int.toInt32(Int32.toInt(Int32.maxValue)))
+  println(int.toInt32(Int32.toInt(Int32.maxValue) + 1))
+  println(int.toInt32(Int32.toInt(Int32.minValue) - 1))
 }
 """
     |> runSource
     |> assertRan "#some(2147483647)\n#outOfRange\n#outOfRange\n"
 
 [<Fact>]
-let ``Run - I32.maxValue + 1 stops the program with I32's overflow`` () =
+let ``Run - Int32.maxValue + 1 stops the program with Int32's overflow`` () =
     let outcome =
         normalized
             """@entry
 def main = {
-  def one: I32 = 1
-  println(I32.maxValue + one)
+  def one: Int32 = 1
+  println(Int32.maxValue + one)
 }
 """
         |> runSource
     Assert.Equal(1, outcome.ExitCode)
-    Assert.Contains("integer overflow: the result is out of the range of I32", outcome.StandardError)
+    Assert.Contains("integer overflow: the result is out of the range of Int32", outcome.StandardError)
     Assert.Equal("", outcome.StandardOutput)

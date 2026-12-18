@@ -33,6 +33,24 @@ let ``a.. with nothing after it is a call to __range with only its start`` () =
     | Result.Error err -> failwith $"Parse failed: {err}"
 
 [<Fact>]
+let ``a..<b is a call to __rangeBefore, whose end is read as a..b's is`` () =
+    match parseModule "def a = 0..<n + 1\ndef b = 0..<10 \\take(3)" with
+    | Result.Ok [ Kind (Def (ValueDef (_, "a", _, Kind (FunctionCall ("__rangeBefore", None, [ Kind (LiteralExpr (IntLit64 0L)); Kind (BinaryOp ("+", _, _, _)) ])))))
+                  Kind (Def (ValueDef (_, "b", _, Kind (FunctionCall ("__rangeBefore", None, [ _; Kind (Pipe (_, "take", _, _)) ]))))) ] -> ()
+    | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
+    | Result.Error err -> failwith $"Parse failed: {err}"
+
+[<Fact>]
+let ``A range pattern written with ..< leaves out its end`` () =
+    match parseModule "def f = match 5 | 0..<10 -> 1 | 10..99 -> 2 | _ -> 3" with
+    | Result.Ok [ Kind (Def (ValueDef (_, "f", _, Kind (Match (_, arms))))) ] ->
+        match arms |> List.map fst with
+        | [ [ Kind (RangePattern (Kind (LiteralExpr (IntLit64 0L)), Kind (LiteralExpr (IntLit64 10L)), false)) ]; [ Kind (RangePattern (_, _, true)) ]; _ ] -> ()
+        | other -> failwith $"Unexpected patterns: %A{other}"
+    | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
+    | Result.Error err -> failwith $"Parse failed: {err}"
+
+[<Fact>]
 let ``for over several iterables is a call to __for with a lambda of one element of each`` () =
     match parseModule "def a = for xs, 0.. | x, i -> f(x, i)\ndef b = for xs, ys -> g()" with
     | Result.Ok [ Kind (Def (ValueDef (_, "a", _, Kind (FunctionCall ("__for", None, [ Kind (IdentifierExpr "xs"); Kind (FunctionCall ("__range", _, [ _ ])); Kind (Lambda ([ (first, None); (second, None) ], Kind (Match ([ Kind (IdentifierExpr firstScrutinee); Kind (IdentifierExpr secondScrutinee) ], [ [ Kind (IdentifierPattern "x"); Kind (IdentifierPattern "i") ], _ ])), _)) ])))))

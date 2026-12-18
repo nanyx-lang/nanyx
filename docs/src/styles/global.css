@@ -23,7 +23,23 @@
     --popover: 0 0% 100%;
     --popover-foreground: 240 10% 10%;
 
-    --primary: 262 83% 58%;
+    /* The logo's blue-to-purple fade, for gradients on large text, borders and tints. */
+    --brand-blue: 217 100% 59%;
+    --brand-violet: 245 100% 68%;
+    --brand-purple: 274 100% 65%;
+    --brand-gradient: linear-gradient(
+      135deg,
+      hsl(var(--brand-blue)),
+      hsl(var(--brand-violet)) 55%,
+      hsl(var(--brand-purple))
+    );
+
+    /* The fade for small text: fixed to the viewport, so that a short link shows the part of it
+       where it sits rather than the whole of it. Each stop is 5:1 or more on the page and on code. */
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 47%), hsl(245 100% 64%) 55%, hsl(274 90% 52%));
+
+    /* A solid blue-leaning blurple, for icons and the ring, which a gradient can't paint. */
+    --primary: 245 100% 64%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 174 62% 47%;
@@ -32,12 +48,12 @@
     --muted: 220 14% 94%;
     --muted-foreground: 220 9% 46%;
 
-    --accent: 262 83% 95%;
-    --accent-foreground: 262 83% 40%;
+    --accent: 245 100% 96%;
+    --accent-foreground: 245 70% 45%;
 
     --border: 220 13% 90%;
     --input: 220 13% 90%;
-    --ring: 262 83% 58%;
+    --ring: 245 100% 64%;
 
     --radius: 0.625rem;
 
@@ -56,7 +72,9 @@
     --popover: 240 10% 9%;
     --popover-foreground: 210 20% 94%;
 
-    --primary: 262 83% 65%;
+    --brand-ink: linear-gradient(135deg, hsl(217 100% 65%), hsl(245 100% 74%) 55%, hsl(274 100% 72%));
+
+    --primary: 246 100% 74%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 174 62% 50%;
@@ -65,12 +83,12 @@
     --muted: 240 6% 15%;
     --muted-foreground: 220 9% 60%;
 
-    --accent: 262 40% 18%;
-    --accent-foreground: 262 83% 78%;
+    --accent: 245 45% 18%;
+    --accent-foreground: 245 100% 82%;
 
     --border: 240 6% 18%;
     --input: 240 6% 18%;
-    --ring: 262 83% 65%;
+    --ring: 246 100% 74%;
 
     --code-bg: 240 10% 10%;
     --code-border: 240 6% 18%;
@@ -105,6 +123,55 @@
   pre {
     font-family: "Hasklig", "JetBrains Mono", monospace;
   }
+}
+
+/* The brand's fade. A real call to action, such as "Get started", is a .brand-button, fading across its own
+   width; ordinary buttons and other filled elements are .brand-fill, a window onto the fade fixed to the
+   viewport, which the links' text (.brand-ink) shares. .brand-tint is a wash of it behind an icon. */
+.brand-button {
+  background-image: var(--brand-gradient);
+  color: #fff;
+  /* White on the fade's light blue end is 3.7:1; a bolder weight and a faint shadow firm the letters up. */
+  font-weight: 600;
+  text-shadow: 0 1px 1px rgb(0 0 0 / 0.25);
+  box-shadow: 0 4px 14px -4px hsl(var(--brand-violet) / 0.55);
+  transition: filter 150ms, box-shadow 150ms;
+}
+
+.brand-button:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 18px -4px hsl(var(--brand-violet) / 0.7);
+}
+
+/* A background that is a window onto the fade laid across the viewport, as the links' text is, so that
+   filled boxes and links in the same part of the screen share its colour. */
+.brand-fill {
+  background-image: var(--brand-gradient);
+  background-attachment: fixed;
+}
+
+@layer components {
+  .brand-ink {
+    background-image: var(--brand-ink);
+    background-attachment: fixed;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    text-decoration-color: hsl(var(--primary) / 0.6);
+  }
+
+  .brand-ink:hover {
+    text-decoration-color: hsl(var(--primary));
+  }
+
+  /* An icon in a link is drawn in currentColor, which the fade leaves transparent. */
+  .brand-ink svg {
+    color: hsl(var(--primary));
+  }
+}
+
+.brand-tint {
+  background-image: linear-gradient(135deg, hsl(var(--brand-blue) / 0.14), hsl(var(--brand-purple) / 0.14));
 }
 
 /* Layout */
@@ -247,7 +314,7 @@
 
 .docs-sidebar-link[aria-current="page"] {
   color: hsl(var(--accent-foreground));
-  background: hsl(var(--accent));
+  background-image: linear-gradient(90deg, hsl(var(--brand-blue) / 0.14), hsl(var(--brand-purple) / 0.1));
   font-weight: 500;
 }
 
@@ -350,6 +417,30 @@
   margin-left: 0.25rem;
 }
 
+/* The marker beside the headings in view: one bar, cut out of a fade that runs down the whole list, so its
+   colour follows where it sits. The scroll-spy in Toc.astro sets where it starts and ends. */
+.toc .toc-items {
+  position: relative;
+}
+
+.toc .toc-items::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0.5ch;
+  height: var(--toc-list-height, 100%);
+  background-image: linear-gradient(
+    to bottom,
+    hsl(var(--brand-blue)),
+    hsl(var(--brand-violet)) 55%,
+    hsl(var(--brand-purple))
+  );
+  clip-path: inset(var(--toc-bar-top, 100%) 0 var(--toc-bar-bottom, 0) 0);
+  transition: clip-path 200ms;
+  pointer-events: none;
+}
+
 .toc .toc-link {
   display: block;
   font-size: 0.875rem;
@@ -369,7 +460,6 @@
 
 .toc .toc-link.toc-active {
   color: hsl(var(--foreground));
-  border-left-color: hsl(var(--primary));
 }
 
 .toc .toc-link.toc-h1 {
@@ -433,7 +523,7 @@
 }
 
 .prose a:not(.heading-anchor) {
-  @apply text-primary underline underline-offset-2 hover:text-primary/80 transition-colors;
+  @apply brand-ink underline underline-offset-2;
 }
 
 .prose strong {
@@ -462,8 +552,12 @@
 
 .prose code:not(pre code) {
   @apply px-1.5 py-0.5 rounded text-sm font-medium;
-  background: hsl(var(--code-bg));
-  color: hsl(var(--accent-foreground));
+  /* The fade paints the letters; a flat layer under it, clipped to the box, keeps the code's background. */
+  background-image: var(--brand-ink), linear-gradient(hsl(var(--code-bg)), hsl(var(--code-bg)));
+  background-attachment: fixed, scroll;
+  -webkit-background-clip: text, padding-box;
+  background-clip: text, padding-box;
+  color: transparent;
 }
 
 .prose pre {

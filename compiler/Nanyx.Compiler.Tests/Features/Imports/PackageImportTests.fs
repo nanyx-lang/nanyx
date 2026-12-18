@@ -68,6 +68,53 @@ let ``Importing a module by a name its file does not declare names both names`` 
         "The package 'acme.web' has no module 'greetings', but 'src/greetings.nyx' declares the module name 'salutations', not 'greetings'",
         message)
 
+/// Two modules that import each other.
+let private cycle =
+    [ "src/numbers.nyx",
+      """module numbers
+
+import sums as (two)
+
+export def one = 1
+def three = two + one
+"""
+      "src/sums.nyx",
+      """module sums
+
+import numbers as (one)
+
+export def two = one + one
+export def four = two + two
+""" ]
+
+[<Fact>]
+let ``Two modules that import each other are an import cycle at each import`` () =
+    let diagnostics = buildOf cycle
+    Assert.Equal<(string * string option) list>(
+        [ DiagnosticCodes.ImportCycle.Code, Some "src/numbers.nyx"; DiagnosticCodes.ImportCycle.Code, Some "src/sums.nyx" ],
+        diagnostics |> List.map (fun (code, file, _) -> code, file) |> List.distinct |> List.sort)
+
+[<Fact>]
+let ``A package compiled as an editor compiles it reports an import cycle at each import`` () =
+    let library = """(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]))"""
+    use package = new TempPackage(("app.nyxp", library) :: cycle |> List.map (fun (path, text) -> path, text.ReplaceLineEndings "\n"))
+    let results = (Package.compilePackageReading (SeededPackages.user ()) File.ReadAllText (package.Path "src/numbers.nyx")).Value
+    // Each file's error is at its own import, the line after its `module` line and a blank one.
+    let diagnostics =
+        results
+        |> List.collect (fun (file, result) ->
+            result.Diagnostics
+            |> List.map (fun diagnostic ->
+                let span = diagnostic.Import |> Option.orElse diagnostic.Span
+                Path.GetFileName file, diagnostic.Code, span |> Option.map (fun span -> Path.GetFileName span.File, span.StartLine), diagnostic.Message))
+        |> List.distinct
+        |> List.sort
+    let cycleThrough file = $"'{Path.GetFullPath(package.Path file)}' imports this module, directly or through others, so the imports make a cycle"
+    Assert.Equal<(string * string * (string * int) option * string) list>(
+        [ "numbers.nyx", DiagnosticCodes.ImportCycle.Code, Some ("numbers.nyx", 2), cycleThrough "src/numbers.nyx"
+          "sums.nyx", DiagnosticCodes.ImportCycle.Code, Some ("sums.nyx", 2), cycleThrough "src/sums.nyx" ],
+        diagnostics)
+
 [<Fact>]
 let ``An unknown module of the package suggests close names`` () =
     let code, _, message = Assert.Single(buildOf [ "src/lib.nyx", greetings "greetings"; "src/main.nyx", main "greeting" ])

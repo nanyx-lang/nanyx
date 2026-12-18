@@ -8,20 +8,20 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``A conversion that keeps every value gives the value, and any other an option of it`` () =
     let source =
         """
-def widened = I32.toInt
-def unsigned = U8.toI16
-def narrowed = int.toU8
-def signChanged = I8.toU64
-def float = U64.toFloat
-def single = int.toF32
+def widened = Int32.toInt
+def unsigned = UInt8.toInt16
+def narrowed = int.toUInt8
+def signChanged = Int8.toUInt64
+def float = UInt64.toFloat
+def single = int.toFloat32
 """
     Assert.Equal<string list>(
-        [ "I32 -> int"
-          "U8 -> I16"
-          "int -> #some(U8) | #outOfRange"
-          "I8 -> #some(U64) | #outOfRange"
-          "U64 -> float"
-          "int -> F32" ],
+        [ "Int32 -> int"
+          "UInt8 -> Int16"
+          "int -> #some(UInt8) | #outOfRange"
+          "Int8 -> #some(UInt64) | #outOfRange"
+          "UInt64 -> float"
+          "int -> Float32" ],
         typesOf source [ "widened"; "unsigned"; "narrowed"; "signChanged"; "float"; "single" ])
 
 [<Fact>]
@@ -29,10 +29,10 @@ let ``A floating-point number converts to an int as a mode says, or to the other
     let source =
         """
 def whole = { (x: float) -> float.toInt(x, #round) }
-def maybe = { (x: F32) -> F32.tryToInt(x, #floor) }
-def single = float.toF32
-def double = F32.toFloat
+def maybe = { (x: Float32) -> Float32.tryToInt(x, #floor) }
+def single = float.toFloat32
+def double = Float32.toFloat
 """
     Assert.Equal<string list>(
-        [ "float -> int"; "F32 -> #some(int) | #outOfRange"; "float -> F32"; "F32 -> float" ],
+        [ "float -> int"; "Float32 -> #some(int) | #outOfRange"; "float -> Float32"; "Float32 -> float" ],
         typesOf source [ "whole"; "maybe"; "single"; "double" ])

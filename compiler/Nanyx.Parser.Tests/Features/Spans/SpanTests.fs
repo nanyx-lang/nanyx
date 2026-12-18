@@ -269,10 +269,12 @@ and private expressionsOfPattern (pattern: Pattern) =
     | RecordMemberPattern(members, _) -> members |> List.collect (snd >> expressionsOfPattern)
     | ListPattern (patterns, rest) -> (patterns @ Option.toList rest) |> List.collect expressionsOfPattern
     | ListSplatMiddle (before, after) -> (before @ after) |> List.collect expressionsOfPattern
-    | RangePattern (low, high) -> expressions low @ expressions high
+    | RangePattern (low, high, _) -> expressions low @ expressions high
     | GuardPattern predicate -> expressions predicate
     | TagPattern (_, payload) -> payload |> Option.toList |> List.collect expressionsOfPattern
     | ArgumentTagPattern (_, arguments, payload) -> expressions arguments @ (payload |> Option.toList |> List.collect expressionsOfPattern)
+    | StringTemplatePattern parts ->
+        parts |> List.collect (function TemplateHole(_, Some written, _) -> expressionsOfType written | _ -> [])
 
 and private expressionsOfType (typeExpr: TypeExpr) =
     match typeExpr.Kind with
@@ -280,7 +282,8 @@ and private expressionsOfType (typeExpr: TypeExpr) =
     | TypeVar _
     | TypeHole
     | TypeUnit
-    | TypeKeyword -> []
+    | TypeKeyword
+    | TypeContextKeyword -> []
     | TypeNamedArgument (_, inner)
     | TypeAssociated (inner, _)
     | TypeArgument inner -> expressionsOfType inner
@@ -331,6 +334,7 @@ let rec private patternsWithin (pattern: Pattern) : Pattern list =
         | ListSplatMiddle (before, after) -> (before @ after) |> List.collect patternsWithin
         | TagPattern (_, payload)
         | ArgumentTagPattern (_, _, payload) -> payload |> Option.toList |> List.collect patternsWithin
+        | StringTemplatePattern parts -> Pattern.templateBinders parts |> List.collect patternsWithin
         | LiteralPattern _
         | IdentifierPattern _
         | WildcardPattern
@@ -396,6 +400,7 @@ let rec private typesWithin (typeExpr: TypeExpr) : TypeExpr list =
         | TypeHole
         | TypeUnit
         | TypeKeyword
+        | TypeContextKeyword
         | TypeOf _ -> []
         | TypeNamedArgument (_, inner)
         | TypeAssociated (inner, _)
@@ -514,7 +519,7 @@ let ``nodes made up for for-arms, record updates, tag payloads and multi-branch 
         normalized """def a = for xs
   | 1 -> f(1)
   | _ -> g()
-def b = alice with age = 31
+def b = alice with (age = 31)
 def c = #pair( 1, 2)
 def d = if
   | p -> 1
@@ -524,7 +529,7 @@ def d = if
     checkAllSpans "t.nyx" source |> should be (greaterThan 10)
     let module' = parse source
     match (valueOf "b" module').Kind with
-    | FunctionCall ("__with", None, [ _; updates ]) -> textOf source updates.Span |> should equal "age = 31"
+    | FunctionCall ("__with", None, [ _; updates ]) -> textOf source updates.Span |> should equal "(age = 31)"
     | other -> failwith $"Expected a record update, got %A{other}"
     match (valueOf "d" module').Kind with
     | IfExpr (_, _, nested) -> textOf source nested.Span |> should equal "| q -> 2\n  | else -> 3"
@@ -609,7 +614,7 @@ let ``each pattern spans its text, and nested patterns span theirs`` () =
             textOf source last.Span |> should equal "last"
         | other -> failwith $"Expected a list pattern with a middle splat, got %A{other}"
         match range.Kind with
-        | RangePattern (low, high) ->
+        | RangePattern (low, high, _) ->
             textOf source low.Span |> should equal "1"
             textOf source high.Span |> should equal "10"
         | other -> failwith $"Expected a range pattern, got %A{other}"

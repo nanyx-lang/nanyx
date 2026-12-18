@@ -162,6 +162,43 @@ public sealed class HoverTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Hover_on_a_tag_or_a_field_shows_the_doc_comment_its_types_definition_gives_it()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("hover-parts.nyx"));
+
+        Open(uri, """
+            type Shape =
+              --| A circle of radius `r`.
+              | #circle(float)
+              | #square(float)
+            type Point = (
+              --| How far across.
+              x: int
+              y: int
+            )
+            def round: Shape = #circle(2.0)
+            def across = { p: Point -> p.x }
+            def name = { s: Shape ->
+              match s
+                | #circle(_) -> "circle"
+                | #square(_) -> "square"
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        static string? DocOf(Hover? hover) =>
+            hover?.Contents.MarkupContent?.Value.Split("\n\n---\n\n") is [_, var doc] ? doc : null;
+        // Where the tag makes a value, where an arm matches it, and where its type declares it.
+        Assert.Equal("A circle of radius `r`.", DocOf(await HoverAt(uri, 9, 20)));
+        Assert.Equal("A circle of radius `r`.", DocOf(await HoverAt(uri, 13, 7)));
+        // A tag declared without one has none.
+        Assert.Null(DocOf(await HoverAt(uri, 14, 7)));
+        // A field read.
+        Assert.Equal("How far across.", DocOf(await HoverAt(uri, 10, 29)));
+    }
+
+    [Fact]
     public async Task Hover_on_a_defs_name_shows_its_declaration_with_its_contexts_then_its_doc_comment()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("hover-def.nyx"));
@@ -293,7 +330,7 @@ public sealed class HoverTests : LanguageServerTestBase
 
         // The `+` of the `Add(a)` the function requires.
         var hover = await HoverAt(uri, 0, 43);
-        Assert.Equal("```nanyx\n+: a, a -> a\n```", hover?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\n`+`: a, a -> a\n```", hover?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(0, 43, 0, 44), hover?.Range);
         // Where the context is inferred, there is no member to show, and the operator shows its type.
         var inferred = await HoverAt(uri, 1, 27);
@@ -304,9 +341,10 @@ public sealed class HoverTests : LanguageServerTestBase
     [Fact]
     public async Task Hover_on_a_nominal_types_name_says_its_kind_and_where_it_is_declared()
     {
+        WritePackageManifest();
         var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
         File.WriteAllText(TempPath("ids.nyx"), "module ids\nexport type UserId = private int\nexport def first: UserId = UserId(1)\n");
-        Open(uri, "module main\nimport ids\ntype Email = protected string\ndef e: Email = Email(\"a\")\ndef u: UserId = first\n");
+        Open(uri, "module main\nimport ids\ntype Email = protected string\ndef e: Email = Email(\"a\")\ndef u: UserId = first\ntype Token = private int\ndef t: Token = Token(1)\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         var email = await HoverAt(uri, 3, 8);
@@ -314,9 +352,47 @@ public sealed class HoverTests : LanguageServerTestBase
             "```nanyx\ntype Email = protected string\n```\n\nA protected type, declared in this module.",
             email?.Contents.MarkupContent?.Value);
 
-        // A private type's shape is its own module's.
+        // A private type's shape is left out, in another module and in its own.
         var userId = await HoverAt(uri, 4, 8);
-        Assert.Equal("```nanyx\ntype UserId\n```\n\nA private type, declared in 'ids.nyx'.", userId?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\ntype UserId = private ...\n```\n\nA private type, declared in 'ids.nyx'.", userId?.Contents.MarkupContent?.Value);
+        var token = await HoverAt(uri, 6, 8);
+        Assert.Equal("```nanyx\ntype Token = private ...\n```\n\nA private type, declared in this module.", token?.Contents.MarkupContent?.Value);
+    }
+
+    [Fact]
+    public async Task Hover_names_a_module_blocks_definitions_as_they_are_declared()
+    {
+        WritePackageManifest();
+        var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
+        Open(uri,
+            "module main\n" +
+            "module transactions =\n" +
+            "  export scoped context Tx = private ()\n" +
+            "  export def transaction: [c] ([Tx, c] () -> a) -> a = { block -> use Tx() in block() }\n" +
+            "\n" +
+            "import transactions\n" +
+            "\n" +
+            "def main: () -> int = {\n" +
+            "  def writeToDb: [Tx] a -> int = { item -> 1 }\n" +
+            "  transaction { writeToDb(\"Hi\") }\n" +
+            "}\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The compiler knows the block's definitions as `main.transactions.Tx` and `main.transactions.transaction`.
+        var tx = await HoverAt(uri, 8, 18);
+        Assert.Equal(
+            "```nanyx\nscoped context Tx = private ...\n```\n\nA private scoped context, declared in module 'transactions' in this file.",
+            tx?.Contents.MarkupContent?.Value);
+        var call = await HoverAt(uri, 9, 4);
+        Assert.Equal("```nanyx\ndef transaction: ([Tx] () -> int) -> int\n```", call?.Contents.MarkupContent?.Value);
+        // Inside the block, at the declaration, the context the def requires is named as the block writes it.
+        var declaration = await HoverAt(uri, 3, 14);
+        Assert.Equal("```nanyx\ndef transaction: [c] ([Tx, c] () -> a) -> a\n```", declaration?.Contents.MarkupContent?.Value);
+        // What is in the block is hovered as it is anywhere else, and the block's name as the block.
+        var inBlock = await HoverAt(uri, 3, 79);
+        Assert.Equal("```nanyx\nblock: [Tx, c] () -> a\n```", inBlock?.Contents.MarkupContent?.Value);
+        var block = await HoverAt(uri, 1, 9);
+        Assert.Equal("```nanyx\nmodule transactions\n```", block?.Contents.MarkupContent?.Value);
     }
 
     [Fact]

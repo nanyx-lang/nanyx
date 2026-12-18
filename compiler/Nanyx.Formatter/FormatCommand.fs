@@ -34,8 +34,9 @@ type FileResult =
 
 /// The comments of `parsed`: in order, except for those at the end of an import's line, which move with the import
 /// when the formatter sorts imports, and so are compared in sorted order. A doc comment is taken laid out as the
-/// formatter lays it out, since the formatter moves its continuation lines to their own indent.
-let commentsOf (parsed: SourceModule) =
+/// formatter lays it out, since the formatter moves its continuation lines to their own indent, and with its examples
+/// formatted as `options` formats them (see `Formatter.formatExample`).
+let commentsOf (options: Formatter.Options) (parsed: SourceModule) =
     let text = parsed.Source
     let rec importEnds (items: TopLevelItem list) =
         items
@@ -50,21 +51,33 @@ let commentsOf (parsed: SourceModule) =
     let moved, kept =
         parsed.Trivia
         |> List.choose (function
-            | DocLineComment(comment, span) -> Some(DocComments.relaidOut 0 comment, span)
+            | DocLineComment(comment, span) ->
+                Some(DocComments.relaidOut 0 (DocExamples.formatted (Formatter.formatExample options) comment), span)
             | LineComment(comment, _, span) -> Some(comment.TrimEnd(), span)
             | BlankLines _ -> None)
         |> List.partition (snd >> onImportLine)
     List.map fst kept, List.sort (List.map fst moved)
 
+/// Whether the file at `path` is a package's manifest, which holds one value written as data, not a module.
+let private isManifest (path: string) = path.EndsWith(".nyxp", StringComparison.OrdinalIgnoreCase)
+
+/// Parses the text of the file at `path` as the formatter reads it: a manifest's record may be written without its
+/// brackets (`parseDataWithTrivia`), and anything else is a module.
+let parseFor (path: string) : string -> Result<SourceModule, ParseError> =
+    if isManifest path then parseDataWithTrivia path else parseModuleWithTrivia path
+
 let private formatTextOnThisThread (options: Formatter.Options) (path: string) (text: string) : Formatting =
-    match parseModuleWithTrivia path text with
+    // A manifest's record is written without its brackets, and is printed that way.
+    let parse = parseFor path
+    let format = if isManifest path then Formatter.formatData else Formatter.format
+    match parse text with
     | Result.Error error -> NotParsed error
     | Result.Ok parsed ->
-        let formatted = Formatter.format options parsed
-        match parseModuleWithTrivia path formatted with
+        let formatted = format options parsed
+        match parse formatted with
         | Result.Error error -> NotSafe $"the formatted code does not parse: {error.Message}"
         | Result.Ok again when not (Syntax.same parsed.Items again.Items) -> NotSafe "formatting would change what the code says"
-        | Result.Ok again when commentsOf again <> commentsOf parsed -> NotSafe "formatting would lose or reorder a comment"
+        | Result.Ok again when commentsOf options again <> commentsOf options parsed -> NotSafe "formatting would lose or reorder a comment"
         | Result.Ok _ ->
             let firstBreak = text.IndexOf '\n'
             if firstBreak > 0 && text[firstBreak - 1] = '\r' then Formatted(formatted.Replace("\n", "\r\n")) else Formatted formatted
@@ -76,9 +89,9 @@ let private formatTextOnThisThread (options: Formatter.Options) (path: string) (
 let formatText (options: Formatter.Options) (path: string) (text: string) : Formatting =
     Nanyx.LargeStack.run (fun () -> formatTextOnThisThread options path text)
 
-/// The files `paths` stand for, relative to `currentDirectory`: a file is itself, a directory every `.nyx` file under
-/// it (see `SourceFiles.under`), and no paths at all the current directory. A path that does not exist is an error
-/// naming it.
+/// The files `paths` stand for, relative to `currentDirectory`: a file is itself, a directory every `.nyx` file and
+/// `.nyxp` manifest under it (see `SourceFiles.formattedUnder`), and no paths at all the current directory. A path that
+/// does not exist is an error naming it.
 let findFiles (currentDirectory: string) (paths: string list) : Result<string list, string> =
     let paths = if List.isEmpty paths then [ "." ] else paths
     let resolve (path: string) = Path.GetFullPath(Path.Combine(currentDirectory, path))
@@ -88,7 +101,7 @@ let findFiles (currentDirectory: string) (paths: string list) : Result<string li
         paths
         |> List.collect (fun path ->
             let full = resolve path
-            if Directory.Exists full then List.ofSeq (SourceFiles.under full) else [ full ])
+            if Directory.Exists full then List.ofSeq (SourceFiles.formattedUnder full) else [ full ])
         |> List.distinct
         |> Result.Ok
 

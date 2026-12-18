@@ -63,6 +63,8 @@ let private renamed (written: (TypeDefInfo -> bool) -> string -> string) (ty: Ty
         | TyUnion items -> TyUnion(List.map rename items)
         | TyRecursive(body, args) -> TyRecursive(body, List.map rename args)
         | TySelf args -> TySelf(List.map rename args)
+        | TyMember(index, args) -> TyMember(index, List.map rename args)
+        | TyGroup _ -> ty
         | TyScope scope -> TyScope(rename scope)
         | TyContexts contexts -> TyContexts(List.map rename contexts)
         | TyMeasure(dimension, storage) ->
@@ -98,10 +100,9 @@ let private moduleBlocksAt (syntax: Parser.Program.Module) (offset: int) : strin
         |> Option.defaultValue []
     around "" syntax
 
-/// The simplest name the code inside the module blocks `blocks` (innermost first) can write the type that `isIt`
-/// defines, known as `name`, by, from the module's `typeDefs` (see `relativeAt`).
-let private relativeName (typeDefs: Map<string, TypeDefInfo>) (blocks: string list) (isIt: TypeDefInfo -> bool) (name: string) =
-    let names = name :: (typeDefs |> Map.filter (fun _ info -> isIt info) |> Map.keys |> List.ofSeq)
+/// The simplest of `names`, the names a module knows one definition by, that the code inside the module blocks `blocks`
+/// (innermost first) can write it by (see `relativeAt`).
+let private simplestName (blocks: string list) (names: string list) =
     let withinBlocks =
         names
         |> List.collect (fun candidate ->
@@ -109,6 +110,16 @@ let private relativeName (typeDefs: Map<string, TypeDefInfo>) (blocks: string li
             |> List.choose (fun block -> if candidate.StartsWith(block + ".") then Some (candidate.Substring(block.Length + 1)) else None))
     names @ withinBlocks
     |> List.minBy (fun candidate -> candidate |> Seq.filter ((=) '.') |> Seq.length, candidate.Length, candidate)
+
+/// The simplest name the code inside the module blocks `blocks` (innermost first) can write the type that `isIt`
+/// defines, known as `name`, by, from the module's `typeDefs` (see `relativeAt`).
+let private relativeName (typeDefs: Map<string, TypeDefInfo>) (blocks: string list) (isIt: TypeDefInfo -> bool) (name: string) =
+    simplestName blocks (name :: (typeDefs |> Map.filter (fun _ info -> isIt info) |> Map.keys |> List.ofSeq))
+
+/// Whether `other` defines the type `info` does: the same nominal type, or an alias or context of the same name.
+let private sameType (info: TypeDefInfo) (other: TypeDefInfo) =
+    other.IsNominal = info.IsNominal
+    && (if info.IsNominal then TypeDefInfo.nominalId other = TypeDefInfo.nominalId info else other.Name = info.Name)
 
 /// `ty` with each type and context it names written by the simplest name the code at `offset` in `syntax` can write it
 /// by, from the module's `typeDefs`: one an import brings in (`Point` after `import Points`, `s.Circle` through an
@@ -126,9 +137,24 @@ let typeNamesAt (typeDefs: Map<string, TypeDefInfo>) (symbols: Map<SymbolId, Sym
     |> Map.values
     |> Seq.choose (fun info -> info.Symbol |> Option.bind (fun id -> symbols |> Map.tryFind id) |> Option.map (fun symbol -> info, symbol))
     |> Seq.distinctBy (fun (_, symbol) -> symbol.Id)
-    |> Seq.map (fun (info, symbol) ->
-        let isIt (other: TypeDefInfo) =
-            other.IsNominal = info.IsNominal
-            && (if info.IsNominal then TypeDefInfo.nominalId other = TypeDefInfo.nominalId info else other.Name = info.Name)
-        relativeName typeDefs blocks isIt info.Name, symbol)
+    |> Seq.map (fun (info, symbol) -> relativeName typeDefs blocks (sameType info) info.Name, symbol)
     |> List.ofSeq
+
+/// The name the top-level def or type `symbol` is declared under, as its declaration in a module block of `syntax`
+/// writes it: `transaction` for the def a `module transactions =` block declares, which the compiler knows by a name
+/// qualified with the block's, `transactions.transaction`, or `main.transactions.transaction` in a file that declares
+/// `module main`. The parser leaves each block as a `module` declaration over the block's text, of the block's qualified
+/// name, before its definitions (see `ModuleBlocks.expandMidFileModules`). Any other keeps its name.
+let declaredName (syntax: Parser.Program.Module) (symbol: Symbol) : string =
+    let blocks =
+        syntax
+        |> List.choose (fun item ->
+            match item.Kind with
+            | Parser.Program.ModuleDecl(_, block) when Parser.Program.SourceSpan.contains item.Span symbol.Declaration ->
+                Some (item.Span.End - item.Span.Start, block)
+            | _ -> None)
+    match blocks with
+    | [] -> symbol.Name
+    | _ ->
+        let block = blocks |> List.minBy fst |> snd
+        if symbol.Name.StartsWith(block + ".") then symbol.Name.Substring(block.Length + 1) else symbol.Name

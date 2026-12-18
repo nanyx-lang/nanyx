@@ -31,9 +31,9 @@ let ``Run - array.select gives what the function emits and array.selectOne the f
         """
 println("{array.select(xs, { x -> if x > 3 then emit(x) })} {array.select(none, { x -> emit(x) })}")
 println("{array.select(Array[1, 2, 3, 4, 5, 6], { x -> for 1..x | i -> emit(i) })}")
-println(array.selectOne(xs, { x -> if x < 4 then yield x }))
-println(array.selectOne(xs, { x -> if x > 100 then yield x }))
-println(array.selectOne(none, { x -> yield x }))
+println(array.selectOne(xs, { x -> seq { if x < 4 then yield x } }))
+println(array.selectOne(xs, { x -> seq { if x > 100 then yield x } }))
+println(array.selectOne(none, { x -> seq { yield x } }))
 """
     |> assertRan
         "[4, 7, 8] []\n[1, 1, 2, 1, 2, 3, 1, 2, 3, 4, 1, 2, 3, 4, 5, 1, 2, 3, 4, 5, 6]\n#some(2)\n#notFound\n#notFound\n"

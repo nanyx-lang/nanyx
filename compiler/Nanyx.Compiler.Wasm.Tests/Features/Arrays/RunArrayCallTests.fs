@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 let ``Run - calling an array gives the element at an index in range`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 
 type Shelf = (books: array(string))
 
@@ -25,7 +25,7 @@ println(shelf.books(1))
 let ``Run - calling an array past its end or before its start is notFound, never a trap`` () =
     let source =
         """
-import nanyx/array
+import nanyx/collections
 
 def xs = array.fromList([10, 20, 30])
 
@@ -43,7 +43,7 @@ module reader =
   export def second: array(int) -> #some(int) | #notFound = { ys -> ys(1) }
 
 import reader
-import nanyx/array
+import nanyx/collections
 
 println(second(array.fromList([4, 5])))
 """

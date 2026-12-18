@@ -19,7 +19,7 @@ let ``Run - list functions called at more element types than the cap allows`` ()
         $"""def firstOr: list(int) -> int = {{ xs ->
   match list.head(xs)
     | #some(x) -> x
-    | #emptyList -> 0
+    | #empty -> 0
 }}
 
 {calls}

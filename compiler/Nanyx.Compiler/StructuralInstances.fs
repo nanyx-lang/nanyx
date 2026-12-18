@@ -52,15 +52,36 @@ open NyxCompiler.InferState
 /// part that has a `hash` of its own is hashed by a definition that hashes each part with `__hashOf`, which finds the
 /// part's own `Hash`, and folds the hashes with `__hashCombine`.
 module internal StructuralInstances =
+    /// The prelude's `Format` context, which a measured value has an instance of derived from the units its module
+    /// sees, as it has a derived `ToString` (see `measuredFormat`).
+    let formatting = "Format"
+
+    let private formatMember = "tryFormat"
+
+    /// The prelude function the derived `tryFormat` of a measured value calls.
+    let private measuredTryFormat = "__measuredTryFormat"
+
+    /// The prelude's `Scan` context, which a measured value has an instance of derived, which reads a `Time` back from
+    /// the clock a `t` spec writes (see `measuredScan`).
+    let private scanning = "Scan"
+
+    let private scanMember = "tryScan"
+
+    /// The prelude function the derived `tryScan` of a measured value calls.
+    let private measuredTryScan = "__measuredTryScan"
+
     /// Whether a call that requires the context `ctxName` of a structure with no instance of its own finds a derived
-    /// one: `ToString`. `Eq` has the compiler's own, and a derived one only as `comparesParts` says.
-    let derives (ctxName: Identifier) = ctxName = InterpolationHoles.context
+    /// one: `ToString`, and `Format` and `Scan` of a measured value. `Eq` has the compiler's own, and a derived one only
+    /// as `comparesParts` says.
+    let derives (ctxName: Identifier) = ctxName = InterpolationHoles.context || ctxName = formatting || ctxName = scanning
 
     /// The member of the context `ctxName` a derived definition is.
-    let private memberOf (ctxName: Identifier) =
+    let memberOf (ctxName: Identifier) =
         if ctxName = EqualityOperators.context then EqualityOperators.equals
         elif ctxName = WellKnownContexts.hashing.Context then WellKnownContexts.hashing.Member
         elif ctxName = WellKnownContexts.ordering.Context then WellKnownContexts.ordering.Member
+        elif ctxName = formatting then formatMember
+        elif ctxName = scanning then scanMember
         else InterpolationHoles.memberName
 
     /// What a type is built from, as far as writing a value of it goes.
@@ -83,7 +104,8 @@ module internal StructuralInstances =
         | ArrayShape of Ty
         /// A measured value's dimension and storage, and the units the module sees that it is written in, which `derive`
         /// fills in: a dimension's, the largest first (see `Units.seenOf`), and a derived dimension's parts' default
-        /// storage and display units. Only `ToString` is derived for one: it is compared and hashed as its storage.
+        /// storage and display units, and for `Format` the derived dimension's own units too. Only `ToString` and
+        /// `Format` are derived for one: it is compared and hashed as its storage.
         | MeasureShape of Dimension * storage: Ty * units: UnitInfo list
 
     let private isTuple (fields: Map<string, Ty>) = not fields.IsEmpty && WellKnownContexts.isTuple fields
@@ -115,6 +137,9 @@ module internal StructuralInstances =
         | TyScope scope -> all [ scope ] |> Option.map (List.exactlyOne >> TyScope)
         | TyMeasure(dimension, storage) -> closed rigid storage |> Option.map (fun storage -> TyMeasure(dimension, storage))
         | TySelf args -> all args |> Option.map TySelf
+        | TyMember(index, args) -> all args |> Option.map (fun args -> TyMember(index, args))
+        // Closed: a group's definitions have no variables.
+        | TyGroup _ -> Some ty
         | TyRecursive(body, args) ->
             match all (body :: args) with
             | Some (body :: args) -> Some (TyRecursive(body, args))
@@ -183,6 +208,28 @@ module internal StructuralInstances =
         | TyMeasure(dimension, storage) -> Some (MeasureShape(dimension, storage, []))
         | _ -> shapeOf ty
 
+    /// What `ty` is built from, as far as writing it by a format spec goes: only a measured value is, and only one stored
+    /// as a number `float.tryFormat` can write without losing it, an `int`, a sized integer narrower than 64 bits, a
+    /// `float` or a `Float32`. Any other type has its own `tryFormat`, or none.
+    let private formattedShapeOf (ty: Ty) : Shape option =
+        match Unifier.unalias ty with
+        | TyMeasure(dimension, storage) ->
+            match Unifier.unalias storage with
+            | TyPrimitive "int" | FloatingType -> Some (MeasureShape(dimension, storage, []))
+            | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (MeasureShape(dimension, storage, []))
+            | _ -> None
+        | _ -> None
+
+    /// What `ty` is built from, as far as reading it back by a format spec goes: only a measured value stored as an `int`
+    /// or a `float` is, whose number `__measuredTryScan` gives as a float.
+    let private scannedShapeOf (ty: Ty) : Shape option =
+        match Unifier.unalias ty with
+        | TyMeasure(dimension, storage) ->
+            match Unifier.unalias storage with
+            | TyPrimitive("int" | "float") -> Some (MeasureShape(dimension, storage, []))
+            | _ -> None
+        | _ -> None
+
     /// What `ty` is built from, as far as ordering two values of it goes: only a tuple and a list are, since a
     /// record's fields and a union's tags have no order of their own.
     let private orderedShapeOf (ty: Ty) : Shape option =
@@ -195,6 +242,8 @@ module internal StructuralInstances =
     let private shapeFor (ctxName: Identifier) =
         if ctxName = EqualityOperators.context || ctxName = WellKnownContexts.hashing.Context then comparedShapeOf
         elif ctxName = InterpolationHoles.context then writtenShapeOf
+        elif ctxName = formatting then formattedShapeOf
+        elif ctxName = scanning then scannedShapeOf
         elif ctxName = WellKnownContexts.ordering.Context then orderedShapeOf
         else shapeOf
 
@@ -262,85 +311,168 @@ module internal StructuralInstances =
                 Some (ty, shape, vars |> List.filter (fun var -> not (rests.Contains var.Id)))
             | _ -> None)
 
-    /// The variables an instance of `ToString` derived for the type `ty` requires the context of, if one can be
+    /// The variables an instance of `ctxName` derived for the type `ty` requires the context of, if one can be
     /// derived (see `derivable`).
-    let variables (rigid: Set<int>) (ty: Ty) : TyVar list option =
-        derivable rigid InterpolationHoles.context ty |> Option.map (fun (_, _, vars) -> vars)
+    let variables (rigid: Set<int>) (ctxName: Identifier) (ty: Ty) : TyVar list option =
+        derivable rigid ctxName ty |> Option.map (fun (_, _, vars) -> vars)
+
+    /// Whether an instance of `ctxName` is derived for `ty`, a type with no variables left: one the compiler derives
+    /// (see `derives`), for a structure each of whose parts has an instance of its own, as `partHas` says.
+    let derivedFor (ctxName: Identifier) (partHas: Ty -> bool) (ty: Ty) : bool =
+        derives ctxName
+        && match derivable Set.empty ctxName ty with
+           | Some (_, shape, []) -> partsOf shape |> List.forall partHas
+           | _ -> false
 
     let private valueName = "__v"
 
     let private partName (index: int) = $"__p{index}"
 
 
-    /// The text a derived `toString` writes for `value`, a measured value of `dimension` stored as `storage`, by a
-    /// prelude function, where the storage is an `int` or a `float`, or a type that converts to one: its number of
-    /// default storage units, in the largest of `units` it is a whole number of for an integer, and in the largest its
-    /// magnitude is at least 1 of for a float. Zero is written in the dimension's default display unit, `0s`. An
-    /// integer no unit fits and a value of any other storage, one of a type variable's, are written in the default
-    /// storage unit, through the storage's own `ToString`, or as `dbg` writes them, `Time(500)`, if the module sees no
-    /// default storage unit. A value of a derived dimension is written in its parts' default display units, multiplied
-    /// and divided, `10.4m/s`, and never in its own units: an integer that is no whole number of them in its parts'
-    /// default storage units, `1500mm*mm`, and any value as `dbg` writes it if the module sees no default display unit
-    /// of a part.
+    /// `stored`, a number stored as `storage`, as an `int` or as a `float`, through the prelude's conversion to one where
+    /// its storage has one that loses nothing.
+    let private storedNumber (call: Identifier -> Expression list -> Expression) (storage: Ty) (stored: Expression) =
+        match Unifier.unalias storage with
+        | TyPrimitive "int" -> Some stored, None
+        | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (call (MeasuredText.toIntFunction integer) [ stored ]), None
+        | TyPrimitive "float" -> None, Some stored
+        | Float32Type -> None, Some (call MeasuredText.f32ToFloatFunction [ stored ])
+        | _ -> None, None
+
+    /// The text a derived `toString` writes for `value`, a measured value of `dimension` stored as `storage`, as
+    /// `MeasuredText.plan` says, by a prelude function where the storage is an `int` or a `float`, or a type that
+    /// converts to one, and otherwise through the storage's own `ToString`.
     let private measuredText (span: SourceSpan) (dimension: Dimension) (storage: Ty) (units: UnitInfo list) (value: Expression) : Expression =
         let expr = Expression.at span
         let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
         let text (s: string) = expr (LiteralExpr (StringLit s))
+        let texts (strings: string list) = expr (ListExpr (strings |> List.map text))
         let integer (n: bigint) = expr (LiteralExpr (IntLit n))
+        let integers (ns: bigint list) = expr (ListExpr (ns |> List.map integer))
+        let floats (xs: float list) = expr (ListExpr (xs |> List.map (fun x -> expr (LiteralExpr (FloatLit x)))))
         let stored = call Units.storageIntrinsic [ value ]
-        let partUnit (pick: UnitInfo -> bool) (id: NominalId) = units |> List.tryFind (fun info -> pick info && info.Dimension = Dimension.ofBase id)
-        let storageOf = partUnit UnitInfo.isStorage
-        let displayOf = partUnit _.IsDisplay
-        let before, after =
-            match units |> List.tryFind (fun info -> UnitInfo.isStorage info && info.Dimension = dimension) with
-            | _ when Dimension.isDerived dimension && dimension |> List.forall (fst >> storageOf >> Option.isSome) ->
-                "", Dimension.writtenWith (fun id -> (storageOf id).Value.Name) "*" "/" dimension
-            | Some storageUnit when not (Dimension.isDerived dimension) -> "", storageUnit.Name
-            | _ -> $"{Dimension.applied dimension}(", ")"
-        // The value as an `int` or as a `float`, through the prelude's conversion to one where its storage has one that
-        // loses nothing.
-        let asInt, asFloat =
-            match Unifier.unalias storage with
-            | TyPrimitive "int" -> Some stored, None
-            | SizedIntegerType integer when SizedInteger.bits integer < 64 -> Some (call $"{SizedInteger.name integer}.toInt" [ stored ]), None
-            | TyPrimitive "float" -> None, Some stored
-            | TyPrimitive "F32" -> None, Some (call "F32.toFloat" [ stored ])
-            | _ -> None, None
-        let inUnits (helper: Identifier) (number: Expression) (names: string list) (scales: Expression list) (display: string) =
-            call helper [
-                number
-                expr (ListExpr (names |> List.map text))
-                expr (ListExpr scales)
-                text display
-                text before
-                text after ]
-        let asStored () = expr (InterpolatedString [ StringText before; StringExpr (call InterpolationHoles.holeFunction [ stored ]); StringText after ])
-        if Dimension.isDerived dimension then
-            match dimension |> List.choose (fun (id, power) -> displayOf id |> Option.map (fun info -> info.Scale, power)) with
-            | displayed when displayed.Length = dimension.Length ->
-                let name = Dimension.writtenWith (fun id -> (displayOf id).Value.Name) "*" "/" dimension
-                let scale = displayed |> List.fold (fun scale (part, power) -> Rational.multiply scale (Rational.power part power)) Rational.one
-                match asInt, asFloat with
-                | Some number, _ ->
-                    call InterpolationHoles.measuredRatioFunction [
-                        number; text name; integer scale.Numerator; integer scale.Denominator; text before; text after ]
-                // Multiplied by how many display units a storage unit is, which rounds less than dividing by the scale.
-                | _, Some number ->
-                    let inDisplayUnits = expr (BinaryOp("*", None, number, expr (LiteralExpr (FloatLit (Rational.toFloat (Rational.divide Rational.one scale))))))
-                    inUnits InterpolationHoles.measuredFloatFunction inDisplayUnits [ name ] [ expr (LiteralExpr (FloatLit 1.0)) ] name
-                | None, None -> asStored ()
-            | _ -> asStored ()
-        else
-            let display = units |> List.tryFind (fun info -> info.IsDisplay && info.Dimension = dimension) |> Option.map _.Name |> Option.defaultValue ""
-            let units = units |> List.filter (fun info -> info.Dimension = dimension)
+        let asInt, asFloat = storedNumber call storage stored
+        let kind =
             match asInt, asFloat with
-            | Some number, _ ->
-                let whole = units |> List.filter (fun info -> Rational.isWhole info.Scale)
-                inUnits InterpolationHoles.measuredIntFunction number (whole |> List.map _.Name) (whole |> List.map (fun info -> integer info.Scale.Numerator)) display
-            | _, Some number ->
-                let scales = units |> List.map (fun info -> expr (LiteralExpr (FloatLit (Rational.toFloat info.Scale))))
-                inUnits InterpolationHoles.measuredFloatFunction number (units |> List.map _.Name) scales display
-            | None, None -> asStored ()
+            | Some _, _ -> MeasuredText.StoredInt
+            | _, Some _ -> MeasuredText.StoredFloat
+            | None, None -> MeasuredText.StoredOther
+        // The text `plan` writes, with the value stored as `asInt` or `asFloat`, as the plan reads it.
+        let written (plan: MeasuredText.Plan) (asInt: Expression option) (asFloat: Expression option) (framed: Expression) =
+            match plan with
+            | MeasuredText.IntUnits(names, scales, display, decimalNames, decimalScales, before, after) ->
+                call MeasuredText.intFunction [
+                    asInt.Value; texts names; integers scales; text display; texts decimalNames; integers decimalScales; text before; text after ]
+            | MeasuredText.FloatUnits(names, scales, display, before, after) ->
+                call MeasuredText.floatFunction [ asFloat.Value; texts names; floats scales; text display; text before; text after ]
+            | MeasuredText.RatioUnits(name, numerator, denominator, before, after) ->
+                call MeasuredText.ratioFunction [ asInt.Value; text name; integer numerator; integer denominator; text before; text after ]
+            | MeasuredText.Framed(before, after) ->
+                expr (InterpolatedString [ StringText before; StringExpr framed; StringText after ])
+        match Unifier.unalias storage, MeasuredText.plan dimension kind units with
+        // Of a storage a function is generic in, all the derived text has is the storage's own text, `3000000000` of a
+        // `Time(int)`: read back as an `int`, or else a `float`, it is written as a value of that storage would be,
+        // `3s`, and as it is, with the storage unit after it, where it is neither (#3987).
+        | TyVar _, MeasuredText.Framed(before, after) ->
+            let name (identifier: Identifier) = expr (IdentifierExpr identifier)
+            let pattern = Pattern.at span
+            let stored = "__storedText"
+            let read = "__storedNumber"
+            let readAs (parse: Identifier) (onNumber: Expression) (otherwise: Expression) =
+                expr (Match([ call parse [ name stored ] ], [
+                    [ pattern (TagPattern("some", Some (pattern (IdentifierPattern read)))) ], onNumber
+                    [ pattern WildcardPattern ], otherwise ]))
+            let framed = written (MeasuredText.Framed(before, after)) None None (name stored)
+            let asFloatText = readAs "float.fromString" (written (MeasuredText.plan dimension MeasuredText.StoredFloat units) None (Some (name read)) (name stored)) framed
+            let asIntText = readAs "int.fromString" (written (MeasuredText.plan dimension MeasuredText.StoredInt units) (Some (name read)) None (name stored)) asFloatText
+            expr (Block [
+                Statement.at span (DefStatement(false, stored, None, call InterpolationHoles.holeFunction [ call Units.storageIntrinsic [ value ] ]))
+                Statement.at span (ExprStatement asIntText) ])
+        | _, plan -> written plan asInt asFloat (call InterpolationHoles.holeFunction [ stored ])
+
+    /// What `__measuredTryFormat` and `__measuredTryScan` take of the base parts of `dimension`, for a spec's composite
+    /// unit, `km/hr`, and a pace's, `/mi`: each unit of each part the module sees, of `units`, its name, its part's
+    /// position and its scale, then each part's power and name, in the order `Dimension.text` writes the parts in.
+    let private partArguments (span: SourceSpan) (dimension: Dimension) (units: UnitInfo list) : Expression list =
+        let expr = Expression.at span
+        let text (s: string) = expr (LiteralExpr (StringLit s))
+        let number (scale: Rational) = expr (LiteralExpr (FloatLit (Rational.toFloat scale)))
+        let integer (n: int) = expr (LiteralExpr (IntLit (bigint n)))
+        let parts = Dimension.multiply dimension []
+        let partUnits =
+            parts
+            |> List.indexed
+            |> List.collect (fun (part, (id, _)) ->
+                units |> List.filter (fun info -> info.Dimension = Dimension.ofBase id) |> List.distinctBy _.Name |> List.map (fun info -> part, info))
+        [ expr (ListExpr (partUnits |> List.map (snd >> _.Name >> text)))
+          expr (ListExpr (partUnits |> List.map (fst >> integer)))
+          expr (ListExpr (partUnits |> List.map (snd >> _.Scale >> number)))
+          expr (ListExpr (parts |> List.map (snd >> integer)))
+          expr (ListExpr (parts |> List.map (fst >> _.Name >> text))) ]
+
+    /// What a derived `tryFormat` gives for `value`, a measured value of `dimension` stored as `storage`, written by
+    /// `spec`: its number, as a `float`, written by a float's spec, in the unit of `units` named after a space at the
+    /// spec's end, `".1f ms"`, or else in the unit its `toString` writes a float in, then that unit's name, `500.0ms`
+    /// (see `__measuredTryFormat` in the prelude). A spec may name the units of the dimension itself, a derived
+    /// dimension's own too, or a composite of its base parts' units, `km/hr`, whose powers make the dimension; with none
+    /// named a derived dimension's value is written in its parts' default display units.
+    let private measuredFormat (span: SourceSpan) (dimension: Dimension) (storage: Ty) (units: UnitInfo list) (value: Expression) (spec: Expression) : Expression =
+        let expr = Expression.at span
+        let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
+        let text (s: string) = expr (LiteralExpr (StringLit s))
+        let number (scale: Rational) = expr (LiteralExpr (FloatLit (Rational.toFloat scale)))
+        let names (units: UnitInfo list) = expr (ListExpr (units |> List.map (_.Name >> text)))
+        let scales (units: UnitInfo list) = expr (ListExpr (units |> List.map (_.Scale >> number)))
+        let x =
+            match storedNumber call storage (call Units.storageIntrinsic [ value ]) with
+            | _, Some x -> x
+            | Some n, _ -> call "int.toFloat" [ n ]
+            | None, None -> invalidOp "Format is derived only for a value stored as a number (see formattedShapeOf)"
+        let own = units |> List.filter (fun info -> info.Dimension = dimension)
+        let picks, pickScales, display =
+            if Dimension.isDerived dimension then
+                match MeasuredText.derivedDisplay dimension units with
+                | Some (name, scale) -> expr (ListExpr [ text name ]), expr (ListExpr [ number scale ]), name
+                | None -> expr (ListExpr []), expr (ListExpr []), ""
+            else names own, scales own, own |> List.tryFind _.IsDisplay |> Option.map _.Name |> Option.defaultValue ""
+        let before, after = MeasuredText.frame dimension units
+        call measuredTryFormat
+            ([ x; spec; names own; scales own; picks; pickScales; text display; text before; text after; text (Dimension.text dimension) ]
+             @ partArguments span dimension units)
+
+    let private specName = "__spec"
+
+    let private textName = "__text"
+
+    /// What a derived `tryScan` gives for the text `text` read by `spec` as a measured value of `dimension` stored as
+    /// `storage`, an `int` or a `float`, whose module sees `units`: the number `__measuredTryScan` reads, rounded to a
+    /// whole one for an `int`, made the value of the type the definition gives (see `Units.ofStorageIntrinsic`), or the
+    /// `BadScan` it gives.
+    let private measuredScan (span: SourceSpan) (dimension: Dimension) (storage: Ty) (units: UnitInfo list) (text: Expression) (spec: Expression) : Expression =
+        let expr = Expression.at span
+        let pattern = Pattern.at span
+        let name (identifier: Identifier) = expr (IdentifierExpr identifier)
+        let call (callee: Identifier) (args: Expression list) = expr (FunctionCall(callee, None, args))
+        let literal (s: string) = expr (LiteralExpr (StringLit s))
+        let whole = match Unifier.unalias storage with TyPrimitive "int" -> true | _ -> false
+        let display = MeasuredText.derivedDisplay dimension units |> Option.map fst |> Option.defaultValue ""
+        let read =
+            call measuredTryScan
+                ([ text; spec; literal (Dimension.text dimension); expr (LiteralExpr (BoolLit whole)) ]
+                 @ partArguments span dimension units
+                 @ [ literal display ])
+        let number, bad = "__x", "__bad"
+        let stored = if whole then call "float.toInt" [ name number; expr (TagExpr("round", None)) ] else name number
+        expr (Match([ read ],
+            [ [ pattern (TagPattern("some", Some (pattern (IdentifierPattern number)))) ], expr (TagExpr("some", Some (call Units.ofStorageIntrinsic [ stored ])))
+              [ pattern (TagPattern("badScan", Some (pattern (IdentifierPattern bad)))) ], expr (TagExpr("badScan", Some (name bad))) ]))
+
+    /// What a derived `tryFormat` gives for a value of the type `shape` is, read from `value`, written by the spec `spec`.
+    let private tryFormatBody (span: SourceSpan) (shape: Shape) : Expression =
+        let name (identifier: Identifier) = Expression.at span (IdentifierExpr identifier)
+        match shape with
+        | MeasureShape(dimension, storage, units) -> measuredFormat span dimension storage units (name valueName) (name specName)
+        | _ -> invalidOp "Format is derived only for a measured value (see formattedShapeOf)"
 
     /// The text a derived `toString` writes for a value of the type `shape` is, read from `value`.
     let private toStringBody (span: SourceSpan) (shape: Shape) : Expression =
@@ -546,6 +678,25 @@ module internal StructuralInstances =
                 let order = typeExpr (TypeUnion(orderTags |> List.map (fun tag -> typeExpr (TypeTag(tag, None)))))
                 typeExpr (TypeFunc(typeExpr (TypeTuple [ written; written ]), order)),
                 expr (Lambda([ valueName, None; otherName, None ], compareBody span shape, false))
+            elif ctxName = formatting then
+                // `BadFormat` written out, as the module may see another type by that name.
+                let field (name: Identifier) (ty: string) = TypeField(name, false, Some (typeExpr (TypeName ty)), None)
+                let bad = typeExpr (TypeRecord [ field "spec" "string"; field "at" "int"; field "expected" "string"; field "of" "string" ])
+                let result = typeExpr (TypeUnion [ typeExpr (TypeTag("some", Some (typeExpr (TypeName "string")))); typeExpr (TypeTag("badFormat", Some bad)) ])
+                typeExpr (TypeFunc(typeExpr (TypeTuple [ written; typeExpr (TypeName "string") ]), result)),
+                expr (Lambda([ valueName, None; specName, None ], tryFormatBody span shape, false))
+            elif ctxName = scanning then
+                // `BadScan` written out, as `BadFormat` is.
+                let field (name: Identifier) (ty: string) = TypeField(name, false, Some (typeExpr (TypeName ty)), None)
+                let bad = typeExpr (TypeRecord [ field "text" "string"; field "at" "int"; field "expected" "string" ])
+                let result = typeExpr (TypeUnion [ typeExpr (TypeTag("some", Some written)); typeExpr (TypeTag("badScan", Some bad)) ])
+                let body =
+                    match shape with
+                    | MeasureShape(dimension, storage, units) ->
+                        measuredScan span dimension storage units (expr (IdentifierExpr textName)) (expr (IdentifierExpr specName))
+                    | _ -> invalidOp "Scan is derived only for a measured value (see scannedShapeOf)"
+                typeExpr (TypeFunc(typeExpr (TypeTuple [ typeExpr (TypeName "string"); typeExpr (TypeName "string") ]), result)),
+                expr (Lambda([ textName, None; specName, None ], body, false))
             else
                 typeExpr (TypeFunc(written, typeExpr (TypeName "string"))), expr (Lambda([ valueName, None ], toStringBody span shape, false))
         let annotation =
@@ -596,12 +747,12 @@ module internal StructuralInstances =
         |> Option.bind (fun (ty, shape, vars) ->
             let shape =
                 match shape with
-                | MeasureShape([ dimension, 1 ], storage, _) -> MeasureShape([ dimension, 1 ], storage, Units.seenOf state [ dimension, 1 ])
-                // A derived dimension is written in the default display units of its parts, or else in their default
-                // storage units.
-                | MeasureShape(dimension, storage, _) ->
+                // `Format` and `Scan` take each unit of a derived dimension's parts, for a spec's composite unit, `km/hr`,
+                // and a pace's, `/mi` (see `partArguments`).
+                | MeasureShape(dimension, storage, _) when (ctxName = formatting || ctxName = scanning) && Dimension.isDerived dimension ->
                     let parts = dimension |> List.collect (fun (id, _) -> Units.seenOf state (Dimension.ofBase id))
-                    MeasureShape(dimension, storage, parts |> List.filter (fun info -> UnitInfo.isStorage info || info.IsDisplay))
+                    MeasureShape(dimension, storage, Units.seenOf state dimension @ parts)
+                | MeasureShape(dimension, storage, _) -> MeasureShape(dimension, storage, MeasuredText.unitsFor (Units.seenOf state) dimension)
                 | _ -> shape
             let names = ContextInference.varNames ty
             let state = namingUnseen names ty state
@@ -610,13 +761,23 @@ module internal StructuralInstances =
                 match state.DerivedInstances |> Map.tryFind (ctxName, written) with
                 | Some name -> name, vars, state
                 | None ->
-                    // No two modules of a program write a definition of the same name.
+                    // Numbered by how many the module has derived, so that one program's names are the same however it
+                    // is compiled, and whatever was compiled before it (#3291). No two modules of a program write a
+                    // definition of the same name: an imported module's are named after it where they are inlined, but
+                    // the standard library's, which keep their names, so its own are named after its module here.
+                    let ordinal =
+                        match state.Home with
+                        | StandardLibraryModule moduleName -> $"{moduleName.Replace('.', '_')}_{state.DerivedInstances.Count + 1}"
+                        | SourceFile _
+                        | InMemory -> string (state.DerivedInstances.Count + 1)
                     let prefix =
                         if ctxName = EqualityOperators.context then EqualityOperators.builtInFunction
                         elif ctxName = WellKnownContexts.hashing.Context then WellKnownContexts.hashing.BuiltInFunction
                         elif ctxName = WellKnownContexts.ordering.Context then WellKnownContexts.ordering.BuiltInFunction
+                        elif ctxName = formatting then "__tryFormat"
+                        elif ctxName = scanning then "__tryScan"
                         else "__toString"
-                    let name = $"{prefix}_{NodeId.next ()}"
+                    let name = $"{prefix}_{ordinal}"
                     let item = definition span ctxName name written (vars |> List.map (fun var -> names.[var.Id])) shape
                     name, vars,
                     { state with
@@ -723,7 +884,7 @@ module internal StructuralInstances =
                     if isHole then Ok (InstanceBuiltIn, { next with DerivedCalls = next.DerivedCalls |> Map.add call (name, instances) })
                     else
                         let at = NodeId.next ()
-                        Ok (InstanceDerived(memberOf ctxName, name, at), { next with ContextInstances = next.ContextInstances |> Map.add at instances }))
+                        Ok (InstanceDerived [ memberOf ctxName, name, Some at ], { next with ContextInstances = next.ContextInstances |> Map.add at instances }))
 
     /// The `==` derived for the type `ty`, which the comparison `call`, at `span`, of two values of it calls, and
     /// `state` with the comparison finding the instance `instanceOf` finds for each variable of the type. `None` if

@@ -54,11 +54,11 @@ println(7 % z)
 
 [<Fact>]
 let ``Dividing the smallest value of a signed type by -1 to a whole number overflows`` () =
-    """def smallest: I8 = -128
-def minusOne: I8 = -1
+    """def smallest: Int8 = -128
+def minusOne: Int8 = -1
 println(smallest // minusOne)
 """
-    |> assertStopsWith "integer overflow: the result is out of the range of I8" [ "<top level> (main.nyx:3)" ]
+    |> assertStopsWith "integer overflow: the result is out of the range of Int8" [ "<top level> (main.nyx:3)" ]
     """def smallest = -9223372036854775807 - 1
 println(smallest // -1)
 """
@@ -81,9 +81,9 @@ println(math.floor(math.nan))
 
 [<Fact>]
 let ``An int a sized integer can't hold names the type`` () =
-    """println(I8.fromInt(300))
+    """println(Int8.fromInt(300))
 """
-    |> assertStopsWith "an int out of the range of I8 converted to I8" [ "<top level> (main.nyx:1)" ]
+    |> assertStopsWith "an int out of the range of Int8 converted to Int8" [ "<top level> (main.nyx:1)" ]
 
 [<Fact>]
 let ``The smallest int's absolute value overflows`` () =

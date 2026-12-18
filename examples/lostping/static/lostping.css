@@ -1,0 +1,329 @@
+/* Lost Ping: a server room at night, drawn with plain elements. The game places things with `transform`; the
+   floor's top is the line everything stands on, 30px above the room's bottom. */
+
+:root {
+  --night: #0d1630;
+  --rack: #1c2950;
+  --rack-edge: #2c3d70;
+  --floor: #23305a;
+  --tile: #34467f;
+  --ping: #5ee0c6;
+  --ping-dark: #239e8a;
+  --led-green: #6dff8f;
+  --led-amber: #ffbf47;
+  --text: #e8eeff;
+  --muted: #9fb0d8;
+  --packet: #ff7a8a;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: #080d1e;
+  color: var(--text);
+  font-family: ui-rounded, "Segoe UI", system-ui, sans-serif;
+}
+
+.lostping {
+  width: min(640px, 100vw);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.hud {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+  font-family: ui-monospace, "Cascadia Mono", monospace;
+  letter-spacing: 0.08em;
+}
+
+.title {
+  color: var(--ping);
+  font-weight: 700;
+}
+
+.scores {
+  color: var(--muted);
+  white-space: pre;
+}
+
+.room {
+  position: relative;
+  height: 230px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--night);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+/* The racks: cabinets with rows of blinking lights, repeating, scrolled slower than the floor. */
+.racks {
+  position: absolute;
+  inset: 0 0 30px 0;
+  background-image:
+    radial-gradient(circle, var(--led-green) 0 1.5px, transparent 2px),
+    radial-gradient(circle, var(--led-amber) 0 1.5px, transparent 2px),
+    linear-gradient(90deg, transparent 0 14px, var(--rack-edge) 14px 16px, var(--rack) 16px 104px, var(--rack-edge) 104px 106px, transparent 106px 120px);
+  background-size: 120px 22px, 120px 34px, 120px 100%;
+  background-position-y: 6px, 15px, 0;
+  background-repeat: repeat;
+  opacity: 0.85;
+  animation: blink 1.4s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* The ceiling: a cable tray, with its cables hanging over the edge, where the packets drop from. */
+.ceiling {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 12px;
+  background-color: var(--rack-edge);
+  background-image: repeating-linear-gradient(90deg, transparent 0 18px, #6aa8ff 18px 21px, transparent 21px 37px, #ffcf5c 37px 40px, transparent 40px 60px);
+  background-size: 60px 100%;
+  border-bottom: 3px solid var(--tile);
+}
+
+/* The floor: raised tiles, scrolled as fast as Ping runs. */
+.floor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 30px;
+  background-color: var(--floor);
+  background-image: linear-gradient(90deg, var(--tile) 0 2px, transparent 2px);
+  background-size: 48px 100%;
+  border-top: 2px solid var(--tile);
+}
+
+/* Ping: an antenna, a screen for a head, a chest with a light, and one wheel. */
+.robot {
+  position: absolute;
+  left: 64px;
+  bottom: 30px;
+  width: 34px;
+  height: 46px;
+}
+
+.antenna {
+  position: absolute;
+  left: 15px;
+  top: -8px;
+  width: 4px;
+  height: 8px;
+  background: var(--ping-dark);
+}
+
+.antenna::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--packet);
+  animation: searching 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes searching {
+  to {
+    background: var(--led-amber);
+    box-shadow: 0 0 8px var(--led-amber);
+  }
+}
+
+.head {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 34px;
+  height: 20px;
+  border-radius: 7px;
+  background: var(--ping);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 7px;
+}
+
+.eye {
+  width: 6px;
+  height: 8px;
+  border-radius: 3px;
+  background: var(--night);
+}
+
+.chest {
+  position: absolute;
+  top: 22px;
+  left: 5px;
+  width: 24px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--ping-dark);
+}
+
+.led {
+  margin: 4px auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--led-green);
+}
+
+.wheel {
+  position: absolute;
+  bottom: 0;
+  left: 9px;
+  width: 16px;
+  height: 10px;
+  border-radius: 8px 8px 4px 4px;
+  background: #d3dcf5;
+  border: 2px dashed var(--ping-dark);
+  box-sizing: border-box;
+}
+
+.robot.running .head,
+.robot.running .chest {
+  animation: bob 0.3s ease-in-out infinite alternate;
+}
+
+@keyframes bob {
+  to {
+    translate: 0 1.5px;
+  }
+}
+
+.robot.running .wheel {
+  animation: roll 0.25s linear infinite;
+}
+
+@keyframes roll {
+  to {
+    border-style: dotted;
+  }
+}
+
+.robot.airborne .wheel {
+  height: 7px;
+}
+
+.robot.ducking {
+  height: 26px;
+}
+
+.robot.ducking .antenna {
+  display: none;
+}
+
+.robot.ducking .head {
+  height: 14px;
+}
+
+.robot.ducking .chest {
+  top: 15px;
+  height: 0;
+}
+
+.robot.crashed .head {
+  background: var(--packet);
+}
+
+.robot.crashed .eye {
+  height: 3px;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+/* A tangle of cable: loops of two colours over one another, and a plug left over. */
+.cable {
+  position: absolute;
+  left: 0;
+  bottom: 30px;
+}
+
+.loop {
+  position: absolute;
+  inset: 0 10% 0 0;
+  border: 5px solid #ffcf5c;
+  border-radius: 50% 40% 10% 45%;
+}
+
+.loop + .loop {
+  inset: 25% 0 0 20%;
+  border-color: #6aa8ff;
+  border-radius: 40% 55% 20% 50%;
+}
+
+.cable-1 .loop {
+  border-color: #ff8a5c;
+}
+
+.cable-2 .loop + .loop {
+  border-color: #b48cff;
+}
+
+.plug {
+  position: absolute;
+  right: -6px;
+  bottom: 0;
+  width: 8px;
+  height: 6px;
+  background: #d3dcf5;
+}
+
+/* A dropped packet: a little envelope of data, with its kind on it. */
+.packet {
+  position: absolute;
+  left: 0;
+  bottom: 30px;
+  width: 22px;
+  height: 22px;
+  transform-origin: center;
+  border-radius: 4px;
+  background: var(--packet);
+  color: var(--night);
+  font: 700 8px/22px ui-monospace, monospace;
+  text-align: center;
+  box-shadow: 0 0 10px rgba(255, 122, 138, 0.6);
+}
+
+.banner {
+  position: absolute;
+  inset: 0 0 30px 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 0 24px;
+  background: rgba(8, 13, 30, 0.55);
+}
+
+.banner h1 {
+  margin: 0 0 6px;
+  font-size: 1.6rem;
+  color: var(--ping);
+}
+
+.banner p {
+  margin: 2px 0;
+}
+
+.banner .hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+  min-height: 1.2em;
+}

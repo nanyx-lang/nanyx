@@ -14,7 +14,7 @@ let private linkTo = Func<SourceSpan, string>(fun span -> $"{Path.GetFileName sp
 let private docsOf (file: string) (source: string) (result: CompileResult) (name: string) =
     let typed = result.Typed.Value
     let symbol = typed.Symbols |> Map.values |> Seq.find (fun symbol -> symbol.Name = name)
-    let reader = Documentation.Reader(file, Documentation.ofSource file source, result, source.Length, linkTo)
+    let reader = Documentation.Reader(file, result, source.Length, linkTo)
     reader.ForSymbol symbol
 
 [<Fact>]
@@ -40,7 +40,7 @@ def half = { n -> n // 2 }
 """
 
 [<Fact>]
-let ``The doc comment of a def in an imported file is read from that file, with links to its own names`` () =
+let ``The doc comment of a def in an imported file is recorded when it is checked, with links to its own names`` () =
     withTempDir (fun dir ->
         File.WriteAllText(Path.Combine(dir, "mod.nyx"), doubling)
         let mainPath = Path.Combine(dir, "main.nyx")
@@ -48,6 +48,8 @@ let ``The doc comment of a def in an imported file is read from that file, with 
 def four = m.double(2)"""
         File.WriteAllText(mainPath, source)
         let result = Compiler.compileFile mainPath
+        // Not read from the file again.
+        File.Delete(Path.Combine(dir, "mod.nyx"))
         Assert.Equal(Some "Doubles `n`. See [`half`](mod.nyx:4).", docsOf mainPath source result "double"))
 
 [<Fact>]
@@ -94,3 +96,36 @@ let ``A standard-library definition's doc comment is found by its symbol`` () =
     Assert.Equal(
         Some "`f` applied to each element, in order. Stack-safe: it works on a list of any length.",
         docsOf (Path.GetFullPath "main.nyx") source result "list.map")
+
+[<Fact>]
+let ``A field's and a tag's doc comments are found by the type whose definition declares them`` () =
+    let source =
+        """type Shape =
+  --| Round, of radius [`unit`].
+  | #circle(float)
+  | #square(float)
+
+type Size = (
+  --| How far across.
+  width: float
+)
+
+type Other =
+  --| Also round.
+  | #circle(int)
+  | #oval
+
+def unit = 1.0
+def shape: Shape = #circle(unit)
+def size = Size(width = 2.0)
+"""
+    let source = source.ReplaceLineEndings "\n"
+    let result = Compiler.compileSource "parts.nyx" source
+    let typed = result.Typed.Value
+    let reader = Documentation.Reader(Path.GetFullPath "parts.nyx", result, source.Length, linkTo)
+    let typeOf name = typed.Symbols |> Map.values |> Seq.find (fun symbol -> symbol.Name = name) |> fun symbol -> typed.SymbolTypes |> Map.tryFind symbol.Id
+    Assert.Equal(Some "Round, of radius [`unit`](parts.nyx:16).", reader.ForPart("circle", typeOf "shape"))
+    Assert.Equal(Some "How far across.", reader.ForPart("width", typeOf "size"))
+    // A tag two types document is found only by its type.
+    Assert.Equal(None, reader.ForPart("circle", None))
+    Assert.Equal(None, reader.ForPart("square", typeOf "shape"))

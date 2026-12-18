@@ -30,7 +30,7 @@ println(greet(#name("Ada")) ++ " / " ++ greet(#name("Bob")) ++ " / " ++ greet(#a
     runSource source |> assertRan "weekend weekend weekday\nweekend\nhello, Ada! / hello, someone / hello, stranger\n"
 
 [<Fact>]
-let ``Run - matching on float literals, of a float and of an F32`` () =
+let ``Run - matching on float literals, of a float and of a Float32`` () =
     // Regression: `| 1.5 -> ...` type-checked, and the backend could not compile the pattern (#869).
     let source =
         normalized """def size: float -> string = { x ->
@@ -39,7 +39,7 @@ let ``Run - matching on float literals, of a float and of an F32`` () =
     | 1.5 -> "one and a half"
     | _ -> "other"
 }
-def narrow: F32 -> string = { x ->
+def narrow: Float32 -> string = { x ->
   match x
     | 0.25 -> "quarter"
     | _ -> "other"
@@ -357,12 +357,12 @@ let ``Run - a list taken from a tag a catch-all arm passed on keeps its elements
 type Game = (id: int, score: list(list(Score)))
 
 def won: list(Score) -> bool = { set ->
-  set.length >= 3
+  Set.length >= 3
 }
 
 def record: Game, string -> Game = { game, team ->
   def finished = game.score \dropLast
-  def #some(current) = game.score \last except #emptyList -> #some([])
+  def #some(current) = game.score \last except #empty -> #some([])
   def set = [...current, Score(team = team, at = 0)]
   def updated = (...game, score = [...finished, set])
   if won(set) then (...updated, score = [...updated.score, []]) else updated

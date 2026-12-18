@@ -28,7 +28,23 @@ type Package =
       CheckedFile: string option
       /// In a test build (see `Package.withTests`), the test host its root runs under, with the host's package; none
       /// otherwise.
-      TestHost: (Host * Package) option }
+      TestHost: (Host * Package) option
+      /// The linter packages its manifest's `linters` names, read, for the package a build builds; none for a package
+      /// it depends on, whose linters don't run on it.
+      LinterPackages: LinterPackage list
+      /// The linters a build runs over each of its modules, those `withLinters` makes from `LinterPackages`, with the
+      /// severities its manifest sets: none until they are made.
+      Linters: LinterOptions }
+
+/// A linter package a manifest's `linters` names, read: what it declares, its package, and the severities the entry's
+/// `settings` give its rules.
+and LinterPackage =
+    { Entry: LinterEntry
+      Declaration: LinterDeclaration
+      /// The linter's package, with the packages it depends on.
+      Package: Package
+      /// By code, as `LinterOptions.Severities` has them.
+      Severities: Map<string, Severity option> }
 
 /// What building a package found: each source file's compile, and every diagnostic once. Each module is checked once
 /// for the whole build, though a file imported by another is compiled as part of both.
@@ -55,18 +71,25 @@ module Package =
             matcher.AddIncludePatterns manifest.Tests
             matcher.GetResultsInFullPath manifest.Root |> Seq.map Path.GetFullPath |> Seq.sort |> List.ofSeq
 
-    /// Whether the manifest's `sources` select the file at the full path `filePath`, which need not exist yet.
-    let private selects (manifest: Manifest) (filePath: string) =
+    /// Whether `patterns`, a manifest's `sources` or `tests`, select the file at the full path `filePath`, which need not
+    /// exist yet.
+    let private matches (manifest: Manifest) (patterns: string list) (filePath: string) =
         let relative = Path.GetRelativePath(manifest.Root, filePath)
         let matcher = Matcher(StringComparison.OrdinalIgnoreCase)
-        matcher.AddIncludePatterns manifest.Sources
-        not (Path.IsPathRooted relative || relative.StartsWith "..") && matcher.Match(relative).HasMatches
+        matcher.AddIncludePatterns patterns
+        not (patterns.IsEmpty || Path.IsPathRooted relative || relative.StartsWith "..") && matcher.Match(relative).HasMatches
 
-    /// Whether the module at `path` declares an `@entry`. A file that does not parse does not; building it reports why.
-    let private declaresEntry (path: string) =
-        match parseModuleFile path (File.ReadAllText path) with
-        | Result.Ok items -> items |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false)
-        | Result.Error _ -> false
+    /// Whether the file at the full path `filePath`, which need not exist yet, is a test file of the manifest's package:
+    /// one its `tests` select and its `sources` don't.
+    let private isTestFile (manifest: Manifest) (filePath: string) =
+        matches manifest manifest.Tests filePath && not (matches manifest manifest.Sources filePath)
+
+    /// Whether the manifest's `sources` or `tests` select the file at the full path `filePath`, which need not exist yet.
+    let private selects (manifest: Manifest) (filePath: string) =
+        matches manifest manifest.Sources filePath || matches manifest manifest.Tests filePath
+
+    /// Whether the module at `path` declares an `@entry`, as `PackageModules` reads it with the module it declares.
+    let private declaresEntry (path: string) = PackageModules.declaresEntry path
 
     /// The packages a build has read so far, by name, each with its manifest's path: a build has one of each.
     type private Reached = Collections.Generic.Dictionary<string, string>
@@ -117,9 +140,52 @@ module Package =
         | NotPulled -> AtManifest(Diagnostics.at DiagnosticCodes.PackageNotDownloaded span $"{what} is on GitHub, but {GitHub.describe failure}")
         | FetchFailed message -> AtManifest(Diagnostics.at DiagnosticCodes.InvalidManifestValue span $"{what} can't be fetched from GitHub: {message}")
 
+    /// `result`, with `problems` before its own: an error if there are any.
+    let private afterProblems (problems: Problem list) (result: Result<'a, Problem list>) : Result<'a, Problem list> =
+        match problems, result with
+        | [], result -> result
+        | problems, Result.Error more -> Result.Error(problems @ more)
+        | problems, Result.Ok _ -> Result.Error problems
+
+    /// `files`, the files from GitHub a manifest or a script's `::install` lines list, split in two: those that are a
+    /// module of the package, named by their entry, and those that declare a module name of their own, each of which is
+    /// instead a package of one file, named by its entry: `(name = "pxUnits", from = #github(repo =
+    /// "acme/game/units.nyx", ...))` on a file that declares `export module units` is imported as `pxUnits/units`. That
+    /// package is a directory in the cache of `store`, made the first time, holding a copy of the file and a manifest that
+    /// names it; it is depended on by its path. Its name must be a package's, `px.units`, and the problem when it isn't is
+    /// the third part. A file that can't be fetched is left among the modules, for `referencedFiles` to report.
+    let private filePackages (store: PackageStore) (files: FileReference list) : FileReference list * Dependency list * Problem list =
+        let packageOf (file: FileReference) =
+            let reference = file.Reference
+            match reference.File, store.GitHub.FetchFile reference.Repository reference.Commit (defaultArg reference.File "") with
+            | Some _, Result.Ok fetched when (PackageModules.declaredModule fetched).IsSome && not (Manifest.namePattern.IsMatch file.Module) ->
+                let declared = fst (PackageModules.declaredModule fetched).Value
+                let message =
+                    $"'{reference}' declares the module '{declared}', so it is a package of one file, named '{file.Module}', but a package's name must be {Manifest.nameRule}: rename it"
+                Error(AtManifest(Diagnostics.at DiagnosticCodes.InvalidReferencedFile file.Span message |> Diagnostics.about file.Module))
+            | Some path, Result.Ok fetched when (PackageModules.declaredModule fetched).IsSome ->
+                let directory = GitHub.filePackageIn store.Cache reference.Repository reference.Commit path file.Module
+                let manifest = Path.Combine(directory, file.Module + Manifest.extension)
+                if not (File.Exists manifest) then
+                    Directory.CreateDirectory directory |> ignore
+                    File.Copy(fetched, Path.Combine(directory, Path.GetFileName fetched), true)
+                    File.WriteAllText(manifest, $"package = (name = {Manifest.quotedString file.Module}, version = \"0.0.0\")\n")
+                Ok(
+                    Some
+                        { Name = file.Module
+                          Source = AtPath directory
+                          NameSpan = file.Span
+                          SourceSpan = file.GitHubSpan }
+                )
+            | _ -> Ok None
+        let packages = files |> List.map (fun file -> file, packageOf file)
+        (packages |> List.choose (function file, Ok None -> Some file | _ -> None)),
+        (packages |> List.choose (function _, Ok package -> package | _, Error _ -> None)),
+        (packages |> List.choose (function _, Error problem -> Some problem | _, Ok _ -> None))
+
     /// The files from GitHub `references` lists, fetched by `fetcher`, each with the module name its entry gives it, or
-    /// what is wrong: one that can't be fetched, one that declares a module name of its own, which it can't (the entry
-    /// names it, and nothing can export it), and one named for a module of `own`, the package's own modules.
+    /// what is wrong: one that can't be fetched, and one named for a module of `own`, the package's own modules. A file
+    /// that declares a module name of its own is a package of its own instead (see `filePackages`).
     let private referencedFiles (fetcher: GitHubFetcher) (own: Map<string, string list>) (references: FileReference list) : Result<(string * string) list, Problem list> =
         references
         |> List.map (fun file ->
@@ -127,17 +193,7 @@ module Package =
             match fetcher.FetchFile reference.Repository reference.Commit (defaultArg reference.File "") with
             | Result.Error failure -> Result.Error [ notFetched file.GitHubSpan $"The module '{file.Module}'" failure ]
             | Result.Ok path ->
-                match PackageModules.declaredModule path with
-                | Some (declared, _) ->
-                    Result.Error
-                        [ AtManifest(
-                              Diagnostics.at
-                                  DiagnosticCodes.InvalidReferencedFile
-                                  file.Span
-                                  $"'{reference}' declares the module name '{declared}', but a file from GitHub declares none, since the manifest names it '{file.Module}' and no package can export it: use a file that declares no module name"
-                              |> Diagnostics.about (string reference)
-                          ) ]
-                | None when own.ContainsKey file.Module ->
+                if own.ContainsKey file.Module then
                     Result.Error
                         [ AtManifest(
                               Diagnostics.at
@@ -146,7 +202,8 @@ module Package =
                                   $"The package's own files declare the module '{file.Module}' already: give the file from GitHub another name"
                               |> Diagnostics.about file.Module
                           ) ]
-                | None -> Result.Ok(file.Module, path))
+                else
+                    Result.Ok(file.Module, path))
         |> all
 
     /// What a build reads the packages it depends on from: the store, and the lockfile of the package it builds, which
@@ -158,10 +215,11 @@ module Package =
     /// it: by `--host`, or as a script's host.
     let private atCompilerVersion = VersionRequirement.at (SemanticVersion.tryParse Toolchain.version |> Option.get)
 
-    /// What a manifest asks for a package from the index as: a dependency, or its host.
+    /// What a manifest asks for a package from the index as: a dependency, its host, or a linter.
     type private Requested =
         | ADependency
         | AHost
+        | ALinter
 
     /// Where a package from the index is read from: the cache, which never changes, so its checked modules can be kept
     /// beside it; or the compiler's own copy of a package it seeded into the cache, whose checked modules it has already
@@ -181,14 +239,21 @@ module Package =
     /// into the cache, or else from the cache. One the lockfile doesn't lock yet is read from the copy the compiler
     /// seeded, if `requirement` accepts its version, so that a package needs no `nanyx pull` to build with the packages
     /// the compiler ships, and the next one locks it. Or why it can't be read: it isn't locked, the version locked isn't
-    /// one it accepts, or that version isn't in the cache, which `nanyx pull` fills.
+    /// one it accepts, that version isn't in the cache, which `nanyx pull` fills, or the packages the compiler ships
+    /// can't be seeded (see `PackageStore.Seed`).
     let private locked (lookup: Lookup) (what: Requested) (name: string) (span: SourceSpan) (requirement: VersionRequirement) : Result<Found, Problem list> =
         let error code message = Result.Error [ AtManifest(Diagnostics.at code span message |> Diagnostics.about name) ]
         let seeded = PackageStore.seededCopy lookup.Store name
-        match Lockfile.tryFind name lookup.Locked with
-        | None ->
+        match lookup.Store.Seed lookup.Store, Lockfile.tryFind name lookup.Locked with
+        // Which packages the compiler ships, and where the cache holds them, is what seeding says: without it, no
+        // package from the index is read, rather than one of them being read as any other package is.
+        | Result.Error messages, _ ->
+            error
+                DiagnosticCodes.ShippedPackagesNotSeeded
+                $"""'{name}' can't be read, since the packages the compiler ships can't be seeded into the package cache, '{lookup.Store.Cache}': {String.concat "; " messages}"""
+        | Result.Ok _, None ->
             match seeded with
-            | Some copy when VersionRequirement.accepts requirement copy.Version -> Result.Ok(Seeded copy)
+            | Some copy when VersionRequirement.acceptsOf name requirement copy.Version -> Result.Ok(Seeded copy)
             | _ ->
                 match what with
                 | ADependency ->
@@ -198,12 +263,22 @@ module Package =
                 | AHost ->
                     error
                         DiagnosticCodes.DependencyNotLocked
-                        $"The host '{name}' {requirement} is neither one the compiler ships nor locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = \"{name}\", path = \"../{name}\")`"
-        | Some locked when not (VersionRequirement.accepts requirement locked.Version) ->
-            error
-                DiagnosticCodes.InvalidManifestValue
-                $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
-        | Some locked ->
+                        $"The host '{name}' {requirement} is neither one the compiler ships nor locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `host = (package = \"{name}\", from = #path(\"../{name}\"))`"
+                | ALinter ->
+                    error
+                        DiagnosticCodes.DependencyNotLocked
+                        $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", from = #path(\"../{name}\"))`"
+        | Result.Ok _, Some locked when not (VersionRequirement.acceptsOf name requirement locked.Version) ->
+            match seeded with
+            // A package the compiler ships, which the manifest now asks for at the compiler's version, as an entry that
+            // names none does, though a lockfile written by an earlier compiler locks that compiler's: the copy this one
+            // seeded, as if it weren't locked yet, and the next lockfile it writes locks it.
+            | Some copy when VersionRequirement.acceptsOf name requirement copy.Version -> Result.Ok(Seeded copy)
+            | _ ->
+                error
+                    DiagnosticCodes.InvalidManifestValue
+                    $"'{Lockfile.fileName}' locks '{name}' {locked.Version}, but this dependency accepts only {requirement} and the versions compatible with it"
+        | Result.Ok _, Some locked ->
             let directory = PackageStore.directoryOf lookup.Store name locked.Version
             match seeded with
             | Some copy when copy.Version = locked.Version -> Result.Ok(Seeded copy)
@@ -217,6 +292,8 @@ module Package =
     /// of the packages that led to it, nearest first, each with its package's name, and `reached` every package the
     /// build has read so far.
     let rec private ofManifestIn (lookup: Lookup) (reached: Reached) (chain: (string * string) list) (manifest: Manifest) : Result<Package, Problem list> =
+        // What the files of the packages the compiler ships declare is in the checked library, so they aren't parsed (#2308).
+        CheckedLibrary.knowShippedDeclarations.Force()
         let files = sources manifest
         let tests = testFiles manifest
         let display (file: string) = Path.GetRelativePath(manifest.Root, file)
@@ -227,7 +304,11 @@ module Package =
             | both ->
                 [ AboutPackage(DiagnosticCodes.InvalidManifestValue, $"""'{manifest.Path}' selects {both |> List.map (display >> sprintf "'%s'") |> Diagnostics.listed} with both `sources` and `tests`, but a test file is part of the package only in a test build: select it with one of them""") ]
         let entry =
-            if files.IsEmpty then
+            // A test package has no sources, and so no `@entry`.
+            if Manifest.isTestPackage manifest then Result.Ok None
+            elif manifest.Sources.IsEmpty then
+                Result.Error [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"'{manifest.Path}' selects no sources and no tests: select its sources with `sources`, or its test files with `tests`") ]
+            elif files.IsEmpty then
                 Result.Error [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"""'{manifest.Path}' selects its sources with {manifest.Sources |> List.map (sprintf "'%s'") |> Diagnostics.listed}, which match no file""") ]
             else
                 match files |> List.filter declaresEntry with
@@ -236,8 +317,11 @@ module Package =
                 | several ->
                     Result.Error [ AboutPackage(DiagnosticCodes.SeveralEntryPoints, $"""More than one file of '{manifest.Path}' declares an `@entry`, {several |> List.map (display >> sprintf "'%s'") |> Diagnostics.listed}, but a package has one: keep one of them""") ]
         let exports = exportErrors manifest files |> List.map AtManifest
-        let referenced = referencedFiles lookup.Store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules manifest.Files
-        match entry, dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) manifest.Dependencies, hostIn lookup reached manifest.Host with
+        let moduleFiles, filePackages, filePackageErrors = filePackages lookup.Store manifest.Files
+        let referenced =
+            referencedFiles lookup.Store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules moduleFiles
+            |> afterProblems filePackageErrors
+        match entry, dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) (manifest.Dependencies @ filePackages), hostIn lookup reached manifest.Host with
         | Result.Ok entry, Result.Ok dependencies, Result.Ok host when exports.IsEmpty && referenced.IsOk && testsAmongSources.IsEmpty ->
             Result.Ok
                 { Manifest = manifest
@@ -249,7 +333,9 @@ module Package =
                   Host = host |> Option.map fst
                   HostPackage = host |> Option.map snd
                   CheckedFile = None
-                  TestHost = None }
+                  TestHost = None
+                  LinterPackages = []
+                  Linters = manifest.Linters }
         | entry, dependencies, host ->
             let errorsOf = function Result.Error errors -> errors | Result.Ok _ -> []
             Result.Error(errorsOf entry @ exports @ testsAmongSources @ errorsOf referenced @ errorsOf dependencies @ errorsOf host)
@@ -342,19 +428,75 @@ module Package =
         reached
 
     /// What the build of the package whose manifest is `manifest` reads packages from: `store`, and the lockfile beside
-    /// the manifest, if it has one; or what is wrong with the lockfile.
+    /// the manifest, if it has one; or what is wrong with the lockfile. A package this compiler ships reads none (see
+    /// `ShippedPackages.isThisCompilers`): a lockfile beside one, as another compiler's `nanyx test` left, would lock that
+    /// compiler's shipped packages.
     let private lookupFor (store: PackageStore) (manifest: Manifest) : Result<Lookup, string list> =
-        Lockfile.read (Lockfile.pathIn manifest.Root)
-        |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
+        if ShippedPackages.isThisCompilers manifest.Name manifest.Version then
+            Result.Ok { Store = store; Locked = Lockfile.empty }
+        else
+            Lockfile.read (Lockfile.pathIn manifest.Root)
+            |> Result.map (fun locked -> { Store = store; Locked = defaultArg locked Lockfile.empty })
 
-    /// The package whose manifest is at `manifestPath`, with the packages it depends on, found in `store` and its
-    /// lockfile, or what is wrong with them.
+    /// The linter package `entry` names, read from its manifest, which must declare it a linter (see `LinterPackages`),
+    /// with the packages it depends on, found through `lookup` as a dependency is but apart from the build's own: one from
+    /// the index, at the version the lockfile locks, or one in the directory the entry gives. Or what is wrong: the
+    /// entry's `settings` name a rule it doesn't declare, or it is written against another `nanyx.analysis` than the
+    /// compiler's, which the compiler can't run.
+    let private linterIn (lookup: Lookup) (entry: LinterEntry) : Result<LinterPackage, Problem list> =
+        let error message = Result.Error [ AtManifest(Diagnostics.at DiagnosticCodes.InvalidManifestValue entry.Span message |> Diagnostics.about entry.Package) ]
+        let analysisError (version: string) =
+            error
+                $"The linter '{entry.Package}' is written against {LinterPackages.analysisPackage} {version}, but this compiler runs linters written against {LinterPackages.analysisPackage} {Toolchain.version}: use a version of the linter made for this compiler"
+        let directory =
+            match entry.Path, entry.Version with
+            | Some directory, _ -> Result.Ok directory
+            | None, Some requirement -> locked lookup ALinter entry.Package entry.Span requirement |> Result.map directoryOf
+            | None, None -> error $"The linter '{entry.Package}' has no `version` or `path`"
+        match directory |> Result.map (fun directory -> directory, Manifest.manifestIn directory) with
+        | Result.Error problems -> Result.Error problems
+        | Result.Ok(_, Result.Error message) -> error $"The linter '{entry.Package}' can't be read: {message}"
+        | Result.Ok(directory, Result.Ok path) ->
+            match Manifest.read path with
+            | Result.Error errors -> Result.Error(errors |> List.map AtManifest)
+            | Result.Ok found when found.Name <> entry.Package -> error $"The package in '{directory}' is named '{found.Name}', not '{entry.Package}': make the names match"
+            | Result.Ok found ->
+                let analysis = found.Dependencies |> List.tryFind (fun dependency -> dependency.Name = LinterPackages.analysisPackage)
+                let running = SemanticVersion.tryParse Toolchain.version
+                match found.DeclaresLinter, analysis with
+                | None, _ -> error (LinterPackages.notALinter entry.Package)
+                | Some _, None ->
+                    error $"The linter '{entry.Package}' doesn't depend on {LinterPackages.analysisPackage}, which every linter is written against: add it to its `dependencies`, at {Toolchain.version}"
+                | Some _, Some { Source = FromIndex requirement } when running |> Option.exists (VersionRequirement.accepts requirement >> not) -> analysisError (string requirement)
+                | Some declaration, Some _ ->
+                    match Manifest.linterSettings entry declaration with
+                    | _, (_ :: _ as problems) -> Result.Error(problems |> List.map AtManifest)
+                    | severities, [] ->
+                        let reached = reachedFrom found
+                        match ofManifestIn lookup reached [] found with
+                        | Result.Error problems -> Result.Error problems
+                        | Result.Ok package ->
+                            match package.Dependencies |> List.tryFind (fun dependency -> dependency.Manifest.Name = LinterPackages.analysisPackage) with
+                            | Some analysis when analysis.Manifest.Version <> Toolchain.version -> analysisError analysis.Manifest.Version
+                            | _ -> Result.Ok { Entry = entry; Declaration = declaration; Package = package; Severities = Map.ofList severities }
+
+    /// The linter packages the manifest's `linters` names, each read as `linterIn` reads it, or what is wrong with them.
+    let private lintersIn (lookup: Lookup) (manifest: Manifest) : Result<LinterPackage list, Problem list> =
+        manifest.LinterPackages |> List.map (linterIn lookup) |> all
+
+    /// The package whose manifest is at `manifestPath`, with the packages it depends on and the linter packages its
+    /// manifest names, found in `store` and its lockfile, or what is wrong with them.
     let ofManifestFrom (store: PackageStore) (manifestPath: string) : Result<Package, string list> =
         Manifest.read manifestPath
         |> Result.mapError (List.map Manifest.describe)
         |> Result.bind (fun manifest ->
             lookupFor store manifest
-            |> Result.bind (fun lookup -> ofManifestIn lookup (reachedFrom manifest) [] manifest |> Result.mapError (List.map describe)))
+            |> Result.bind (fun lookup ->
+                match ofManifestIn lookup (reachedFrom manifest) [] manifest, lintersIn lookup manifest with
+                | Result.Ok package, Result.Ok linters -> Result.Ok { package with LinterPackages = linters }
+                | package, linters ->
+                    let errorsOf = function Result.Error problems -> problems | Result.Ok _ -> []
+                    Result.Error(errorsOf package @ errorsOf linters |> List.map describe)))
 
     /// A compile of nothing, with no diagnostics: what the compile of a file that can't be compiled has, with its errors.
     let private notCompiled : CompileResult =
@@ -385,11 +527,14 @@ module Package =
                     match lookupFor store manifest with
                     | Result.Ok lookup -> lookup, []
                     | Result.Error messages -> { Store = store; Locked = Lockfile.empty }, messages |> List.map (fun message -> AboutPackage(DiagnosticCodes.InvalidLockfile, message))
+                let moduleFiles, filePackages, filePackageErrors = filePackages store manifest.Files
                 let problems =
                     lockfileErrors
-                    @ errorsOf (referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources manifest)).Modules manifest.Files)
-                    @ errorsOf (dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies)
+                    @ filePackageErrors
+                    @ errorsOf (referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources manifest)).Modules moduleFiles)
+                    @ errorsOf (dependenciesIn lookup reached [ manifest.Path, manifest.Name ] (manifest.Dependencies @ filePackages))
                     @ errorsOf (hostIn lookup reached manifest.Host)
+                    @ errorsOf (lintersIn lookup manifest)
                 let dependencyErrors = problems |> List.map (diagnosticOf manifest.Value.Location)
                 exportErrors manifest (sources manifest) @ dependencyErrors
         { notCompiled with Diagnostics = diagnostics }
@@ -399,7 +544,7 @@ module Package =
     /// why it isn't one.
     let withHost (store: PackageStore) (directory: string) (name: string) (package: Package) : Result<Package, string> =
         let full = Path.GetFullPath(name, directory)
-        let entry =
+        let entry : HostEntry =
             if Directory.Exists full then
                 let packageName = match Manifest.manifestIn full with Result.Ok path -> Path.GetFileNameWithoutExtension path | Result.Error _ -> name
                 { Package = packageName; Path = Some full; Version = None; Span = SourceSpan.none; Settings = [] }
@@ -412,6 +557,27 @@ module Package =
             match hostIn { Store = store; Locked = Lockfile.empty } (Reached()) (Some entry) with
             | Result.Ok host -> Result.Ok { package with Host = host |> Option.map fst; HostPackage = host |> Option.map snd }
             | Result.Error problems -> Result.Error(problems |> List.map describe |> String.concat "; ")
+
+    /// The host `package` that a manifest in `root` names, found by its `path`, relative to `root`, or else from the index at
+    /// its `version`, or at the compiler's if it ships the host, as a build of the package finds it, with the lockfile
+    /// beside the manifest; none if it can't be found or read. For the editor, which reads the host's settings (see
+    /// `ManifestEditing`).
+    let hostNamed (store: PackageStore) (root: string) (package: string) (path: string option) (version: string option) : Host option =
+        let requirement =
+            match version with
+            | Some written -> VersionRequirement.tryParse written
+            | None when List.contains package (ShippedPackages.names ()) -> Some atCompilerVersion
+            | None -> None
+        let entry : HostEntry =
+            { Package = package
+              Path = path |> Option.map (fun path -> Path.GetFullPath(Path.Combine(root, path)))
+              Version = requirement
+              Span = SourceSpan.none
+              Settings = [] }
+        let locked = Lockfile.read (Lockfile.pathIn root) |> Result.toOption |> Option.flatten |> Option.defaultValue Lockfile.empty
+        match hostIn { Store = store; Locked = locked } (Reached()) (Some entry) with
+        | Result.Ok(Some(host, _)) -> Some host
+        | _ -> None
 
     /// The package `path` names: a manifest, or a directory in or under the package, with the packages it depends on,
     /// found in `store`. An error says why there is none.
@@ -427,12 +593,46 @@ module Package =
         else
             Result.Error [ $"'{path}' is neither a directory nor a {Manifest.extension} manifest" ]
 
-    /// The linter options for a file: those of the package manifest it is under, if it has one that reads.
-    let lintersFor (filePath: string) : LinterOptions option =
+    /// `options`, the severities a manifest sets the linter host's own checks, with the linters `make` makes from
+    /// `linters`, in order, each at the severities its entry's `settings` give. A linter that can't be made fails each
+    /// module it would lint, with why, as a linter that fails does (`Linters.failedRule`), and the compile goes on.
+    let linterOptions (make: LinterPackage -> Result<Linter, string>) (options: LinterOptions) (linters: LinterPackage list) : LinterOptions =
+        let made (linter: LinterPackage) =
+            match make linter with
+            | Result.Ok made -> made
+            | Result.Error reason ->
+                { Name = linter.Declaration.Name
+                  Package = linter.Entry.Package
+                  Rules = linter.Declaration.Rules
+                  Lint = fun _ -> failwith reason }
+        { Linters = options.Linters @ (linters |> List.map made)
+          Severities = linters |> List.fold (fun severities linter -> Map.foldBack Map.add linter.Severities severities) options.Severities }
+
+    /// The linter packages `entries` name, a script's `::linter` directives' (see `Script`), each read as a manifest's
+    /// are, with no lockfile, so that a shipped linter is its seeded copy, from `store`; and what is wrong with them, at
+    /// `span` where a problem is about a package as a whole.
+    let scriptLinters (store: PackageStore) (span: SourceSpan) (entries: LinterEntry list) : LinterPackage list * Diagnostic list =
+        let read = entries |> List.map (linterIn { Store = store; Locked = Lockfile.empty })
+        read |> List.choose Result.toOption,
+        read |> List.collect (function Result.Error problems -> problems |> List.map (diagnosticOf span) | Result.Ok _ -> [])
+
+    /// `package`, whose linter packages are read (see `ofManifestFrom`), with the linters `make` makes from them among
+    /// those its builds run (see `linterOptions`). The compiler's core can't run a linter package, whose lint build runs on
+    /// WebAssembly, so the CLI, which can, makes them (see `LintBuilds`).
+    let withLinters (make: LinterPackage -> Result<Linter, string>) (package: Package) : Package =
+        { package with Linters = linterOptions make package.Manifest.Linters package.LinterPackages }
+
+    /// The linter options for a file: those of the package manifest it is under, if it has one that reads, with the
+    /// linters `make` makes from the linter packages it names, found in `store`. A linter package that can't be read is
+    /// left out: the manifest's own compile reports why (see `compileManifestFrom`).
+    let lintersFor (store: PackageStore) (make: LinterPackage -> Result<Linter, string>) (filePath: string) : LinterOptions option =
         match Manifest.tryFind (Path.GetDirectoryName(Path.GetFullPath filePath)) with
         | Result.Ok (Some manifest) ->
             match Manifest.read manifest with
-            | Result.Ok manifest -> Some manifest.Linters
+            | Result.Ok manifest ->
+                let lookup = lookupFor store manifest |> Result.defaultValue { Store = store; Locked = Lockfile.empty }
+                let linters = manifest.LinterPackages |> List.choose (linterIn lookup >> Result.toOption)
+                Some(linterOptions make manifest.Linters linters)
             | Result.Error _ -> None
         | _ -> None
 
@@ -468,21 +668,56 @@ module Package =
             TestHost = package.TestHost |> Option.map (fun (host, hostPackage) -> host, modules hostPackage) }
         |> PackageModules.withReferenced package.ReferencedFiles
 
-    /// The name of the package the file at `filePath` is a source file of, if it is in one whose manifest reads.
-    let nameFor (filePath: string) : string option =
+    /// `package` as a test build has it, with the test host found in `store`, or why the test host can't be read: its
+    /// test files among its sources, so that they are compiled, and that its modules and theirs can import each other,
+    /// each of the program's modules giving the build's root a way to run its tests (see `PackageModules.TestRoot`).
+    /// The program's modules keep its own host, whose prelude they see, and only the root runs under the test host, but
+    /// for a library's, which has none.
+    let withTests (store: PackageStore) (package: Package) : Result<Package, string> =
+        withHost store package.Manifest.Root Hosts.testPackage package
+        |> Result.map (fun underTest ->
+            { package with
+                Sources = package.Sources @ package.TestFiles
+                // A library has no host, nor a prelude of its own, so its modules run under the test host, and see its.
+                Host = package.Host |> Option.orElse underTest.Host
+                HostPackage = package.HostPackage |> Option.orElse underTest.HostPackage
+                TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) underTest.Host underTest.HostPackage })
+
+    /// The manifest of the package the file at `filePath` is in, if it is under one that reads, with the file's full path.
+    let private manifestOver (filePath: string) : (Manifest * string) option =
         let filePath = Path.GetFullPath filePath
         let directory = Path.GetDirectoryName filePath
         match if Directory.Exists directory then Manifest.tryFind directory else Result.Ok None with
-        | Result.Ok(Some manifestPath) ->
-            match Manifest.read manifestPath with
-            | Result.Ok manifest when selects manifest filePath -> Some manifest.Name
-            | _ -> None
+        | Result.Ok(Some manifestPath) -> Manifest.read manifestPath |> Result.toOption |> Option.map (fun manifest -> manifest, filePath)
         | _ -> None
 
-    /// The modules of the package the file at `filePath` is a source file of, if it is one, with those of the packages
-    /// it depends on, found in `store`, if they read; none for a file in no package. A file the manifest selects that is not on disk yet
-    /// (an editor's new buffer) is one of them. The manifest's problems are the error if it does not read: which files
-    /// it selects can't be known, and the file can't be checked as a script without blaming its package imports.
+    /// The manifest of the package the file at `filePath` is a source file or a test file of, if it is in one whose
+    /// manifest reads. `nanyx test` runs such a file's tests as part of its package's test build, where its module is
+    /// imported by its name.
+    let fileOf (filePath: string) : Manifest option =
+        match manifestOver filePath with
+        | Some (manifest, filePath) when selects manifest filePath -> Some manifest
+        | _ -> None
+
+    /// The name of the package the file at `filePath` is a source file or a test file of, if it is in one whose manifest
+    /// reads.
+    let nameFor (filePath: string) : string option = fileOf filePath |> Option.map _.Name
+
+    /// The manifest of the package the file at `filePath` is a test file of, if it is one: its `tests` select the file,
+    /// and its `sources` don't. Only a test build has such a file, so `nanyx test` runs its tests as part of the package.
+    let testFileOf (filePath: string) : Manifest option =
+        match manifestOver filePath with
+        | Some (manifest, filePath) when isTestFile manifest filePath -> Some manifest
+        | _ -> None
+
+    /// The modules of the package the file at `filePath` is a source file or a test file of, if it is one, with those of
+    /// the packages it depends on, found in `store`, if they read; none for a file in no package. A test file's are a test
+    /// build's (see `withTests`), so it imports the package's modules, and an application the package depends on keeps
+    /// its host and its `@entry` is an ordinary def; a source file's include the test files, so that an editor finds a
+    /// name's uses in them too. A file the manifest selects that is not on disk yet (an editor's new buffer) is one of
+    /// them. The manifest's problems are the error if it does not read: which files it selects can't be known, and the
+    /// file can't be checked as a script without blaming its package imports. So are the host's, if it names one that
+    /// can't be read.
     let modulesFor (store: PackageStore) (filePath: string) : Result<PackageModules option, Diagnostic list> =
         let filePath = Path.GetFullPath filePath
         let directory = Path.GetDirectoryName filePath
@@ -493,27 +728,41 @@ module Package =
             | Result.Ok manifest when selects manifest filePath ->
                 let reached = reachedFrom manifest
                 let lookup = lookupFor store manifest |> Result.defaultValue { Store = store; Locked = Lockfile.empty }
+                let moduleFiles, filePackages, _ = filePackages store manifest.Files
                 let dependencies =
-                    match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies with
+                    match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] (manifest.Dependencies @ filePackages) with
                     | Result.Ok dependencies -> dependencies
                     | Result.Error _ -> []
-                let host = match hostIn lookup reached manifest.Host with Result.Ok host -> host | Result.Error _ -> None
-                // An editor compiles a test file as a test build does: as one of the package's files.
-                let files = sources manifest @ testFiles manifest
-                let modules =
-                    modules
-                        { Manifest = manifest
-                          Sources = files
-                          TestFiles = []
-                          Entry = None
-                          Dependencies = dependencies
-                          ReferencedFiles =
-                            referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules manifest.Files
-                            |> Result.defaultValue []
-                          Host = host |> Option.map fst
-                          HostPackage = host |> Option.map snd
-                          CheckedFile = None
-                          TestHost = None }
+                match hostIn lookup reached manifest.Host with
+                // A host the manifest names but that can't be read is its problems, not no host: without one, an
+                // `@entry` would be blamed for being in a library.
+                | Result.Error problems -> Result.Error(problems |> List.map (diagnosticOf manifest.PackageSpan))
+                | Result.Ok host ->
+                let sources = sources manifest
+                let tests = testFiles manifest
+                let package =
+                    { Manifest = manifest
+                      Sources = sources
+                      TestFiles = tests
+                      Entry = None
+                      Dependencies = dependencies
+                      ReferencedFiles =
+                        referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources @ tests)).Modules moduleFiles
+                        |> Result.defaultValue []
+                      Host = host |> Option.map fst
+                      HostPackage = host |> Option.map snd
+                      CheckedFile = None
+                      TestHost = None
+                      LinterPackages = []
+                      Linters = manifest.Linters }
+                // An editor compiles a test file as a test build does, and a source file with the test files among the
+                // package's, but as its other builds do.
+                let package =
+                    if isTestFile manifest filePath then withTests store package |> Result.defaultValue { package with Sources = sources @ tests }
+                    else { package with Sources = sources @ tests }
+                // There is no root, so the file gets no `Attributes.testDispatcher`: a def the editor would show, declared
+                // where the file's first test is.
+                let modules = { modules package with TestRoot = None }
                 Result.Ok(Some (if PackageModules.contains modules filePath then modules else { modules with Files = modules.Files @ [ filePath ] }))
             | Result.Ok _ -> Result.Ok None
         | _ -> Result.Ok None
@@ -538,7 +787,9 @@ module Package =
         let lookup = { Store = store; Locked = locked }
         let diagnostics problems =
             problems |> List.map (diagnosticOf span)
-        match hostIn lookup reached (Some host), dependenciesIn lookup reached [] dependencies, referencedFiles store.GitHub Map.empty files with
+        let files, filePackages, filePackageErrors = filePackages store files
+        let referenced = referencedFiles store.GitHub Map.empty files |> afterProblems filePackageErrors
+        match hostIn lookup reached (Some host), dependenciesIn lookup reached [] (dependencies @ filePackages), referenced with
         | Result.Ok (Some (host, hostPackage)), Result.Ok dependencies, Result.Ok referenced ->
             Result.Ok(
                 { PackageModules.ofFiles "" (Path.GetDirectoryName(Path.GetFullPath filePath)) (Some host) [] with
@@ -587,7 +838,7 @@ module Package =
                 | true, checkedModule ->
                     listener.ModuleReused key
                     Result.Ok checkedModule
-                | false, _ -> Compiler.typecheckModule checkedModules origin source Set.empty
+                | false, _ -> Compiler.typecheckPackageFile checkedModules origin source
             for KeyValue(checkedKey, result) in Seq.append checkedModules [ Collections.Generic.KeyValuePair(key, checkedModule) ] do
                 match result with
                 | Result.Ok checked -> checkedOnce.TryAdd(checkedKey, checked) |> ignore
@@ -626,22 +877,49 @@ module Package =
         | Result.Ok (Some modules) -> Some (modules.Files |> List.map Path.GetFullPath)
         | _ -> None
 
+    /// A source file of each package among those `files` are source files of (the `.nyx` files under an editor's
+    /// workspace, say) that depends on the package the file at `filePath` is a source file of, directly or through other
+    /// packages, by a path dependency or any other found in `store`: a file `compilePackageReading` compiles that package
+    /// from, so that an editor finds a name's uses there too. Empty for a file in no package.
+    let dependentsAmong (store: PackageStore) (files: string seq) (filePath: string) : string list =
+        match modulesFor store filePath with
+        | Result.Ok (Some package) ->
+            let rec dependsOn (modules: PackageModules) =
+                modules.Dependencies
+                |> List.exists (fun dependency -> PackageModules.samePath dependency.Root package.Root || dependsOn dependency)
+            // Each package's manifest is read once, from the first of its source files.
+            let seen = Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            seen.Add package.Root |> ignore
+            files
+            |> Seq.choose (fun file ->
+                let directory = Path.GetDirectoryName(Path.GetFullPath file)
+                match if Directory.Exists directory then Manifest.tryFind directory else Result.Ok None with
+                | Result.Ok (Some manifestPath) when not (seen.Contains(Path.GetDirectoryName manifestPath)) ->
+                    match modulesFor store file with
+                    | Result.Ok (Some modules) ->
+                        seen.Add modules.Root |> ignore
+                        if dependsOn modules then Some (Path.GetFullPath file) else None
+                    | _ -> None
+                | _ -> None)
+            |> List.ofSeq
+        | _ -> []
+
     /// `compileSourceReading`, with the other source files read from disk.
     let compileSourceReporting (store: PackageStore) (listener: CompileListener) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
-        compileSourceReading store listener File.ReadAllText options filePath source
+        compileSourceReading store listener SharedFiles.readText options filePath source
 
     /// `compileSourceReporting`, telling nobody.
     let compileSourceWith (store: PackageStore) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileSourceReporting store CompileListener.none options filePath source
 
-    /// Checks every source file of `package`, running the linters its manifest turns on over each. `listener` is told
+    /// Checks every source file of `package`, running its linters (`Package.Linters`) over each. `listener` is told
     /// each file's full path as its compile starts, in the order the files are compiled, and each module's check as it
     /// starts and ends, so a caller can show where a slow build is and how long each module took.
     let buildReporting (listener: CompileListener) (package: Package) : PackageBuild =
         let modules = modules package
-        let sources = package.Sources |> List.map (fun file -> file, File.ReadAllText file)
+        let sources = package.Sources |> List.map (fun file -> file, SharedFiles.readText file)
         let results =
-            compileAll listener File.ReadAllText modules package.Manifest.Linters sources
+            compileAll listener SharedFiles.readText modules package.Linters sources
             |> List.map2 (fun (_, source) (file, result) ->
                 let directives = directiveErrors package.Manifest.Path file source
                 file,
@@ -661,25 +939,64 @@ module Package =
     /// `buildReporting`, telling nobody.
     let build (package: Package) : PackageBuild = buildReporting CompileListener.none package
 
-    /// `package` as a test build has it, with the test host found in `store`, or why the test host can't be read: its
-    /// test files among its sources, so that they are compiled, and that its modules and theirs can import each other,
-    /// each of the program's modules giving the build's root a way to run its tests (see `PackageModules.TestRoot`).
-    /// The program's modules keep its own host, whose prelude they see, and only the root runs under the test host, but
-    /// for a library's, which has none.
-    let withTests (store: PackageStore) (package: Package) : Result<Package, string> =
-        withHost store package.Manifest.Root Hosts.testPackage package
-        |> Result.map (fun underTest ->
-            { package with
-                Sources = package.Sources @ package.TestFiles
-                // A library has no host, nor a prelude of its own, so its modules run under the test host, and see its.
-                Host = package.Host |> Option.orElse underTest.Host
-                HostPackage = package.HostPackage |> Option.orElse underTest.HostPackage
-                TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) underTest.Host underTest.HostPackage })
+    /// `package`, under test (see `withTests`), with a module made up for each of its source files whose doc comments
+    /// have tests among its sources (see `DocTests`), after them.
+    let private withDocTests (package: Package) : Package =
+        let documented =
+            package.Sources
+            |> List.filter (fun file -> not (package.TestFiles |> List.exists (PackageModules.samePath file)))
+            |> List.choose (fun file -> PackageModules.declaredModule file |> Option.map (fun (moduleName, _) -> moduleName, file))
+            // A module split across files gets a made-up module for each of its files that has doc tests.
+            |> List.groupBy fst
+            |> List.collect (fun (moduleName, files) ->
+                files
+                |> List.fold (fun (made: DocTests.File list) (_, file) ->
+                    let madeUp = DocTests.moduleNameOf moduleName made.Length
+                    match DocTests.ofSource file (DocTests.Documented.ofModule moduleName) madeUp (SharedFiles.readText file) with
+                    | Some docs -> made @ [ docs ]
+                    | None -> made) [])
+        { package with Sources = package.Sources @ (documented |> List.map _.Path) }
 
-    /// Checks every source file and every test file of `package` (see `withTests`), as `build` checks its sources; or
-    /// why the test host, found in `store`, can't be read.
-    let testBuild (store: PackageStore) (package: Package) : Result<PackageBuild, string> =
-        withTests store package |> Result.map build
+    /// `diagnostics` with the places in doc tests' modules mapped back to the doc comments they are written in. Only
+    /// their errors are kept: a linter's rules, and the warnings about the imports every such module makes, are about
+    /// the made-up code, not the examples.
+    let private placed (diagnostics: Diagnostic list) =
+        diagnostics
+        |> List.filter (fun diagnostic ->
+            match diagnostic.Span with
+            | Some span when DocTests.isDocTestFile span.File -> Diagnostics.isError diagnostic
+            | _ -> true)
+        |> List.map DocTests.originalDiagnostic
+
+    /// `build` with its diagnostics `placed`.
+    let private docTestsPlaced (build: PackageBuild) : PackageBuild =
+        { build with
+            Results = build.Results |> List.map (fun (file, result) -> file, { result with Diagnostics = placed result.Diagnostics })
+            Diagnostics = placed build.Diagnostics |> List.distinct }
+
+    /// Checks every source file and every test file of `package` (see `withTests`), and the tests in its doc comments
+    /// (see `DocTests`), as `buildReporting` checks its sources, telling `listener`; or why the test host, found in
+    /// `store`, can't be read.
+    let testBuildReporting (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+        withTests store package
+        |> Result.bind (fun underTest ->
+            match underTest.TestHost with
+            | Some (host, hostPackage) when filesInMemory ->
+                match host.InMemory with
+                | Some inMemory -> Result.Ok { underTest with TestHost = Some (inMemory, hostPackage) }
+                | None -> Result.Error (Hosts.noFilesInMemory host)
+            | _ -> Result.Ok underTest)
+        |> Result.map (withDocTests >> buildReporting listener >> docTestsPlaced)
+
+    /// `testBuildReporting`, with the linters' runs put off (see `Linters.puttingOff`): the build, whose diagnostics have
+    /// none of the linters' reports, and what gives those, as the build's diagnostics would have had them.
+    let testBuildLintingLater (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> * (unit -> Diagnostic list) =
+        let build, lints = Linters.puttingOff (fun () -> testBuildReporting store listener filesInMemory package)
+        build, fun () -> Nanyx.LargeStack.run (fun () -> lints () |> List.map Diagnostics.inItsModule |> List.distinct |> placed |> List.distinct)
+
+    /// `testBuildReporting`, telling nobody.
+    let testBuild (store: PackageStore) (filesInMemory: bool) (package: Package) : Result<PackageBuild, string> =
+        testBuildReporting store CompileListener.none filesInMemory package
 
     /// The modules of the package `build` built that mark a def `@test`, by name, in the order of its files, each with
     /// how many it marks.
@@ -699,30 +1016,79 @@ module Package =
     /// at the index the test host gives it, counting through each module's tests in turn, by calling its
     /// `Attributes.testDispatcher`.
     let testRootSource (modules: (string * int) list) =
-        let imports = modules |> List.mapi (fun index (imported, _) -> $"import {imported} as __test{index}\n") |> String.concat ""
+        let imports = modules |> List.mapi (fun index (imported, _) -> $"import {imported} as {TestRootSyntax.alias index}\n") |> String.concat ""
         let starts = modules |> List.scan (fun start (_, count) -> start + count) 0
         let arms =
             modules
             |> List.mapi (fun index (_, count) ->
                 let start = starts.[index]
-                $"if index < {start + count} then __test{index}.{Attributes.testDispatcher}(index - {start}) else ")
+                $"if index < {start + count} then {TestRootSyntax.alias index}.{Attributes.testDispatcher}(index - {start}) else ")
             |> String.concat ""
         $"{imports}\n@entry\ndef run = {{ index -> {arms}() }}\n"
 
+    /// The compile of the test root `testResult` made last, by the first module it tests, with the root's path and
+    /// source and the modules it tests: the root is no file of the package's, so no check of it is kept, but all it
+    /// imports are the modules it tests, and the library, so the same source compiled against the same compiles of them
+    /// is the same compile. A test build of a program nobody has edited since the last is given it, the very typed root,
+    /// so that the backend finds the program it built from it (see `Transpiler.Wasm.LastBuild`).
+    let private keptRootCompiles =
+        System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, string * string * TypedModule list * CompileResult>()
+
     /// The compile of the root a test build of the package `build` built (see `testBuild`) is compiled from, if its
     /// modules have tests: no file of the package's, compiled as `testRootIn` from `testRootSource`. Its `Typed.Tests`
-    /// are every test of the package, in the order its `@entry` counts them.
+    /// are every test of the package, in the order its `@entry` counts them, its doc tests as `DocTests.shown` shows them.
     let testResult (build: PackageBuild) : CompileResult option =
         match testModules build with
         | [] -> None
         | counted ->
             let path = testRootIn build.Package.Manifest
-            // It is compiled as a file of the package, so its imports name the package's modules.
-            let packageModules = modules build.Package
-            let packageModules = { packageModules with Files = packageModules.Files @ [ path ] }
-            let result = Compiler.compileSourceIn packageModules Linters.none path (testRootSource counted)
-            let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
-            Some { result with Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests }) }
+            let source = testRootSource counted
+            let tested = counted |> List.map fst |> Set.ofList
+            let testedModules =
+                build.Results
+                |> List.choose (fun (_, compiled) ->
+                    match compiled.ModuleName, compiled.Typed with
+                    | Some name, Some typed when tested.Contains name -> Some typed
+                    | _ -> None)
+            let compiled () =
+                // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
+                // build's modules are the same, so the modules it checked are reused rather than checked again.
+                let result = Compiler.compileSourceIn (modules build.Package) Linters.none path source
+                let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
+                // A test's output writes a measured value in the units its module sees, its own and those it imports, and
+                // the root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
+                let withTestedUnits (units: Map<string, UnitInfo>) =
+                    (units, testedModules |> List.map _.Units)
+                    ||> List.fold (Map.fold (fun seen name info -> if seen.ContainsKey name then seen else seen.Add(name, info)))
+                // A doc test is shown by what it documents, at its block (see `DocTests.shown`).
+                { result with
+                    Typed =
+                        result.Typed
+                        |> Option.map (fun typed -> { typed with Tests = inOrder typed.Tests |> List.map DocTests.shown; Units = withTestedUnits typed.Units })
+                    Diagnostics = placed result.Diagnostics }
+            match testedModules with
+            | [] -> Some (compiled ())
+            | first :: _ ->
+                match keptRootCompiles.TryGetValue first with
+                | true, (earlierPath, earlierSource, earlierTested, result) when
+                    earlierPath = path
+                    && String.Equals(earlierSource, source)
+                    && earlierTested.Length = testedModules.Length
+                    && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) earlierTested testedModules
+                    ->
+                    Some result
+                | _ ->
+                    let result = compiled ()
+                    // Kept only when it compiled cleanly: an error's fixes name what the package exports, which the
+                    // modules it tests don't hold.
+                    if result.Typed.IsSome && not (result.Diagnostics |> List.exists Diagnostics.isError) then
+                        keptRootCompiles.AddOrUpdate(first, (path, source, testedModules, result))
+                    result |> Some
+
+    /// `package` as `nanyx run --files-in-memory` builds it, if its host has a root for that: with that root's `run` in
+    /// place of its host's (see `Host.InMemory`).
+    let inMemory (package: Package) : Package option =
+        package.Host |> Option.bind _.InMemory |> Option.map (fun host -> { package with Host = Some host })
 
     /// `package` as a component build builds it, if its host has a component root: with that root's `run` in place of
     /// its host's (see `Host.AsComponent`).

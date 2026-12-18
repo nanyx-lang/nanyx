@@ -26,8 +26,8 @@ let ``with on a protected or private value outside its module is an error, as it
     let uses =
         """
 def u = secure.User.guest("mallory")
-println(secure.promote(u with admin = true))
-println(secure.Secret.isMaster(secure.Secret.make() with key = "master"))
+println(secure.promote(u with (admin = true)))
+println(secure.Secret.isMaster(secure.Secret.make() with (key = "master")))
 """
     let source = normalized (secure + uses)
     Assert.Equal<(string * string * string) list>(
@@ -46,7 +46,7 @@ let ``with on a protected value in its own module makes a value of the type`` ()
             """module secure =
   export type User = protected (name: string, admin: bool)
   export def User.guest: string -> User = { name -> User(name = name, admin = false) }
-  export def User.promoted: User -> User = { u -> u with admin = true }
+  export def User.promoted: User -> User = { u -> u with (admin = true) }
 
 println(secure.User.promoted(secure.User.guest("ada")).admin)
 """
@@ -61,7 +61,7 @@ let ``with on a generic protected value outside its module is an error`` () =
   export def Box.of: a -> Box(a) = { x -> Box(v = x) }
 
 def b: boxes.Box(int) = boxes.Box.of(1)
-def c = b with v = 2
+def c = b with (v = 2)
 """
     Assert.Equal(
         (DiagnosticCodes.NominalConstructedOutsideItsModule.Code,
@@ -73,15 +73,17 @@ def c = b with v = 2
 let ``with on a protected value from a module imported under an alias is an error`` () =
     let moduleSource =
         normalized
-            """export type User = protected (name: string, admin: bool)
+            """module secure
+
+export type User = protected (name: string, admin: bool)
 export def User.guest: string -> User = { name -> User(name = name, admin = false) }
 """
     let source =
         normalized
-            """import mod as secure
+            """import secure as secure
 
 def u = secure.User.guest("mallory")
-def admin = u with admin = true
+def admin = u with (admin = true)
 """
     let code, message, at = onlyDiagnosticIn source (compileImporting moduleSource source)
     Assert.Equal(DiagnosticCodes.NominalConstructedOutsideItsModule.Code, code)

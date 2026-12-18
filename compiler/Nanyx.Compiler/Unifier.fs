@@ -15,7 +15,12 @@ type MismatchKind =
     | CharAndString
     | ContextsNotAllowed
     /// A value of the shape of the nominal type it is given for: the type, whether it is private, and its shape.
-    | NominalShape of NominalId * isPrivate: bool * shape: Ty
+    /// Then the value's type, and the path to it in the types compared (see `MismatchPaths`).
+    | NominalShape of NominalId * isPrivate: bool * shape: Ty * given: Ty * path: MismatchStep list
+    /// A value of no nominal type given for the nominal type, private when `isPrivate`, whose shape it doesn't have
+    /// either: outside the type's home module, the error says where values of it come from (see `ProtectedShapes`).
+    /// Then the value's type, as the alias it was written as if it was one.
+    | NominalExpected of NominalId * isPrivate: bool * given: Ty
     /// Two records that differ in one field each, whose names are close, so one is likely the other misspelled: the
     /// field only the first has and the second record's type, then the field only the second has and the first's.
     /// Each type is named as its alias if it was written as one: `P`.
@@ -23,13 +28,34 @@ type MismatchKind =
     /// Two records whose fields differ otherwise: the fields only the first has, and those only the second has. A
     /// field written with one of those names is where the mismatch is reported (see `MisspelledFields.writtenField`).
     | FieldsDiffer of onlyLeft: string list * onlyRight: string list
+    /// A mismatch of what a variable stands for, which a part of the types compared elsewhere made it: where that part
+    /// was compared (the constraint's origin) and its path there, then this part's path (see `MismatchPaths`), and what
+    /// the mismatch says when the two are named, as the parts of one value they are when `init` and `step` make `a` two
+    /// types in a `(init: (count: int), step: State -> State)` given for a `(init: a, step: a -> a)` (#3729). Where they
+    /// are not parts of one value, the mismatch is said as any other.
+    | SharedVariable of firstAt: SourceSpan * first: MismatchStep list * second: MismatchStep list * named: (string * string -> (Ty -> string) -> string)
+    /// A measured value and a value of another type, the one given and the one expected, at the part of the types
+    /// compared that the path leads to: where the other is the number the dimension is stored as, the error says how to
+    /// make one the other (see `MeasuredMismatches`, #3743).
+    | MeasureMismatch of path: MismatchStep list * given: Ty * expected: Ty
 
-/// What a mismatch says, with the types it names written by the function it is given: `Unifier.tyToString`, or one
-/// that writes them with the names a module knows them by (see `Unifier.tyToDisplayStringIn`).
+/// What a mismatch says, with the types it names written by the function it is given: `Unifier.messageText` gives it one
+/// that names them all together for a reader, as hover does.
 type MismatchText = (Ty -> string) -> string
 
 /// A constraint that cannot be satisfied: what is wrong, where (the constraint's span), and what kind of failure it is.
 type Mismatch = MismatchText * SourceSpan * MismatchKind
+
+/// Where a constraint that solving makes of another compares (see `Unifier.unifyFrom`): the path to its types' parts
+/// from the constraint given; those parts as the constraint given writes them, before what it solved is put in, where
+/// they are found; and, where it compares what a variable this solve made stand for a type, the variable and the type it
+/// is given there.
+type internal ConstraintPlace =
+    { Path: MismatchStep list
+      Written: (Ty option * Ty option)
+      Via: (TyVar * Ty) option }
+    member this.IsOutermost = this.Path.IsEmpty && this.Via.IsNone && this.Written = (None, None)
+    static member outermost = { Path = []; Written = None, None; Via = None }
 
 /// The characters a type shown to a reader is written in.
 type TypeNotation =
@@ -43,22 +69,11 @@ type TypeNotation =
     | Source
 
 module Unifier =
-    /// The type an alias stands for, looking through any number of aliases; any other type as it is. Only the
-    /// outermost type is unwrapped, so aliases inside it keep their names. A recursive alias is unfolded one level
-    /// (see `RecursiveAliases`).
-    let rec unalias (ty: Ty) : Ty =
-        match ty with
-        | TyAlias _ -> unalias (RecursiveAliases.underlying ty)
-        | _ -> ty
-
-    /// The type of an expression that failed to check. It agrees with every type, so nothing that uses the
-    /// expression is an error too: a variable unified with it becomes it, and from then on agrees with everything as
-    /// well. It is a primitive no source can name, so every pass that handles types handles it without a case of its
-    /// own; only a module with errors has it.
-    let errorType = TyPrimitive "?error"
-
-    /// Whether `ty` is `errorType`.
-    let isError (ty: Ty) = unalias ty = errorType
+    /// The type an alias stands for, the type of an expression that failed to check, and whether a type is that type,
+    /// as splicing a union reads them (see `UnionSplicing`).
+    let unalias (ty: Ty) : Ty = UnionSplicing.unalias ty
+    let errorType = UnionSplicing.errorType
+    let isError (ty: Ty) = UnionSplicing.isError ty
 
     /// Whether `ty` is `errorType` or is made of it at any depth, as `list(?error)` is.
     let rec holdsError (ty: Ty) = isError ty || Ty.exists holdsError ty
@@ -85,7 +100,9 @@ module Unifier =
     /// See `TypePrinting.writtenContexts`.
     let writtenContexts (contexts: Ty list) = TypePrinting.writtenContexts contexts
 
-    /// `ty` as it would be written in a def's annotation (see `TypePrinting.printTy`).
+    /// `ty` as it would be written in a def's annotation (see `TypePrinting.printTy`), with a variable the compiler made
+    /// up written as `t` and its number, the same each time: what the backend makes names of, and what a test compares
+    /// a type with. A diagnostic names its types for a reader instead (see `messageText` and `typeText`).
     let tyToString (ty: Ty) : string = TypePrinting.tyToString ty
 
     open TypePrinting
@@ -179,13 +196,6 @@ module Unifier =
             Some (notOneOfTagsMessage name union tags)
         | _ -> None
 
-    /// Says which fields only one of two records has: `Record field mismatch: '...' vs '...', where only the first has
-    /// 'a' and only the second has 'y'`.
-    let private recordKeyMessage leftKeys rightKeys left right : MismatchText = fun tyToString ->
-        let differences =
-            differencesText "has" (sortedNames (sprintf "'%s'")) (Set.toList (Set.difference leftKeys rightKeys)) (Set.toList (Set.difference rightKeys leftKeys))
-        $"Record field mismatch: '{tyToString left}' vs '{tyToString right}', where {differences}"
-
     let private keySet (fields: Map<string, Ty>) =
         fields |> Map.keys |> Set.ofSeq
 
@@ -208,6 +218,37 @@ module Unifier =
         match ty with
         | TyTag(name, _) -> name
         | _ -> tyToString ty
+
+    /// How many times two references to recursive aliases have been unfolded, and how many may be, where
+    /// `countingRecursiveUnfolds` asks for it.
+    let private recursiveUnfolds = System.Threading.AsyncLocal<(int ref * int) option>()
+
+    /// Runs `action`, giving what it gives and how many times the unifier unfolded two references to recursive aliases
+    /// to compare what they stand for, on its own thread and those it starts. Past `limit` it raises, so that a test of
+    /// a program the unifier once unfolded without end fails rather than hangs (#3765).
+    let countingRecursiveUnfolds (limit: int) (action: unit -> 'T) : 'T * int =
+        let count = ref 0
+        recursiveUnfolds.Value <- Some (count, limit)
+        try
+            let result = action ()
+            result, count.Value
+        finally
+            recursiveUnfolds.Value <- None
+
+    /// Counts an unfolding, where `countingRecursiveUnfolds` asks for it.
+    let private noteRecursiveUnfold () =
+        match recursiveUnfolds.Value with
+        | Some (count, limit) ->
+            count.Value <- count.Value + 1
+            if count.Value > limit then invalidOp $"The unifier unfolded recursive aliases more than {limit} times"
+        | None -> ()
+
+    /// `ty` with the members of each union in it in one order, by tag name, so that two unions of the same members are
+    /// equal however they were written.
+    let rec private unionsInOrder (ty: Ty) : Ty =
+        match ty with
+        | TyUnion items -> TyUnion(items |> List.map unionsInOrder |> List.sortBy tagUnionKey)
+        | _ -> Ty.map unionsInOrder ty
 
     let private normalizeUnionItems (items: Ty list) =
         items
@@ -261,21 +302,76 @@ module Unifier =
         | other, TyVar _ -> isTagUnion other
         | _ -> false
 
+    /// The variance of the parameter at `index` of a nominal type whose facts are `facts`: `Invariant` past the parameters
+    /// it has variances for, as for the contexts a type generic in contexts carries, or while its definition is read.
+    let varianceAt (facts: NominalFacts) (index: int) =
+        if index < facts.Variances.Length then facts.Variances.[index] else Invariant
+
+    /// Whether `ty` holds `undefined` where a value of it gives one out: as itself, a type's argument, a tag's payload, a
+    /// record's field, a function's result or a nominal type's covariant argument, but not a function's input, nor a
+    /// nominal type's other arguments. Given where a variable is expected, such a type is only a lower bound: `[]` of
+    /// `list(undefined)` and `[1]` given for one `list(a)` make it a `list(int)` (#3129, #3206).
+    let rec holdsBottom (ty: Ty) =
+        match ty with
+        | TyNominal(_, args, _, facts) -> args |> List.indexed |> List.exists (fun (index, arg) -> varianceAt facts index = Covariant && holdsBottom arg)
+        | TyUnion [] -> true
+        | TyApply(_, args) -> List.exists holdsBottom args
+        | TyUnion items -> List.exists holdsBottom items
+        | TyTag(_, Some payload) -> holdsBottom payload
+        | TyRecord(fields, _) -> fields |> Map.exists (fun _ field -> holdsBottom field)
+        | TyFunc(_, output, _) -> holdsBottom output
+        | TyAlias(_, _, underlying) -> holdsBottom underlying
+        | _ -> false
+
+    /// Whether `l` and `r`, a nominal type's arguments at an invariant parameter, which must be the same, differ by `undefined`:
+    /// one has it where the other has a type that is no variable, at any depth. `Equal` lets `undefined` agree with any
+    /// type, as a value that never comes fits anywhere, but an `MArray(undefined)` is no `MArray(int)`: it could be
+    /// written values of any type (#3129).
+    let rec private bottomClash (l: Ty) (r: Ty) =
+        let isVar ty = match ty with TyVar _ -> true | _ -> false
+        match unalias l, unalias r with
+        | l, r when isBottom l || isBottom r -> isBottom l <> isBottom r && not (isVar l || isVar r)
+        | TyApply(lName, lArgs), TyApply(rName, rArgs) when lName = rName && lArgs.Length = rArgs.Length -> List.exists2 bottomClash lArgs rArgs
+        | TyNominal(lId, lArgs, _, _), TyNominal(rId, rArgs, _, _) when lId = rId && lArgs.Length = rArgs.Length -> List.exists2 bottomClash lArgs rArgs
+        | TyTag(lName, Some lPayload), TyTag(rName, Some rPayload) when lName = rName -> bottomClash lPayload rPayload
+        | TyRecord(lFields, _), TyRecord(rFields, _) when keySet lFields = keySet rFields ->
+            lFields |> Map.exists (fun key field -> bottomClash field rFields.[key])
+        | TyFunc(lIn, lOut, _), TyFunc(rIn, rOut, _) -> bottomClash lIn rIn || bottomClash lOut rOut
+        | _ -> false
+
+    /// The arguments `args` of a nominal type whose facts are `lFacts` and `rFacts` gives at its invariant parameters,
+    /// which must be the same type, and so differ by no `undefined` (see `bottomClash`).
+    let private invariantArguments (lFacts: NominalFacts) (rFacts: NominalFacts) (args: Ty list) =
+        let facts = if lFacts.Variances.Length >= rFacts.Variances.Length then lFacts else rFacts
+        args |> List.indexed |> List.filter (fun (index, _) -> varianceAt facts index = Invariant) |> List.map snd
+
     let empty : Subst = Map.empty
 
-    /// `ty` with each variable replaced by what `resolve` gives for it: a substitution applied (see `apply`).
+    /// `ty` with each variable replaced by what `resolve` gives for it: a substitution applied (see `apply`). A type it
+    /// leaves as it is is given back itself, the same object, rather than a copy: the type checker applies the
+    /// substitution it has so far to type after type, most of which it changes nothing in.
     let rec private applyResolving (resolve: TyVar -> Ty) (ty: Ty) : Ty =
         let apply = applyResolving resolve
+        let same (a: obj) (b: obj) = obj.ReferenceEquals(a, b)
         match ty with
-        | TyVar v -> resolve v
+        | TyVar v ->
+            match resolve v with
+            | TyVar resolved when resolved = v -> ty
+            | resolved -> resolved
         | TyFunc(arg, ret, contexts) ->
-            TyFunc(apply arg, apply ret, contexts |> List.map apply |> FunctionContexts.flatten)
-        | TyContexts contexts -> TyContexts(contexts |> List.map apply |> FunctionContexts.flatten)
+            let arg', ret', contexts' = apply arg, apply ret, Ty.mapList apply contexts
+            if same arg' arg && same ret' ret && same contexts' contexts && FunctionContexts.isFlat contexts then ty
+            else TyFunc(arg', ret', FunctionContexts.flatten contexts')
+        | TyContexts contexts ->
+            let contexts' = Ty.mapList apply contexts
+            if same contexts' contexts && FunctionContexts.isFlat contexts then ty
+            else TyContexts(FunctionContexts.flatten contexts')
         // A solved row adds its fields: to a record when it was solved to one, still open when to an open one.
         | TyOpenRecord(fields, row) ->
-            let applied = fields |> Map.map (fun _ v -> apply v)
+            let applied = fields |> Ty.mapFields apply
             let withFields more = more |> Map.fold (fun acc key fieldTy -> acc |> Map.add key fieldTy) applied
             match unalias (apply (TyVar row)) with
+            | TyVar solved when solved = row && same applied fields -> ty
             | TyVar solved -> TyOpenRecord(applied, solved)
             // The open record's own fields come first, then the others in the order of the record the row stands for.
             | TyRecord(more, order) -> TyRecord(withFields more, FieldOrder(List.ofSeq applied.Keys @ order.Names))
@@ -283,27 +379,14 @@ module Unifier =
             // Renamed for a reader (see `displayRenaming`): the row takes the name.
             | TyPrimitive name -> TyOpenRecord(applied, { row with Name = Some name })
             | _ -> TyOpenRecord(applied, row)
-        // A rest variable solved to a union (`r` := `#notFound`) is spliced into the union it is the rest of. One
-        // solved to the empty union leaves the others; when that is just one, the union is that one. A member that
-        // is an alias of a tag or union is spliced in as what it stands for, as a union's members are tags. A tag
-        // whose payload is the empty union has no values, so it is left out (`#error(#notFound)` taken from
-        // `#error(#notFound)` leaves `#error` of nothing), and a tag the rest adds again is there once.
-        | TyUnion items ->
-            let spliced =
-                items
-                |> List.collect (fun item ->
-                    let applied = apply item
-                    match unalias applied with
-                    | TyUnion inner -> inner
-                    | TyTag _ as tag -> [ tag ]
-                    | _ -> [ applied ])
-                |> List.filter (function TyTag(_, Some (TyUnion [])) -> false | _ -> true)
-                |> List.distinct
-            match spliced with
-            // A union with a member that failed to check is an error too, and so agrees with everything.
-            | _ when spliced |> List.exists isError -> errorType
-            | [ single ] when items.Length > 1 -> single
-            | _ -> TyUnion spliced
+        // A rest variable solved to a union is spliced into the union it is the rest of (see `UnionSplicing`).
+        | TyUnion items -> UnionSplicing.splice ty items (Ty.mapList apply items)
+        // A recursive alias's definition is closed, with no variables to replace: only its arguments change. Left as it
+        // is, a group of types that name each other stays one list wherever its types are reached from, rather than a
+        // copy of every type of the group for each type that holds one (#3260).
+        | TyRecursive(body, args) ->
+            let args' = Ty.mapList apply args
+            if same args' args then ty else TyRecursive(body, args')
         | _ -> Ty.map apply ty
 
     /// `ty` with `subst` applied: each variable it solves replaced by what it was solved to, itself with `subst`
@@ -510,20 +593,27 @@ module Unifier =
             | other -> v.Id, other)
         |> Map.ofList
 
-    /// `ty` as `tyToString` writes it, with a union that holds all the tags of a union alias of `typeDefs` written with
-    /// its name (see `TypePrinting.withUnionAliases`), and a context's associated types written by name, as a signature
-    /// writes them, `Iter(c, elem = string)`, a signature's variable named after one given a name of its own (see
-    /// `associatedRenaming`): how a diagnostic writes the types it names.
-    let tyToStringIn (typeDefs: Map<string, TypeDefInfo>) (ty: Ty) : string =
-        let ty = apply (associatedRenaming typeDefs ty) ty
-        printTy (printingFor "..." (associatedIn typeDefs) (unionAliasesIn typeDefs) ty) true ty
+    /// `associatedRenaming` for a reader, in `notation`: in a type whose other variables are all made up, as an inferred
+    /// def's are, a variable named after an associated type that the type uses elsewhere too is made up as well, so it
+    /// is named from the same alphabet: `[Iterable(α, elem = β), ToString(β)] α -> ()`.
+    let private associatedRenamingIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : Subst =
+        let renaming = associatedRenaming typeDefs ty
+        let leftOut = TypePrinting.associatedLeftOut (associatedArguments typeDefs ty) renaming.ContainsKey
+        let othersNamed =
+            varOccurrences ty
+            |> List.exists (fun v -> v.Name.IsSome && not (TyVar.isInferredContext v) && not (renaming.ContainsKey v.Id) && not (leftOut.Contains v.Id))
+        if notation = Source || othersNamed then renaming
+        else
+            renaming
+            |> Map.map (fun _ renamed ->
+                match renamed with
+                | TyVar v -> TyVar { v with Name = None }
+                | other -> other)
 
-    /// `ty` as `tyToString` writes it, with a spread written in `notation`, the associated types of the contexts of
-    /// `typeDefs` written by name, and a union that holds all the tags of a union alias of `typeDefs` written with its
-    /// name (see `TypePrinting.printTy`).
-    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
-        let spread = match notation with Unicode -> "…" | Ascii | Source -> "..."
-        printTy (printingFor spread (associatedIn typeDefs) (unionAliasesIn typeDefs) ty) true ty
+    /// `ty` as `tyToString` writes it, with a spread written in `notation`, and the names of `typeDefs`, with a type's
+    /// argument it doesn't write written where `contextVars` name it (see `TypePrinting.printWithTypeDefs`).
+    let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (contextVars: Set<string>) (ty: Ty) : string =
+        printWithTypeDefs typeDefs (match notation with Unicode -> "…" | Ascii | Source -> "...") contextVars ty
 
     /// `ty` for a reader, in `notation`, with the variables the compiler made up named as `displayRenaming`
     /// describes, a rest that appears nowhere else written as a bare spread: `(name: α, …)`, `#some(α) | …`, and the
@@ -531,50 +621,13 @@ module Unifier =
     /// type uses it: `[Iter(c, elem = b)] c, b -> b` (see `associatedRenaming`), `Iter(c, elem = int)`, and the tags of
     /// a union alias of `typeDefs` by its name: `#some(string) | FsError`.
     let tyToDisplayStringIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (ty: Ty) : string =
-        let ty = apply (associatedRenaming typeDefs ty) ty
+        let ty = apply (associatedRenamingIn typeDefs notation ty) ty
         let ty = apply (associatedNaming typeDefs ty) ty
-        printIn typeDefs notation (apply (displayRenaming notation (loneRests notation ty) ty) ty)
+        printIn typeDefs notation Set.empty (apply (displayRenaming notation (loneRests notation ty) ty) ty)
 
     /// `ty` for a reader, as `tyToDisplayStringIn` writes it, where no context has associated types and no union has an
     /// alias.
     let tyToDisplayString (notation: TypeNotation) (ty: Ty) : string = tyToDisplayStringIn Map.empty notation ty
-
-    /// Names for the variables the compiler made up in `tys`, the types one message writes, shared by all of them: a
-    /// rest of an open record or union is `r`, then `r1`, `r2`, ..., and any other `a`, `b`, `c`, ..., then `a1`, ..., in
-    /// the order the message writes them, skipping the names the variables an annotation named have. A context variable
-    /// the compiler inferred (see `TyVar.inferredContextName`) is named first, `c`, `d`, ..., as `displayRenaming` names it.
-    let private messageRenaming (tys: Ty list) : Subst =
-        let vars = tys |> List.collect varsInPrintOrder |> List.distinctBy (fun v -> v.Id)
-        let inferredContexts, vars = vars |> List.partition TyVar.isInferredContext
-        let written = vars |> List.choose (fun v -> v.Name) |> Set.ofList
-        let contextLetters = TyVar.inferredContextLetters
-        let contextNames =
-            Seq.initInfinite (fun i -> if i < contextLetters.Length then string contextLetters[i] else $"{contextLetters[i % contextLetters.Length]}{i / contextLetters.Length}")
-            |> Seq.filter (written.Contains >> not)
-        let contextRenaming = Seq.zip inferredContexts contextNames |> List.ofSeq
-        let taken = contextRenaming |> List.map snd |> Set.ofList |> Set.union written
-        let rests = tys |> List.map (restVarIds true) |> Set.unionMany
-        let free (names: seq<string>) = names |> Seq.filter (fun name -> not (taken.Contains name))
-        let letters = latinLetters |> String.filter (fun letter -> letter <> 'r')
-        let ordinaryNames = Seq.initInfinite (fun i -> if i < letters.Length then string letters[i] else $"{letters[i % letters.Length]}{i / letters.Length}") |> free
-        let restNames = Seq.initInfinite (fun i -> if i = 0 then "r" else $"r{i}") |> free
-        let made = vars |> List.filter (fun v -> v.Name.IsNone)
-        let rest, ordinary = made |> List.partition (fun v -> rests.Contains v.Id)
-        Seq.append (Seq.zip ordinary ordinaryNames) (Seq.zip rest restNames)
-        |> Seq.append contextRenaming
-        |> Seq.map (fun (v, name) -> v.Id, TyVar { v with Name = Some name })
-        |> Map.ofSeq
-
-    /// The text of a message `text` writes, given how to write each type it names: as `tyToStringIn typeDefs` writes it,
-    /// with the variables the compiler made up named across all its types (see `messageRenaming`), so that one that
-    /// appears in two of them has one name: `'int' vs '(name: a, ...r)'`, not `'int' vs '(name: t1, ...t6)'` (#2077), as
-    /// is a signature's variable named after an associated type (see `associatedRenaming`).
-    let messageText (typeDefs: Map<string, TypeDefInfo>) (text: (Ty -> string) -> string) : string =
-        let written = ResizeArray<Ty>()
-        text (fun ty -> written.Add ty; "") |> ignore
-        let renaming = messageRenaming (List.ofSeq written)
-        let associated = associatedRenaming typeDefs (TyApply("", written |> Seq.map (apply renaming) |> List.ofSeq))
-        text (fun ty -> tyToStringIn typeDefs (apply associated (apply renaming ty)))
 
     /// The rests of `tys` that are lone (see `loneRests`) in every one of them they appear in.
     let private loneAcross (notation: TypeNotation) (tys: Ty list) : Set<int> =
@@ -589,12 +642,31 @@ module Unifier =
     /// name from an annotation that it would have been given. A rest is a bare spread only where it is lone in
     /// every one of `tys` it appears in, so it is not named in one and not in another.
     let tysToDisplayStringsIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (tys: Ty list) : string list =
-        let associated = associatedRenaming typeDefs (TyApply("", tys))
+        let associated = associatedRenamingIn typeDefs notation (TyApply("", tys))
         let tys = tys |> List.map (apply associated)
         let named = associatedNaming typeDefs (TyApply("", tys))
         let tys = tys |> List.map (apply named)
         let renamed = displayRenaming notation (loneAcross notation tys) (TyApply("", tys))
-        tys |> List.map (apply renamed >> printIn typeDefs notation)
+        let tys = tys |> List.map (apply renamed)
+        tys |> List.map (printIn typeDefs notation (namedByContextsIn typeDefs tys))
+
+    /// The text of a message `text` writes, given how to write each type it names: as hover writes them, in `Unicode`,
+    /// with the types named together (see `tysToDisplayStringsIn`), so that a variable the compiler made up is `α` in
+    /// the error and in the hover beside it, and one that appears in two of the types has one name:
+    /// `'int' vs '(name: α, …)'`, not `'int' vs '(name: t1, ...t6)'` (#2077, #3052). `text` is run twice: once to learn
+    /// the types it writes, and once to write them, in the same order.
+    let messageText (typeDefs: Map<string, TypeDefInfo>) (text: (Ty -> string) -> string) : string =
+        let written = ResizeArray<Ty>()
+        text (fun ty -> written.Add ty; "") |> ignore
+        let shown = tysToDisplayStringsIn typeDefs Unicode (List.ofSeq written) |> Array.ofList
+        let mutable next = 0
+        text (fun _ ->
+            let text = shown[next]
+            next <- next + 1
+            text)
+
+    /// `ty` as a diagnostic writes it, alone (see `messageText`).
+    let typeText (typeDefs: Map<string, TypeDefInfo>) (ty: Ty) : string = tyToDisplayStringIn typeDefs Unicode ty
 
     /// Each of `tys` for a reader, as `tysToDisplayStringsIn` writes them, where no context has associated types.
     let tysToDisplayStrings (notation: TypeNotation) (tys: Ty list) : string list = tysToDisplayStringsIn Map.empty notation tys
@@ -606,7 +678,7 @@ module Unifier =
         let renamed = displayRenaming notation lone (TyApply("", tys))
         varsInPrintOrder (TyApply("", tys))
         |> List.filter (fun v -> not (lone.Contains v.Id))
-        |> List.map (fun v -> v, printIn Map.empty notation (apply renamed (TyVar v)))
+        |> List.map (fun v -> v, printIn Map.empty notation Set.empty (apply renamed (TyVar v)))
 
     /// The rest variables of `ty` that only stand for tags it gives out: ones that appear in no function's input.
     /// Nothing can add a tag to such a union, so it has no more tags than those written: its rest is empty. In
@@ -665,6 +737,23 @@ module Unifier =
         |> List.choose (fun (v, isContext, _) -> if isContext && not (inInput.Contains v.Id) then Some v else None)
         |> List.distinctBy (fun v -> v.Id)
 
+    /// The variable a function type `ty` gives back, after all its inputs, where it is found nowhere else in `ty`: not in
+    /// an input, a function's contexts or another type. No value of it can be made, so a function of that type never
+    /// returns: `a -> b` has `b`, `a -> list(b)` and `b -> b` have none (#1864).
+    let neverReturnedVars (ty: Ty) : TyVar list =
+        let rec result ty =
+            match ty with
+            | TyFunc(_, ret, _) -> result ret
+            | other -> other
+        let rec varIds ty =
+            match ty with
+            | TyVar v -> [ v.Id ]
+            | TyFunc(arg, ret, contexts) -> varIds arg @ varIds ret @ List.collect varIds contexts
+            | _ -> Ty.children ty |> List.collect varIds
+        match ty, result ty with
+        | TyFunc _, TyVar v when varIds ty |> List.filter ((=) v.Id) |> List.length = 1 -> [ v ]
+        | _ -> []
+
     let rec occurs (varId: int) (ty: Ty) : bool =
         match ty with
         | TyVar v -> v.Id = varId
@@ -707,14 +796,21 @@ module Unifier =
             let var = TyVar (TyVar.ordinary nextRestId None)
             nextRestId <- nextRestId + 1
             var
+        // Where in the types each constraint the solving makes compares (see `ConstraintPlace`), by the constraint; one
+        // given has no place. `current` is the place of the constraint being solved, which a mismatch is said of.
+        let places = Dictionary<Constraint, ConstraintPlace>(HashIdentity.Reference)
+        let mutable current = ConstraintPlace.outermost
+        // Where each variable this solve made stand for a type was made to: the constraint's origin and path, and the type.
+        let boundAt = Dictionary<int, SourceSpan * MismatchStep list * Ty>()
         // Whether `attempt`, a trial of more solving, succeeds, leaving this solve's state as it was before it: a trial
         // must not show in the order the constraints were solved, nor take the made-up rests the solving goes on with.
         let fitsWithoutEffect (attempt: unit -> Result<'a, 'b>) =
-            let taken, putOffBefore, nextBefore = restTaken, putOff, nextRestId
+            let taken, putOffBefore, nextBefore, place = restTaken, putOff, nextRestId, current
             let fits = (attempt ()).IsOk
             restTaken <- taken
             putOff <- putOffBefore
             nextRestId <- nextBefore
+            current <- place
             fits
         // A tag's payload that is a closed union, open to more tags through a rest made up for it (#679).
         let openedPayload (payload: Ty) =
@@ -722,24 +818,39 @@ module Unifier =
             | TyUnion items, Ok (_, None) -> Some (TyUnion(items @ [ freshRest () ]))
             | TyTag _, Ok (_, None) -> Some (TyUnion [ payload; freshRest () ])
             | _ -> None
+        // A rest made up for a closed tag union given where a variable is expected (see `JoinRests`).
+        let freshJoinRest () =
+            let var = TyVar { Id = nextRestId; Name = None; Kind = JoinRest }
+            nextRestId <- nextRestId + 1
+            var
         // Where to report that none of a union's members could be the type given for it, at the constraint from
         // `origin`, given how trying each one failed, in the order tried. A member is tried against the constraints
         // after it too, so one whose failure is elsewhere fitted here, and what failed is a constraint further on,
         // which may be in another def altogether: that is reported, not this constraint (`solve` would otherwise set
-        // this one aside as wrong too). Only when every member failed here is the last one's failure reported.
-        let unionFailure (origin: SourceSpan) (failures: Mismatch list) =
+        // this one aside as wrong too). When every member failed here, a tag `ty` is reported as the last member's
+        // failure, which says how it differs from the member of its name; any other `ty` is no member of the union at
+        // all, so `whole`, its mismatch with the whole union, is reported (#3105).
+        let unionFailure (origin: SourceSpan) (whole: Mismatch) (ty: Ty) (failures: Mismatch list) =
             failures
             |> List.tryFind (fun (_, span, _) -> span <> origin)
-            |> Option.orElse (List.tryLast failures)
+            |> Option.orElse (if isTagLike ty then List.tryLast failures else None)
+            |> Option.defaultValue whole
         // The pairs of references to recursive aliases being compared by what they stand for (see `unfoldBoth`).
         let assumed = HashSet<Ty * Ty>(HashIdentity.Structural)
         // The name of the alias each type compared was written as, by the type it stands for: `P` for a record of `P`'s
         // fields, so a misspelled field can say which record it is not a field of.
         let aliasNames = Dictionary<Ty, string>(HashIdentity.Structural)
+        // The alias each type compared was written as, by the type it stands for, for a mismatch to write it as it is
+        // written: `'Interval(int)' vs 'seq(int)'`, not the record an interval is (#3736).
+        let aliases = Dictionary<Ty, Ty>(HashIdentity.Structural)
         let unfoldAlias (ty: Ty) =
             let underlying = RecursiveAliases.underlying ty
             aliasNames[underlying] <- tyToString ty
+            if not (aliases.ContainsKey underlying) then aliases[underlying] <- ty
             underlying
+        // The mismatch of `left` and `right`, each written as the alias it was written as, if it was one.
+        let writtenAs ty = match aliases.TryGetValue ty with | true, alias -> alias | _ -> ty
+        let mismatchMessage left right = mismatchMessage (writtenAs left) (writtenAs right)
         // Where a chain of variables each solved to the next ends, in `start`, by the first variable of the chain: a
         // variable that is not solved there to another. Each constraint of an else-if joins a branch to the next, so
         // the solve its constraints were given to makes each branch's variable stand for the one before it, and
@@ -763,6 +874,67 @@ module Unifier =
             for id in walked do
                 chainEnds[id] <- last
             last
+        // The substitution the constraint being solved is solved under.
+        let mutable currentSubst = start
+        // The variable this solve made stand for a type that `var` is, or stands for through variables that stand for
+        // others, where there is one.
+        let rec boundVar (var: TyVar) =
+            if boundAt.ContainsKey var.Id then Some var
+            else
+                match currentSubst.TryFind (chainEnd var).Id with
+                | Some (TyVar next) when next.Id <> var.Id -> boundVar next
+                | _ -> None
+        // `ty` as a constraint writes it, or, where that is a variable already solved, as the type it was solved to is
+        // written: a variable in that is left as it is.
+        let rec written (ty: Ty) =
+            match ty with
+            | TyVar v ->
+                match currentSubst.TryFind (chainEnd v).Id with
+                | Some solved when solved <> TyVar v -> written solved
+                | _ -> ty
+            | _ -> unalias ty
+        // The part of `ty`, a type as a constraint writes it, that `step` leads to, where it has one.
+        let writtenPart (step: MismatchStep) (ty: Ty option) =
+            match step, ty |> Option.map written with
+            | FieldStep name, Some (TyRecord(fields, _) | TyOpenRecord(fields, _)) -> fields.TryFind name
+            | InputStep, Some (TyFunc(input, _, _)) -> Some input
+            | ResultStep, Some (TyFunc(_, result, _)) -> Some result
+            | PayloadStep tag, Some written -> payloadOfTag tag written
+            | ArgumentStep(_, index), Some (TyApply(_, args) | TyNominal(_, args, _, _)) -> List.tryItem index args
+            | _ -> None
+        // `made`, a constraint made of the parts `step` leads to of the types the current one compares: the first's
+        // first, unless it is `reversed`, as a function's input is where one function is given for another. A part of
+        // what a variable stands for is that still.
+        let intoAs (reversed: bool) (step: MismatchStep) (made: Constraint) =
+            let left, right = current.Written
+            let written = if reversed then writtenPart step right, writtenPart step left else writtenPart step left, writtenPart step right
+            places[made] <- { Path = current.Path @ [ step ]; Written = written; Via = current.Via }
+            made
+        let into = intoAs false
+        // `made`, a constraint that compares what the current one does, written another way.
+        let alike (made: Constraint) =
+            if not current.IsOutermost then places[made] <- current
+            made
+        // The mismatch `text` of the kind `kind` at the constraint from `origin` being solved, said of the part of its
+        // types it is in. Where that part compares what a variable stands for, which another part made what it is, it
+        // can also say that it is both parts, once they are named (see `SharedVariable`, #3729).
+        let located (text: MismatchText) (origin: SourceSpan) (kind: MismatchKind) : Mismatch =
+            let path = current.Path
+            let said = fun tyToString -> MismatchPaths.within path (text tyToString)
+            let shared =
+                match current.Via, kind with
+                | Some (var, given), (TypesDiffer | FieldsDiffer _ | MisspelledField _) ->
+                    match boundAt.TryGetValue var.Id with
+                    | true, (at, boundPath, bound) when (at, boundPath) <> (origin, path) -> Some (var, given, at, boundPath, bound)
+                    | _ -> None
+                | _ -> None
+            match shared with
+            | Some (var, given, at, boundPath, bound) ->
+                let named (first: string, second: string) : MismatchText = fun tyToString ->
+                    $"{first} makes '{tyToString (TyVar var)}' a '{tyToString bound}', but {second} makes it a '{tyToString given}': {text tyToString}"
+                said, origin, SharedVariable(at, boundPath, path, named)
+            | None -> said, origin, kind
+        let fail (text: MismatchText) (origin: SourceSpan) (kind: MismatchKind) : Result<'a, Mismatch> = Error (located text origin kind)
         // What `var` stands for under `subst`, as `apply` gives it, with a chain of `start` followed to its end at once.
         let rec resolveIn (subst: Subst) (var: TyVar) =
             let var = chainEnd var
@@ -772,6 +944,29 @@ module Unifier =
             | None -> TyVar var
         let applyIn (subst: Subst) (ty: Ty) = applyResolving (resolveIn subst) ty
         let rec loop (subst: Subst) (remaining: ConstraintSet) =
+            // What makes two records differ, as `MismatchPaths.fieldsDiffer` says it: `onlyLeft`, the fields only the
+            // first has that the second has no place for, `onlyRight` the reverse, then the fields both have whose types
+            // don't agree, each tried alone, which is done only once the message is written. A record is written by the
+            // name of the type it was written as, where it was, and one of no name with more fields than a message lists
+            // by its first two and a spread, as an open record is: the fields it lacks or has besides are listed after.
+            let fieldsMessage origin (lFields: Map<string, Ty>) (rFields: Map<string, Ty>) (onlyLeft: Set<string>) (onlyRight: Set<string>) left right : MismatchText =
+                fun tyToString ->
+                    let named ty =
+                        match aliasNames.TryGetValue ty, ty with
+                        | (true, name), _ -> $"'{name}'"
+                        | _, TyRecord(fields, FieldOrder written) when fields.Count > MismatchPaths.listedFields ->
+                            let names = (written |> List.filter fields.ContainsKey) @ (fields.Keys |> Seq.filter (fun name -> not (List.contains name written)) |> List.ofSeq)
+                            let shown = names |> List.truncate 2 |> List.map (fun name -> name, fields.[name]) |> Map.ofList
+                            let spread = TyVar.ordinary System.Int32.MaxValue None
+                            $"'{tyToString (TyOpenRecord(shown, spread))}'"
+                        | _ -> $"'{tyToString ty}'"
+                    let differing =
+                        Set.intersect (keySet lFields) (keySet rFields)
+                        |> Seq.filter (fun key -> not (fitsWithoutEffect (fun () -> loop subst [ (lFields.[key], rFields.[key], Equal, origin) ])))
+                        |> Seq.map (fun key -> key, lFields.[key], rFields.[key])
+                        |> List.ofSeq
+                    let fieldsOf (fields: Map<string, Ty>) keys = keys |> Seq.map (fun key -> key, fields.[key]) |> List.ofSeq
+                    MismatchPaths.fieldsDiffer tyToString named left right (fieldsOf lFields onlyLeft) (fieldsOf rFields onlyRight) differing
             // A closed record has exactly its fields, so two closed records agree only when they have the same ones:
             // a record with a field more or a field fewer is a different type.
             let unifyRecordFields origin (lFields: Map<string, Ty>) (rFields: Map<string, Ty>) rest left right =
@@ -779,7 +974,7 @@ module Unifier =
                 let rKeys = keySet rFields
                 if lKeys = rKeys then
                     let pairConstraints =
-                        lKeys |> Seq.map (fun key -> (lFields.[key], rFields.[key], Equal, origin)) |> Seq.toList
+                        lKeys |> Seq.map (fun key -> into (FieldStep key) (lFields.[key], rFields.[key], Equal, origin)) |> Seq.toList
                     loop subst (pairConstraints @ rest)
                 else
                     let kind =
@@ -788,15 +983,19 @@ module Unifier =
                             let named ty = match aliasNames.TryGetValue ty with | true, name -> name | _ -> $"'{tyToString ty}'"
                             MisspelledField(onlyLeft, named right, onlyRight, named left)
                         | onlyLeft, onlyRight -> FieldsDiffer(onlyLeft, onlyRight)
-                    Error (recordKeyMessage lKeys rKeys left right, origin, kind)
+                    fail (fieldsMessage origin lFields rFields (lKeys - rKeys) (rKeys - lKeys) left right) origin kind
             // Two references to recursive aliases are compared by what they stand for, taking them to agree while that
             // is checked: unfolded, they may hold the same two references again, which agree if nothing else differs.
+            // Two that the substitution so far makes the same type, but for the order of a union's members, agree: so
+            // `Html(#dec | #inc | r)` and `Html(#inc | #dec | r)`, which joining the two unions makes with a new rest
+            // each time it unfolds them, are not unfolded again and again (#3765).
             let unfoldBoth kind origin l r rest =
-                if assumed.Contains((l, r)) then
+                if assumed.Contains((l, r)) || unionsInOrder (applyIn subst l) = unionsInOrder (applyIn subst r) then
                     loop subst rest
                 else
                     assumed.Add((l, r)) |> ignore
-                    let result = loop subst ((RecursiveAliases.underlying l, RecursiveAliases.underlying r, kind, origin) :: rest)
+                    noteRecursiveUnfold ()
+                    let result = loop subst (alike (RecursiveAliases.underlying l, RecursiveAliases.underlying r, kind, origin) :: rest)
                     assumed.Remove((l, r)) |> ignore
                     result
             // `exact` when the two types are to be the same (an `Equal` constraint), and not only one given where the
@@ -806,7 +1005,7 @@ module Unifier =
             let unifyEqual (exact: bool) origin l r rest =
                 let emptyRest (restVar: TyVar option) =
                     match restVar with
-                    | Some restVar when exact && restVar.Name.IsNone -> [ (TyVar restVar, TyUnion [], Equal, origin) ]
+                    | Some restVar when exact && restVar.Name.IsNone -> [ alike (TyVar restVar, TyUnion [], Equal, origin) ]
                     | _ -> []
                 match l, r with
                 // A variable a call's scope meets becomes the scope, which stays the call's (see
@@ -822,39 +1021,39 @@ module Unifier =
                 | TyVar v, ty
                 | ty, TyVar v ->
                     if occurs v.Id ty then
-                        Error ((fun tyToString -> $"'{tyToString (TyVar v)}' vs '{tyToString ty}', which contains it, so the type would be infinite"), origin, TypesDiffer)
+                        fail (fun tyToString -> $"'{tyToString (TyVar v)}' vs '{tyToString ty}', which contains it, so the type would be infinite") origin TypesDiffer
                     else
                         if madeUpBefore v then restTaken <- true
+                        boundAt.TryAdd(v.Id, (origin, current.Path, ty)) |> ignore
                         let newSubst = subst |> Map.add v.Id ty
                         loop newSubst rest
                 // A union of only a rest is that rest, as a context variable solved to make room for more is: met again
                 // where a function's contexts are fitted, it takes them (#1908).
                 | TyUnion [ TyVar _ as var ], other
                 | other, TyUnion [ TyVar _ as var ] ->
-                    loop subst ((var, other, Equal, origin) :: rest)
+                    loop subst (alike (var, other, Equal, origin) :: rest)
                 // Two references to one recursive alias are the same type when their arguments are: unfolded, each
                 // would hold the same two references again.
                 | RecursiveAliases.RecursiveAlias(lBody, lArgs), RecursiveAliases.RecursiveAlias(rBody, rArgs) when lBody = rBody ->
-                    loop subst ((List.map2 (fun lTy rTy -> (lTy, rTy, Equal, origin)) lArgs rArgs) @ rest)
+                    loop subst ((List.map2 (fun lTy rTy -> alike (lTy, rTy, Equal, origin)) lArgs rArgs) @ rest)
                 | RecursiveAliases.RecursiveAlias _, RecursiveAliases.RecursiveAlias _ -> unfoldBoth Equal origin l r rest
                 // An alias is the type it stands for.
                 | TyAlias _, _ ->
-                    loop subst ((unfoldAlias l, r, Equal, origin) :: rest)
+                    loop subst (alike (unfoldAlias l, r, Equal, origin) :: rest)
                 | _, TyAlias _ ->
-                    loop subst ((l, unfoldAlias r, Equal, origin) :: rest)
+                    loop subst (alike (l, unfoldAlias r, Equal, origin) :: rest)
                 | TyPrimitive lName, TyPrimitive rName when lName = rName ->
                     loop subst rest
                 | TyApply(lName, lArgs), TyApply(rName, rArgs) when lName = rName && lArgs.Length = rArgs.Length ->
-                    let pairs = List.zip lArgs rArgs
-                    let pairConstraints = pairs |> List.map (fun (lTy, rTy) -> (lTy, rTy, Equal, origin))
+                    let pairConstraints = List.mapi2 (fun index lTy rTy -> into (ArgumentStep(lName, index)) (lTy, rTy, Equal, origin)) lArgs rArgs
                     loop subst (pairConstraints @ rest)
-                | TyScope lScope, TyScope rScope -> loop subst ((lScope, rScope, Equal, origin) :: rest)
+                | TyScope lScope, TyScope rScope -> loop subst (alike (lScope, rScope, Equal, origin) :: rest)
                 // Two measured values are of one type when they are of one dimension and their storages are one type. A
                 // measured value is never of a type of another kind, its storage included.
                 | TyMeasure(lDimension, lStorage), TyMeasure(rDimension, rStorage) when lDimension = rDimension ->
-                    loop subst ((lStorage, rStorage, Equal, origin) :: rest)
+                    loop subst (alike (lStorage, rStorage, Equal, origin) :: rest)
                 | TyMeasure _, _
-                | _, TyMeasure _ -> Error (mismatchMessage l r, origin, TypesDiffer)
+                | _, TyMeasure _ -> fail (mismatchMessage l r) origin (MeasureMismatch(current.Path, l, r))
                 // One nominal type is the same as another when their arguments are, whether its parameters are used
                 // in what it is made from or not; that is then the same too. What one that names itself is made from
                 // holds the same arguments again (see `RecursiveNominals`).
@@ -866,37 +1065,39 @@ module Unifier =
                         // Settled contexts agree as two function types' do, and a mismatch is reported as the two
                         // nominal types', not as the function type that carries them (#1677).
                         let argConstraints =
-                            List.map2
-                                (fun lTy rTy ->
+                            List.mapi2
+                                (fun index lTy rTy ->
                                     match lTy, rTy with
                                     | FunctionContexts.Carried [ TyVar unsettled ], FunctionContexts.Carried other
                                     | FunctionContexts.Carried other, FunctionContexts.Carried [ TyVar unsettled ] when isPlainVar unsettled ->
-                                        Ok [ (TyVar unsettled, TyUnion other, Equal, origin) ]
+                                        Ok [ alike (TyVar unsettled, TyUnion other, Equal, origin) ]
                                     | FunctionContexts.Carried lContexts, FunctionContexts.Carried rContexts ->
                                         FunctionContexts.agree freshRest origin lContexts rContexts
+                                        |> Result.map (List.map alike)
                                         |> Result.mapError (fun (onlyLeft, onlyRight) -> carriedMismatchMessage onlyLeft onlyRight l r)
-                                    | _ -> Ok [ (lTy, rTy, Equal, origin) ])
+                                    | _ -> Ok [ into (ArgumentStep(lNominal.Name, index)) (lTy, rTy, Equal, origin) ])
                                 lArgs rArgs
                         match argConstraints |> List.tryPick (function Error message -> Some message | Ok _ -> None) with
-                        | Some message -> Error (message, origin, ContextsNotAllowed)
+                        | Some message -> fail message origin ContextsNotAllowed
                         | None ->
                         let argConstraints = argConstraints |> List.collect (function Ok constraints -> constraints | Error _ -> [])
                         match lUnderlying, rUnderlying with
-                        | _ when lPrivate || rPrivate -> loop subst (argConstraints @ rest)
+                        | _ when lPrivate.IsPrivate || rPrivate.IsPrivate -> loop subst (argConstraints @ rest)
                         | TyRecursive _, _
                         | _, TyRecursive _ -> loop subst (argConstraints @ rest)
-                        | _ -> loop subst (argConstraints @ (lUnderlying, rUnderlying, Equal, origin) :: rest)
+                        | _ -> loop subst (argConstraints @ alike (lUnderlying, rUnderlying, Equal, origin) :: rest)
                     else
-                        Error (mismatchMessage l r, origin, TypesDiffer)
+                        fail (mismatchMessage l r) origin TypesDiffer
                 // A nominal type is a different type from its shape. Only assignability, which is one-way, lets a
                 // nominal value stand for its shape.
                 | TyNominal _, _
                 | _, TyNominal _ ->
-                    Error (mismatchMessage l r, origin, TypesDiffer)
+                    fail (mismatchMessage l r) origin TypesDiffer
                 | TyFunc(lArg, lRet, lContexts), TyFunc(rArg, rRet, rContexts) ->
                     match FunctionContexts.agree freshRest origin (FunctionContexts.withCellMemory lArg lContexts) (FunctionContexts.withCellMemory rArg rContexts) with
-                    | Ok contexts -> loop subst ((lArg, rArg, Equal, origin) :: (lRet, rRet, Equal, origin) :: contexts @ rest)
-                    | Error (onlyLeft, onlyRight) -> Error (contextsMessage onlyLeft onlyRight l r, origin, TypesDiffer)
+                    | Ok contexts ->
+                        loop subst (into InputStep (lArg, rArg, Equal, origin) :: into ResultStep (lRet, rRet, Equal, origin) :: List.map alike contexts @ rest)
+                    | Error (onlyLeft, onlyRight) -> fail (contextsMessage onlyLeft onlyRight l r) origin TypesDiffer
                 | TyRecord(lFields, _), TyRecord(rFields, _) ->
                     unifyRecordFields origin lFields rFields rest l r
                 // An open record is a record with at least its fields: the record must have each of them, and the
@@ -905,39 +1106,40 @@ module Unifier =
                 | TyRecord(fields, order), TyOpenRecord(openFields, row) ->
                     let openKeys = keySet openFields
                     if Set.isSubset openKeys (keySet fields) then
-                        let pairs = openKeys |> Seq.map (fun key -> (openFields.[key], fields.[key], Equal, origin)) |> Seq.toList
+                        let pairs = openKeys |> Seq.map (fun key -> into (FieldStep key) (openFields.[key], fields.[key], Equal, origin)) |> Seq.toList
                         let others = fields |> Map.filter (fun key _ -> not (openKeys.Contains key))
-                        loop subst (pairs @ [ (TyVar row, TyRecord(others, FieldOrder.within others order), Equal, origin) ] @ rest)
+                        loop subst (pairs @ [ alike (TyVar row, TyRecord(others, FieldOrder.within others order), Equal, origin) ] @ rest)
                     else
-                        // The message names each side's own fields, whichever of the two is the open one.
-                        let lKeys, rKeys =
+                        // Only the fields the open one has that the other doesn't are wrong, whichever of the two it is.
+                        let extra = openKeys - keySet fields
+                        let lFields, rFields, onlyLeft, onlyRight =
                             match l with
-                            | TyOpenRecord _ -> openKeys, keySet fields
-                            | _ -> keySet fields, openKeys
-                        Error (recordKeyMessage lKeys rKeys l r, origin, FieldsDiffer(Set.toList (lKeys - rKeys), Set.toList (rKeys - lKeys)))
+                            | TyOpenRecord _ -> openFields, fields, extra, Set.empty
+                            | _ -> fields, openFields, Set.empty, extra
+                        fail (fieldsMessage origin lFields rFields onlyLeft onlyRight l r) origin (FieldsDiffer(Set.toList onlyLeft, Set.toList onlyRight))
                 // Two open records: each row is the other's extra fields and a row they share, as with two open unions.
                 | TyOpenRecord(lFields, lRow), TyOpenRecord(rFields, rRow) ->
                     let lKeys = keySet lFields
                     let rKeys = keySet rFields
                     let pairs =
                         Set.intersect lKeys rKeys
-                        |> Seq.map (fun key -> (lFields.[key], rFields.[key], Equal, origin))
+                        |> Seq.map (fun key -> into (FieldStep key) (lFields.[key], rFields.[key], Equal, origin))
                         |> Seq.toList
                     if lRow.Id = rRow.Id then
                         if lKeys = rKeys then loop subst (pairs @ rest)
-                        else Error (recordKeyMessage lKeys rKeys l r, origin, FieldsDiffer(Set.toList (lKeys - rKeys), Set.toList (rKeys - lKeys)))
+                        else fail (fieldsMessage origin lFields rFields (lKeys - rKeys) (rKeys - lKeys) l r) origin (FieldsDiffer(Set.toList (lKeys - rKeys), Set.toList (rKeys - lKeys)))
                     else
                         let shared = match freshRest () with TyVar v -> v | _ -> failwith "unreachable"
                         let rowOf (extras: Map<string, Ty>) =
                             if extras.IsEmpty then TyVar shared else TyOpenRecord(extras, shared)
                         let extraRight = rFields |> Map.filter (fun key _ -> not (lKeys.Contains key))
                         let extraLeft = lFields |> Map.filter (fun key _ -> not (rKeys.Contains key))
-                        loop subst (pairs @ [ (TyVar lRow, rowOf extraRight, Equal, origin); (TyVar rRow, rowOf extraLeft, Equal, origin) ] @ rest)
+                        loop subst (pairs @ [ alike (TyVar lRow, rowOf extraRight, Equal, origin); alike (TyVar rRow, rowOf extraLeft, Equal, origin) ] @ rest)
                 | TyTag(lName, lPayload), TyTag(rName, rPayload) when lName = rName ->
                     match lPayload, rPayload with
                     | None, None -> loop subst rest
-                    | Some lTy, Some rTy -> loop subst ((lTy, rTy, Equal, origin) :: rest)
-                    | _ -> Error ((fun tyToString -> $"Tag payload mismatch: '{tyToString l}' vs '{tyToString r}', where only one of them gives #{lName} a payload"), origin, TypesDiffer)
+                    | Some lTy, Some rTy -> loop subst (into (PayloadStep lName) (lTy, rTy, Equal, origin) :: rest)
+                    | _ -> fail (fun tyToString -> $"Tag payload mismatch: '{tyToString l}' vs '{tyToString r}', where only one of them gives #{lName} a payload") origin TypesDiffer
                 | TyUnion lItems, TyUnion rItems ->
                     match parseTagUnion lItems, parseTagUnion rItems with
                     | Ok (lMap, lRest), Ok (rMap, rRest) ->
@@ -950,7 +1152,7 @@ module Unifier =
                             commonKeys
                             |> Seq.map (fun key -> (lMap.[key], rMap.[key]))
                             |> Seq.toList
-                            |> List.map (fun (lTy, rTy) -> (lTy, rTy, Equal, origin))
+                            |> List.map (fun (lTy, rTy) -> alike (lTy, rTy, Equal, origin))
                         let restConstraints =
                             match lRest, rRest with
                             // Two open unions: each rest is the other's extra tags and a rest they share, so both
@@ -960,32 +1162,32 @@ module Unifier =
                                 let restOf (extras: Set<string>) (tags: Map<string, Ty>) =
                                     if extras.IsEmpty then shared
                                     else TyUnion((extras |> Seq.map (fun key -> tags.[key]) |> Seq.toList) @ [ shared ])
-                                [ (TyVar lVar, restOf extraRight rMap, Equal, origin); (TyVar rVar, restOf extraLeft lMap, Equal, origin) ]
+                                [ alike (TyVar lVar, restOf extraRight rMap, Equal, origin); alike (TyVar rVar, restOf extraLeft lMap, Equal, origin) ]
                             | _ ->
                                 [ match lRest with
                                   | Some restVar when not extraRight.IsEmpty ->
                                       let extraTags = extraRight |> Seq.map (fun key -> rMap.[key]) |> Seq.toList
-                                      yield (TyVar restVar, TyUnion extraTags, Equal, origin)
+                                      yield alike (TyVar restVar, TyUnion extraTags, Equal, origin)
                                   | _ -> yield! emptyRest lRest
                                   match rRest with
                                   | Some restVar when not extraLeft.IsEmpty ->
                                       let extraTags = extraLeft |> Seq.map (fun key -> lMap.[key]) |> Seq.toList
-                                      yield (TyVar restVar, TyUnion extraTags, Equal, origin)
+                                      yield alike (TyVar restVar, TyUnion extraTags, Equal, origin)
                                   | _ -> yield! emptyRest rRest ]
                         if lRest.IsNone && rRest.IsNone then
                             if extraLeft.IsEmpty || extraRight.IsEmpty then
                                 loop subst (pairs @ rest)
                             else
-                                Error (tagUnionMessage extraLeft extraRight l r, origin, TypesDiffer)
+                                fail (tagUnionMessage extraLeft extraRight l r) origin TypesDiffer
                         else if (lRest.IsSome || extraRight.IsEmpty) && (rRest.IsSome || extraLeft.IsEmpty) then
                             loop subst (pairs @ restConstraints @ rest)
                         else
                             // An open union can take the other's extra tags; only a closed one's are named.
                             let onlyLeft = if rRest.IsNone then extraLeft else Set.empty
                             let onlyRight = if lRest.IsNone then extraRight else Set.empty
-                            Error (tagUnionMessage onlyLeft onlyRight l r, origin, TypesDiffer)
-                    | Error message, _ -> Error ((fun _ -> message), origin, TypesDiffer)
-                    | _, Error message -> Error ((fun _ -> message), origin, TypesDiffer)
+                            fail (tagUnionMessage onlyLeft onlyRight l r) origin TypesDiffer
+                    | Error message, _ -> fail (fun _ -> message) origin TypesDiffer
+                    | _, Error message -> fail (fun _ -> message) origin TypesDiffer
                 | TyUnion lItems, ty ->
                     match parseTagUnion lItems with
                     | Ok (lMap, lRest) ->
@@ -993,46 +1195,68 @@ module Unifier =
                         // A member of the union that unifies with `ty` is tried against the rest of the
                         // constraints too, so when none works the failure may come from later on (see
                         // `unionFailure`) rather than be a bare mismatch here.
+                        let place = current
                         let rec tryItems items (failures: Mismatch list) =
                             match items with
                             | [] ->
                                 // The rest takes a tag the union does not name; one it names is that member, which
                                 // did not unify (`#some(int)` is not the rest of `#some() | r`).
                                 match lRest, tagNotInUnion l lItems lMap lRest ty with
-                                | Some restVar, _ when isTagLike ty && not (lMap.ContainsKey (tagUnionKey ty)) -> loop subst ((TyVar restVar, ty, Equal, origin) :: rest)
-                                | _, Some message -> Error (message, origin, TypesDiffer)
-                                | _ -> Error (unionFailure origin failures |> Option.defaultValue (mismatchMessage l r, origin, TypesDiffer))
+                                | Some restVar, _ when isTagLike ty && not (lMap.ContainsKey (tagUnionKey ty)) -> loop subst (alike (TyVar restVar, ty, Equal, origin) :: rest)
+                                | _, Some message -> fail message origin TypesDiffer
+                                | _ ->
+                                    current <- place
+                                    Error (unionFailure origin (located (mismatchMessage l r) origin TypesDiffer) ty failures)
                             | item :: restItems ->
-                                match loop subst ((item, ty, Equal, origin) :: emptyRest lRest @ rest) with
+                                current <- place
+                                match loop subst (alike (item, ty, Equal, origin) :: emptyRest lRest @ rest) with
                                 | Ok result -> Ok result
                                 | Error inner -> tryItems restItems (failures @ [ inner ])
                         tryItems tags []
-                    | Error message -> Error ((fun _ -> message), origin, TypesDiffer)
+                    | Error message -> fail (fun _ -> message) origin TypesDiffer
                 | ty, TyUnion rItems ->
                     match parseTagUnion rItems with
                     | Ok (rMap, rRest) ->
                         let tags = rMap |> Map.toList |> List.map snd
+                        let place = current
                         let rec tryItems items (failures: Mismatch list) =
                             match items with
                             | [] ->
                                 match rRest, tagNotInUnion r rItems rMap rRest ty with
-                                | Some restVar, _ when isTagLike ty && not (rMap.ContainsKey (tagUnionKey ty)) -> loop subst ((ty, TyVar restVar, Equal, origin) :: rest)
-                                | _, Some message -> Error (message, origin, TypesDiffer)
-                                | _ -> Error (unionFailure origin failures |> Option.defaultValue (mismatchMessage l r, origin, TypesDiffer))
+                                | Some restVar, _ when isTagLike ty && not (rMap.ContainsKey (tagUnionKey ty)) -> loop subst (alike (ty, TyVar restVar, Equal, origin) :: rest)
+                                | _, Some message -> fail message origin TypesDiffer
+                                | _ ->
+                                    current <- place
+                                    Error (unionFailure origin (located (mismatchMessage l r) origin TypesDiffer) ty failures)
                             | item :: restItems ->
-                                match loop subst ((ty, item, Equal, origin) :: emptyRest rRest @ rest) with
+                                current <- place
+                                match loop subst (alike (ty, item, Equal, origin) :: emptyRest rRest @ rest) with
                                 | Ok result -> Ok result
                                 | Error inner -> tryItems restItems (failures @ [ inner ])
                         tryItems tags []
-                    | Error message -> Error ((fun _ -> message), origin, TypesDiffer)
+                    | Error message -> fail (fun _ -> message) origin TypesDiffer
                 | Chars.CharType, TyPrimitive "string"
-                | TyPrimitive "string", Chars.CharType -> Error (mismatchMessage l r, origin, CharAndString)
-                | _ -> Error (mismatchMessage l r, origin, TypesDiffer)
+                | TyPrimitive "string", Chars.CharType -> fail (mismatchMessage l r) origin CharAndString
+                | _ -> fail (mismatchMessage l r) origin TypesDiffer
             match remaining with
             | [] -> Ok subst
-            | (left, right, kind, origin) :: rest ->
+            | solving :: rest ->
+                let left, right, kind, origin = solving
                 let l = applyIn subst left
                 let r = applyIn subst right
+                // Where this constraint compares, and, where one of its types is a variable this solve made stand for
+                // a type, the variable and the type given for it here, which the constraints made of it keep.
+                let place =
+                    match places.TryGetValue solving with
+                    | true, place -> place
+                    | false, _ -> { ConstraintPlace.outermost with Written = Some left, Some right }
+                currentSubst <- subst
+                current <-
+                    match place.Via, place.Written with
+                    | Some _, _ -> place
+                    | None, (Some (TyVar v), _) when (boundVar v).IsSome -> { place with Via = Some ((boundVar v).Value, r) }
+                    | None, (_, Some (TyVar v)) when (boundVar v).IsSome -> { place with Via = Some ((boundVar v).Value, l) }
+                    | None, _ -> place
                 if l = r then
                     loop subst rest
                 // A variable takes the error type, as it would any other; anything else agrees with it. What a call to
@@ -1041,7 +1265,7 @@ module Unifier =
                 elif (isError l || isError r) && not (match l, r with TyVar _, _ | _, TyVar _ -> true | _ -> false) then
                     match (if isError l then r else l) with
                     | TyFunc(_, output, _) ->
-                        let resultVars = varOccurrences output |> List.distinct |> List.map (fun v -> TyVar v, errorType, Equal, origin)
+                        let resultVars = varOccurrences output |> List.distinct |> List.map (fun v -> alike (TyVar v, errorType, Equal, origin))
                         loop subst (resultVars @ rest)
                     | _ -> loop subst rest
                 // `undefined`, the type of what never gives a value, agrees with anything expected of it where types
@@ -1051,7 +1275,7 @@ module Unifier =
                 elif kind = Equal && isBottom l && not (match r with TyVar _ -> true | _ -> false) then
                     match r with
                     | TyFunc(_, output, _) ->
-                        let resultVars = varOccurrences output |> List.distinct |> List.map (fun v -> TyVar v, bottomType, Equal, origin)
+                        let resultVars = varOccurrences output |> List.distinct |> List.map (fun v -> alike (TyVar v, bottomType, Equal, origin))
                         loop subst (resultVars @ rest)
                     | _ -> loop subst rest
                 else
@@ -1067,7 +1291,18 @@ module Unifier =
                         // this changes their order.
                         | _ when kind = Assignable && isPendingUnion l r ->
                             putOff <- (left, right, kind, origin) :: putOff
-                            loop subst (rest @ [ (left, right, AssignableLater, origin) ])
+                            loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
+                        // A type that holds `undefined` given where a variable is expected is solved after the other
+                        // constraints, so that a type given for the variable that says what the `undefined` stands for
+                        // binds it first: `[1, 2] ++ e`, `e` a `list(undefined)`, is a `list(int)`, not a mismatch
+                        // (#3129). Given last, it is assignable to what the others made the variable, or else it binds
+                        // the variable itself.
+                        | _, TyVar _ when kind = Assignable && holdsBottom l ->
+                            putOff <- (left, right, kind, origin) :: putOff
+                            loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
+                        // Given for a variable, a closed tag union is open to the join with one given later (#4038).
+                        | _, TyVar v when kind = Assignable && isPlainVar v ->
+                            unifyEqual false origin (JoinRests.opened freshJoinRest l) r rest
                         | TyVar _, _
                         | _, TyVar _ ->
                             unifyEqual false origin l r rest
@@ -1075,9 +1310,9 @@ module Unifier =
                         // are compared by what they stand for (see `unfoldBoth`).
                         | RecursiveAliases.RecursiveAlias _, RecursiveAliases.RecursiveAlias _ -> unfoldBoth Assignable origin l r rest
                         | TyAlias _, _ ->
-                            loop subst ((unfoldAlias l, r, Assignable, origin) :: rest)
+                            loop subst (alike (unfoldAlias l, r, Assignable, origin) :: rest)
                         | _, TyAlias _ ->
-                            loop subst ((l, unfoldAlias r, Assignable, origin) :: rest)
+                            loop subst (alike (l, unfoldAlias r, Assignable, origin) :: rest)
                         // A closed union given where an open one is expected widens it: the tags it has that the
                         // expected union does not name go into the expected union's rest, which stays open for
                         // more. So `#some(string) | #nil` and then `#some(int) | #notFound`, given in turn to a
@@ -1092,7 +1327,7 @@ module Unifier =
                                 let pairs =
                                     lMap
                                     |> Map.toList
-                                    |> List.choose (fun (key, lTy) -> rMap |> Map.tryFind key |> Option.map (fun rTy -> (lTy, rTy, Assignable, origin)))
+                                    |> List.choose (fun (key, lTy) -> rMap |> Map.tryFind key |> Option.map (fun rTy -> alike (lTy, rTy, Assignable, origin)))
                                 let extraTags = lMap |> Map.toList |> List.filter (fun (key, _) -> not (rMap.ContainsKey key)) |> List.map snd
                                 // A tag the rest takes whose payload is a closed union takes it open to more, as a
                                 // payload variable given one does (see below), so that a `try` on a step failing with
@@ -1103,7 +1338,7 @@ module Unifier =
                                     | TyTag(name, Some payload) -> openedPayload payload |> Option.map (fun payload -> TyTag(name, Some payload)) |> Option.defaultValue tag
                                     | _ -> tag
                                 let restConstraints =
-                                    if extraTags.IsEmpty then [] else [ (TyVar restVar, TyUnion((extraTags |> List.map opened) @ [ freshRest () ]), Equal, origin) ]
+                                    if extraTags.IsEmpty then [] else [ alike (TyVar restVar, TyUnion((extraTags |> List.map opened) @ [ freshRest () ]), Equal, origin) ]
                                 loop subst (pairs @ restConstraints @ rest)
                             | _ -> unifyEqual false origin l r rest
                         // A union is assignable to a closed union or a tag only if the expected type names each of its
@@ -1118,25 +1353,25 @@ module Unifier =
                              | _ -> false) ->
                             match parseTagUnion lItems, parseTagsOf r with
                             | Ok (lMap, lRest), Ok (rMap, _) when lMap |> Map.forall (fun key _ -> rMap.ContainsKey key) ->
-                                let pairs = lMap |> Map.toList |> List.map (fun (key, lTy) -> (lTy, rMap.[key], Assignable, origin))
+                                let pairs = lMap |> Map.toList |> List.map (fun (key, lTy) -> alike (lTy, rMap.[key], Assignable, origin))
                                 let extraTags = rMap |> Map.toList |> List.filter (fun (key, _) -> not (lMap.ContainsKey key)) |> List.map snd
                                 let restConstraints =
                                     match lRest with
-                                    | Some restVar when restVar.Name.IsNone -> [ (TyVar restVar, TyUnion(rMap |> Map.toList |> List.map snd), Equal, origin) ]
-                                    | Some restVar when not extraTags.IsEmpty -> [ (TyVar restVar, TyUnion extraTags, Equal, origin) ]
+                                    | Some restVar when restVar.Name.IsNone -> [ alike (TyVar restVar, TyUnion(rMap |> Map.toList |> List.map snd), Equal, origin) ]
+                                    | Some restVar when not extraTags.IsEmpty -> [ alike (TyVar restVar, TyUnion extraTags, Equal, origin) ]
                                     | _ -> []
                                 loop subst (pairs @ restConstraints @ rest)
                             // A rest this closed can repeat a tag, which the message leaves out.
-                            | _, Ok (rMap, _) -> Error (mismatchMessage l (TyUnion(rMap |> Map.toList |> List.map snd)), origin, TypesDiffer)
-                            | _ -> Error (mismatchMessage l r, origin, TypesDiffer)
+                            | _, Ok (rMap, _) -> fail (mismatchMessage l (TyUnion(rMap |> Map.toList |> List.map snd))) origin TypesDiffer
+                            | _ -> fail (mismatchMessage l r) origin TypesDiffer
                         // A lone tag is given for the member of a closed union that names it, as a union's tags are.
                         | TyTag(name, _), TyUnion rItems when
                             (match parseTagUnion rItems with
                              | Ok (rMap, None) -> rMap.ContainsKey name
                              | _ -> false) ->
                             match parseTagUnion rItems with
-                            | Ok (rMap, _) -> loop subst ((l, rMap.[name], Assignable, origin) :: rest)
-                            | Error message -> Error ((fun _ -> message), origin, TypesDiffer)
+                            | Ok (rMap, _) -> loop subst (alike (l, rMap.[name], Assignable, origin) :: rest)
+                            | Error message -> fail (fun _ -> message) origin TypesDiffer
                         // Assignability reaches into what types are built from, so a nominal type stays one-way
                         // there too: `list(Person)` is assignable to `list((name: string))`, but not the reverse.
                         // Values are immutable, so a type's arguments are covariant, and so are a record's fields:
@@ -1156,18 +1391,18 @@ module Unifier =
                         | TyTag(lName, Some lPayload), TyTag(rName, Some rPayload) when lName = rName ->
                             match rPayload with
                             | TyVar v when isPlainVar v ->
-                                loop subst ((rPayload, openedPayload lPayload |> Option.defaultValue lPayload, Equal, origin) :: rest)
+                                loop subst (into (PayloadStep lName) (rPayload, openedPayload lPayload |> Option.defaultValue lPayload, Equal, origin) :: rest)
                             | TyUnion items when items |> List.exists (function TyVar v -> isMadeUpRest v | _ -> false) ->
-                                loop subst ((lPayload, rPayload, Assignable, origin) :: rest)
+                                loop subst (into (PayloadStep lName) (lPayload, rPayload, Assignable, origin) :: rest)
                             | TyUnion _
-                            | TyTag _ -> loop subst ((lPayload, rPayload, Equal, origin) :: rest)
-                            | _ -> loop subst ((lPayload, rPayload, Assignable, origin) :: rest)
+                            | TyTag _ -> loop subst (into (PayloadStep lName) (lPayload, rPayload, Equal, origin) :: rest)
+                            | _ -> loop subst (into (PayloadStep lName) (lPayload, rPayload, Assignable, origin) :: rest)
                         | TyRecord(lFields, _), TyRecord(rFields, _) when keySet lFields = keySet rFields ->
-                            let pairs = keySet lFields |> Seq.map (fun key -> (lFields.[key], rFields.[key], Assignable, origin)) |> Seq.toList
+                            let pairs = keySet lFields |> Seq.map (fun key -> into (FieldStep key) (lFields.[key], rFields.[key], Assignable, origin)) |> Seq.toList
                             loop subst (pairs @ rest)
                         | TyApply(lName, lArgs), TyApply(rName, rArgs) when lName = rName && lArgs.Length = rArgs.Length ->
-                            loop subst ((List.map2 (fun lTy rTy -> (lTy, rTy, Assignable, origin)) lArgs rArgs) @ rest)
-                        | TyScope lScope, TyScope rScope -> loop subst ((lScope, rScope, Assignable, origin) :: rest)
+                            loop subst ((List.mapi2 (fun index lTy rTy -> into (ArgumentStep(lName, index)) (lTy, rTy, Assignable, origin)) lArgs rArgs) @ rest)
+                        | TyScope lScope, TyScope rScope -> loop subst (alike (lScope, rScope, Assignable, origin) :: rest)
                         // A function that requires fewer contexts fits where one that requires more is expected.
                         // One that requires none, where the only variable among the contexts expected is a rest made
                         // up to keep room for more, leaves the rest as it is: fitted, it would stand for another made up
@@ -1178,20 +1413,38 @@ module Unifier =
                             && (match FunctionContexts.withCellMemory rArg rContexts |> List.filter (function TyVar _ -> true | _ -> false) with
                                 | [ TyVar rest ] -> isMadeUpRest rest
                                 | _ -> false) ->
-                            loop subst ((rArg, lArg, Assignable, origin) :: (lRet, rRet, Assignable, origin) :: rest)
+                            loop subst (intoAs true InputStep (rArg, lArg, Assignable, origin) :: into ResultStep (lRet, rRet, Assignable, origin) :: rest)
                         | TyFunc(lArg, lRet, lContexts), TyFunc(rArg, rRet, rContexts) ->
                             match FunctionContexts.fit freshRest origin (FunctionContexts.withCellMemory lArg lContexts) (FunctionContexts.withCellMemory rArg rContexts) with
                             // The contexts are solved before the result, which may carry them too: fitted first, a
                             // result's `[d] seq(b)` would solve the variable the contexts' fit then solves again.
-                            | Ok contexts -> loop subst ((rArg, lArg, Assignable, origin) :: contexts @ (lRet, rRet, Assignable, origin) :: rest)
-                            | Error extra -> Error (contextsNotAllowedMessage extra l r, origin, ContextsNotAllowed)
+                            | Ok contexts ->
+                                loop subst (intoAs true InputStep (rArg, lArg, Assignable, origin) :: List.map alike contexts @ into ResultStep (lRet, rRet, Assignable, origin) :: rest)
+                            | Error extra -> fail (contextsNotAllowedMessage extra l r) origin ContextsNotAllowed
                         | _ ->
                         match l, r with
-                        // A nominal type's arguments are its own, not only what it is made from, so they are the same. The
-                        // contexts a type generic in contexts carries are like a function type's: one with fewer fits where
-                        // one with more is expected (see `FunctionContexts.carried`).
-                        | TyNominal(lNominal, lArgs, _, _), TyNominal(rNominal, rArgs, _, _) when lNominal = rNominal && lArgs.Length = rArgs.Length ->
-                            let equalArguments lArgs rArgs = List.map2 (fun lTy rTy -> (lTy, rTy, Equal, origin)) lArgs rArgs
+                        // A nominal type's arguments are its own, not only what it is made from: each is given as the
+                        // type's parameter's variance says (see `Variances`). One that the type only gives out may be given
+                        // for another, `Stack(undefined)` for a `Stack(int)`; one it only takes in, the other way; and one
+                        // it does both with, or holds to change, must be the same. The contexts a type generic in contexts
+                        // carries are like a function type's: one with fewer fits where one with more is expected (see
+                        // `FunctionContexts.carried`).
+                        | TyNominal(lNominal, lArgs, _, lFacts), TyNominal(rNominal, rArgs, _, rFacts) when
+                            lNominal = rNominal && lArgs.Length = rArgs.Length
+                            && List.exists2 bottomClash (invariantArguments lFacts rFacts lArgs) (invariantArguments lFacts rFacts rArgs) ->
+                            fail (mismatchMessage l r) origin TypesDiffer
+                        | TyNominal(lNominal, lArgs, _, lFacts), TyNominal(rNominal, rArgs, _, rFacts) when lNominal = rNominal && lArgs.Length = rArgs.Length ->
+                            let facts = if lFacts.Variances.Length >= rFacts.Variances.Length then lFacts else rFacts
+                            let equalArguments lArgs rArgs =
+                                List.mapi2
+                                    (fun index lTy rTy ->
+                                        into (ArgumentStep(lNominal.Name, index)) (
+                                            match varianceAt facts index with
+                                            | Covariant
+                                            | Unused -> (lTy, rTy, Assignable, origin)
+                                            | Contravariant -> (rTy, lTy, Assignable, origin)
+                                            | Invariant -> (lTy, rTy, Equal, origin)))
+                                    lArgs rArgs
                             match l, r with
                             | FunctionContexts.CarryingNominal(_, lOwn, given), FunctionContexts.CarryingNominal(_, rOwn, expected) ->
                                 let arguments = equalArguments lOwn rOwn
@@ -1200,7 +1453,7 @@ module Unifier =
                                 // expected: its functions were checked against them where it was made, and may require
                                 // fewer.
                                 | [ TyVar given ], expected when isPlainVar given ->
-                                    loop subst (arguments @ (TyVar given, TyUnion expected, Equal, origin) :: rest)
+                                    loop subst (arguments @ alike (TyVar given, TyUnion expected, Equal, origin) :: rest)
                                 // Contexts that are only variables nothing has settled yet, given where a signature's are
                                 // expected, are fitted after the other constraints, which settle them: fitted now, the
                                 // signature's first variable would take them all and its others none (#1908).
@@ -1209,11 +1462,11 @@ module Unifier =
                                     && given |> List.forall (function TyVar v -> isPlainVar v | _ -> false)
                                     && expected |> List.exists (function TyVar v -> v.Name.IsSome | _ -> false) ->
                                     putOff <- (left, right, kind, origin) :: putOff
-                                    loop subst (rest @ [ (left, right, AssignableLater, origin) ])
+                                    loop subst (rest @ [ alike (left, right, AssignableLater, origin) ])
                                 | given, expected ->
                                     match FunctionContexts.fit freshRest origin given expected with
-                                    | Ok contexts -> loop subst (arguments @ contexts @ rest)
-                                    | Error extra -> Error (carriedNotAllowedMessage extra l r, origin, ContextsNotAllowed)
+                                    | Ok contexts -> loop subst (arguments @ List.map alike contexts @ rest)
+                                    | Error extra -> fail (carriedNotAllowedMessage extra l r) origin ContextsNotAllowed
                             | _ -> loop subst (equalArguments lArgs rArgs @ rest)
                         // A value of a nominal type's shape is no value of it, but the mismatch says which type's shape
                         // it has, so that the error can say why (see `ProtectedShapes`). Trying the shape changes
@@ -1221,16 +1474,18 @@ module Unifier =
                         | other, RecursiveNominals.Nominal(nominal, _, underlying, isPrivate) when
                             not (match other with TyNominal _ -> true | _ -> false)
                             && fitsWithoutEffect (fun () -> loop subst [ (other, underlying, Assignable, origin) ]) ->
-                            Error (mismatchMessage l r, origin, NominalShape(nominal, isPrivate, underlying))
-                        | TyNominal(_, _, _, true), _
-                        | _, TyNominal(_, _, _, true) ->
-                            Error (mismatchMessage l r, origin, TypesDiffer)
+                            fail (mismatchMessage l r) origin (NominalShape(nominal, isPrivate, underlying, l, current.Path))
+                        | other, TyNominal(nominal, _, _, { IsPrivate = true }) when not (match other with TyNominal _ -> true | _ -> false) ->
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, true, writtenAs l))
+                        | TyNominal(_, _, _, { IsPrivate = true }), _
+                        | _, TyNominal(_, _, _, { IsPrivate = true }) ->
+                            fail (mismatchMessage l r) origin TypesDiffer
                         | RecursiveNominals.Nominal(_, _, underlying, false), other when not (match other with TyNominal _ -> true | _ -> false) ->
-                            loop subst ((underlying, other, Equal, origin) :: rest)
-                        | other, TyNominal(_, _, _, false) when not (match other with TyNominal _ -> true | _ -> false) ->
-                            Error (mismatchMessage l r, origin, TypesDiffer)
+                            loop subst (alike (underlying, other, Equal, origin) :: rest)
+                        | other, TyNominal(nominal, _, _, { IsPrivate = false }) when not (match other with TyNominal _ -> true | _ -> false) ->
+                            fail (mismatchMessage l r) origin (NominalExpected(nominal, false, writtenAs l))
                         | TyNominal _, TyNominal _ ->
-                            Error (mismatchMessage l r, origin, TypesDiffer)
+                            fail (mismatchMessage l r) origin TypesDiffer
                         | _ ->
                             unifyEqual false origin l r rest
                     | Equal ->

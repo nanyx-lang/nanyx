@@ -1,0 +1,69 @@
+--| Stowage, a falling-crate puzzle for the browser host: the crane lowers loads into a ship's hold,
+  and every row they fill is stowed and shipped. The rules are in `game` and `pieces`, the drawing
+  in `view`; here the game is driven by the keys and by a tick each time the load is due to fall,
+  which `later` sends while the game runs.
+module main
+
+import (
+  game
+  view
+)
+
+--| The model: the game, and the clock's time when it last changed, which the next change measures
+  from.
+type Model = (game: Game, last: Time(int))
+
+--| `game` after `msg`, a player's: a slide, a turn, a drop, a start or a pause.
+def played: [Random] Game, Msg -> Game = { game, msg ->
+  match msg
+    | #slide(cols) -> Game.slide(game, cols)
+    | #turn(turn) -> Game.turn(game, turn)
+    | #softDrop -> Game.softDrop(game)
+    | #hardDrop -> (if game.phase is #ready then Game.start(game) else Game.hardDrop(game))
+    | #start -> Game.start(game)
+    | #pause -> Game.togglePause(game)
+    | _ -> game
+}
+
+--| What a message does. The game is first stepped on by the time since it last changed, so the
+  load falls on time whatever comes first; then a player's message changes it. A tick of an earlier
+  run, from before a pause or a game over, is dropped. Whenever the game is left running, the next
+  tick is asked for, for when the load is next due to fall: after a tick of the run, or when the
+  message started a new run.
+def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  def now = ticks()
+
+  def stale = match msg
+    | #tick(run) -> run != model.game.run
+    | _ -> false
+
+  def next =
+    if stale then model else
+      Model(game = played(Game.step(model.game, now - model.last), msg), last = now)
+
+  def continues =
+    match msg
+      | #tick(run) -> run == model.game.run
+      | _ -> next.game.run != model.game.run
+
+  -- `later` is called here, not in a function of its own, which can't be compiled yet (#3756).
+  if continues and next.game.phase is #running then
+    def run = next.game.run
+    def wait = Game.untilFall(next.game)
+
+    later(
+      {
+        sleep(wait)
+        #tick(run)
+      }
+    )
+
+  next
+}
+
+@entry
+def main = (
+  init = Model(game = Game.new(0), last = 0ms)
+  update = update
+  view = { model -> view(model.game) }
+)

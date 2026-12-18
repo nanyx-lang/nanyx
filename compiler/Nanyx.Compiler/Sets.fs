@@ -1,9 +1,9 @@
 namespace NyxCompiler
 
-/// The built-in `set(a)` type (see "Maps and sets" in the docs' Deep dives). What a set holds is the prelude's
+/// The built-in `Set(a)` type (see "Maps and sets" in the docs' Deep dives). What a set holds is the prelude's
 /// business, which reads and builds it through two intrinsics (see `Intrinsics`), as it does a map's (see `Maps`).
 module Sets =
-    /// The type's name, as a type writes it, `set(int)`, and as the prelude's set functions are attached to it.
+    /// The name the compiler works with for the type, which is written `Set(int)` and printed so (see `Maps.typeName`).
     let typeName = "set"
 
     /// The type a set of `element`s is held as: the store of a map from each element to unit (see `Maps.storeOf`),

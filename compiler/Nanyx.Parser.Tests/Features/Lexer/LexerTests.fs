@@ -69,6 +69,17 @@ let ``A string with holes is a start, the holes' tokens, the text between them a
         tokens "\"total: {n} of {f(\"x\")} items\"")
 
 [<Fact>]
+let ``A triple-quoted string across lines is one piece from its opening quotes to its closing ones, around its holes`` () =
+    let source = "\"\"\"\n  a \"{n}\"\n  \"\"\" x"
+    Assert.Equal<(TokenKind * string) list>(
+        [ StringStart, "\"\"\"\n  a \"{"; Name, "n"; StringEnd, "}\"\n  \"\"\""; Name, "x" ],
+        tokens source)
+
+[<Fact>]
+let ``A raw triple-quoted string has no holes, and more quotes hold fewer`` () =
+    Assert.Equal<(TokenKind * string) list>([ StringLiteral, "''''a {b} '''c''''" ], tokens "''''a {b} '''c''''")
+
+[<Fact>]
 let ``Braces in a hole are the hole's own`` () =
     Assert.Equal<(TokenKind * string) list>(
         [ StringStart, "\"{"; Name, "map"; LeftBrace, "{"; Name, "x"; Arrow, "->"; Name, "x"; RightBrace, "}"; StringEnd, "}\"" ],

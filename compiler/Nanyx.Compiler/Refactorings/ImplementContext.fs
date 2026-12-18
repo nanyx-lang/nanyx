@@ -39,10 +39,6 @@ let private membersFor (info: TypeDefInfo) (self: Ty) =
     | TyRecord(fields, _) -> fields |> Map.toList |> List.map (fun (name, ty) -> name, Unifier.applyToParameters info.Parameters [ self ] ty)
     | _ -> []
 
-/// A member's name as an attached def writes it: an operator in backticks.
-let private written (memberName: string) =
-    if memberName |> Seq.forall (fun c -> System.Char.IsLetterOrDigit c || c = '_') then memberName else $"`{memberName}`"
-
 /// The stub of a value of type `ty`: a lambda that takes its parameters, for a function, its body `???`.
 let private stubOf (ty: Ty) =
     let names count = List.init count (fun index -> string (char (int 'a' + index))) |> String.concat ", "
@@ -102,7 +98,7 @@ let at
                 | missing ->
                     let stubs =
                         missing
-                        |> List.map (fun (memberName, ty) -> $"def {name}.{written memberName}: {Unifier.tyToDisplayString Ascii ty} = {stubOf ty}")
+                        |> List.map (fun (memberName, ty) -> $"def {name}.{Names.written memberName}: {Unifier.tyToDisplayString Ascii ty} = {stubOf ty}")
                         |> List.map (fun stub -> "\n\n" + stub)
                         |> String.concat ""
                     Deferred(title contextName, RefactoringKind.Rewrite, fun () ->

@@ -28,7 +28,7 @@ def result = g((x = 1, z = 3))
 [<Fact>]
 let ``A named row gives the result the other fields of the argument`` () =
     let source = """
-def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with x = p.x + 1 }
+def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with (x = p.x + 1) }
 def moved = moveRight((x = 1, y = 2, label = "a"))
 def label: string = moved.label
 """
@@ -37,12 +37,12 @@ def label: string = moved.label
 
 [<Fact>]
 let ``Hover shows an open record annotation with its row`` () =
-    let source = "def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with x = p.x + 1 }\n"
+    let source = "def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with (x = p.x + 1) }\n"
     // Hovers write a spread as `…` in their default notation.
     Assert.Equal(Some "def moveRight: (x: int, …r) -> (x: int, …r)", hoverType source "moveRight")
 
 [<Fact>]
 let ``A with on an open record updates only the fields it lists`` () =
-    let source = withFinalNewline """def setLabel: (x: int, ...r) -> (x: int, ...r) = { p -> p with label = "b" }"""
+    let source = withFinalNewline """def setLabel: (x: int, ...r) -> (x: int, ...r) = { p -> p with (label = "b") }"""
     let diagnostic = diagnosticOf source
     Assert.Equal(DiagnosticCodes.UnknownMember.Code, diagnostic.Code)

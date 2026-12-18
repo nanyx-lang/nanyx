@@ -18,15 +18,15 @@ module TourDocExamples =
     [<MemberData(nameof examples)>]
     let ``Docs example compiles and runs`` (section: string, page: string, line: int) = RunDocExamples.check section page line
 
-module CookbookDocExamples =
-    let examples () = RunDocExamples.docExamplesIn ((=) "cookbook")
+module WalkthroughDocExamples =
+    let examples () = RunDocExamples.docExamplesIn ((=) "walkthroughs")
 
     [<Theory>]
     [<MemberData(nameof examples)>]
     let ``Docs example compiles and runs`` (section: string, page: string, line: int) = RunDocExamples.check section page line
 
-module AdvancedDocExamples =
-    let examples () = RunDocExamples.docExamplesIn ((=) "advanced")
+module LanguageGuideDocExamples =
+    let examples () = RunDocExamples.docExamplesIn ((=) "language-guide")
 
     [<Theory>]
     [<MemberData(nameof examples)>]
@@ -34,7 +34,7 @@ module AdvancedDocExamples =
 
 /// The examples of every other section.
 module OtherDocExamples =
-    let private own = set [ "stdlib"; "tour"; "cookbook"; "advanced" ]
+    let private own = set [ "stdlib"; "tour"; "walkthroughs"; "language-guide" ]
     let examples () = RunDocExamples.docExamplesIn (own.Contains >> not)
 
     [<Theory>]

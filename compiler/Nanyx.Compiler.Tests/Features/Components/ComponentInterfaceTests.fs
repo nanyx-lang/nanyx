@@ -6,9 +6,9 @@ open Xunit
 open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
-/// The functions a component built from `source`, a module `shapes` that `main` imports, exports.
-let private exported (source: string) =
-    let result = compileImporting (normalized source) "module main\n\nimport mod as m\n\ndef main = 1\n"
+/// The functions a component built from `source`, the module `moduleName` that `main` imports, exports.
+let private exported (moduleName: string) (source: string) =
+    let result = compileImporting (normalized source) $"module main\n\nimport {moduleName} as m\n\ndef main = 1\n"
     Assert.Empty(result.Diagnostics)
     ComponentInterface.functions result.Typed.Value
 
@@ -16,6 +16,7 @@ let private exported (source: string) =
 let ``A def marked @component is exported in the interface its module names, even when the program doesn't call it`` () =
     let functions =
         exported
+            "shapes"
             """module shapes
 
 @component
@@ -50,10 +51,11 @@ world component {
 let ``Each number type is the WIT type of its width and sign, and a function of () takes nothing and gives nothing`` () =
     let functions =
         exported
+            "numbers"
             """module numbers
 
 @component
-export def all: I8, I16, I32, int, U8, U16, U32, U64, F32, float, bool -> int = { a, b, c, d, e, f, g, h, i, j, k -> d }
+export def all: Int8, Int16, Int32, int, UInt8, UInt16, UInt32, UInt64, Float32, float, bool -> int = { a, b, c, d, e, f, g, h, i, j, k -> d }
 
 @component
 export def tick: () -> () = { -> () }
@@ -124,6 +126,7 @@ let ``@component marks only an exported def, and takes no argument`` () =
 let ``A named record or tag union is a WIT record or variant of its name, with its fields and cases as they are written`` () =
     let functions =
         exported
+            "shapes"
             """module shapes
 
 export type Point = (y: float, x: float)
@@ -188,7 +191,7 @@ export def unused: () -> int
 
 [<Fact>]
 let ``A def marked @import is imported from the interface it names, whose package's WIT is written from the declarations`` () =
-    let result = compileImporting (normalized geometry) "module main\n\nimport mod as m\n\ndef main = m.area(m.originOf())\n"
+    let result = compileImporting (normalized geometry) "module main\n\nimport geometry as m\n\ndef main = m.area(m.originOf())\n"
     Assert.Empty(result.Diagnostics)
     let imports = ComponentInterface.imports result.Typed.Value
     Assert.Equal<string list>([ "area-of"; "origin-of" ], imports |> List.map _.Export.Name)
@@ -213,7 +216,7 @@ interface shapes {
 let ``An import's third argument names its function's parameters in the WIT`` () =
     let source =
         "module geometry\n\n@import(\"acme:geometry/shapes@1.0.0\", \"area\", [\"width\", \"heightOf\"])\nexport def area: float, float -> float\n"
-    let result = compileImporting (normalized source) "module main\n\nimport mod as m\n\ndef main = m.area(1.0, 2.0)\n"
+    let result = compileImporting (normalized source) "module main\n\nimport geometry as m\n\ndef main = m.area(1.0, 2.0)\n"
     Assert.Empty(result.Diagnostics)
     let imports = ComponentInterface.imports result.Typed.Value
     Assert.Equal<(string * WitType) list>([ "width", WitType.F64; "height-of", WitType.F64 ], imports.Head.Parameters)
@@ -249,7 +252,7 @@ let ``A type named through an import's alias is named in the WIT by its own name
         compileImportingAll
             [ "units.nyx", "module units\n\nexport type Length = (value: float)\n"
               "mod.nyx", "module shapes\n\nimport units as u\n\n@component\nexport def grow: u.Length -> u.Length = { l -> l }\n" ]
-            "module main\n\nimport mod as m\n\ndef main = 1\n"
+            "module main\n\nimport shapes as m\n\ndef main = 1\n"
     Assert.Empty(result.Diagnostics)
     let wit = ComponentInterface.render "acme:shapes@0.1.0" "nanyx:console/command" (ComponentInterface.functions result.Typed.Value) []
     Assert.Contains("  record length {", wit)

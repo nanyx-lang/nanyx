@@ -122,22 +122,15 @@ let ``A body moved to its own line needs no parentheses for its operators`` () =
 [<Fact>]
 let ``A lambda body that spans lines is indented, with the closing braces on different lines`` () =
     Assert.Equal(
-        lines [ "def checkOrder = { products, lines -> proc {"; "    match lines"; "      | [] -> (return [])"; "      | [first, ...rest] ->"; "        def line = try parseLine(first)"; "        return [line]"; "  }"; "}" ],
+        lines [ "def checkOrder = { products, lines -> proc {"; "    match lines"; "      | [] -> return []"; "      | [first, ...rest] ->"; "        def line = try parseLine(first)"; "        return [line]"; "  }"; "}" ],
         format (lines [ "def checkOrder = { products, lines -> proc {"; "  match lines"; "    | [] -> (return [])"; "    | [first, ...rest] ->"; "      def line = try parseLine(first)"; "      return [line]"; "}"; "}" ]))
     Assert.Equal(
         lines [ "def f = { x -> match x"; "    | 1 -> a"; "    | _ -> b"; "}" ],
         format (lines [ "def f = { x -> match x"; "  | 1 -> a"; "  | _ -> b"; "}" ]))
 
 [<Fact>]
-let ``Arms after a lambda's parameters are printed as written`` () =
-    unchanged "def a = { o -> | #some(s) -> s }\n"
-    unchanged (lines [ "def `>>=` = { m, f ->"; "  | #some(v), f -> f(v)"; "  | other, _ -> other"; "}" ])
-    unchanged "def b = { m, (n: int) -> | 0, _ -> n }\n"
-    // A match written out stays one.
+let ``A match written out after a lambda's parameters stays one`` () =
     unchanged (lines [ "def c = { m, f ->"; "  match m, f"; "    | x, _ -> x"; "}" ])
-    Assert.Equal(
-        lines [ "def d = { m, f ->"; "  | #some(v), f -> f(v)"; "  | other, _ -> other"; "}" ],
-        format "def d = {  m,f  ->  | #some(v), f -> f(v) | other, _ -> other }")
 
 [<Fact>]
 let ``A comment after a lambda's last arm stays where it is`` () =

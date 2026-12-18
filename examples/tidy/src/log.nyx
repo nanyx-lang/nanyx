@@ -1,0 +1,66 @@
+--| What Tidy says it did. The core of Tidy only calls `say` and `explain`; the handler that runs it
+  decides where the lines go: to the console, terse or verbose, into a journal file as well, or into
+  a list a test reads.
+export module log
+
+import (
+  nanyx.fs/file as file
+  nanyx.fs/path as path
+)
+
+--| Where Tidy's lines go. Each member may wait, since one handler writes to a file: a member whose
+  type doesn't say `[Async]` can't be given a function that waits.
+export context Log = (
+  --| A line about something done, such as a move.
+  say: [Async] string -> ()
+  --| A line about why, which only a verbose log shows.
+  explain: [Async] string -> ()
+)
+
+--| Runs `block` with a `Log` that prints what it says, and what it explains too when `verbose`.
+export def onConsole: [Console, c] bool, ([c, Log] () -> a) -> a = { verbose, block ->
+  use Log(
+    say = { line -> println(line) }
+    explain = { line -> if verbose then println("  {line}") else () }
+  ) in block()
+}
+
+--| Runs `block` with a `Log` that passes each line to the `Log` around it with `prefix` before it,
+  as a dry run marks its lines.
+export def prefixed: [Log, c] string, ([c, Log] () -> a) -> a = { prefix, block ->
+  use Log(say = { line -> say(prefix ++ line) }, explain = { line -> explain(line) }) in block()
+}
+
+--| Runs `block` with a `Log` that passes each line it says to the `Log` around it, and writes it
+  to the journal `.tidy.log` in `folder` too, stamped with the `Clock`'s time. It is written in
+  terms of three other contexts, so a dry run journals into its overlay and a test into memory, at
+  the time the test chose.
+export def journalled
+  : [Async, Clock, FileSystem, Log, c] Path, ([c, Log] () -> a) -> a
+  = { folder, block ->
+    def journal = path.join(folder, ".tidy.log")
+
+    use Log(
+      say = { line ->
+        say(line)
+        file.append(journal, "{format(now(), "%Y-%m-%d %H:%M")}  {line}\n")
+        ()
+      }
+      explain = { line -> explain(line) }
+    ) in block()
+  }
+
+--| What `block` gives, and the lines it said, in order, for a test to read. What it explains is
+  kept too, after a `"  "`.
+export def collected: [c] ([c, Log] () -> a) -> (a, list(string)) = { block ->
+  memory {
+    mut lines = []
+
+    def result = use Log(
+      say = { line -> lines := [line, ...lines] }
+      explain = { line -> lines := ["  {line}", ...lines] }
+    ) in block()
+
+    (result, list.reverse(lines))
+  }
+}

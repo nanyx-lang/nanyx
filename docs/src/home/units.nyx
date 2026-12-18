@@ -1,0 +1,16 @@
+-- Numbers carry units, and the compiler checks them.
+dimension Length(float)
+
+@baseUnit unit m: Length
+unit km: Length = 1_000m
+
+def walk = 2km + 350m
+def timeout = 1min + 30s
+
+-- walk + timeout would be an error: a length is not a time.
+println(walk)
+println(timeout)
+println(timeout / 1s)
+-- 2.35km
+-- 90s
+-- 90.0

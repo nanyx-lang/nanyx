@@ -185,7 +185,8 @@ let private badSettings (formatter: string) =
     Assert.Equal(unformatted, File.ReadAllText(Path.Combine(directory, "bad/a.nyx")))
     Assert.Equal(unformatted, File.ReadAllText(Path.Combine(directory, "bad/src/b.nyx")))
     Assert.Equal(formatted, File.ReadAllText(Path.Combine(directory, "good/c.nyx")))
-    match results |> List.map snd with
+    // The manifests are formatted too: the bad one fails as the files under it do.
+    match results |> List.filter (fun (file, _) -> file.EndsWith ".nyx") |> List.map snd with
     | [ Failed(BadSettings message); Failed(BadSettings message'); Changed ] ->
         Assert.Equal(message, message')
         Assert.Contains(Path.Combine(directory, "bad", "bad.nyxp"), message)

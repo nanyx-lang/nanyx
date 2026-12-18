@@ -79,7 +79,11 @@ module TypeValues =
         | n when n = unionInfo -> naming @ [ "cases", Lists.ofType (TyApply(case, [ described ])) ]
         | n when n = nominalInfo -> naming
         | n when n = field ->
-            [ "name", stringTy; "type", ofType packaged; "get", TyFunc(described, packaged, []); "attributes", Lists.ofType attributeTy ]
+            [ "name", stringTy
+              "type", ofType packaged
+              "get", TyFunc(described, packaged, [])
+              "attributes", Lists.ofType attributeTy
+              "default", TyUnion [ TyTag("some", Some packaged); TyTag("none", None) ] ]
         | n when n = case ->
             let payload = TyUnion [ TyTag("some", Some packaged); TyTag("none", None) ]
             [ "name", stringTy; "type", ofType packaged; "get", TyFunc(described, payload, []); "build", TyFunc(packaged, described, []) ]
@@ -88,14 +92,15 @@ module TypeValues =
     /// A value of the description type `name` applied to `args`, as the record it is, its packaged type `packaged`.
     let descriptionRecord (name: string) (args: Ty list) (packaged: Ty) : Ty = recordOf (descriptionMembers name args packaged)
 
-    /// The tags of a type's description that stand for a built-in type with no parts, each with that type.
+    /// The tags of a type's description that stand for a built-in type with no parts, each with that type. A sized
+    /// number's tag is its name in lower case, `#int32` for `Int32`; `Int64` and `Float64` are `#int` and `#float`.
     let builtInDescriptions =
         [ "int", TyPrimitive "int"
           "float", TyPrimitive "float"
           "bool", TyPrimitive "bool"
           "string", TyPrimitive "string"
           "unit", TyPrimitive "unit"
-          "f32", F32.ty
+          Float32.name.ToLowerInvariant(), Float32.ty
           Chars.name, Chars.ty ]
         @ (SizedInteger.all |> List.map (fun integer -> (SizedInteger.name integer).ToLowerInvariant(), SizedInteger.ty integer))
 

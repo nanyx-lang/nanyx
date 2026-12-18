@@ -4,13 +4,16 @@ open Parser.Program
 
 /// The `@attribute` lines of a module, which the compiler resolves before inference.
 module Attributes =
-    /// A def marked `@test`: its name, where it is written, where its attribute is, and whether the attribute is
-    /// `@test(#io)` (see `ioTestArgument`).
+    /// A def marked `@test`: its name, where it is written, where its attribute is, whether the attribute is
+    /// `@test(#io)` (see `ioTestArgument`), the crash it expects, if it is `@test(#crashes)` (see
+    /// `crashesTestArgument`), and its rows, if it is `@test(#cases(rows))` (see `TestCases`).
     type MarkedTest =
         { Name: string
           Span: SourceSpan
           Attribute: SourceSpan
-          Io: bool }
+          Io: bool
+          Crashes: ExpectedCrash option
+          Cases: TestCases.Cases option }
 
     /// The defs of a module marked `@component`, which a component exports, and `@import`, which it imports, each by name
     /// with where it is written; and those marked `@test`.
@@ -21,7 +24,9 @@ module Attributes =
           /// `providedExport`): the call of the host's `provide` in it, as an entry point's call of `run` is.
           Provided: EntryPoint list
           /// The defs marked `@test`, which a test build runs (see `testAttribute`).
-          Tests: MarkedTest list }
+          Tests: MarkedTest list
+          /// The defs marked `@keepsDimension`, by name (see `keepsDimensionAttribute`).
+          KeepDimension: Identifier list }
 
     /// The attribute that marks a definition as the program's entry point: `@entry def main = { ... }`.
     let entryAttribute = "entry"
@@ -30,51 +35,117 @@ module Attributes =
     /// `` @test def `adds points` = { ... } ``.
     let testAttribute = "test"
 
+    /// The attribute that marks a conversion of a number to another number type as one that keeps a measured value's
+    /// dimension: `@keepsDimension export def int.toFloat: int -> float`, so that it takes a `Time(int)` to a
+    /// `Time(float)` too. The number is its first parameter, and the conversion may take more after it. A measured value
+    /// is its number of default storage units, so the conversion is the same function of it (see `MeasuredConversions`).
+    let keepsDimensionAttribute = "keepsDimension"
+
+    /// The number types a measured value is stored as, which a def marked `@keepsDimension` takes and gives.
+    let private numberTypes =
+        set ([ "int"; "float"; Float32.name ] @ (SizedInteger.all |> List.map SizedInteger.name))
+
+    /// The error for `@keepsDimension`, written at `span`, on the def `name` whose written type is `typeOpt`, if that is
+    /// not a conversion of a number to another number type, `int -> float`, perhaps with more parameters after the
+    /// number, as `float, (#round | #floor) -> int` has.
+    let private keepsDimensionError (span: SourceSpan) (name: Identifier) (typeOpt: TypeExpr option) =
+        let isNumber (typeExpr: TypeExpr) = match typeExpr.Kind with TypeName typeName -> numberTypes.Contains typeName | _ -> false
+        let firstIsNumber (input: TypeExpr) =
+            match input.Kind with
+            | TypeTuple(first :: _) -> isNumber first
+            | _ -> isNumber input
+        match typeOpt with
+        | Some (Kind (TypeFunc(input, output))) when firstIsNumber input && isNumber output -> None
+        | _ ->
+            Some (
+                Diagnostics.at DiagnosticCodes.MisplacedAttribute span
+                    $"It marks a conversion of a number to another number type, written as `def {name}: int -> float`, which keeps a measured value's dimension"
+                |> Diagnostics.about $"@{keepsDimensionAttribute}")
+
     /// The argument of `@test(#io)`, which runs a test with the console host's real `Console`, `Env` and `FileSystem`
     /// (see `Hosts.ioTestContexts`).
     let ioTestArgument = "io"
 
-    /// Whether `argument`, an attribute's, is `#io`.
-    let private isIoArgument (argument: Expression) =
-        match argument.Kind with
-        | TagExpr(tag, None) -> tag = ioTestArgument
-        | _ -> false
+    /// The argument of `@test(#crashes)`, which passes a test only if it crashes, and of `@test(#crashes("too big"))`,
+    /// only if it crashes with a message that contains the text (#3078).
+    let crashesTestArgument = "crashes"
+
+    /// What `@test`'s argument asks for, as `testArguments` reads it.
+    type private TestArguments =
+        { Io: bool
+          Crashes: ExpectedCrash option
+          /// `#cases(rows)` and its argument, the rows (see `TestCases`).
+          Cases: (Expression * Expression) option }
+
+    /// What `@test`'s argument, `argument`, asks for: whether the test is `#io`, the crash it expects, and the rows it runs
+    /// for. It is `#io`, `#crashes`, `#crashes("text")`, `#cases(rows)`, or a tuple of two or three of them, each kind once,
+    /// in any order; none for any other. A test for each row is a test like any other, so each row runs with the
+    /// contexts of `#io` and expects the crash of `#crashes`.
+    let private testArguments (argument: Expression option) : TestArguments option =
+        let none = { Io = false; Crashes = None; Cases = None }
+        let one (argument: Expression) =
+            match argument.Kind with
+            | TagExpr(tag, None) when tag = ioTestArgument -> Some { none with Io = true }
+            | TagExpr(tag, None) when tag = crashesTestArgument -> Some { none with Crashes = Some AnyCrash }
+            | TagExpr(tag, Some (Kind (LiteralExpr(StringLit text)))) when tag = crashesTestArgument -> Some { none with Crashes = Some(CrashContaining text) }
+            | TagExpr(tag, Some rows) when tag = TestCases.argument -> Some { none with Cases = Some(argument, rows) }
+            | _ -> None
+        let combined (first: TestArguments) (second: TestArguments) =
+            if (first.Io && second.Io) || (first.Crashes.IsSome && second.Crashes.IsSome) || (first.Cases.IsSome && second.Cases.IsSome) then None
+            else Some { Io = first.Io || second.Io; Crashes = Option.orElse second.Crashes first.Crashes; Cases = Option.orElse second.Cases first.Cases }
+        match argument with
+        | None -> Some none
+        | Some (Kind (TupleExpr ([ _; _ ] | [ _; _; _ ] as parts))) ->
+            parts |> List.fold (fun acc part -> acc |> Option.bind (fun acc -> one part |> Option.bind (combined acc))) (Some none)
+        | Some argument -> one argument
 
     /// The def a test build adds to each of its program's modules that has tests, which the build's root calls to run
-    /// one: exported, `[Console, Random] int -> ()`, requiring the contexts the test host provides (`Hosts.testContexts`),
-    /// it runs the module's test at the index it is given, in the order they are written. No other build has it.
+    /// one: exported, `int -> ()`, requiring the contexts its tests require, which are among those the test host provides
+    /// (`Hosts.testContexts`), it runs the module's test at the index it is given, in the order they are written. No other build has it.
     let testDispatcher = "__tests"
 
-    /// `export def __tests = { index -> if index == 0 then t0() else if index == 1 then t1() else () }` for the tests
-    /// `tests`, each with where it is written, which is where its part of the def is (see `testDispatcher`). Its type,
-    /// and the contexts it requires, which are its tests', are inferred, as a def's written without a type are.
-    let private dispatcherOf (tests: (string * SourceSpan) list) : TopLevelItem =
-        let index = "index"
-        let span = snd tests.Head
-        let body =
-            List.foldBack
-                (fun (position, (test, at)) otherwise ->
-                    let expr kind = Expression.at at kind
-                    let isPosition = expr (BinaryOp("==", None, expr (IdentifierExpr index), expr (LiteralExpr(IntLit(bigint (position: int))))))
-                    expr (IfExpr(isPosition, expr (FunctionCall(test, None, [])), otherwise)))
-                (List.indexed tests)
-                (Expression.at span UnitExpr)
-        TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ index, None ], body, false)))))
+    /// `export def __tests = { index -> if index < 1 then (if index == 0 then t0(); () else ()) else ... }` for the tests
+    /// `tests`, each at the index of its first run, which is where its part of the def is (see `testDispatcher`): the
+    /// tests halved at each `if` (see `TestCases.byIndex`). A test marked `@test(#cases(rows))` is run once for each row, at
+    /// an index of its own, by its `TestCases.helper`: `__cases0(1)`. Its type, and the contexts it requires, which are
+    /// its tests', are inferred, as a def's written without a type are.
+    let private dispatcherOf (tests: MarkedTest list) : TopLevelItem =
+        let span = tests.Head.Span
+        let runs =
+            tests
+            |> List.collect (fun test ->
+                // Each test is called as a statement, so that one that gives back a value is its own error (`NYX0310`),
+                // not a mismatch between the dispatcher's branches.
+                let call name arguments =
+                    let at = Expression.at test.Span
+                    let run = at (FunctionCall(name, None, arguments))
+                    test.Span, at (Block [ Statement.at test.Span (ExprStatement run); Statement.at test.Span (ExprStatement(at UnitExpr)) ])
+                match test.Cases with
+                | None -> [ call test.Name [] ]
+                | Some cases -> cases.Rows |> List.mapi (fun row _ -> call cases.Helper [ Expression.at test.Span (LiteralExpr(IntLit(bigint row))) ]))
+        let body = TestCases.byIndex "index" true runs
+        TopLevelItem.at span (Def (ValueDef(true, testDispatcher, None, Expression.at span (Lambda([ "index", None ], body, false)))))
+
+    /// Whether `name` is that of a def the compiler adds to a module to run its tests: the `testDispatcher` a test build
+    /// gives it, or a `TestCases.helper`. No source writes one.
+    let isAddedForTests (name: Identifier) = name = testDispatcher || TestCases.isHelper name
 
     /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test build
-    /// gave it, if it did: its name, at the first test, and its parameter. Inference finds a def's symbol, and the
-    /// contexts an unannotated one requires, by where it is declared.
+    /// gave it, if it did, at the first test, and of each `TestCases.helper`, where its attribute's argument starts, with
+    /// nothing written there, so that the editor shows it nowhere: each def's name and its parameter. Inference finds a
+    /// def's symbol, and the contexts an unannotated one requires, by where it is declared.
     let withDispatcherDeclared (declared: DeclaredNames) (module': Module) : DeclaredNames =
         module'
-        |> List.tryPick (function
+        |> List.choose (function
             | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when name = testDispatcher ->
-                Some (value, parameters)
+                Some (name, value.Id, value.Span, parameters)
+            | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when TestCases.isHelper name ->
+                Some (name, value.Id, { value.Span with End = value.Span.Start }, parameters)
             | _ -> None)
-        |> Option.map (fun (value, parameters) ->
+        |> List.fold (fun declared (name, id, span, parameters) ->
             declared
-            |> Map.add (value.Id, DefValue) [ testDispatcher, value.Span ]
-            |> Map.add (value.Id, LambdaParameters) (parameters |> List.map (fun (parameter, _) -> parameter, value.Span)))
-        |> Option.defaultValue declared
+            |> Map.add (id, DefValue) [ name, span ]
+            |> Map.add (id, LambdaParameters) (parameters |> List.map (fun (parameter, _) -> parameter, span))) declared
 
     /// The attribute that marks an exported definition as one a component built from the program exports:
     /// `@component export def area: Shape -> float = ...`, in the WIT interface its module names (see
@@ -139,7 +210,7 @@ module Attributes =
 
     /// The attribute that says how a workflow keyword, a member of a builder's context, takes its arguments:
     /// `@customKeywordType(#bind)` (see the workflows page).
-    let customKeywordTypeAttribute = "customKeywordType"
+    let customKeywordTypeAttribute = WorkflowSyntax.kindAttribute
 
     /// The attribute that lets a def break linter rules: `@allow(default/unusedBindings)` before a def, a local one too,
     /// or a top-level type, suppresses that rule's diagnostics inside it (see `Allows`).
@@ -217,6 +288,12 @@ module Attributes =
     let private (|KeywordKindTag|_|) (argument: Expression option) =
         match argument with
         | Some (Kind (TagExpr(tag, None))) -> WorkflowSyntax.keywordKinds |> List.tryFind (fst >> (=) tag) |> Option.map snd
+        | _ -> None
+
+    /// What a `@resumes` attribute's argument names, as `#once` does (see `ResumesSyntax.resumptions`).
+    let private (|ResumptionTag|_|) (argument: Expression option) =
+        match argument with
+        | Some (Kind (TagExpr(tag, None))) -> ResumesSyntax.resumptions |> List.tryFind (fst >> (=) tag) |> Option.map snd
         | _ -> None
 
     /// The attributes written before the members of a context declaration (see `TypeFieldAttribute`), each with the
@@ -302,23 +379,39 @@ module Attributes =
         | TypeFunc(parameter, _) -> Some [ parameter ]
         | _ -> None
 
+    /// The result of the function type `typeExpr`, its contexts and constraints aside, if it is one.
+    let rec private resultType (typeExpr: TypeExpr) =
+        match typeExpr.Kind with
+        | TypeWithContext(_, inner)
+        | TypeConstraint(_, inner, _)
+        | TypeWhere(inner, _) -> resultType inner
+        | TypeFunc(_, result) -> Some result
+        | _ -> None
+
     /// The error for a member of kind `kind` whose type, `typeOpt`, does not take what the kind passes it: a `#delay`
     /// member takes only a function of no parameters, the expression after the keyword, and a `#bindF` member takes one
-    /// and then the rest of the block.
+    /// and then the rest of the block. A `#collect` member takes one value, a statement it collects, and gives `()`,
+    /// which the statement then is.
     let private keywordTypeError (span: SourceSpan) (memberName: Identifier) (kind: KeywordKind) (typeOpt: TypeExpr option) =
         let takesThunk (parameter: TypeExpr) = match parameterTypes parameter with Some [ Kind TypeUnit ] -> true | _ -> false
-        let fits, expected =
+        let thunk = "passes the expression after it as a function of no parameters"
+        let fits, passes, expected =
             match kind, typeOpt |> Option.bind parameterTypes with
             | KeywordKind.Bind, _
-            | KeywordKind.Yield, _ -> true, ""
-            | KeywordKind.Delay, parameters -> (match parameters with Some [ thunk ] -> takesThunk thunk | _ -> false), "`(() -> a) -> r`"
-            | KeywordKind.BindF, parameters -> (match parameters with Some [ thunk; _ ] -> takesThunk thunk | _ -> false), "`(() -> a, a -> r) -> r`"
+            | KeywordKind.Yield, _ -> true, "", ""
+            | KeywordKind.Delay, parameters -> (match parameters with Some [ thunk ] -> takesThunk thunk | _ -> false), thunk, "`(() -> a) -> r`"
+            | KeywordKind.BindF, parameters -> (match parameters with Some [ thunk; _ ] -> takesThunk thunk | _ -> false), thunk, "`(() -> a, a -> r) -> r`"
+            | KeywordKind.Collect, parameters ->
+                let givesUnit = match typeOpt |> Option.bind resultType with Some (Kind TypeUnit) -> true | _ -> false
+                (match parameters with Some [ parameter ] -> parameter.Kind <> TypeUnit && givesUnit | _ -> false),
+                "is given each statement it collects and gives `()` in its place",
+                "`a -> ()`"
         if fits then None
         else
             let tag = WorkflowSyntax.keywordKinds |> List.find (snd >> (=) kind) |> fst
             Some (
                 Diagnostics.at DiagnosticCodes.KeywordMemberType span
-                    $"'{memberName}' is a `#{tag}` keyword, which passes the expression after it as a function of no parameters, so its type must be of the form {expected}"
+                    $"'{memberName}' is a `#{tag}` keyword, which {passes}, so its type must be of the form {expected}"
                 |> Diagnostics.about memberName)
 
     /// The error for a `@customKeywordType` attribute, `name` at `span`, whose argument, `argument`, names no kind.
@@ -329,6 +422,38 @@ module Attributes =
             Some (Diagnostics.at DiagnosticCodes.UnknownKeywordKind span $"The kinds are {kinds}" |> Diagnostics.about $"#{kind}")
         | _ ->
             Some (Diagnostics.at DiagnosticCodes.UnknownKeywordKind span $"Attribute '@{name}' takes the keyword's kind, as `@{name}(#bind)`: the kinds are {kinds}")
+
+    /// The error for a `@resumes` attribute at `span` whose argument, `argument`, doesn't say how often the
+    /// continuation may be resumed.
+    let private resumptionError (span: SourceSpan) (argument: Expression option) =
+        let resumptions = ResumesSyntax.resumptions |> List.map (fun (tag, _) -> $"`#{tag}`") |> String.concat ", "
+        let name = ResumesSyntax.attribute
+        match argument with
+        | Some (Kind (TagExpr(tag, None))) ->
+            Some (Diagnostics.at DiagnosticCodes.UnknownResumption span $"It is one of {resumptions}" |> Diagnostics.about $"#{tag}")
+        | _ ->
+            Some (Diagnostics.at DiagnosticCodes.UnknownResumption span
+                      $"Attribute '@{name}' takes how often the member's continuation may be resumed, as `@{name}(#once)`: one of {resumptions}")
+
+    /// The error for a capturing member, `memberName`, marked `@resumes` at `span`, whose type, `typeOpt`, doesn't
+    /// declare its continuation: its last parameter is the rest of the handled code, a function, and its result is that
+    /// function's, what the `use` that handles it gives (see `Resumes`).
+    let private resumesTypeError (span: SourceSpan) (memberName: Identifier) (typeOpt: TypeExpr option) =
+        let continuation = typeOpt |> Option.bind parameterTypes |> Option.bind List.tryLast
+        let fits =
+            match continuation |> Option.bind resultType, typeOpt |> Option.bind resultType with
+            | Some ofContinuation, Some ofMember -> ofContinuation = ofMember
+            | _ -> false
+        if fits then None
+        else
+            let wrong =
+                match continuation |> Option.bind resultType with
+                | Some _ -> "its result isn't its continuation's"
+                | None -> "its last parameter isn't a function"
+            Some (
+                Diagnostics.at DiagnosticCodes.ResumesMemberType span
+                    $"'{memberName}' is a capturing member, whose last parameter is its continuation, the rest of the handled code, and whose result is the continuation's, but {wrong}: its type must be of the form `[c] (a, ([c] b -> answer)) -> answer`"
+                |> Diagnostics.about memberName)
 
     /// The attributes written before the fields of `module'`'s record type definitions, which a type's description
     /// gives to a library (see `FieldAttribute`): each with its argument and span.
@@ -358,7 +483,8 @@ module Attributes =
             | _ -> [])
 
     /// The errors in the attributes of `module'`'s record types' fields. A member of a context declaration may have
-    /// only `@customKeywordType`, with a kind from `WorkflowSyntax.keywordKinds` that the member's type fits. A field of
+    /// only `@customKeywordType`, with a kind from `WorkflowSyntax.keywordKinds` that the member's type fits, and
+    /// `@resumes`, with how often its continuation may be resumed, on a member whose type declares one. A field of
     /// a record type's definition may have any, whose argument is made of literals. No other record type's field may
     /// have one.
     let private fieldAttributeErrors (module': Module) : Diagnostic list =
@@ -390,8 +516,12 @@ module Attributes =
                 |> Diagnostics.about $"@{name}")
         let onMember ((name: Identifier, argument: Expression option, span: SourceSpan), field: TypeRecordField) =
             match argument, field with
+            | ResumptionTag _, TypeField(memberName, _, typeOpt, _) when name = ResumesSyntax.attribute -> resumesTypeError span memberName typeOpt
+            | _ when name = ResumesSyntax.attribute -> resumptionError span argument
             | _ when name <> customKeywordTypeAttribute ->
-                Some (Diagnostics.at DiagnosticCodes.UnknownAttribute span $"A context's member can have only '@{customKeywordTypeAttribute}'" |> Diagnostics.about $"@{name}")
+                Some (Diagnostics.at DiagnosticCodes.UnknownAttribute span
+                          $"A context's member can have only '@{customKeywordTypeAttribute}' and '@{ResumesSyntax.attribute}'"
+                      |> Diagnostics.about $"@{name}")
             | KeywordKindTag kind, TypeField(memberName, _, typeOpt, _) -> keywordTypeError span memberName kind typeOpt
             | KeywordKindTag _, _ -> None
             | _ -> keywordKindError name span argument
@@ -456,27 +586,47 @@ module Attributes =
     /// console host for a file in no package. A package with no host is a library, so an `@entry` in it is an error. With the module, each entry point (see `EntryPoint`) and each def marked `@component`. An attribute before
     /// a member of a context declaration is checked here too, and stays where it is (see `fieldAttributeErrors`), as is
     /// one in a block (see `statementAttributeErrors`). `@allow` is for the linters: it is checked and left out (see
-    /// `withoutAllows`). `@test` marks a test, which is left as it is and given back by name, with where it is written; in
-    /// a test build, `testBuild`, a module with tests also gets its `testDispatcher`, and an `@entry` is a def like any
-    /// other.
+    /// `withoutAllows`). `@test` marks a test, which is left as it is and given back by name, with where it is written;
+    /// one marked `@test(#cases(rows))` takes its row apart by the rows' fields (`TestCases.withRowFields`) and gets the
+    /// def that runs it with them (`TestCases.helper`). In a test build, `testBuild`, a module with tests also gets its
+    /// `testDispatcher`, and an `@entry` is a def like any other.
     let applyAttributes (host: Host option) (testBuild: bool) (module': Module) : Result<Module * EntryPoint list * ComponentDefs, Diagnostic list> =
         // The defs marked `@component` and `@import`, each with where it is written, as `loop` finds them.
         let components = ResizeArray<string * SourceSpan>()
         let imports = ResizeArray<string * SourceSpan>()
         let provided = ResizeArray<TopLevelItem * EntryPoint>()
         let tests = ResizeArray<MarkedTest>()
+        let keepDimension = ResizeArray<Identifier>()
         let rec loop (remaining: TopLevelItem list) (acc: TopLevelItem list) (entries: (EntryPoint * TopLevelItem) list) (externs: (string * Extern * SourceSpan) list) (errors: Diagnostic list) =
             match remaining with
             | [] -> List.rev acc, List.rev entries, List.rev externs, List.rev errors
-            | Kind (Attribute(name, Some argument)) :: rest when name = testAttribute && not (isIoArgument argument) ->
+            | Kind (Attribute(name, Some argument)) :: rest when name = testAttribute && (testArguments (Some argument)).IsNone ->
                 let error =
                     Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span
-                        $"It takes no argument, or `#{ioTestArgument}`, to run the test with the console host's real `Console`, `Env` and `FileSystem`"
+                        ($"It takes no argument; `#{ioTestArgument}`, to run the test with the console host's real `Console`, `Env` and `FileSystem`; "
+                         + $"`#{crashesTestArgument}`, to pass it only if it crashes, or `#{crashesTestArgument}(\"text\")`, only if it crashes with a message that "
+                         + $"contains the text; `#{TestCases.argument}(rows)`, to run it for each row of a list of records; or a tuple of them, as `(#{ioTestArgument}, #{crashesTestArgument})`")
                     |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
             | Kind (Attribute(name, argument)) as attribute :: (Kind (Def (ValueDef(_, defName, _, _))) as def) :: rest when name = testAttribute ->
-                tests.Add({ Name = defName; Span = def.Span; Attribute = attribute.Span; Io = argument.IsSome })
-                loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ errors)
+                let arguments = testArguments argument |> Option.defaultValue { Io = false; Crashes = None; Cases = None }
+                let cases, helper, casesErrors =
+                    match arguments.Cases with
+                    | None -> None, [], []
+                    | Some (tag, written) ->
+                        match TestCases.rowsIn module' written with
+                        | Ok rows ->
+                            let cases = { TestCases.Helper = TestCases.helperName tests.Count; TestCases.Written = written; TestCases.Rows = rows }
+                            Some cases, [ TestCases.helper cases defName tag.Span ], []
+                        | Error message ->
+                            None, [], [ Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument written.Span message |> Diagnostics.about $"#{TestCases.argument}" ]
+                let def =
+                    match cases, def.Kind with
+                    | Some cases, Def (ValueDef(isExport, _, typeOpt, value)) ->
+                        { def with Kind = Def (ValueDef(isExport, defName, typeOpt, TestCases.withRowFields cases.Rows value)) }
+                    | _ -> def
+                tests.Add({ Name = defName; Span = def.Span; Attribute = attribute.Span; Io = arguments.Io; Crashes = arguments.Crashes; Cases = cases })
+                loop rest (helper @ def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ casesErrors @ errors)
             | Kind (Attribute(name, Some argument)) :: rest when name = componentAttribute ->
                 let error = Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span "It takes no argument" |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
@@ -524,14 +674,21 @@ module Attributes =
                             |> Diagnostics.about $"@{name}")
                     | _ -> keywordKindError name attribute.Span argument
                 loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ Option.toList error @ errors)
+            | Kind (Attribute(name, Some argument)) :: rest when name = keepsDimensionAttribute ->
+                let error = Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span "It takes no argument" |> Diagnostics.about $"@{name}"
+                loop rest acc entries externs (error :: errors)
+            | Kind (Attribute(name, None)) as attribute :: (Kind (Def (ValueDef(_, defName, typeOpt, _))) as def) :: rest when name = keepsDimensionAttribute ->
+                let error = keepsDimensionError attribute.Span defName typeOpt
+                if error.IsNone then keepDimension.Add defName
+                loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ Option.toList error @ errors)
             // `@baseUnit` and `@storageUnit` mark a dimension's default display and storage units, which the unit's
             // declaration, after them, is checked with (see `Units`).
             | attribute :: (next :: _ as rest) when UnitSyntax.isUnitAttributeDeclaration attribute next ->
                 loop rest (attribute :: acc) entries externs errors
-            | Kind (Attribute(name, _)) as attribute :: rest when name <> entryAttribute && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute ->
+            | Kind (Attribute(name, _)) as attribute :: rest when name <> entryAttribute && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute && name <> keepsDimensionAttribute ->
                 let error =
                     Diagnostics.at DiagnosticCodes.UnknownAttribute attribute.Span
-                        $"A definition can have '@{entryAttribute}', '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}' or '@{allowAttribute}'"
+                        $"A definition can have '@{entryAttribute}', '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}', '@{keepsDimensionAttribute}' or '@{allowAttribute}'"
                     |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
             | Kind (Attribute(name, Some argument)) :: rest when name = entryAttribute ->
@@ -545,7 +702,7 @@ module Attributes =
                     Diagnostics.at
                         DiagnosticCodes.EntryInLibrary
                         attribute.Span
-                        $"'{name}' is an entry point, but its package names no host, so it is a library, which has none: to make it an application, name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")`"
+                        $"'{name}' is an entry point, but its package names no host, so it is a library, which has none: to make it an application, name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\")`"
                     |> Diagnostics.about name
                 loop rest (def :: acc) entries externs (error :: errors)
             | Kind (Attribute(attributeName, _)) as attribute :: (Kind (Def (ValueDef(_, name, _, value))) as def) :: rest when attributeName = entryAttribute ->
@@ -572,7 +729,12 @@ module Attributes =
                 // The host's prelude is imported into every module of the program, not here (see `Library`).
                 let entryImport = match host with Some host when not entries.IsEmpty || provided.Count > 0 -> [ hostImport host ] | _ -> []
                 let wrappers = provided |> Seq.map fst |> List.ofSeq
-                let components = { Exports = List.ofSeq components; Imports = List.ofSeq imports; Provided = provided |> Seq.map snd |> List.ofSeq; Tests = List.ofSeq tests }
-                let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (tests |> Seq.map (fun test -> test.Name, test.Span) |> List.ofSeq) ] else []
+                let components =
+                    { Exports = List.ofSeq components
+                      Imports = List.ofSeq imports
+                      Provided = provided |> Seq.map snd |> List.ofSeq
+                      Tests = List.ofSeq tests
+                      KeepDimension = List.ofSeq keepDimension }
+                let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (List.ofSeq tests) ] else []
                 Ok (entryImport @ items @ wrappers @ dispatcher @ List.map snd entries, List.map fst entries, components)
             | errors -> Error errors

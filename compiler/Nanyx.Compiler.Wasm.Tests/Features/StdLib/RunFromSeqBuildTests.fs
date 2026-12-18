@@ -24,15 +24,15 @@ let ``Run - list and array fromSeq of an empty, a range and a cut endless sequen
             ""
             """  def none: seq(int) = seq.empty()
   println(none \list.fromSeq)
-  println((1..5) \list.fromSeq)
-  println(seq.take(0.., 3) \list.fromSeq)
+  println(seq[1..5] \list.fromSeq)
+  println(seq.take(seq[0..], 3) \list.fromSeq)
   println(list.build {
     emit(1)
     if more then emit(2)
   })
   println(none \Array.fromSeq \array.length)
-  println((1..5) \Array.fromSeq)
-  println(seq.take(0.., 3) \Array.fromSeq)
+  println(seq[1..5] \Array.fromSeq)
+  println(seq.take(seq[0..], 3) \Array.fromSeq)
   println(Array.build {
     emit(1)
     emit(2)
@@ -46,19 +46,19 @@ let ``Run - set and map fromSeq and build, a later key winning`` () =
         program
             ""
             """  def none: seq(int) = seq.empty()
-  println(none \set.fromSeq \set.length)
-  println((1..5) \set.fromSeq)
-  println(seq.take(0.., 3) \set.fromSeq)
-  println(set.build {
+  println(none \Set.fromSeq \Set.length)
+  println(seq[1..5] \Set.fromSeq)
+  println(seq.take(seq[0..], 3) \Set.fromSeq)
+  println(Set.build {
     emit(1)
     emit(1)
     if more then emit(2)
   })
-  println(list.toSeq([("a", 1), ("b", 2), ("a", 3)]) \map.fromSeq)
+  println(list.toSeq([("a", 1), ("b", 2), ("a", 3)]) \Map.fromSeq)
   def noEntries: seq((string, int)) = seq.empty()
-  println(noEntries \map.fromSeq \map.length)
-  println(seq.map(seq.take(0.., 2), { n -> (n, n * n) }) \map.fromSeq)
-  println(map.build {
+  println(noEntries \Map.fromSeq \Map.length)
+  println(seq.map(seq.take(seq[0..], 2), { n -> (n, n * n) }) \Map.fromSeq)
+  println(Map.build {
     emit(("x", 1))
     if more then emit(("y", 2))
   })"""
@@ -69,18 +69,18 @@ let ``Run - set and map fromSeq and build, a later key winning`` () =
 let ``Run - Stack and Queue fromSeq and build`` () =
     let source =
         program
-            "import nanyx/stack\nimport nanyx/queue\n"
+            "import nanyx/collections\nimport nanyx/collections\n"
             """  def none: seq(int) = seq.empty()
   println(none \Stack.fromSeq)
-  println((1..3) \Stack.fromSeq)
-  println(seq.take(0.., 2) \Stack.fromSeq)
+  println(seq[1..3] \Stack.fromSeq)
+  println(seq.take(seq[0..], 2) \Stack.fromSeq)
   println(Stack.build {
     emit(1)
     if more then emit(2)
   })
   println(none \Queue.fromSeq)
-  println((1..3) \Queue.fromSeq)
-  println(seq.take(0.., 2) \Queue.fromSeq)
+  println(seq[1..3] \Queue.fromSeq)
+  println(seq.take(seq[0..], 2) \Queue.fromSeq)
   println(Queue.build {
     emit(1)
     if more then emit(2)
@@ -92,19 +92,19 @@ let ``Run - Stack and Queue fromSeq and build`` () =
 let ``Run - MList and MArray fromSeq and build`` () =
     let source =
         program
-            "import nanyx/mlist\nimport nanyx/marray\n"
+            "import nanyx/collections.mutable\nimport nanyx/collections.mutable\n"
             """  memory {
     def none: seq(int) = seq.empty()
     println(none \MList.fromSeq \MList.length)
-    println((1..5) \MList.fromSeq \MList.toList)
-    println(seq.take(0.., 3) \MList.fromSeq \MList.toList)
+    println(seq[1..5] \MList.fromSeq \MList.toList)
+    println(seq.take(seq[0..], 3) \MList.fromSeq \MList.toList)
     println(MList.build {
       emit(1)
       if more then emit(2)
     } \MList.toList)
     println(none \MArray.fromSeq \MArray.length)
-    println((1..5) \MArray.fromSeq \MArray.toList)
-    println(seq.take(0.., 3) \MArray.fromSeq \MArray.toList)
+    println(seq[1..5] \MArray.fromSeq \MArray.toList)
+    println(seq.take(seq[0..], 3) \MArray.fromSeq \MArray.toList)
     println(MArray.build {
       emit(1)
       if more then emit(2)
@@ -139,7 +139,7 @@ let ``Run - a collection made from a Console sequence requires Console`` () =
 @entry
 def main = {
   println(loud())
-  println(set.fromSeq(noisy()))
+  println(Set.fromSeq(noisy()))
 }"""
     runSource source |> assertRan "one\ntwo\n[1, 2]\none\ntwo\n[1, 2]\n"
 

@@ -32,11 +32,12 @@ let private options linters severities =
 let private source = "def one = 1\ndef two = one + 1"
 
 [<Fact>]
-let ``The official linter is registered, and runs only when turned on`` () =
-    let official = Assert.Single(Linters.all)
+let ``The official linter is nanyx.lint's, with the rules its manifest declares, and runs only when turned on`` () =
+    let official = officialLinter.Value
     Assert.Equal("default", official.Name)
+    Assert.Equal(LinterPackages.official, official.Package)
     Assert.Equal<string list>(
-        [ "unusedBindings"; "nonTailRecursion"; "unreachableArms"; "unusedImports"; "noTagInCommon"; "unusedPrivateDefinitions"; "unreachableCode"; "useInBraces"; "strayDocComments"; "unannotatedExports"; "resultOnlyTypeVariable"; "unusedResults"; "uselessExpressions"; "unawaitedTask"; "shadowedPreludeNames"; "semicolons"; "unconstructibleType"; "unusedContexts"; "repeatedPulls"; "unusedAllows" ],
+        [ "unusedBindings"; "nonTailRecursion"; "unreachableArms"; "unusedImports"; "noTagInCommon"; "unusedPrivateDefinitions"; "unreachableCode"; "useInBraces"; "strayDocComments"; "unannotatedExports"; "resultOnlyTypeVariable"; "unusedResults"; "uselessExpressions"; "unawaitedTask"; "shadowedPreludeNames"; "semicolons"; "unconstructibleType"; "unusedContexts"; "repeatedPulls"; "redundantTypeName"; "undefinedPayloadArm"; "duplicateItems"; "unmarkedDocExamples" ],
         official.Rules |> List.map (fun rule -> rule.Id))
     // Linters are opt-in: compiling without saying which to run runs none.
     Assert.Empty((Compiler.compile "def f = { x -> 1 }").Diagnostics)
@@ -141,7 +142,7 @@ let ``Only the module being compiled is analyzed, not the modules it imports`` (
         File.WriteAllText(Path.Combine(dir, "lib.nyx"), "module lib\nexport def helper = 1\n")
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, "import lib\ndef answer = helper + 1\n")
-        let result = Compiler.compileFileWith (options [ everyDef ] []) mainPath
+        let result = compileInPackageWith (options [ everyDef ] []) mainPath
         let diagnostic = Assert.Single(result.Diagnostics)
         Assert.Equal("def answer", diagnostic.Message)
         Assert.Equal(Path.GetFullPath mainPath, diagnostic.Span.Value.File))

@@ -1,0 +1,46 @@
+--| Whether to go ahead with a move. The core of Tidy asks; the handler answers: always yes, the
+  person at the console, or a list of answers a test gives.
+export module ask
+
+--| Asks whether to do something.
+export context Ask = (
+  --| Whether to do what `question` describes.
+  confirm: string -> bool
+)
+
+--| Runs `block` saying yes to everything it asks.
+export def always: [c] ([c, Ask] () -> a) -> a = { block ->
+  use Ask(confirm = { _ -> true }) in block()
+}
+
+--| Runs `block` asking the person at the console, who answers `y` for yes. The end of the input
+  is no.
+export def onConsole: [Console, c] ([c, Ask] () -> a) -> a = { block ->
+  use Ask(
+    confirm = { question ->
+      print("{question} [y/N] ")
+      flush()
+
+      match readLine()
+        | #some(answer) -> string.startsWith(string.lowercase(string.trim(answer)), "y")
+        | #endOfInput -> false
+    }
+  ) in block()
+}
+
+--| Runs `block` answering its questions with `answers`, in order, and no once they run out.
+export def scripted: [c] list(bool), ([c, Ask] () -> a) -> a = { answers, block ->
+  memory {
+    mut left = answers
+
+    use Ask(
+      confirm = { _ ->
+        match left
+          | [answer, ...rest] ->
+            left := rest
+            answer
+          | [] -> false
+      }
+    ) in block()
+  }
+}

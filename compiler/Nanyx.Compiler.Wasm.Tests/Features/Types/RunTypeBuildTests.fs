@@ -48,6 +48,16 @@ show(zeroOf(type Role))
     |> assertRan "(age = 0, name = none, role = #member(0), settings = (dark = false, level = 0), tags = [])\n[]\n#member(0)\n"
 
 [<Fact>]
+let ``Run - a record whose fields are named values and env is built from its description`` () =
+    let source =
+        zeroOf
+        + """type Match = (values: list(int), env: string, arms: list(string))
+
+show(zeroOf(type Match))
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "(arms = [], env = none, values = [])\n"
+
+[<Fact>]
 let ``Run - a build whose function fails on one field gives that failure, and no value`` () =
     let source =
         zeroOf
@@ -60,7 +70,7 @@ show(zeroOf(type Reading))
 [<Fact>]
 let ``Run - a generic decoder reads JSON into any record, union, list and built-in type`` () =
     let source =
-        """::install nanyx.json 0.5.0
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 
@@ -150,7 +160,7 @@ show(decodeAt(object([("name", #string("Ada")), ("age", #string("old")), ("roles
 [<Fact>]
 let ``Run - a record holding a map and a set is rebuilt from its fields, its map and set still equal and found in`` () =
     let source =
-        """type Stock = (counts: map(string, int), seen: set(int), name: string)
+        """type Stock = (counts: Map(string, int), seen: Set(int), name: string)
 
 def copyOf: a, Type(a) -> #some(a) | #error(string) = { value, t ->
   match t
@@ -158,18 +168,54 @@ def copyOf: a, Type(a) -> #some(a) | #error(string) = { value, t ->
     | else -> #error("not a record")
 }
 
-def stock: Stock = (counts = ["a" => 1, "b" => 2, "c" => 3], seen = set.fromList([1, 2, 3]), name = "s")
+def stock: Stock = (counts = ["a" => 1, "b" => 2, "c" => 3], seen = Set.fromList([1, 2, 3]), name = "s")
 
 match copyOf(stock, type Stock)
   | #some(copy) ->
     println(copy == stock)
     println(copy.counts("b"))
-    println(map.containsKey(copy.counts, "d"))
-    println(set.contains(copy.seen, 2))
-    println(copy.counts == (["c" => 3, "b" => 2] \map.insert("a", 1)))
-    println(copy.seen == (set.fromList([3, 1]) \set.insert(2)))
-    println(map.toList(copy.counts) == map.toList(stock.counts))
+    println(Map.containsKey(copy.counts, "d"))
+    println(Set.contains(copy.seen, 2))
+    println(copy.counts == (["c" => 3, "b" => 2] \Map.insert("a", 1)))
+    println(copy.seen == (Set.fromList([3, 1]) \Set.insert(2)))
+    println(Map.toList(copy.counts) == Map.toList(stock.counts))
   | #error(e) -> println(e)
 """
     runSource (source.ReplaceLineEndings "\n")
     |> assertRan "true\n#some(2)\nfalse\ntrue\ntrue\ntrue\ntrue\n"
+
+[<Fact>]
+let ``Run - a field's description gives its default, so a build can fill a field it has no value for`` () =
+    let source =
+        """type Box(a) = (label: string, items: list(a) = [], size: int = 3, note?: string)
+
+type Sizes = (size: int = 7, count: int = 2)
+
+def filled: Type(a) -> #some(a) | #missing(string) = { t ->
+  match t
+    | #record(r) ->
+      r.build { f ->
+        match f.default
+          | #some(value) -> #some(value)
+          | #none -> #missing(f.name)
+      }
+    | else -> #missing("not a record")
+}
+
+def defaults: Type(a) -> list(string) = { t ->
+  match t
+    | #record(r) ->
+      r.fields \list.map { f ->
+        match f.default
+          | #some(_) -> f.name
+          | #none -> "no {f.name}"
+      }
+    | else -> []
+}
+
+println(defaults(type Box(int)))
+println(filled(type Sizes))
+println(filled(type Box(int)))
+"""
+    runSource (source.ReplaceLineEndings "\n")
+    |> assertRan "[no label, items, size, note]\n#some((count = 2, size = 7))\n#missing(label)\n"

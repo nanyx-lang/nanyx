@@ -73,8 +73,8 @@ let private defContexts (typed: TypedModule) (symbol: Symbol) (annotation: TypeE
 /// the contexts it requires that a signature, a `use` or inference provides, by the span that links the provider, and
 /// those it finds in an instance the compiler builds. Only the def's own value is searched for them.
 let private callsAround (typed: TypedModule) (syntax: Module) (offset: int) =
-    InfoView.defsAround syntax offset
-    |> List.tryPick (fun def -> InfoView.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
+    Completion.defsAround syntax offset
+    |> List.tryPick (fun def -> Completion.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
     |> Option.map (fun (symbol, (name, annotation, statement, value)) ->
         let within = Hover.expressionsWithin value |> List.filter (fun expr -> SourceSpan.contains statement expr.Span)
         let calls =

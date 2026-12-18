@@ -1,0 +1,35 @@
+--| The units Overdue measures its library in: `Distance`, in pixels, `px`, as CSS places the
+  walls; `Angle`, in degrees, `deg`, which way the player faces; and the speeds made of them and
+  the prelude's `Time`. A pixel is the screen's and an angle the game's own, so both are
+  dimensions of the game and not of the standard library.
+export module units
+
+import nanyx/math as math
+
+--| A distance in the library, a `float` number of pixels.
+export dimension Distance(float)
+
+--| A pixel, as CSS places a wall.
+@baseUnit export unit px: Distance
+
+--| How fast the player walks: a distance a time.
+export dimension Speed = Distance / Time
+
+--| An angle, a `float` number of degrees: which way the player faces, turned clockwise from
+  looking down the library's z axis, away from the viewer.
+export dimension Angle(float)
+
+--| A degree.
+@baseUnit export unit deg: Angle
+
+--| A whole turn.
+export unit turn: Angle = 360deg
+
+--| How fast the player turns: an angle a time.
+export dimension Turning = Angle / Time
+
+--| `a` in radians, as `math.sin` and `math.cos` take it. A radian is no whole number of degrees,
+  `180 / pi` of one, which a unit can't be defined as yet, so it is a conversion here.
+export def radians: Angle -> float = { a ->
+  a / 1deg * math.pi / 180.0
+}

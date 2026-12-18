@@ -9,6 +9,7 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrLowerTypes
 open Transpiler.Wasm.CoreIrLowerInput
+open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerScope
 
 /// What lowering an interpolated string needs from the function being lowered.
@@ -47,7 +48,7 @@ let holeType (tools: InterpolationTools) (scope: Scope) (hole: Expression) : Hol
             | TyVar _ -> []
             | _ -> cannot "interpolating a union with tags not known here"
         let ordered =
-            match tools.Input.ExprTypes |> Map.tryFind hole.Id |> Option.map (substitute (tools.Subst ())) with
+            match tools.Input.ExprTypes |> Table.tryFind hole.Id |> Option.map (substitute (tools.Subst ())) with
             | Some ty when (match Unifier.unalias ty with TyTag _ | TyUnion _ -> true | _ -> false) -> cases ty
             | _ -> tags
         ordered
@@ -59,6 +60,22 @@ let holeType (tools: InterpolationTools) (scope: Scope) (hole: Expression) : Hol
             | Some other -> cannot $"interpolating `#{name}` with a payload of type '{IrType.show other}'")
         |> HoleTag
     | other -> cannot $"interpolating a value of type '{IrType.show other}'"
+
+/// The string of `parts`, when it is only a `bool` or a tag without a payload: picked from the literals of their text,
+/// which are never freed, rather than built (#3653). Nothing else is evaluated after the hole.
+let private picked (parts: InterpolationPart list) : Expr option =
+    let literal (text: string) = Expr.make (Atom(AString text)) IrString
+    match parts with
+    | [ Hole(var, HoleBool) ] -> Some(Expr.make (If(AVar var, literal Interpolation.boolTexts.[0], literal Interpolation.boolTexts.[1])) IrString)
+    | [ Hole(var, HoleTag cases) ] when not cases.IsEmpty && cases |> List.forall (snd >> Option.isNone) ->
+        // Each tag but the last is tested, and the last is what is left.
+        let arms =
+            cases
+            |> List.mapi (fun index (name, _) ->
+                { Patterns = [ (if index = cases.Length - 1 then PWildcard else PTag(name, None)) ]
+                  Body = literal (Interpolation.tagText name) })
+        Some(Expr.make (Match([ var ], arms)) IrString)
+    | _ -> None
 
 /// The interpolated string of `parts`, at `expr`.
 let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Expression) (parts: StringPart list) (k: Expr -> Expr) : Expr =
@@ -78,7 +95,7 @@ let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Express
         let holes = parts |> List.choose (function StringExpr hole -> Some hole | StringText _ -> None)
         let before = holes |> List.takeWhile (fun hole -> tools.TypeOf hole <> IrError)
         let unknown = holes |> List.find (fun hole -> tools.TypeOf hole = IrError)
-        let stop = Expr.make (Crash [ Interpolation.unknownHoleMessage (DbgBuild.sourceRoot tools.Input.Dbg) unknown.Span ]) IrString
+        let stop = Expr.make (Crash([ Interpolation.unknownHoleMessage (DbgBuild.sourceRoot tools.Input.Dbg) unknown.Span ], true)) IrString
         (before @ [ unknown ])
         |> List.rev
         |> List.fold (fun (rest: Expr) hole -> tools.Complex insideHole hole (fun value -> Expr.make (Do(value, rest)) rest.Type)) stop
@@ -103,7 +120,7 @@ let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Express
                             match held with
                             | Some (var, holeType) -> Hole(var, holeType)
                             | None -> Text "()")
-                k (Expr.make (Interpolate irParts) IrString)
+                k (picked irParts |> Option.defaultWith (fun () -> Expr.make (Interpolate irParts) IrString))
             // The unit value is written `()`, as a derived `toString` writes it. It is still evaluated, for what it does:
             // the instance passed for the elements of `[]` writes one (see `unconstrainedAsUnit`).
             | hole :: rest when tools.TypeOf hole = IrUnit ->
@@ -111,7 +128,7 @@ let lowerInterpolation (tools: InterpolationTools) (scope: Scope) (expr: Express
                 tools.Complex insideHole hole (fun value -> Expr.make (Do(value, body)) body.Type)
             | hole :: rest ->
                 let holeType = holeType tools scope hole
-                // A float or an `F32` is formatted to a string as its hole is evaluated, since that allocates.
+                // A float or a `Float32` is formatted to a string as its hole is evaluated, since that allocates.
                 let local = tools.NewVar (Interpolation.holeLocalName depth index) (InterpolationHole(depth, index)) (if holeType = HoleFloat then IrString else tools.TypeOf hole)
                 let store (value: Expr) =
                     let body = evaluateHoles (index + 1) rest (Some (local, holeType) :: evaluated)

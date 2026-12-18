@@ -1,0 +1,580 @@
+--| The rules of Thaw: a frozen wall hangs over a brazier, and the player slides the brazier to and
+  fro to bounce an ember up into the wall, melting its blocks of ice a hit at a time, until every
+  wall is gone or the last ember has fallen past the brazier into the dark.
+
+  Everything here is pure. Positions are distances in pixels from the top left of the field, down
+  and to the right, as CSS places things (see `units`). The ember is a square for its collisions,
+  `emberRadius` either side of its middle, and moves in small steps, so that it can't pass through
+  a block between two ticks.
+module game
+
+import (
+  nanyx/math as math & (max, min)
+  levels
+  units
+)
+
+--| What the player can hold down: slide the brazier left or right.
+export type Control = #left | #right
+
+--| The controls held down now.
+export type Held = (left: bool, right: bool)
+
+--| Nothing held down.
+export def nothingHeld: Held = Held(left = false, right = false)
+
+--| Where the game is: waiting for its first start, being played, paused, or over, won with every
+  wall melted or lost with the last ember gone.
+export type Phase = #ready | #playing | #paused | #won | #lost
+
+--| The ember: its middle, and how fast it moves across and down the field.
+export type Ember = (x: Distance, y: Distance, dx: Speed(float), dy: Speed(float))
+
+--| A game: its phase; the level, from 1, and the blocks of its wall still frozen; where the middle
+  of the brazier is, and the controls held; the ember, and whether it is in flight or rests on the
+  brazier, waiting to be served; how fast it flies; the embers left, the one in play among them;
+  the score and the best so far; and `run`, which numbers the ticks that drive one stretch of play,
+  so that a tick left over from before a pause is ignored.
+export type Game = (
+  phase: Phase
+  level: int
+  blocks: list(Block)
+  brazier: Distance
+  held: Held
+  ember: Ember
+  flying: bool
+  speed: Speed(float)
+  embers: int
+  score: int
+  best: int
+  run: int
+)
+
+--| How big the field is.
+export def fieldWidth: Distance = 480px
+export def fieldHeight: Distance = 560px
+
+--| Where the wall's blocks are: the left of the first column and the top of the first row, how big
+  a block is, and the gap between two.
+export def wallLeft: Distance = 22px
+export def wallTop: Distance = 64px
+export def blockWidth: Distance = 40px
+export def blockHeight: Distance = 18px
+export def blockGap: Distance = 4px
+
+--| The brazier: how wide it is, where its top is, how thick, and how fast it slides.
+export def brazierWidth: Distance = 84px
+export def brazierTop: Distance = 516px
+export def brazierHeight: Distance = 14px
+export def slideSpeed: Speed(float) = 560px / 1s
+
+--| How far the ember reaches from its middle.
+export def emberRadius: Distance = 7px
+
+--| How fast the ember is served on the first level, how much faster on each level after, how much
+  faster each bounce off the brazier makes it, and the fastest it gets.
+export def serveSpeed: Speed(float) = 330px / 1s
+export def levelSpeedUp: Speed(float) = 35px / 1s
+export def bounceSpeedUp: Speed(float) = 5px / 1s
+export def topSpeed: Speed(float) = 640px / 1s
+
+--| The steepest an ember leaves the brazier at, off its very end, in radians from straight up:
+  about 60 degrees. Off the middle it goes straight up.
+export def steepest: float = 1.05
+
+--| How many embers a game starts with.
+export def startingEmbers: int = 3
+
+--| How many points a hit on a block scores, and how many more one that melts it does.
+export def hitPoints: int = 10
+export def meltPoints: int = 40
+
+--| The longest tick the game takes in one step: a longer one, after the page was busy, is cut to it.
+export def longestStep: Time(int) = 50ms
+
+--| The longest the ember moves for at once within a step, which keeps each move under 3px.
+export def slice: Time(float) = 4.0ms
+
+--| How fast the ember is served on level `level`.
+export def serveSpeedAt: int -> Speed(float) = { level ->
+  serveSpeed + levelSpeedUp * int.toFloat(level - 1)
+}
+
+--| The ember resting on the middle of a brazier at `brazier`.
+export def restingOn: Distance -> Ember = { brazier ->
+  Ember(x = brazier, y = brazierTop - emberRadius, dx = 0px / 1s, dy = 0px / 1s)
+}
+
+--| A game on level `level` with its wall whole, the brazier in the middle and the ember resting on
+  it, from `game`, which keeps the rest.
+def onLevel: Game, int -> Game = { game, level ->
+  def middle = fieldWidth / 2.0
+
+  game with (
+    level = level
+    blocks = levelAt(level).blocks
+    brazier = middle
+    ember = restingOn(middle)
+    flying = false
+    speed = serveSpeedAt(level)
+  )
+}
+
+--| A new game, ready to start, keeping `best`.
+export def Game.new: int -> Game = { best ->
+  def middle = fieldWidth / 2.0
+
+  onLevel(
+    Game(
+      phase = #ready
+      level = 1
+      blocks = []
+      brazier = middle
+      held = nothingHeld
+      ember = restingOn(middle)
+      flying = false
+      speed = serveSpeed
+      embers = startingEmbers
+      score = 0
+      best = best
+      run = 0
+    )
+    1
+  )
+}
+
+--| A new game being played, on a new run of ticks after `game`'s, keeping its best score.
+def started: Game -> Game = { game ->
+  Game.new(game.best) with (phase = #playing, held = game.held, run = game.run + 1)
+}
+
+--| `1.0` for `on`, `0.0` for not.
+def one: bool -> float = { on ->
+  if on then 1.0 else 0.0
+}
+
+--| Which way the controls `held` slide the brazier: `-1.0` to the left, `1.0` to the right, and
+  `0.0` for neither, or both.
+def sliding: Held -> float = { held ->
+  one(held.right) - one(held.left)
+}
+
+--| The ember moving at `speed` and `angle`, in radians from straight up, to the right for one more
+  than none.
+def launched: Ember, Speed(float), float -> Ember = { ember, speed, angle ->
+  ember with (dx = speed * math.sin(angle), dy = -(speed * math.cos(angle)))
+}
+
+--| What a serve does: start a game that is ready or over, and in one being played, send the ember
+  resting on the brazier up, leaning the way the brazier slides, or a little to the right.
+export def Game.serve: Game -> Game = { game ->
+  match game.phase
+    | #ready | #won | #lost -> started(game)
+    | #playing ->
+      if game.flying then game else
+        def way = sliding(game.held)
+        def lean = if way == 0.0 then 0.25 else 0.4 * way
+
+        game with (ember = launched(game.ember, game.speed, lean), flying = true)
+    | #paused -> game
+}
+
+--| `held` with `control` held down, or let go.
+def holding: Held, Control, bool -> Held = { held, control, down ->
+  match control
+    | #left -> held with (left = down)
+    | #right -> held with (right = down)
+}
+
+--| A control pressed: held down from now, and the first starts a game that is ready.
+export def Game.press: Game, Control -> Game = { game, control ->
+  def held = holding(game.held, control, true)
+
+  match game.phase
+    | #ready -> started(game with (held = held))
+    | _ -> game with (held = held)
+}
+
+--| A control let go.
+export def Game.release: Game, Control -> Game = { game, control ->
+  game with (held = holding(game.held, control, false))
+}
+
+--| Pauses a game being played, and goes on with one that is paused, on a new run of ticks, with
+  nothing held, since a key let go while paused wasn't heard.
+export def Game.togglePause: Game -> Game = { game ->
+  match game.phase
+    | #playing -> game with (phase = #paused)
+    | #paused -> game with (phase = #playing, held = nothingHeld, run = game.run + 1)
+    | _ -> game
+}
+
+--| Whether `game` wants ticks: while it is being played, the ember resting or not, since the
+  brazier slides either way.
+export def Game.ticking: Game -> bool = { game ->
+  game.phase == #playing
+}
+
+--| A box on the field: its left, its top, its right and its bottom.
+export type Box = (left: Distance, top: Distance, right: Distance, bottom: Distance)
+
+--| The box of `block`, from its column and row.
+export def blockBox: Block -> Box = { block ->
+  def left = wallLeft + (blockWidth + blockGap) * int.toFloat(block.column)
+  def top = wallTop + (blockHeight + blockGap) * int.toFloat(block.row)
+  Box(left = left, top = top, right = left + blockWidth, bottom = top + blockHeight)
+}
+
+--| The box of the ember.
+def emberBox: Ember -> Box = { ember ->
+  Box(
+    left = ember.x - emberRadius
+    top = ember.y - emberRadius
+    right = ember.x + emberRadius
+    bottom = ember.y + emberRadius
+  )
+}
+
+--| Whether two boxes overlap.
+def overlap: Box, Box -> bool = { a, b ->
+  a.left < b.right and b.left < a.right and a.top < b.bottom and b.top < a.bottom
+}
+
+--| The brazier slid `span` on by the controls `held`, kept on the field.
+def slid: Distance, Held, Time(float) -> Distance = { brazier, held, span ->
+  def half = brazierWidth / 2.0
+  math.clamp(brazier + slideSpeed * span * sliding(held), min = half, max = fieldWidth - half)
+}
+
+--| How fast `speed` is, whichever way it goes: `math.abs` needs `Num`, which a speed, a distance over a
+  time, doesn't have.
+def magnitude: Speed(float) -> Speed(float) = { speed ->
+  if speed < 0px / 1s then -speed else speed
+}
+
+--| The ember bounced off the field's sides and top, those it has reached, back onto the field.
+def offWalls: Ember -> Ember = { ember ->
+  def across =
+    if
+      | ember.x < emberRadius -> ember with (x = emberRadius, dx = magnitude(ember.dx))
+      | ember.x > fieldWidth - emberRadius -> ember with (
+        x = fieldWidth - emberRadius
+        dx = -magnitude(ember.dx)
+      )
+      | else -> ember
+
+  if across.y < emberRadius
+    then across with (y = emberRadius, dy = magnitude(across.dy))
+    else across
+}
+
+--| Whether the ember, falling, has come down onto the brazier at `brazier` in its last move, of
+  `span`: its bottom was above the brazier's top before, and is at it or below now, within the
+  brazier's ends.
+export def landsOn: Ember, Distance, Time(float) -> bool = { ember, brazier, span ->
+  def bottom = ember.y + emberRadius
+  def reach = brazierWidth / 2.0 + emberRadius
+
+  def reaches = ember.x >= brazier - reach and ember.x <= brazier + reach
+
+  ember.dy > 0px / 1s and bottom >= brazierTop and bottom - ember.dy * span <= brazierTop and reaches
+}
+
+--| The ember bounced off the brazier at `brazier`, at `speed`: off the middle it goes straight up,
+  and the further from the middle it lands, the more it leans that way, to `steepest` at the ends.
+export def offBrazier: Ember, Distance, Speed(float) -> Ember = { ember, brazier, speed ->
+  def reach = brazierWidth / 2.0 + emberRadius
+  def offset = math.clamp((ember.x - brazier) / reach, min = -1.0, max = 1.0)
+  launched(ember with (y = brazierTop - emberRadius), speed, offset * steepest)
+}
+
+--| The ember bounced off `box`, which it overlaps: back the way it came on the side it went in
+  least far, across for a side and down or up for the top or the bottom, and out of the box.
+export def offBlock: Ember, Box -> Ember = { ember, box ->
+  def at = emberBox(ember)
+  def fromLeft = at.right - box.left
+  def fromRight = box.right - at.left
+  def fromTop = at.bottom - box.top
+  def fromBottom = box.bottom - at.top
+
+  if min(fromLeft, fromRight) < min(fromTop, fromBottom) then
+    if fromLeft < fromRight
+      then ember with (x = box.left - emberRadius, dx = -magnitude(ember.dx))
+      else ember with (x = box.right + emberRadius, dx = magnitude(ember.dx))
+  else
+    if fromTop < fromBottom
+      then ember with (y = box.top - emberRadius, dy = -magnitude(ember.dy))
+      else ember with (y = box.bottom + emberRadius, dy = magnitude(ember.dy))
+}
+
+--| `game` after the ember hits the first block it overlaps, if it overlaps one: the ember bounces
+  off it, and the block loses a hit of ice, melting with its last, for points.
+def melted: Game -> Game = { game ->
+  def at = emberBox(game.ember)
+
+  match game.blocks \find { b -> overlap(at, blockBox(b)) }
+    | #some(hit) ->
+      def blocks =
+        if hit.ice == 1
+          then game.blocks \filter { b -> b.id != hit.id }
+          else game.blocks \map { b -> if b.id == hit.id then b with (ice = b.ice - 1) else b }
+
+      def points = if hit.ice == 1 then hitPoints + meltPoints else hitPoints
+
+      game with (
+        ember = offBlock(game.ember, blockBox(hit))
+        blocks = blocks
+        score = game.score + points
+      )
+    | #notFound -> game
+}
+
+--| `game` after the ember falls past the brazier: one ember fewer, and the game lost with the last,
+  or the next resting on the brazier, served at the level's speed.
+def fallen: Game -> Game = { game ->
+  def embers = game.embers - 1
+
+  if embers == 0
+    then game with (phase = #lost, embers = 0, flying = false, best = max(game.best, game.score))
+    else game with (
+      embers = embers
+      ember = restingOn(game.brazier)
+      flying = false
+      speed = serveSpeedAt(game.level)
+    )
+}
+
+--| `game` with its wall melted: the next level, or the game won after the last.
+def cleared: Game -> Game = { game ->
+  if game.level >= levels.length
+    then game with (phase = #won, flying = false, best = max(game.best, game.score))
+    else onLevel(game, game.level + 1) with (held = game.held)
+}
+
+--| The game moved on `span`, a slice of a step: the brazier slides, and the ember rides it or
+  flies, bouncing off the walls, the brazier and the blocks, melting them, or falling past.
+def moved: Game, Time(float) -> Game = { game, span ->
+  def brazier = slid(game.brazier, game.held, span)
+
+  if not game.flying then game with (brazier = brazier, ember = restingOn(brazier)) else
+    def ember = offWalls(
+      game.ember with (
+        x = game.ember.x + game.ember.dx * span
+        y = game.ember.y + game.ember.dy * span
+      )
+    )
+
+    def bounced = if landsOn(ember, brazier, span) then
+      def speed = min(topSpeed, game.speed + bounceSpeedUp)
+      game with (brazier = brazier, ember = offBrazier(ember, brazier, speed), speed = speed)
+    else game with (brazier = brazier, ember = ember)
+
+    def after = melted(bounced)
+
+    if
+      | after.blocks \isEmpty -> cleared(after)
+      | after.ember.y - emberRadius > fieldHeight -> fallen(after)
+      | else -> after
+}
+
+--| The game `elapsed` on, `elapsed` cut to [`longestStep`], in slices of at most [`slice`], so
+  that the ember never moves far enough at once to pass through a block.
+export def Game.step: Game, Time(int) -> Game = { game, elapsed ->
+  if game.phase != #playing then game else
+    def span = int.toFloat(min(elapsed, longestStep))
+    def count = math.ceil(span / slice)
+    def each = span / int.toFloat(max(count, 1))
+
+    list.replicate(each, count = count) \fold(game) { g, t ->
+      if g.phase == #playing then moved(g, t) else g
+    }
+}
+
+--| A game of level `level` being played, with the ember resting on the brazier.
+def playingOn: int -> Game = { level ->
+  onLevel(Game.new(0) with (phase = #playing, run = 1), level)
+}
+
+--| `game` after `count` steps of `each`.
+def stepped: Game, Time(int), int -> Game = { game, each, count ->
+  list.replicate(each, count = count) \fold(game) { g, t -> Game.step(g, t) }
+}
+
+--| A game being played with only `blocks` in its wall and the ember flying from `x` and `y` at
+  `dx` and `dy`, a pixel a millisecond being 1000px a second.
+def flyingAt
+  : list(Block), Distance, Distance, Speed(float), Speed(float) -> Game
+  = { blocks, x, y, dx, dy ->
+    playingOn(1) with (
+      blocks = blocks
+      ember = Ember(x = x, y = y, dx = dx, dy = dy)
+      flying = true
+    )
+  }
+
+--| A wall of one block, in the top left corner, out of the way of the tests that don't hit one:
+  with none, the wall would be melted at the first step.
+def aside: list(Block) = [Block(id = 0, column = 0, row = 0, ice = 3)]
+
+@test
+def `the first serve starts the game, with the ember resting on the brazier, and the second sends it up` = {
+  def started = Game.serve(Game.new(0))
+
+  assert(started.phase == #playing)
+  assert(not started.flying)
+  assert(Game.step(started, 16ms).ember == restingOn(fieldWidth / 2.0))
+
+  def served = Game.serve(started)
+  assert(served.flying)
+  assert(served.ember.dy < 0px / 1s)
+  assert(served.ember.dx > 0px / 1s)
+}
+
+@test
+def `the brazier slides 560px a second, and stops at the field's edge` = {
+  def game = Game.press(playingOn(1), #left)
+  def slid = stepped(game, 25ms, 4)
+
+  assert(slid.brazier > fieldWidth / 2.0 - 56.001px)
+  assert(slid.brazier < fieldWidth / 2.0 - 55.999px)
+  assert(slid.ember.x == slid.brazier)
+  assert(stepped(game, 50ms, 20).brazier == brazierWidth / 2.0)
+}
+
+@test
+def `a serve leans the way the brazier slides` = {
+  def left = Game.serve(Game.press(playingOn(1), #left))
+  def right = Game.serve(Game.press(playingOn(1), #right))
+
+  assert(left.ember.dx < 0px / 1s)
+  assert(right.ember.dx > 0px / 1s)
+}
+
+@test
+def `the ember bounces off the sides and the top` = {
+  def side = Game.step(flyingAt(aside, 10px, 300px, -500px / 1s, 0px / 1s), 16ms)
+  assert(side.ember.dx > 0px / 1s)
+  assert(side.ember.x >= emberRadius)
+
+  def top = Game.step(flyingAt(aside, 200px, 10px, 0px / 1s, -500px / 1s), 16ms)
+  assert(top.ember.dy > 0px / 1s)
+}
+
+@test
+def `off the brazier's middle the ember goes straight up, and off its end, leaning out` = {
+  def middle = fieldWidth / 2.0
+  def falling = { x -> flyingAt(aside, x, brazierTop - emberRadius - 2px, 0px / 1s, 400px / 1s) }
+
+  def straight = Game.step(falling(middle), 16ms)
+  assert(straight.ember.dy < 0px / 1s)
+  assert(magnitude(straight.ember.dx) < 0.001px / 1s)
+
+  def leaning = Game.step(falling(middle + 40px), 16ms)
+  assert(leaning.ember.dy < 0px / 1s)
+  assert(leaning.ember.dx > 200px / 1s)
+}
+
+@test
+def `each bounce off the brazier is a little faster, up to the top speed` = {
+  def middle = fieldWidth / 2.0
+  def falling = flyingAt(aside, middle, brazierTop - emberRadius - 2px, 0px / 1s, 400px / 1s)
+
+  assert(Game.step(falling, 16ms).speed == serveSpeed + bounceSpeedUp)
+  assert(Game.step(falling with (speed = topSpeed), 16ms).speed == topSpeed)
+}
+
+@test
+def `a block hit from below bounces the ember back down, and loses a hit of ice` = {
+  def block = Block(id = 0, column = 4, row = 0, ice = 2)
+  def box = blockBox(block)
+  def x = (box.left + box.right) / 2.0
+
+  def hit = Game.step(
+    flyingAt([block], x, box.bottom + emberRadius + 2px, 0px / 1s, -400px / 1s)
+    16ms
+  )
+
+  assert(hit.ember.dy > 0px / 1s)
+  assert(hit.blocks == [block with (ice = 1)])
+  assert(hit.score == hitPoints)
+}
+
+@test
+def `a block hit from the side bounces the ember back across` = {
+  def block = Block(id = 0, column = 4, row = 2, ice = 2)
+  def box = blockBox(block)
+  def y = (box.top + box.bottom) / 2.0
+
+  def hit = Game.step(
+    flyingAt([block], box.left - emberRadius - 2px, y, 400px / 1s, 0px / 1s)
+    16ms
+  )
+
+  assert(hit.ember.dx < 0px / 1s)
+  assert(hit.ember.x <= box.left - emberRadius)
+}
+
+@test
+def `the ember can't pass through a block between two ticks, however fast it flies` = {
+  def block = Block(id = 0, column = 4, row = 0, ice = 2)
+  def box = blockBox(block)
+  def x = (box.left + box.right) / 2.0
+  def hit = Game.step(flyingAt([block], x, box.bottom + 30px, 0px / 1s, -topSpeed), 50ms)
+
+  assert(hit.blocks == [block with (ice = 1)])
+  assert(hit.ember.dy > 0px / 1s)
+}
+
+@test
+def `melting the last block of a wall is the next level, with the ember resting, and of the last wall, a win` = {
+  def block = Block(id = 0, column = 4, row = 0, ice = 1)
+  def box = blockBox(block)
+  def x = (box.left + box.right) / 2.0
+  def last = flyingAt([block], x, box.bottom + emberRadius + 2px, 0px / 1s, -400px / 1s)
+
+  def next = Game.step(last, 16ms)
+  assert(next.level == 2)
+  assert(next.blocks == levelAt(2).blocks)
+  assert(not next.flying)
+  assert(next.speed == serveSpeedAt(2))
+  assert(next.score == hitPoints + meltPoints)
+
+  def won = Game.step(last with (level = levels.length), 16ms)
+  assert(won.phase == #won)
+  assert(won.best == hitPoints + meltPoints)
+}
+
+@test
+def `an ember falling past the brazier costs one, and the last ends the game, keeping the best` = {
+  def falling = flyingAt(aside, 20px, fieldHeight - 2px, 0px / 1s, 400px / 1s) with (score = 120)
+
+  def next = Game.step(falling, 50ms)
+  assert(next.phase == #playing)
+  assert(next.embers == startingEmbers - 1)
+  assert(not next.flying)
+
+  def lost = Game.step(falling with (embers = 1), 50ms)
+  assert(lost.phase == #lost)
+  assert(lost.best == 120)
+  assert(Game.serve(lost).phase == #playing)
+  assert(Game.serve(lost).best == 120)
+}
+
+@test
+def `a long step is cut to 50ms` = {
+  def game = Game.press(playingOn(1), #right)
+  assert(Game.step(game, 1s) == Game.step(game, 50ms))
+}
+
+@test
+def `a pause stops the game, and going on lets go of every control, on a new run of ticks` = {
+  def held = Game.press(playingOn(1), #right)
+  def paused = Game.togglePause(held)
+
+  assert(Game.step(paused, 16ms) == paused)
+
+  def going = Game.togglePause(paused)
+  assert(going.phase == #playing)
+  assert(going.held == nothingHeld)
+  assert(going.run == held.run + 1)
+}

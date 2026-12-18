@@ -20,6 +20,21 @@ A component is built in three steps:
 2. The backend writes a core module in wit-component's conventions (`WasmOptions.Component`).
 3. The componentizer wraps it as a component of the root's world (`Nanyx.Runtime.Componentizer.componentize`).
 
+`nanyx build` takes those steps so (`BuildCommand.BuildIn`), writing the WIT of the program's own exports and imports,
+when it has any, for the componentizer to read in place of the host's:
+
+```mermaid
+flowchart TD
+  package(["nanyx build of a package<br/>(BuildCommand.BuildIn)"]) --> swap["Swap in the host's component root<br/>(Package.asComponent)"]
+  swap --> checked["Check the program under that root<br/>(BuildPackage)"]
+  checked --> root["Take the @entry's module, or a library root<br/>(Package.entryResult, libraryResult)"]
+  root --> find["Find its @component exports and the @imports it calls<br/>(ComponentInterface.functions, imports)"]
+  find --> emit["Write the core module<br/>(WasmOptions.Component)"]
+  emit --> interface["Write their WIT to out/wit, if there are any<br/>(ComponentInterface.write)"]
+  interface --> wrap["Wrap it as a component of the world<br/>(Componentizer.componentize)"]
+  wrap --> component(["The component, in out/"])
+```
+
 # The core module
 
 `WasmOptions.Component` changes three things about the module the backend writes (`ComponentAbi.fs`). It holds the
@@ -95,6 +110,19 @@ given no start function to leave out), and its task, the main task, is one the s
 A program's own export that can wait is an entry of the same kind ([Exports that wait](#exports-that-wait)). What follows
 is `run`'s; `handle` does the same, with what it does before and after the start function ([The handler](#the-handler)).
 
+`run`'s round trips with the host, which the steps below take in turn:
+
+```mermaid
+flowchart TD
+  run(["The host calls run"]) --> start["Raise backpressure, call the start function"]
+  start --> tasks["Run the tasks in turn<br/>(ComponentCallback)"]
+  tasks -->|every task waits on the host| wait["Return WAIT, with the waitable set<br/>(ComponentAbi.Callback.atTop)"]
+  wait --> event["The host calls the callback with an event, and the tasks run again"]
+  event -->|every task waits again| wait
+  event -->|the start function ends| done["Tear cached values down, task.return ok"]
+  done --> exit(["Lower backpressure, return EXIT"])
+```
+
 0. `run` raises backpressure (`[backpressure-inc]`), and lowers it once it is done, so that the host starts no other
    task in the instance meanwhile, as `handle` does: one task at a time per instance, whichever entry it is, so one main
    task and one scheduler serve them all (settled 2026-11-26).
@@ -157,10 +185,13 @@ keeps the worlds' WIT in its `wit` directory. `HostPackages` reads it into `Host
   passed to that root's `run`, so it is checked against the contexts the component root provides, and the backend
   compiles the program with `WasmOptions.Component`. `Host.IsComponent` says whether a host is one a component build
   sees. The componentizer is given the host's `wit` directory and the world.
-- **It provides what the core root does.** When the component root's own module is checked, in a component build,
-  `Library.checkModule` imports the core root and compares the contexts the two `run`s provide; one only one of them
-  provides is `NYX0275` (`Hosts.componentRootErrors`). So a program fits the one root when it fits the other, and an
-  entry point that requires a context neither provides is the same error, `NYX0237`, naming it, in either build.
+- **It provides no more than the core root does.** When the component root's own module is checked, in a component
+  build, `Library.checkModule` imports the core root and compares the contexts the two `run`s provide; one only the
+  component root provides is `NYX0275` (`Hosts.componentRootErrors`). So a program that fits the component root fits
+  the core root. The component root may provide fewer: one whose WASI interface no runtime serves yet, as the HTTP
+  host's lacks `KeyValue` ([#3406](https://github.com/nanyx-lang/nanyx/issues/3406)). An entry point that requires a
+  context its build's root doesn't provide is `NYX0237`, naming it; in a component build, `Hosts.entryMismatch` says a
+  component build can't provide it yet, though `nanyx run` may.
 - **CI runs them.** The Compiler workflow builds each package in `examples/` as a component, runs it under
   `wasmtime run`, and checks that it prints what `nanyx run` does. A package under the HTTP host, `hello.server`, is
   served by `wasmtime serve` instead, and checked with requests in turn, which one instance answers. Its `/race`
@@ -325,9 +356,9 @@ module `geo.shapes` the interface `geo-shapes`), escaping a WIT keyword with `%`
 | Nanyx | WIT |
 |---|---|
 | `bool` | `bool` |
-| `I8`, `I16`, `I32`, `int` | `s8`, `s16`, `s32`, `s64` |
-| `U8`, `U16`, `U32`, `U64` | `u8`, `u16`, `u32`, `u64` |
-| `F32`, `float` | `f32`, `f64` |
+| `Int8`, `Int16`, `Int32`, `int` | `s8`, `s16`, `s32`, `s64` |
+| `UInt8`, `UInt16`, `UInt32`, `UInt64` | `u8`, `u16`, `u32`, `u64` |
+| `Float32`, `float` | `f32`, `f64` |
 | `string` | `string` |
 | `list(a)` | `list<a>` |
 | a tuple, `(int, string)` | `tuple<s64, string>` |

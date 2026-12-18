@@ -6,7 +6,7 @@ open TranspilerWasmTestHelpers
 /// A program that imports `nanyx/array` and prints each of `lines` in `main`. The tests run with memory checks on, so
 /// an element an array does not give up is reported.
 let private printing (lines: string list) =
-    [ "import nanyx/array"
+    [ "import nanyx/collections"
       ""
       "@entry"
       "def main = {"
@@ -103,7 +103,7 @@ let ``Run - arrays of records, tags, floats and narrow integers`` () =
           "def options = array.fromList([#some(\"x\" ++ \"y\"), #none])"
           "println(options)"
           "println(array.fromList([1.5, 2.5]))"
-          "def bytes: Array(U8) = array.fromList([1, 255])"
+          "def bytes: Array(UInt8) = array.fromList([1, 255])"
           "println(array.at(bytes, 1))" ]
     |> runSource
     |> assertRan "#some(x = 3, y = 4)\n[#some(xy), #none]\n[1.5, 2.5]\n#some(255)\n"

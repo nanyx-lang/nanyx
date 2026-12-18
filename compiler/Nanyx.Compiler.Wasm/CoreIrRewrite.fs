@@ -6,28 +6,50 @@ module internal Transpiler.Wasm.CoreIrRewrite
 open System.Collections.Generic
 open Transpiler.Wasm.CoreIr
 
-/// Every expression in `e`, each once, in no particular order.
-let allExprs (e: Expr) : Expr seq =
-    seq {
-        let pending = Stack<Expr>()
+/// Calls `f` with every expression in `e`, each once, in no particular order but the same each time, on a stack
+/// borrowed for the walk (see `ExprStacks`), so that a walk allocates nothing for each expression: the passes walk
+/// whole function bodies again and again (#3746).
+let iterExprs (f: Expr -> unit) (e: Expr) : unit =
+    let pending = ExprStacks.rent ()
+    try
         pending.Push e
         while pending.Count > 0 do
             let current = pending.Pop()
-            yield current
-            for child in Expr.children current do
-                pending.Push child
-    }
+            f current
+            Expr.pushChildren pending current
+    finally
+        ExprStacks.giveBack pending
+
+/// Whether `test` holds of an expression in `e`, stopping at the first that it does (see `iterExprs`).
+let existsExpr (test: Expr -> bool) (e: Expr) : bool =
+    let pending = ExprStacks.rent ()
+    try
+        pending.Push e
+        let mutable found = false
+        while not found && pending.Count > 0 do
+            let current = pending.Pop()
+            if test current then found <- true
+            else Expr.pushChildren pending current
+        found
+    finally
+        ExprStacks.giveBack pending
+
+/// What `pick` gives for each expression in `e` it gives something for, in the order `iterExprs` visits them.
+let chooseExprs (pick: Expr -> 'a option) (e: Expr) : 'a list =
+    let mutable picked = []
+    iterExprs (fun e -> match pick e with Some value -> picked <- value :: picked | None -> ()) e
+    List.rev picked
 
 /// How many core IR nodes `e` has, not counting a debug build's probes (see `CoreIrProbes`), so that debug and release
 /// builds inline alike.
 let size (e: Expr) =
-    allExprs e
-    |> Seq.filter (fun e ->
+    let mutable count = 0
+    iterExprs (fun e ->
         match e.Kind with
         | Probe _
-        | Do({ Kind = Probe _ }, _) -> false
-        | _ -> true)
-    |> Seq.length
+        | Do({ Kind = Probe _ }, _) -> ()
+        | _ -> count <- count + 1) e
+    count
 
 /// The atoms `e` reads directly.
 let directAtoms (e: Expr) : Atom list =
@@ -48,6 +70,7 @@ let directAtoms (e: Expr) : Atom list =
     | MakeClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> atoms
     | CopyArrayInto(target, at, source) -> [ target; at; source ]
+    | WriteArrayData(target, at, values) -> target :: at :: values
     | MakeRecord fields -> List.map snd fields
     | UpdateRecord(record, updates) -> record :: List.map snd updates
     | ForEach loop -> ForLoop.sourceAtoms loop
@@ -95,13 +118,15 @@ let rec mapVarsAndPlaces (var: Var -> Var) (depth: int -> int) (place: Place opt
         | PList(elements, rest) -> PList(List.map pattern elements, Option.map pattern rest)
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> p
     let source (s: ForSource) =
         match s with
         | OverList list -> OverList(atom list)
-        | OverRange(first, last) -> OverRange(atom first, atom last)
+        | OverArray array -> OverArray(atom array)
+        | OverRange(first, last, includesLast) -> OverRange(atom first, atom last, includesLast)
         | OverRangeFrom first -> OverRangeFrom(atom first)
         | OverStore(store, walk) -> OverStore(atom store, StoreWalk.mapVars var walk)
     let kind =
@@ -118,6 +143,7 @@ let rec mapVarsAndPlaces (var: Var -> Var) (depth: int -> int) (place: Place opt
         | MakeList items -> MakeList(atoms items)
         | CallRuntime(name, args, returnsValue) -> CallRuntime(name, atoms args, returnsValue)
         | CopyArrayInto(target, at, source) -> CopyArrayInto(atom target, atom at, atom source)
+        | WriteArrayData(target, at, values) -> WriteArrayData(atom target, atom at, atoms values)
         | CallImport(declared, args) -> CallImport(declared, atoms args)
         | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
         | CallClosure(closure, args, entry) -> CallClosure(var closure, atoms args, entry)
@@ -171,7 +197,8 @@ let mapVars (var: Var -> Var) (depth: int -> int) (e: Expr) : Expr = mapVarsAndP
 let maxVarId (floor: int) (e: Expr) : int =
     let mutable highest = floor
     let see (var: Var) = if var.Id > highest then highest <- var.Id
-    for e in allExprs e do
+    e
+    |> iterExprs (fun e ->
         for atom in directAtoms e do
             match atom with
             | AVar var -> see var
@@ -186,7 +213,7 @@ let maxVarId (floor: int) (e: Expr) : int =
                     Pattern.guards pattern |> List.iter (fst >> see)
         | ForEach loop -> ForLoop.locals loop |> List.iter see
         | Probe(_, locals) -> locals |> List.iter (fun local -> see local.Var)
-        | _ -> ()
+        | _ -> ())
     highest
 
 /// `e` with `f` applied to each expression directly inside it that is not what follows a link of a chain.

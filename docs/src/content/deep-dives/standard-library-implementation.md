@@ -13,8 +13,8 @@ This page describes how the standard library is built today. What it offers is d
 
 The standard library is an ordinary package named `nanyx`, written in Nanyx, with one module per file
 under [`stdlib/nanyx/`](https://github.com/nanyx-lang/nanyx/tree/main/stdlib/nanyx) at the repository root. A
-program imports its modules like any other package's: `import nanyx/math`, `import nanyx/text`, or
-`import nanyx/text as t` for qualified access.
+program imports its modules like any other package's: `import nanyx/math`, `import nanyx/string`, or
+`import nanyx/string as t` for qualified access.
 
 It ships inside the compiler. `NanyxCompiler.fsproj` embeds every `stdlib/nanyx/*.nyx` file as a
 resource named `nanyx/<file>.nyx`, so the published single-file `nanyx` binary carries the library
@@ -26,11 +26,37 @@ library's modules are the names its files declare (`StandardLibrary.moduleNames`
 definitions into the program the backend sees; importing a module the library does not have is a
 compile error that lists the ones it does.
 
+## Public modules and files
+
+The files are organised by topic, and a program imports the library by what it is for. So, as in any package, the
+modules a program imports are those declared `export module` (`StandardLibrary.isPublic` and `publicModuleNames`,
+read from the same `module` line), and most of them are facades: a file that defines nothing and re-exports the
+files that do, with whole-module re-exports. `nanyx/collections` re-exports `stack`, `queue`, `trie`, `array` and
+`slice`; `nanyx/collections.mutable` the mutable ones; `nanyx/memory` `mref`; and `nanyx/host` the `host.*` files.
+`text`, `math`, `async`, `random` and `clock` are each one file, declared `export module` themselves. The files the
+facades re-export are plain `module`s, which the library's own files import directly
+([#2029](https://github.com/nanyx-lang/nanyx/issues/2029)).
+
+`list`, `seq`, `Map`, `Set`, `Time` and `Instant` are the prelude's, written in its files, since the prelude's code
+and theirs use each other and every other module imports the prelude: the prelude re-exporting them from another
+module would be an import cycle. So `nanyx/collections` and `nanyx/time` re-export them from the prelude, selecting
+each by its type, which brings the definitions attached to it, `list.map` with `list`, though the prelude only
+attaches to `list` and doesn't define it (`ModuleLinking.selectedExports`). A program that imports one of them merges
+the prelude a second time, selected, as the re-export's made-up import; the prelude's definitions for the backend
+are still those of its own first, whole import (`ImportMerging.mergeImport`).
+
+A module outside the library that imports a file that is not public gets `NYX0025`, which names the public module
+that re-exports it (`StandardLibrary.isImportable` and `publicModuleOf`, checked in `Library.checkImportItem`). The
+library's own modules import any of its files, and any module may import the prelude, which it imports anyway.
+
 The compiler's build checks every standard-library module once and writes the result beside the compiler, so a
 compile checks none of them ([#837](https://github.com/nanyx-lang/nanyx/issues/837)). `Nanyx.Compiler.CheckedLibrary`,
 a small program, calls `Compiler.writeCheckedLibrary` when it is built, which checks each module as an import of it
 does and writes the checked modules to `checked-library.bin` (`BinaryData` writes the F# data, sharing what the modules
-share; `CheckedLibrary` holds the format). It writes the file after `CoreBuild`, inside its `Build` target, not after
+share; `CheckedLibrary` holds the format). A library with errors is not written: the writer prints each error once, as
+MSBuild writes an error (`Compiler.checkedLibraryError`, `nanyx/prelude-intervals.nyx(328,5): error NYX0113: ...`), so
+the build reports it at its place and fails ([#3659](https://github.com/nanyx-lang/nanyx/issues/3659)). It writes the
+file after `CoreBuild`, inside its `Build` target, not after
 it: in a parallel build, a project that asks for `Build` while the writer is building gets the result as soon as
 `Build` is done, before the targets that run after it, so the file has to be there by then
 ([#1648](https://github.com/nanyx-lang/nanyx/issues/1648)). `compiler/CheckedLibrary.targets`, which the CLI and the
@@ -42,7 +68,11 @@ of the program while restoring, so that building or publishing one project alone
 is reported as reused, `nanyx/prelude (cached)` under `--timings`. The file is used only where it is what checking
 would give: by the build of the compiler that wrote it (`CheckedLibrary.build`, the id of the compiler's assembly, which
 changes with its code and with the library files it embeds), and for a module only with the source it was checked
-from. Anything else, as the editor's unsaved prelude, is checked from its source.
+from. Anything else, as the editor's unsaved prelude, is checked from its source. A file another build wrote is not
+read at all, and every compile then checks the whole library itself, seconds more on a cold run: a compiler published
+with its own assembly trimmed has one, since trimming rewrites the assembly, and its id, after the file is written. So a
+command that compiles warns of it first (`NYX0313`, `Compiler.checkedLibraryWarnings`), reading only the start of the
+file (`CheckedLibrary.isOfAnotherBuild`).
 
 The file is read on demand ([#1852](https://github.com/nanyx-lang/nanyx/issues/1852)). It holds a list of the modules,
 each with the hash of its source and the keys of what it imports, and then each module checked, once, in a part of its
@@ -77,8 +107,13 @@ it, and every later compile reuses the result (`checkedStandardLibrary` in `Nany
 module and its source).
 
 The file has the modules of the shipped packages too: the console host's package, `nanyx.cli.host`, and the packages it
-depends on, `nanyx.cli`, `nanyx.fs` and `nanyx.http` ([#1637](https://github.com/nanyx-lang/nanyx/issues/1637)). The writer checks each as
-a loose script's import of it does and writes what `checkedSourceFiles` keeps of it: the module, the modules it
+depends on, `nanyx.cli`, `nanyx.fs` and `nanyx.http` ([#1637](https://github.com/nanyx-lang/nanyx/issues/1637)), then
+each other host's the compiler ships and the packages that one depends on, the browser host's and `nanyx.html` among
+them, so that the first build of a browser program checks none of them (`ShippedHostChecks`). The writer checks the
+console host's as a loose script's import of it does, and another host's as a script under that host does, with its
+prelude. A file two hosts reach is checked once: the check the writer already has is offered to the later host's
+compile, as a build that reads the library offers it, so a module that inlines from the file has the types the library
+keeps for it. For each file it writes what `checkedSourceFiles` keeps of it: the module, the modules it
 imports, and the text of every file its check read. Their files are beside the compiler (`ShippedPackages.directory`),
 so the file names a path there relative to that directory, and a path read back is in the reading compiler's
 (`BinaryData.write` and `read` take a function over each string). A compile takes such a module from the file when the
@@ -92,7 +127,12 @@ module that a compile imports is kept too, once it checks without errors (`check
 every file its check read: its own, its other fragments' and those of the modules it imports, all the way down. A
 later compile reuses it while each of those files reads the same, through the compile's own reader (the editor's
 buffer for a file it has open), and while the package's module table is the same; otherwise it is checked again
-([#1270](https://github.com/nanyx-lang/nanyx/issues/1270)). So typing in a small file that imports a large module
+([#1270](https://github.com/nanyx-lang/nanyx/issues/1270)). A file a package build checks as one of its own is kept
+the same way (`Compiler.typecheckPackageFile`), so an import of it from beneath another file's import, which is checked
+on its own to record what it reads, reuses it rather than checking it again
+([#3326](https://github.com/nanyx-lang/nanyx/issues/3326)). The package's modules the build has already checked are
+offered to it, each adding the files its own check read; one whose reads aren't known, as one with errors, means the
+file isn't kept. So typing in a small file that imports a large module
 does not check the large one again on every change. A package build also hands each file's compile the modules the
 files before it checked (`Package.build`).
 
@@ -102,9 +142,10 @@ and its explicit imports take precedence over the prelude's, so a module can def
 
 The prelude is split by topic across `prelude.nyx` and the files beside it that start `@partial module prelude`:
 `prelude-contexts.nyx` (equality, ordering, hashing, joining and text), `prelude-numbers.nyx` (`int` and `float`,
-`Add`, `Sub`, `Num`, powers and bitwise functions on ints), `prelude-sized-numbers.nyx`, `prelude-chars.nyx` (`char`'s
-code point and text), `prelude-conversions.nyx`, `prelude-results.nyx` (results,
-options and `proc`), `prelude-lists.nyx`, `prelude-sequences.nyx` (lazy sequences and ranges), `prelude-maps.nyx`
+`Add`, `Sub`, `Negate`, `Offset`, `Num`, powers and bitwise functions on ints), `prelude-sized-numbers.nyx`,
+`prelude-chars.nyx` (`char`'s code point and text), `prelude-conversions.nyx`, `prelude-results.nyx` (results,
+options and `proc`), `prelude-lists.nyx`, `prelude-sequences.nyx` (lazy sequences and ranges), `prelude-intervals.nyx`
+(intervals), `prelude-maps.nyx`
 (maps and sets) and `prelude-arrays.nyx` (reading an array, and what collection literals are built with). `prelude.nyx` keeps the module's doc
 comment and what fits no topic: `crash`, `ignore`, booleans and memory blocks.
 
@@ -113,7 +154,7 @@ comment and what fits no topic: `crash`, `ignore`, booleans and memory blocks.
 What each module holds is in the [Standard Library](../stdlib/standard-library) section, generated from the library's
 doc comments. `println`, `Console` and `Env` aren't in the standard library: they are in the console host's interface
 package, `nanyx.cli`, which the compiler ships beside it, and the console host's prelude brings them into every
-module of a program (see [Hosts](../advanced/hosts#the-console-host)).
+module of a program (see [Hosts](../standard-tools/hosts#the-console-host)).
 
 # Its pages on the docs site
 
@@ -128,8 +169,8 @@ included, under a heading of its name, with its signature as hover writes it and
 with theirs; and, on the page of the file named for the module, the module's doc comment first. A custom pattern is
 headed by its tags, `#Matches`, and written as declared, `pattern string -> string -> #Matches(Match) | _`. A dimension
 and a unit are listed too, written as declared but for `export`, `@baseUnit unit ns: Time` or `unit ms: Time = 1_000us`;
-they have no symbols (`TypedModule.Units`), so they are read from the file's syntax (`StandardLibraryDocs.unitEntries`)
-and their doc comments by where their names are declared (`Documentation.Reader.ForDeclaration`). Names the library
+they are not exports (`TypedModule.Units`), so they are read from the file's syntax (`StandardLibraryDocs.unitEntries`)
+and their doc comments by their symbols (`UnitInfo.Symbol`, a dimension's `TypeDefInfo.Symbol`). Names the library
 reserves, those that start with `__`, are left out. It is read from the compile of each module the compiler embeds, as an import of it reads it, so no module is checked
 again (`Compiler.compileStandardLibraryModuleReporting`),
 and of each public module of the packages it ships beside it (`ShippedPackages`), not from a parse of its own (`StandardLibraryDocs` in `Nanyx.Compiler/StandardLibraryDocs.fs`), and a link in a doc
@@ -208,6 +249,44 @@ from 5^-342 to 5^308. `__nanyx_power_of_five` gives one 64-bit word of that tabl
 with big integers (`Nanyx.Compiler.Wasm/PowersOfFive.fs`) and places it, 10,416 bytes, in the data of only the modules
 that call the intrinsic (`UsesPowersOfFive` in `CoreIrFacts`), after their other static data, with its address in a
 global. A program that never reads a float doesn't carry it.
+
+Data the library reads a byte at a time can be a string literal instead, which the backend lays out in the module's data
+as it is, a byte for each byte, where an array literal is built by code of about 35 bytes an element
+([#4001](https://github.com/nanyx-lang/nanyx/issues/4001)). The library reads it with `__nanyx_string_byte_at`, which
+copies nothing.
+
+## Unicode data
+
+The grapheme segmenter, in `string.graphemes.nyx` (a fragment of `nanyx/string`), finds where each extended grapheme
+cluster ends by the rules of [UAX #29](https://www.unicode.org/reports/tr29/), GB3 to GB999 with GB9a, GB9b and GB9c, at
+Unicode 18.0.0. `__graphemeEnd(s, start)` gives the byte at which the grapheme that starts at `start` ends; it is
+exported for the library's own walks over graphemes, and its name keeps it out of the reference.
+
+It reads three properties of each code point: its Grapheme_Cluster_Break, whether it is Extended_Pictographic, and its
+Indic_Conjunct_Break, which GB9c reads. The 19 combinations of them that occur are its classes, and a code point's class
+is found through three tables in `string.graphemes.tables.nyx`: a top level for each 512 code points, a middle level for
+each 16, and leaves that give each code point's class. They cover planes 0 to 3 and U+E0000 to U+E0FFF, the tags and
+variation selectors, and every other code point has the properties of an unassigned one. They are string literals of
+digits from `0` to `O`, 11,296 bytes in all, and with the segmenter's code they add about 17.6 KB to a program that finds
+graphemes; a program that doesn't, carries neither.
+
+`stdlib/unicode/generate-graphemes.py` writes the tables from the Unicode data files beside it, in
+`stdlib/unicode/18.0.0`: `GraphemeBreakProperty.txt`, `emoji-data.txt` and `DerivedCoreProperties.txt`, with Unicode's
+license. `GraphemeBreakTest.txt`, Unicode's own test, is there too, and `RunGraphemeBreakTests.fs` checks every case of it.
+To move to a new version, put its files in a directory of its own, change `VERSION` in the script, run it from the
+repository's root, and delete the old directory. It writes the tables as the formatter would.
+
+An ASCII character other than CR, with ASCII after it, is a grapheme of its own, so the segmenter takes it without
+decoding it or reading the tables: about 170 fuel a grapheme of English, against 350 to 1,700 for accented Latin,
+Cyrillic, CJK, Devanagari and emoji, which the same test guards.
+
+[`string.graphemes`](../stdlib/string-graphemes#stringgraphemes) walks a whole string once and carries what the rules
+read from one grapheme to the next, where `__graphemeEnd` starts afresh at each and so reads the code point after each
+grapheme twice. It takes ASCII but CR and LF without decoding it too, unless a Prepend is before it, which GB9b joins it
+to. Each grapheme it gives is a [`Grapheme`](../stdlib/string-graphemes#grapheme), a private type over the string of its
+bytes, so it compares, hashes and orders as that string does and `Grapheme.toString` gives the string back without a
+copy. `RunGraphemeBreakTests.fs` checks the walk against every case of `GraphemeBreakTest.txt` too, and guards its work.
+[Text and graphemes](./text) describes `Text`, which indexes a string's graphemes with the same walk.
 
 Format what you write before committing it: CI fails if any file under `stdlib/` is not formatted (see
 [AGENTS.md](https://github.com/nanyx-lang/nanyx/blob/main/AGENTS.md#nanyx-code)).

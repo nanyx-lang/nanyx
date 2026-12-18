@@ -1,8 +1,8 @@
-// The Examples section of the docs is generated from the `.nyx` files in the
-// repository's `examples` directory, so those files stay the single source of
-// truth. This module lists them, grouped by theme, with the title and
-// one-line description each page shows. Plain JS so that both
-// astro.config.mjs and the site code can import it.
+// The programs in the repository's `examples` directory, which stay the single
+// source of truth: the docs' Examples page lists them, each opening in the
+// playground, and so does the playground's Examples menu. This module lists
+// them, grouped by theme, with the title and one-line description each shows.
+// Plain JS so that both astro.config.mjs and the site code can import it.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,11 +10,12 @@ export const EXAMPLES_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.
 
 export const EXAMPLES_SOURCE_URL = "https://github.com/nanyx-lang/nanyx/blob/main/examples";
 
-/** Slug of the generated page that lists every example. */
+/** Slug of the Examples section's one page, generated, which lists every example. */
 export const EXAMPLES_OVERVIEW_SLUG = "all-examples";
 
 /**
  * @typedef {{ file: string; slug: string; title: string; description: string; skip?: number }} Example
+ * `slug` names it in the playground's Examples menu, as `example-<slug>`.
  * An example the compiler gets wrong in the playground has `skip`, the issue that says so: the playground shows it
  * read-only, naming the issue, as a docs block fenced ```nanyx skip=#<issue> isn't run.
  * @typedef {{ title: string; description: string; examples: Example[] }} ExampleGroup
@@ -224,7 +225,7 @@ export const exampleGroups = [
 
 /**
  * The packages in the `examples` directory, each a directory with a manifest and its sources under `src`. The
- * playground's Examples menu lists them after the files; the Examples section has pages for the files only.
+ * playground's Examples menu and the Examples page list them after the files.
  *
  * @type {{ directory: string; title: string; description: string }[]}
  */
@@ -233,17 +234,37 @@ export const examplePackages = [
   { directory: "hello.server", title: "Hello server", description: "A package under the HTTP host, which serves its @entry." },
   { directory: "sleepers", title: "Sleepers", description: "A package whose tasks take turns while they sleep." },
   { directory: "racers", title: "Racers", description: "A package whose race cancels the loser's sleep as soon as the winner wakes." },
+  { directory: "tidy", title: "Tidy", description: "A command-line tool that puts a folder's files on shelves, its core written against contexts whose handlers its command line chooses: the disk, or an overlay for a dry run, a log that is terse, verbose or journalled, and moves asked about or not, its tests run over files in memory at a time they choose." },
+  { directory: "todo.api", title: "Todo API", description: "A todo API under the HTTP host, with its routes matched on the path's parts, and its todos behind a context its tests keep in memory." },
+  { directory: "counter", title: "Counter", description: "A browser app under the browser host: a count, and buttons that add one to it and take one away." },
+  { directory: "nim.page", title: "Nim (page)", description: "A game under the browser host: Nim, each player a strategy that is a context the game is played in, a human's clicks among them, with a switch that checks the moves, its rules tested with @test." },
+  { directory: "lostping", title: "Lost Ping", description: "A game under the browser host: an endless runner, the robot Ping jumping cables and ducking packets, played with keys or a tap, its rules tested with @test." },
+  { directory: "stowage", title: "Stowage", description: "A game under the browser host: a falling-crate puzzle, loads of crates lowered into a ship's hold, each full row shipped, played with keys or pads, its rules tested with @test." },
+  { directory: "glowworm", title: "Glowworm", description: "A game under the browser host: a worm in a cave eating fireflies, a grid it crawls a cell at a time, steered with keys or buttons, its rules tested with @test." },
+  { directory: "overdue", title: "Overdue", description: "A game under the browser host drawn in 3D with CSS: a walk through a library at closing time, finding stray books before the doors lock, its shelves one lazy part of the view." },
+  { directory: "thaw", title: "Thaw", description: "A game under the browser host: a block breaker, an ember bounced off a brazier to melt a wall of ice, the brazier slid with keys or a pad held down, the wall a lazy part of the view, its rules tested with @test." },
+  { directory: "unfold", title: "Unfold", description: "An app under the browser host: a JSON playground built on nanyx.json, the text read as it is typed, its mistakes shown where they are, the document a tree to fold and a small query language to ask it questions, its queries tested with @test." },
+  { directory: "reckon", title: "Reckon", description: "An app under the browser host: a spreadsheet whose cells carry units, its formulas read by a recursive-descent parser, a change worked out again only in the cells that read it, in dependency order, cycles caught, changes undone and redone, each row a lazy part of the view, its sheet tested with @test." },
 ];
 
-/** Every example in display order, with its page order and group. */
-export function allExamples() {
-  /** @type {(Example & { order: number; group: ExampleGroup })[]} */
-  const result = [];
-  let order = 1;
-  for (const group of exampleGroups) {
-    for (const example of group.examples) {
-      result.push({ ...example, order: order++, group });
-    }
-  }
-  return result;
-}
+/**
+ * The workspaces in the `examples` directory: each a directory of several packages that depend on each other by their
+ * paths, run together, which the playground can't run. The Examples page lists them after the packages, linked to their
+ * source.
+ *
+ * @type {{ directory: string; title: string; description: string }[]}
+ */
+export const exampleWorkspaces = [
+  {
+    directory: "todo.app",
+    title: "Todo app",
+    description:
+      "A server under the HTTP host and a browser client, sharing a library of their types: `nanyx run --watch` in its directory, a project's, serves the API and the client's page from one origin, and builds again as either changes.",
+  },
+  {
+    directory: "tumbler",
+    title: "Tumbler",
+    description:
+      "A word-guessing game as a server and a browser client: the server keeps the words and scores each pick, so the page never has them, and the two share the scoring and the API's types. `nanyx run --watch` in its directory, a project's, serves both.",
+  },
+];

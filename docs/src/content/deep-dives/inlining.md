@@ -31,7 +31,7 @@ A workflow's block desugars to calls of its context's members, each keyword's co
 
 # Where it runs
 
-`CoreIrInline.inlineCalls` runs over every function of the module after lowering and specialising, in `CodeGen.fs`,
+`CoreIrInline.inlineCalls` runs over every function of the module after lowering and specialising, in `CodeGenCoreIr.fs`,
 and before reference counting (`CoreIrCounting.fs`) and reuse, so it never has to cancel the dup and drop pairs it
 would otherwise leave, and reuse sees the simplified code. It is off with `WasmOptions.Inline` (`--no-inline` on
 `nanyx run` and `nanyx build`), which tells at once whether a misbehaving program is the inliner's doing; some tests
@@ -39,7 +39,8 @@ run programs both ways and check they print the same. Debug and release builds i
 
 In a program with a start function it goes over only the functions the start reaches once calls are inlined into it,
 and leaves the rest for `CoreIrReach` to drop. A host's instance makes a closure over every member of its contexts,
-which inlining shows most programs never call: hello world is lowered to 148 functions and reaches 1. Before a call is
+which inlining shows most programs never call: hello world is lowered to 44 functions, those of the members it never
+names being traps (see [memory management](memory-management.md)), and reaches 1. Before a call is
 looked at, the function it calls has been gone over, so each function is inlined into as it would be if every function
 were. A module with no start has every function gone over, and keeps every function unless a component exports some:
 a library component keeps what its exports reach (`CoreIrReach.reachedFrom`).
@@ -89,7 +90,10 @@ temporaries (`CoreIrSimplify.withTemporaries`).
   ([#2486](https://github.com/nanyx-lang/nanyx/issues/2486)). Every temporary of the
   chain still waiting to be used becomes a local first, since the inlined body stores before it reads what it is
   given, and nothing may be stored while a temporary waits; temporaries are bound in the order they are evaluated, so
-  the order holds. The body's loops are numbered inside the caller's, and a chain that is a `let`'s value is flattened
+  the order holds. A temporary whose value is a chain of its own, as a `match` on a call is when it is an element of a
+  tuple or a tag's payload (`#next(x, match next(x) | ...)`), has the calls in that chain inlined where it is evaluated,
+  as a branch's are, so the tag the call gives is never made
+  ([#3638](https://github.com/nanyx-lang/nanyx/issues/3638)). The body's loops are numbered inside the caller's, and a chain that is a `let`'s value is flattened
   into the chain around it. The walk over the IR that this needs is shared with simplifying (`CoreIrRewrite.fs`).
 - **What is left.** A function inlined wherever it is called is no longer reached from the start, so it is not
   emitted (`CoreIrReach`, which runs after inlining).
@@ -100,7 +104,7 @@ temporaries (`CoreIrSimplify.withTemporaries`).
 ## Simplifying
 
 `CoreIrSimplify.simplify` walks a function's body with what is known about each variable at each point: the closure or
-tag its binding makes, or another variable's value it is given, and, inside a `match` arm, the tag the arm's pattern
+tag its binding makes, the literal it is bound to, or another variable's value it is given, and, inside a `match` arm, the tag the arm's pattern
 tests and the tags the arms before it tested and failed. From that:
 
 - **A call through a known closure** is a direct call of the lambda, with the closure as its environment, which the
@@ -112,7 +116,25 @@ tests and the tags the arms before it tested and failed. From that:
   binds those values, when nothing else uses the record; then nothing reads it, and it is not made. A function whose
   lone parameter is a tuple takes the tuple's elements and makes the tuple of them, so `{ p -> p.0 }` and
   `{ (a, _) -> a }` allocate nothing (#1884). A record that is passed or read whole is left alone, since what it is
-  passed to may write it, as a cell's or an `MList`'s helpers do.
+  passed to may write it, as a cell's or an `MList`'s helpers do. The exception is a record read once, as the payload
+  of a tag the function makes (`onlyTagged` in `CoreIrSimplify`): the tag owns it, so nothing else writes it, and once
+  case-of-case has taken the tag apart where it is made, as `list.step`'s `#next(x, rest)` in a loop that steps a
+  list, neither the tag nor the record is made.
+- **Constants.** A variable bound to a literal (an int, a sized integer or `char`, a `bool` or a string) is read as
+  that literal, so a parameter given one by the call it was inlined at needs no local. Then an operator whose operands
+  are literals is worked out (`CoreIrConstants.operator`): `not`, `and` and `or`, the comparisons, and `+`, `-`, `*`,
+  `//` and `%` on ints. One that would stop the program, an int that overflows or `//` and `%` by zero, is left to stop
+  it when it runs, and so is arithmetic on sized integers; floats are not literals in the core IR, so nothing is worked
+  out on them. An `if` on a known `bool` is the branch it takes. String literals joined by `++` are one literal,
+  already when `++` is lowered, so that a top-level value made of them is a literal and not built once (see
+  [memory management](memory-management.md)), and an interpolation whose holes are all known strings, `bool`s or ints
+  is a literal too, so `println(isVowel("A"))` writes the literal `"false\n"` and allocates nothing. Only what has no
+  effect is worked out: a call whose result is compared still runs, where it did.
+- **Strings built in one.** A string hole of an interpolation that reads a string built by another, read nowhere
+  else, takes that one's parts in its place, so the other is never built (`Built`): `println(n)`, which is
+  `write("{toString(n)}\n")` once `toString` is inlined, builds its line, the number and the newline, with one
+  allocation. The parts' holes read variables that no other shares a local with and that nothing assigns, so they
+  still hold their values where the string is built, and a variable a debug build's probe writes is left as it is.
 - **A `match` on known scrutinees** takes the arm they match, binding the names its patterns bind; an arm they cannot
   match is left out, and a scrutinee every arm matches whatever it is is no longer tested.
 - **The code after a branch** (an `if` or a `match`) that gives a tag in one of its branches is copied into each
@@ -123,7 +145,7 @@ tests and the tags the arms before it tested and failed. From that:
   the sizes of a chain's links, and which links read which variables, are worked out once for the chain
   (`ChainShape`), and the rest of the chain is copied only if the links that could change in a copy are big enough
   that the others, copied into every branch, fit the limit. The links that could change are those that read the
-  variable, or a variable such a link binds that something can be known of (not a number, string or `bool`), those
+  variable, or a variable such a link binds that a tag can tell something of (not a number, string or `bool`), those
   whose variable only they read, and those that give a variable another's value. Without this, a function with a long
   run of tags made and matched would take time that grows with the square of its length
   ([#1847](https://github.com/nanyx-lang/nanyx/issues/1847)).

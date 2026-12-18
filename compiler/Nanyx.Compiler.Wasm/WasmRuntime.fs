@@ -8,17 +8,17 @@ open Transpiler.Wasm.WatText
 /// How a value of the program's is written in memory: the WebAssembly value type it is held in, and how many bytes of
 /// it are written (see `CoreIrLayout.storage`).
 type Storage =
-    /// An `i32` in 4 bytes: a pointer, a code, a bool, an `I32` or a `U32`.
+    /// An `i32` in 4 bytes: a pointer, a code, a bool, an `Int32` or a `UInt32`.
     | Word
-    /// An `i64` in 8 bytes: an int or a `U64`.
+    /// An `i64` in 8 bytes: an int or a `UInt64`.
     | Wide
-    /// The low byte of an `i32`: an `I8` or a `U8`.
+    /// The low byte of an `i32`: an `Int8` or a `UInt8`.
     | Byte
-    /// The low 2 bytes of an `i32`: an `I16` or a `U16`.
+    /// The low 2 bytes of an `i32`: an `Int16` or a `UInt16`.
     | Half
     /// An `f64` in 8 bytes: a float.
     | Double
-    /// An `f32` in 4 bytes: an `F32`.
+    /// An `f32` in 4 bytes: a `Float32`.
     | Single
 
     /// The WebAssembly value type the value is held in, in locals and on the stack.
@@ -110,7 +110,7 @@ module Helpers =
     /// Not a helper: the hash intrinsic, which calls the hash function of its operand's type (see `CoreIrHashing`).
     let valueHash = NyxCompiler.Intrinsics.hash
     let floatToString = "__nanyx_float_to_string"
-    /// An `F32` is written as text by a helper of its own.
+    /// A `Float32` is written as text by a helper of its own.
     let f32ToString = "__nanyx_f32_to_string"
     let writeStderr = NyxCompiler.Intrinsics.writeStderr
     let exit = NyxCompiler.Intrinsics.exit
@@ -118,6 +118,10 @@ module Helpers =
     /// name, which the runtime knows, so that it reports the stack under what was written rather than the trap. It is
     /// given the message, which a module the runtime runs reports to it first (see `WasmOptions.CrashToRuntime`).
     let crashed = NyxCompiler.Intrinsics.crashed
+    /// Says that the crash about to happen is an error the compiler found and deferred to run time, not a crash the
+    /// program makes: a module the runtime runs tells it, through `nanyx:crash`'s `deferred`, so that a test that expects
+    /// a crash doesn't pass by reaching one (see `Backend.CrashReport`, #3078); in any other it does nothing.
+    let deferredCrash = "__nanyx_deferred"
     let stringLength = NyxCompiler.Intrinsics.stringLength
     let stringByteAt = NyxCompiler.Intrinsics.stringByteAt
     let stringSlice = NyxCompiler.Intrinsics.stringSlice
@@ -147,6 +151,17 @@ module Helpers =
     let tagBoxAt = "__nanyx_tag_box_at"
     /// A string in double quotes, escaped as a string literal is written: what `dbg` prints a string as.
     let stringQuote = "__nanyx_string_quote"
+    /// The characters a debug build's printers may still write of the local a probe is writing, or -1 for no limit, as
+    /// for `dbg` and `assert` (see `CoreIrLowerDbg`): a global, which a probe sets around each local it writes.
+    let showBudget = "__nanyx_show_budget"
+    /// How many characters a probe writes a local in when the runtime asks for the locals within a budget: enough for a
+    /// small record or a short list, so that a statement writes at most a few thousand, however large its values.
+    let showBudgetPerLocal = 256
+    /// Whether a debug build's printers have written all the characters they may (see `showBudget`), so that a printer
+    /// writes `…` rather than its value.
+    let showSpent = "__nanyx_show_spent"
+    /// Takes the length of a string a debug build's printer wrote from what they may still write (see `showBudget`).
+    let showTake = "__nanyx_show_take"
     /// The string of one `char`, its code point's UTF-8 encoding: what `dbg` prints a char as, quoted.
     let charToString = "__nanyx_char_to_string"
     /// The letter after the `\` that escapes a byte in a string literal, or 0 for a byte written as it is.
@@ -164,6 +179,15 @@ module Helpers =
     /// An int as an index into a string: itself when it fits an `i32`, else the nearest `i32`, which is past either
     /// end of every string.
     let intToIndex = "__nanyx_int_to_index"
+    /// The global a function's second version leaves the payload of the tag it gives in, one for each WebAssembly type a
+    /// payload is held in (see `CoreIrTagReturns`).
+    let returnSlot (width: string) = $"__nanyx_return_{width}"
+    /// Leaves a payload of the WebAssembly type `width` in its slot (see `returnSlot`), taking it over.
+    let returnSlotSet (width: string) = $"__nanyx_return_set_{width}"
+    /// Gives the payload in the slot of the WebAssembly type `width` (see `returnSlot`), which the caller takes over.
+    let returnSlotTake (width: string) = $"__nanyx_return_take_{width}"
+    /// The WebAssembly types a payload is held in, each with a slot of its own.
+    let returnSlotWidths = [ "i32"; "i64"; "f32"; "f64" ]
 
     /// The helpers that hold a value of the program's in memory, which have a variant for each way a value is stored
     /// (see `Storage`).
@@ -173,17 +197,24 @@ module Helpers =
     /// own, except `listCons`, which takes both over, `listConcat`, which copies the first list's cells and makes the
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
     /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
-    /// over the reference it counts, and those that give a task its function and its result, which it keeps.
+    /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
+    /// which take the array over, those that give a task or a handled block what it keeps, and those that
+    /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).
     let operandUse (name: string) (index: int) =
         if name = listCons
            || (name = listConcat && index = 1)
            || (name = NyxCompiler.Intrinsics.marraySet && index = 2)
            || (name = NyxCompiler.Intrinsics.arrayWrite && index = 2)
+           || (name = NyxCompiler.Intrinsics.arraySet && index = 2)
+           || (name = NyxCompiler.Intrinsics.arrayReplace && index = 2)
+           || name = NyxCompiler.Intrinsics.arrayExclusive
+           || name = NyxCompiler.Intrinsics.arrayRetyped
            || (name = NyxCompiler.Intrinsics.listSetTail && index = 1)
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive
-           || name = NyxCompiler.Intrinsics.taskStart
-           || name = NyxCompiler.Intrinsics.taskFinish then
+           || name = NyxCompiler.Intrinsics.taskStart || name = NyxCompiler.Intrinsics.taskFinish
+           || NyxCompiler.Intrinsics.handlerTakesOver name index
+           || returnSlotWidths |> List.exists (fun width -> name = returnSlotSet width) then
             Owned
         else
             Borrowed
@@ -380,7 +411,7 @@ let private checkedIntHelper (name: string) (instruction: string) (overflowed: s
 /// and the allocator they share. Only the helpers a module uses are emitted.
 ///
 /// Memory model: a string is a pointer to its UTF-8 bytes, with its byte length in the 4 bytes before the
-/// pointer and a 0 byte after; a list is 0 (empty) or a pointer to a cell of (head, tail); a record (or tuple) is a
+/// pointer, and nothing after them; a list is 0 (empty) or a pointer to a cell of (head, tail); a record (or tuple) is a
 /// pointer to its fields in field-name order, with its layout's number (see `RecordTable`) in the 4 bytes before the
 /// pointer. A tag without a payload is its code (see `tagCode`), which is odd; a tag with one is a pointer to a cell of
 /// (code, payload). An int or a float takes 8 bytes in a field, a head or a payload, a narrow integer 1 or 2, and every
@@ -413,11 +444,13 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
     [ Helpers.alloc, allocHelper checks heapBase
       Helpers.free, freeHelper checks heapBase
       Helpers.allocAligned8, allocAligned8Helper checks
-      // An object of `$size` bytes with a count of one and no info word: `size -> p`.
+      // An object of `$size` bytes with a count of one and no info word: `size -> p`. A size whose header wraps around
+      // is out of memory.
       Helpers.newCell,
       lines
           [ $"(func ${Helpers.newCell} (param $size i32) (result i32)"
             "  (local $block i32)"
+            yield! outOfMemoryPast (-1 - Header.countOnly) "$size"
             "  local.get $size"
             $"  i32.const {Header.countOnly}"
             "  i32.add"
@@ -429,11 +462,13 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             $"  i32.const {Header.countOnly}"
             "  i32.add"
             ")" ]
-      // An object of `$size` bytes with a count of one and the info word `$info`: `size info -> p`.
+      // An object of `$size` bytes with a count of one and the info word `$info`: `size info -> p`. A size whose header
+      // wraps around is out of memory.
       Helpers.newObject,
       lines
           [ $"(func ${Helpers.newObject} (param $size i32) (param $info i32) (result i32)"
             "  (local $block i32)"
+            yield! outOfMemoryPast (-1 - Header.withInfo) "$size"
             "  local.get $size"
             $"  i32.const {Header.withInfo}"
             "  i32.add"
@@ -494,18 +529,9 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
       Helpers.stringAlloc,
       lines
           [ $"(func ${Helpers.stringAlloc} (param $len i32) (result i32)"
-            "  (local $s i32)"
             "  local.get $len"
-            "  i32.const 1"
-            "  i32.add"
             "  local.get $len"
             $"  call ${Helpers.newObject}"
-            "  local.tee $s"
-            "  local.get $len"
-            "  i32.add"
-            "  i32.const 0"
-            "  i32.store8"
-            "  local.get $s"
             ")" ]
       Helpers.stringByteAt,
       lines
@@ -686,17 +712,27 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  local.get $out"
             ")" ]
       Helpers.stringIndexBetween, lines (StringSearch.helper Helpers.stringIndexBetween Helpers.stringLength)
+      AssertMessages.caret, lines (AssertMessages.helper Helpers.stringLength Helpers.stringAlloc)
+      AssertMessages.compared, lines AssertMessages.silentCompared
       // A new string of `$len` bytes, none for a length below 0, which the standard library writes before anything
-      // reads it.
+      // reads it. The length is an int, checked whole: one past the largest `i32` is out of memory, since the string
+      // helpers read a length as signed (#3644).
       Helpers.stringNew,
       lines
-          [ $"(func ${Helpers.stringNew} (param $len i32) (result i32)"
+          [ $"(func ${Helpers.stringNew} (param $len i64) (result i32)"
             "  local.get $len"
-            "  i32.const 0"
+            $"  i64.const {System.Int32.MaxValue}"
+            "  i64.gt_s"
+            "  if"
+            yield! outOfMemory "    "
+            "  end"
             "  local.get $len"
-            "  i32.const 0"
-            "  i32.gt_s"
+            "  i64.const 0"
+            "  local.get $len"
+            "  i64.const 0"
+            "  i64.gt_s"
             "  select"
+            "  i32.wrap_i64"
             $"  call ${Helpers.stringAlloc}"
             ")" ]
       // `$count` bytes of `$source` from `$start` copied into the new string `$target` at `$at`. A stretch of up to 16
@@ -746,7 +782,7 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "    end"
             "  end"
             ")" ]
-      // A new string holding the bytes of an array of `U8`s, which are one each after its length (see
+      // A new string holding the bytes of an array of `UInt8`s, which are one each after its length (see
       // `CoreIrLayout.arrayElementOffset`), copied at once.
       Helpers.stringFromBytes,
       lines
@@ -835,9 +871,17 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  local.get $b"
             $"  call ${Helpers.stringLength}"
             "  local.set $lenB"
+            // Two lengths whose sum wraps around are out of memory.
             "  local.get $lenA"
             "  local.get $lenB"
             "  i32.add"
+            "  local.tee $out"
+            "  local.get $lenA"
+            "  i32.lt_u"
+            "  if"
+            yield! outOfMemory "    "
+            "  end"
+            "  local.get $out"
             $"  call ${Helpers.stringAlloc}"
             "  local.set $out"
             "  local.get $out"
@@ -946,7 +990,7 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "    i32.load"
             "  end"
             ")" ]
-      // Formats a float, or an `F32`, as the shortest decimal that reads back as the same value (see
+      // Formats a float, or a `Float32`, as the shortest decimal that reads back as the same value (see
       // `FloatText`).
       yield!
           FloatText.helpers
@@ -1000,6 +1044,7 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
           [ $"(func ${Helpers.crashed} (param $message i32)"
             "  unreachable"
             ")" ]
+      Helpers.deferredCrash, lines [ $"(func ${Helpers.deferredCrash})" ]
       // An int as a float: `f64.convert_i64_s` rounds to the nearest float, and is exact up to 2^53.
       Helpers.intToFloat,
       lines
@@ -1049,6 +1094,36 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
                 yield "  end"
             yield "  i32.const 0"
             yield ")" ]
+      Helpers.showSpent,
+      lines
+          [ $"(func ${Helpers.showSpent} (result i32)"
+            $"  global.get ${Helpers.showBudget}"
+            "  i32.eqz"
+            ")" ]
+      // No limit, -1, stays one; a limit stops at 0.
+      Helpers.showTake,
+      lines
+          [ $"(func ${Helpers.showTake} (param $s i32)"
+            "  (local $left i32)"
+            $"  global.get ${Helpers.showBudget}"
+            "  local.tee $left"
+            "  i32.const 0"
+            "  i32.le_s"
+            "  if"
+            "    return"
+            "  end"
+            "  local.get $left"
+            "  local.get $s"
+            $"  call ${Helpers.stringLength}"
+            "  i32.sub"
+            "  local.tee $left"
+            "  i32.const 0"
+            "  local.get $left"
+            "  i32.const 0"
+            "  i32.gt_s"
+            "  select"
+            $"  global.set ${Helpers.showBudget}"
+            ")" ]
       // Measures the quoted string first, a byte for each byte and one more for each escaped, then writes it.
       Helpers.stringQuote,
       lines
@@ -1239,6 +1314,17 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  end"
             "  local.get $end"
             ")" ]
+      yield!
+          Helpers.returnSlotWidths
+          |> List.collect (fun width ->
+              [ Helpers.returnSlotSet width,
+                lines
+                    [ $"(func ${Helpers.returnSlotSet width} (param $v {width})"
+                      "  local.get $v"
+                      $"  global.set ${Helpers.returnSlot width}"
+                      ")" ]
+                Helpers.returnSlotTake width,
+                lines [ $"(func ${Helpers.returnSlotTake width} (result {width})"; $"  global.get ${Helpers.returnSlot width}"; ")" ] ])
       yield! WasmRegions.helpers ]
     |> Map.ofList
 
@@ -1260,7 +1346,7 @@ let hostStateSize = 4096
 /// Where the newline byte `dbg` writes after its value lives, below the string literals.
 let dbgStrNewlineOffset = 224
 
-/// What the helpers that write a float or an `F32` as text call.
+/// What the helpers that write a float or a `Float32` as text call.
 let private floatTextDependencies =
     [ Helpers.newObject
       Helpers.copyBytes
@@ -1298,6 +1384,7 @@ let helperDependencies =
       Helpers.writeStderr, [ Helpers.stringLength ]
       Helpers.exit, [ Helpers.procExit ]
       Helpers.crashed, []
+      Helpers.deferredCrash, []
       yield! storingDependencies Helpers.listCons (fun _ -> [ Helpers.newCell ])
       yield! storingDependencies Helpers.recordSet (fun _ -> [])
       Helpers.recordCopy, [ Helpers.newObject; Helpers.copyBytes ]
@@ -1324,6 +1411,8 @@ let helperDependencies =
       Helpers.intToFloat, []
       Helpers.escapeByte, []
       Helpers.stringQuote, [ Helpers.stringLength; Helpers.stringAlloc; Helpers.escapeByte ]
+      Helpers.showSpent, []
+      Helpers.showTake, [ Helpers.stringLength ]
       Helpers.intAdd, []
       Helpers.intSub, []
       Helpers.intMul, []
@@ -1337,9 +1426,12 @@ let helperDependencies =
       Helpers.stringWrite, [ Helpers.copyBytes ]
       Helpers.stringIndexBetween, [ Helpers.stringLength ]
       PowersOfFive.helper, []
-      Helpers.floatFromBits, [] ]
+      Helpers.floatFromBits, []
+      AssertMessages.caret, [ Helpers.stringLength; Helpers.stringAlloc ]
+      AssertMessages.compared, [] ]
     @ (SizedIntegerCode.helpers |> List.map (fun (name, _) -> name, SizedIntegerCode.dependenciesOf name))
     @ (DivisionCode.helpers |> List.map (fun (name, _) -> name, []))
+    @ (Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width, []; Helpers.returnSlotTake width, [] ]))
     @ WasmRegions.dependencies
 
 /// The helpers that read and write no linear memory themselves: they compute on their operands, or leave that to the
@@ -1351,6 +1443,7 @@ let private helpersWithoutMemory =
           yield Helpers.stringConcat
           yield Helpers.exit
           yield Helpers.crashed
+          yield Helpers.deferredCrash
           yield FloatText.bigMulPow10
           yield Helpers.floatSqrt
           yield Helpers.floatFloor
@@ -1366,7 +1459,8 @@ let private helpersWithoutMemory =
           yield Helpers.intToIndex
           yield Helpers.intTextLength
           yield! SizedIntegerCode.helpers |> List.map fst
-          yield! DivisionCode.helpers |> List.map fst ]
+          yield! DivisionCode.helpers |> List.map fst
+          yield! Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width; Helpers.returnSlotTake width ]) ]
 
 /// Whether the helper `name` reads or writes linear memory itself.
 let touchesMemory (name: string) = not (helpersWithoutMemory.Contains name)

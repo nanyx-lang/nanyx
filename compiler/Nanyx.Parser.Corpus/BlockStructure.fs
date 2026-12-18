@@ -23,10 +23,11 @@ let private startsLine (source: string) (offset: int) =
     i = 0 || source[i - 1] = '\n'
 
 /// Groups of fewer than two items say nothing about where items are separated, and are left out of both readings. A
-/// group is listed once, though the tree may hold its node twice, as a destructuring def's items share their value.
+/// group is listed once, though the tree may hold its node twice, as a destructuring def's items share their value. An
+/// item the parser made up, as the union `x?` is read as, is written nowhere, and is left out too.
 let private normalize (source: string) (groups: int list seq) =
     groups
-    |> Seq.map (fun group -> group |> List.filter (startsLine source) |> List.distinct)
+    |> Seq.map (fun group -> group |> List.filter (fun offset -> offset >= 0 && startsLine source offset) |> List.distinct)
     |> Seq.filter (fun group -> group.Length >= 2)
     |> Seq.distinct
     |> Seq.sort

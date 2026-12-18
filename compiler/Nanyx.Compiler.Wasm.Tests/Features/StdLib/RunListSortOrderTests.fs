@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 let ``Run - sortByDescending is stable: elements with the same key keep their order`` () =
     runSource
         """
-import nanyx/text
+import nanyx/string
 
 def people = [(name = "Ada", age = 36), (name = "Bob", age = 36), (name = "Cy", age = 20)]
 def oldestFirst = people \list.sortByDescending { p -> p.age }
@@ -32,7 +32,7 @@ println("{list.sortDescending([3, 1, 2, 3])} {list.sortDescending(["b", "c", "a"
 let ``Run - sortWith sorts by one key ascending and another descending`` () =
     runSource
         """
-import nanyx/text
+import nanyx/string
 
 def people = [(name = "Ada", age = 36), (name = "Cy", age = 20), (name = "Bob", age = 36), (name = "Di", age = 20)]
 def byAgeThenNameDescending = list.sortWith(

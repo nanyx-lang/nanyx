@@ -156,19 +156,29 @@ let private argTypesFromExpected (state: InferState) (span: SourceSpan) (args: (
 /// inferring it did before it failed is dropped. The smallest expression that fails is the one recorded: one whose
 /// parts check but that does not itself (a call with the wrong number of arguments) is recorded whole.
 let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
-    match state.Inferred |> Map.tryFind expr.Id with
-    | Some typed -> Ok (typed, { state with Inferred = state.Inferred |> Map.remove expr.Id })
-    | None ->
+    match state.Inferred |> Map.tryFind expr.Id, state.CollectPositions |> Map.tryFind expr.Id with
+    | Some typed, _ -> Ok (typed, { state with Inferred = state.Inferred |> Map.remove expr.Id })
+    // A statement of a lambda given a context with a `#collect` member (see `CollectStatements`).
+    | None, Some memberName -> CollectStatements.infer inferExpr env state expr memberName
+    | None, None ->
     let outer = state.Origin
     let origin = if SourceSpan.isNone expr.Span then outer else expr.Span
+    // A square-bracket literal checked against a type with a `fromArray` builds it, wherever the type it is checked
+    // against comes from (see `ExpectedLiterals`).
+    let targeted =
+        ExpectedLiterals.expectedOrBlockResultOf state expr
+        |> Option.bind (CollectionLiterals.targeted inferExpr env { state with Origin = origin } expr)
     let inferred =
-        inferExprKind env { state with Origin = origin } expr
+        targeted
+        |> Option.defaultWith (fun () -> inferExprKind env { state with Origin = origin } expr)
         |> Result.bind (fun (typedExpr, next) ->
             match expr.Kind with
             // A call to a function that requires a parameterised context finds its instance once its arguments are typed.
             // Arguments that do not fit the callee leave its type variables open, so no instance is found: the mismatch
             // is the error, which its constraints report, not the context (#1045).
-            | FunctionCall(name, spanOpt, _) ->
+            // A map literal read as a call through `FromArray` (see `CollectionLiterals.targeted`) found that call's
+            // instances as it was inferred, and calls nothing else.
+            | FunctionCall(name, spanOpt, _) when not (CollectionLiterals.isThroughFromArray next expr) ->
                 match resolveCallInstances env next expr name (SyntaxTree.nameSpan spanOpt expr) with
                 | Error _ when snd (Solving.solve next.Constraints) |> List.exists (snd >> SourceSpan.contains expr.Span) -> Ok next
                 // A call read as a call to another function (see `PipeTargets`), such as `__toSeq(xs)` read as
@@ -176,6 +186,7 @@ let rec internal inferExpr (env: TypeEnv) (state: InferState) (expr: Expression)
                 // function written, which is not called, are not required of it.
                 | Error _ when next.PipeTargets.ContainsKey expr.Id -> Ok next
                 | resolved -> resolved
+                |> Result.map (fun next -> resolveVariableInstances env next expr name (SyntaxTree.nameSpan spanOpt expr))
                 |> Result.bind (fun next -> resolveReferenceInstances env next expr)
                 |> Result.bind (fun next -> localFunctionArguments env next expr)
                 |> Result.bind (fun next ->
@@ -242,7 +253,8 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             // host provides that an unannotated function was inferred to require, once it is inferred (`f >> shout` is
             // a `[Console]` function); any other ambient context it requires, a module's own instance or `Memory`'s
             // scope, is found where it is named. A parameterised context is found where it is named, but by type, once
-            // a call settles it (see `resolveCallInstances`).
+            // a call settles it (see `resolveCallInstances`), but for one a host provides that nothing there does, which
+            // its callers pass too (see `withHostInstancesCarried`).
             let inferredAmbient =
                 inferredAmbientContexts env state (canonicalName env state name)
                 |> Option.filter (fun contexts -> Set.isSubset contexts state.HostContexts)
@@ -261,7 +273,9 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                 // A member of a plain context read as a value, as a builder's block reads its `zero`, is used where it
                 // is read, as a call of it is (see `LambdaContexts`). One that is a function requires the context where
                 // it is called instead, so that what it holds of the instance can't outlive the instance's `use`.
-                let ofMember = LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList
+                let ofMember =
+                    (LambdaContexts.contextOfMember env state name |> Option.map (fun ctx -> TyApply(ctx, [])) |> Option.toList)
+                    @ (LambdaContexts.instanceOfMember env state name |> Option.toList)
                 let isFunction = match Unifier.unalias scheme.Type with TyFunc _ -> true | _ -> false
                 let state = if isFunction then state else state |> LambdaContexts.recordUnsupplied env ofMember
                 let ty, next = instantiate (recordReference expr scheme state) scheme
@@ -273,6 +287,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     match contextRequirementsOf env state name with
                     | Some written -> ContextVariables.ofNamedValue written scheme.Type ty next
                     | None -> ty, next
+                let ty, next = withHostInstancesCarried env next name expr.Span scheme.Type ty
                 // Each by the name its module declares it under, as the signatures of the functions it is passed to
                 // write it (`Console` for `c.Console`), and a scoped one of a scope of its own.
                 let ty, next =
@@ -288,16 +303,42 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     | _ -> ty, next
                 // A function named as a value is checked as a call to it would be, at the type it is passed as.
                 checkComparisonsAt env next expr name expr.Span ty
-                |> Result.map (fun next ->
-                    let symbol = scheme.Symbol |> Option.bind next.Symbols.TryFind
-                    mkTypedExpr expr ty None None None, MemoryCells.recordUse env next name |> LambdaContexts.recordNamed symbol ty)
+                |> Result.bind (fun next ->
+                    match MemoryCells.outsidePattern env next name $"Reading the cell '{name}' requires" expr.Span with
+                    | _ :: _ as errors -> Error errors
+                    | [] ->
+                        let symbol = scheme.Symbol |> Option.bind next.Symbols.TryFind
+                        Ok (mkTypedExpr expr ty None None None, MemoryCells.recordUse env next name |> LambdaContexts.recordNamed symbol ty))
         | None ->
             // A def attached to a context available here, by its bare name.
             match AttachedContextDefs.qualifiedFor env state name expr.Span with
             | Some (Ok qualified) -> inferExpr env (AttachedContextDefs.record expr.Id qualified state) { expr with Kind = IdentifierExpr qualified }
             | Some (Error errors) -> Error errors
-            | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryExports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
-    | SpreadSyntax.Call parts -> RecordSpread.infer inferExpr env state expr parts
+            | None ->
+                match Visibility.unexportedImport state expr.Span name with
+                | Some error -> Error [ error ]
+                | None -> Error [ StandardLibraryImports.unknown state.StandardLibraryImports.Value DiagnosticCodes.UnknownIdentifier expr.Span $"'{name}' is not in scope" env.Names.Keys name ]
+    // A call of the function that gives a parameter's default, which a direct call fills in (see `FieldDefaults`).
+    | FunctionCall(_, _, []) when state.DefaultCalls.Contains expr.Id ->
+        let ty, next = FieldDefaults.defaultCallType state expr
+        Ok (mkTypedExpr expr ty None None None, next)
+    // `x? = o` that no optional field of a type expected here takes (see `FieldDefaults.optionalArguments`).
+    | OptionalFieldSyntax.Given _ ->
+        let message =
+            "`x? = ...` gives an option as it is to a field or a parameter marked optional with `?`, and this isn't one: write `x = ...` to give a value of its type"
+        Error [ Diagnostics.at DiagnosticCodes.NotAnOptionalField expr.Span message ]
+    | SpreadSyntax.Call parts ->
+        let parts, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info ->
+                let fields = parts |> List.map (function SpreadRecord record -> PositionalField record | SpreadField(name, value) -> NamedField(name, value))
+                let fields, state = FieldDefaults.optionalArguments state info.OptionalFields fields
+                fields |> List.map (function PositionalField record -> SpreadRecord record | NamedField(name, value) -> SpreadField(name, value)), state
+            | None -> parts, state
+        RecordSpread.infer inferExpr env state expr parts
+        |> Result.map (fun (typed, next) ->
+            let recordTy, next = FieldDefaults.fillLiteral next expr typed.Type
+            { typed with Type = recordTy }, next)
     // A loop over a map or a set run by a builder's `for`, which takes a list (see `WorkflowMembers.loopOverStore`).
     | FunctionCall(name, spanOpt, (iterable :: others as args)) when name = WorkflowSyntax.forMember && state.WorkflowMemberPlaces.ContainsKey expr.Id ->
         WorkflowMembers.loopOverStore inferExpr env state expr iterable others
@@ -308,13 +349,37 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
         |> Result.bind (fun (typed, next) ->
             match Unifier.unalias (resolveSoFar next typed.Type) with
             | TyMeasure(_, storage) -> Ok (mkTypedExpr expr storage None None None, next)
-            | other -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch value.Span $"'{name}' takes a measured value, not a '{Unifier.tyToStringIn state.TypeDefs other}'" ])
+            | other -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch value.Span $"'{name}' takes a measured value, not a '{Unifier.typeText state.TypeDefs other}'" ])
+    // The measured value whose number is `value`, of the measured type expected of it, which a derived `tryScan` gives.
+    | FunctionCall(name, _, [ value ]) when name = Units.ofStorageIntrinsic ->
+        match ExpectedLiterals.expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state >> Unifier.unalias) with
+        | Some (TyMeasure(_, storage) as measured) ->
+            inferExpr env state value
+            |> Result.map (fun (typed, next) -> mkTypedExpr expr measured None None None, addConstraintAt value.Span typed.Type storage next)
+        | _ -> Error [ Diagnostics.at DiagnosticCodes.TypeMismatch expr.Span $"'{name}' gives a value of the measured type expected of it, and none is" ]
+    // A member of a context in scope at several instances is the member of the one its arguments fit (see
+    // `MemberCallInstances`). The arguments are inferred to find it, and again as the call's.
+    | FunctionCall(name, _, args) when MemberCallInstances.ambiguous env state name ->
+        let picked =
+            match inferAll env state args with
+            | Ok (typedArgs, tried) -> MemberCallInstances.picked env tried name (inputTypeFromArgs (typedArgs |> List.map _.Type))
+            | Error _ -> None
+        match picked with
+        | Some written -> inferExprKind env (MemberCallInstances.record expr.Id written state) { expr with Kind = ContextMemberCall(written, name, args) }
+        | None -> InferCalls.inferCall inferExpr inferLambdaWithExpected env (ExpectedLiterals.intoMapEntries state expr) expr name None args
     | FunctionCall(name, spanOpt, args) -> InferCalls.inferCall inferExpr inferLambdaWithExpected env (ExpectedLiterals.intoMapEntries state expr) expr name spanOpt args
     | Lambda(args, body, _) ->
         let expectedInput, expectedReturn =
             match ExpectedLiterals.lambdaTypeOf state expr with
             | Some (TyFunc(input, ret, _)) -> Some input, Some ret
             | _ -> None, None
+        // The value of a def without a signature whose lambda writes defaults or `?` takes those parameters by name.
+        let expectedInput, state =
+            match expectedInput, state.LambdaDefaults |> Map.tryFind expr.Id with
+            | None, Some parameters ->
+                let input, state = FieldDefaults.lambdaInput (inferExpr env) state parameters
+                Some input, state
+            | _ -> expectedInput, state
         // Checked against a function type, as a record field's or a lambda's result, it can use the contexts that type
         // requires, as a lambda argument can (see `Contexts.extendEnvForLambdaArgument`).
         let expected = ExpectedLiterals.functionOf state expr
@@ -343,8 +408,14 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | BinaryOp(op, _, left, right) when (CompositionOperators.functionFor op).IsSome ->
         inferAsCall (inferExpr env) state expr (CompositionOperators.functionFor op).Value [ left; right ]
     | CoalesceOperator.Call(left, right) -> CoalesceOperator.infer (inferExpr env) state expr left right
+    // A range beside other items in a literal, which isn't expanded (see `CollectionLiterals.rangeBesideItems`).
+    | BinaryOp _
+    | ListExpr _ when (CollectionLiterals.rangeBesideItems expr).IsSome -> Error [ (CollectionLiterals.rangeBesideItems expr).Value ]
+    // `[a..b]`, the values of the range (see `CollectionLiterals.expandedRange`).
+    | CollectionSyntax.LoneRange _ -> (CollectionLiterals.expandedRange inferExpr env state expr).Value
     // A list literal that spreads a set, a sequence or anything else `Iterable` (see `CollectionLiterals.spreading`).
     | BinaryOp(_, _, left, right) ->
+        let state = ExpectedLiterals.intoSpreadRuns state expr
         CollectionLiterals.spreading inferExpr env state expr
         |> Option.defaultWith (fun () -> inferOperator env state expr left right)
     | Pipe(value, name, spanOpt, args) -> inferPipe env state expr value name spanOpt args
@@ -352,9 +423,12 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | ContextNames(_, body) ->
         inferExpr env state body
         |> Result.map (fun (typedBody, next) -> mkTypedExpr expr typedBody.Type (Some typedBody) None None, next)
+    // A `use` of an instance with a capturing member is read as its code handled by the prelude (see `ResumingUses`).
+    | UseIn(value, body) when (ResumingUses.ofUseIn state expr value body).IsSome -> inferRead env state expr (ResumingUses.ofUseIn state expr value body).Value
+    | Block statements when (ResumingUses.ofBlock state expr statements).IsSome -> inferRead env state expr (ResumingUses.ofBlock state expr statements).Value
     | UseIn(value, body) when (ContextNames.loaded env state value).IsSome ->
         let scheme, instance = (ContextNames.loaded env state value).Value
-        inferExpr (ContextNames.load env instance) (ContextNames.recordLoad value scheme instance state) body
+        inferExpr (ContextNames.load env value instance) (ContextNames.recordLoad value scheme instance state |> ContextNames.noteUnchanged env value instance |> LambdaContexts.enterUse value) body
         |> Result.map (fun (typedBody, next) -> mkTypedExpr expr typedBody.Type (Some typedBody) None None, next)
     | UseIn(value, _) when not (UseDischarge.notLoadable env state value).IsEmpty -> Error (UseDischarge.notLoadable env state value)
     | UseIn(value, body) ->
@@ -364,12 +438,17 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             let withFields = extendEnvWithRecordFields (FromUse value.Id) nextState env typedValue.Type
             let envWithUse, nextState = useInstance withFields nextState value typedValue.Type
             let scopeErrors, envWithUse = ScopedCalls.instanceInScope envWithUse nextState value
-            match ownInstanceErrors withFields envWithUse nextState value @ scopeErrors with
+            match ownInstanceErrors withFields envWithUse nextState (answersOfUse nextState typedValue.Type) value @ scopeErrors with
             | _ :: _ as errors -> Error errors
             | [] ->
             match inferExpr envWithUse nextState body with
             | Ok (typedBody, finalState) ->
-                Ok (mkTypedExpr expr typedBody.Type (Some typedBody) None None, finalState)
+                // What the handled code gives is what a capturing member's handler does, its answer (see `Resumes`).
+                match answersOfUse finalState typedValue.Type with
+                | [] -> Ok (mkTypedExpr expr typedBody.Type (Some typedBody) None None, finalState)
+                | answer :: _ as answers ->
+                    let finalState = answers |> List.fold (fun current each -> addAssignableConstraintAt body.Span typedBody.Type each current) finalState
+                    Ok (mkTypedExpr expr answer (Some typedBody) None None, finalState)
             | Error err -> Error err
     | WorkflowBindExpr _ ->
         Error [ Diagnostics.at DiagnosticCodes.WorkflowKeywordOutsideWorkflow expr.Span "A workflow's bind is outside a builder block: write it inside one, such as `proc { ... }`" ]
@@ -380,8 +459,15 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
     | TupleExpr items ->
         let state = ExpectedLiterals.intoRecordFields state expr (items |> List.map PositionalField)
         inferAll env state items
-        |> Result.map (fun (itemExprs, current) -> mkTypedExpr expr (tupleRecordType (itemExprs |> List.map _.Type)) None None None, current)
+        |> Result.map (fun (itemExprs, current) ->
+            let recordTy, current = FieldDefaults.fillLiteral current expr (tupleRecordType (itemExprs |> List.map _.Type))
+            mkTypedExpr expr recordTy None None None, current)
     | RecordExpr fields ->
+        // What it gives an optional field of the type expected of it is the option it is (see `FieldDefaults`).
+        let fields, state =
+            match FieldDefaults.expectedWithOptionals state expr with
+            | Some info -> FieldDefaults.optionalArguments state info.OptionalFields fields
+            | None -> fields, state
         let state = ExpectedLiterals.intoRecordFields state expr fields
         // The positional fields are inferred first, then the named ones, each in the order they are written.
         let positional = fields |> List.choose (function PositionalField value -> Some value | NamedField _ -> None)
@@ -391,17 +477,26 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             let positionalExprs, namedExprs = List.splitAt positional.Length typedFields
             let positionalFieldsMap = positionalExprs |> List.mapi (fun index typedExpr -> tupleFieldName index, typedExpr.Type)
             let namedFieldsMap = List.zip (List.map fst named) (namedExprs |> List.map _.Type)
-            let recordTy = TyRecord(Map.ofList (positionalFieldsMap @ namedFieldsMap), FieldOrder.ofList named)
+            // Each field's value is checked at the field where the record expected says its type (see `RecordFieldChecks`).
+            let fieldsMap, checkedAlone, current =
+                let names = (positionalFieldsMap @ namedFieldsMap) |> List.map fst
+                RecordFieldChecks.check current expr (List.zip names (positionalExprs @ namedExprs))
+            let recordTy = TyRecord(Map.ofList fieldsMap, FieldOrder.ofList named)
             // A mismatch of the record with the one expected of it is reported at the first field value that doesn't
-            // fit, as a call's arguments are (see `ArgumentSpans`).
+            // fit, as a call's arguments are (see `ArgumentSpans`), of those not checked at their field already.
             let current =
                 match ExpectedLiterals.expectedRecord state expr with
                 | Some (expectedTy, expectedFields) ->
                     let names = (positionalExprs |> List.mapi (fun index _ -> tupleFieldName index)) @ List.map fst named
-                    let items = List.zip names typedFields |> List.choose (fun (name, typed) -> expectedFields |> Map.tryFind name |> Option.map (fun ty -> typed, ty))
+                    let items =
+                        List.zip names typedFields
+                        |> List.filter (fun (name, _) -> not (checkedAlone.Contains name))
+                        |> List.choose (fun (name, typed) -> expectedFields |> Map.tryFind name |> Option.map (fun ty -> typed, ty))
                     let reported = lazy (LambdaArguments.reportedSpan current expr.Span (List.map fst items) (List.map snd items) recordTy expectedTy)
                     { current with ArgumentSpans = current.ArgumentSpans |> Map.add expr.Span reported }
                 | None -> current
+            // The fields the defaults of the type expected of it fill in are of the types it declares them at.
+            let recordTy, current = FieldDefaults.fillLiteral current expr recordTy
             mkTypedExpr expr recordTy None None None, current)
     | ListExpr items ->
         // Checked against a `list(a)`, the items are checked against `a`, and the list is one (see `ExpectedLiterals`).
@@ -415,7 +510,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
             match typedItems with
             | [] ->
                 let elementTy, nextState = freshVar current
-                mkTypedExpr expr (listType elementTy) None None None, nextState
+                mkTypedExpr expr (listType elementTy) None None None, EmptyLists.record elementTy nextState
             // Checked against a `list(a)` whose `a` is known, each element is given where an `a` is expected, as an
             // argument is: two lambdas that give back different tags of the union `a`'s result is fit it, though they
             // don't join. Where `a` is still a variable, as `list.length`'s is, the elements say what it is, joined, and
@@ -453,7 +548,7 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
         match inferExpr env state condition with
         | Error err -> Error err
         | Ok (condExpr, next) ->
-            let withConstraint = addConstraint condExpr.Type (primitiveType "bool") next
+            let withConstraint = addConstraint condExpr.Type (primitiveType "bool") next |> TypeMatches.expectBranches expr [ thenExpr; elseExpr ]
             match inferExpr env withConstraint thenExpr with
             | Error err -> Error err
             | Ok (thenExprTyped, nextState) ->
@@ -491,7 +586,14 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
                     | Some written -> ContextVariables.ofNamedValue written scheme.Type ty next
                     | None -> ty, next
                 Ok (mkTypedExpr expr ty None None None, next)
-            | None -> readMember env state expr baseExpr (Some baseName) memberName memberSpan
+            | None ->
+                // `sub.helper`, where `sub` is an import's alias and its module keeps `helper` private.
+                let unexported =
+                    if (TypeEnv.tryFind baseName env).IsNone then Visibility.unexportedImport state expr.Span $"{baseName}.{memberName}"
+                    else None
+                match unexported with
+                | Some error -> Error [ error ]
+                | None -> readMember env state expr baseExpr (Some baseName) memberName memberSpan
         // `t.Encoder.string` names the definition attached to `Encoder` through the import's alias `t`: it is read as
         // the member `string` of `t.Encoder`, as `Encoder.string` is of `Encoder` (#1833).
         | MemberAccess _ when (SyntaxTree.dottedName baseExpr |> Option.bind (fun qualifier -> qualifiedDefinition env state qualifier memberName)).IsSome ->
@@ -534,6 +636,10 @@ and private inferExprKind (env: TypeEnv) (state: InferState) (expr: Expression) 
 
 /// An operator applied to `left` and `right` that is neither `**`, a composition nor `??`: read through a definition
 /// of it if one is found, or else as the operator built in.
+/// `expr` inferred as `read`, what it is read as, which is recorded in `ReadAs` to be written as it.
+and private inferRead (env: TypeEnv) (state: InferState) (expr: Expression) (read: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
+    inferExpr env state read |> Result.map (fun (typed, next) -> { typed with Expr = expr }, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
+
 and private inferOperator (env: TypeEnv) (state: InferState) (expr: Expression) (left: Expression) (right: Expression) : Result<TypedExpr * InferState, Diagnostic list> =
     // A string literal compared with a `char` is one, on either side (see `CharLiterals`): on the right, it is checked
     // knowing so; on the left, it is read again once the right is known, a literal's type taking no constraint.
@@ -560,7 +666,17 @@ and private inferOperator (env: TypeEnv) (state: InferState) (expr: Expression) 
             // The operator on operands of these types, which `MeasuredArithmetic` may have read as their storages.
             let operatorOn (leftExpr: TypedExpr) (rightExpr: TypedExpr) (nextState: InferState) =
                 let arithmetic = match expr.Kind with BinaryOp(op, _, _, _) -> ArithmeticOperators.isOperator op | _ -> false
-                let nextState, constrained = NumericLiterals.atOperator arithmetic leftExpr.Type rightExpr.Type nextState
+                // An operand of `++` that holds `undefined`, as `e` of `list(undefined)` does in `[1, 2] ++ e`, is given
+                // where the other's type is expected, rather than made it: it is only a lower bound, and `undefined`
+                // binds no variable the other has, as the literals' own (#3129).
+                let holdsBottom ty = Unifier.holdsBottom (resolveSoFar nextState ty)
+                let nextState, constrained =
+                    match expr.Kind with
+                    | BinaryOp(op, _, _, _) when
+                        op = AppendOperator.operator && (holdsBottom leftExpr.Type <> holdsBottom rightExpr.Type) ->
+                        let given, expected = if holdsBottom leftExpr.Type then leftExpr.Type, rightExpr.Type else rightExpr.Type, leftExpr.Type
+                        nextState, addAssignableConstraint given expected nextState
+                    | _ -> NumericLiterals.atOperator arithmetic leftExpr.Type rightExpr.Type nextState
                 let input = inputTypeFromArgs [ leftExpr.Type; rightExpr.Type ]
                 // Inside an attached `==`, `==` on its own type compares by structure rather than calling itself.
                 let attached (name: Identifier) =
@@ -650,12 +766,32 @@ and private inferPipe (env: TypeEnv) (state: InferState) (expr: Expression) (val
         // number literal the code before it has not settled is of its default type, `3 \toFloat` an int's.
         let nextState = NumericLiterals.settleWithin [ typedValue.Type ] nextState
         let valueTy = resolveSoFar nextState typedValue.Type
+        // A member of a context the compiler derives for a type, `toString` or `tryFormat`, piped from a value whose type
+        // attaches none and with nothing in scope by that name, is the prelude's wrapper of it, which finds the instance
+        // as a call that requires the context does (see `PipedMemberSyntax`).
         let resolvedName =
             tryResolveAttachedFunction env valueTy name
+            // A measured value pipes to a conversion its storage attaches that keeps its dimension: `t \toFloat`.
+            |> Option.orElse (
+                match Unifier.unalias valueTy with
+                | TyMeasure(_, storage) ->
+                    tryResolveAttachedFunction env (Unifier.unalias storage) name |> Option.filter (MeasuredConversions.marks env nextState)
+                | _ -> None)
+            |> Option.orElse (if (TypeEnv.tryFind name env).IsNone then PipedMemberSyntax.wrapperOf name else None)
             |> Option.defaultValue name
         let nextState =
             if resolvedName = name then nextState
             else { nextState with PipeTargets = nextState.PipeTargets |> Map.add expr.Id resolvedName }
+        // `xs \list.map`, where `xs \map` reaches `list.map` by `xs`'s type as it is here, and nothing else named `map`
+        // is in scope: the type's name says nothing (see `RedundantTypeNames`).
+        let nextState =
+            match name.LastIndexOf '.' with
+            | dot when dot > 0 ->
+                let unqualified = name.Substring(dot + 1)
+                if tryResolveAttachedFunction env valueTy unqualified = Some name && (TypeEnv.tryFind unqualified env).IsNone then
+                    { nextState with RedundantTypeNames = nextState.RedundantTypeNames |> Set.add expr.Id }
+                else nextState
+            | _ -> nextState
         let callArgs = pipeCallArguments value args
         let lookup : PipeLookups.Lookup =
             { PipedType = valueTy; AttachedUnder = attachedTypeNames valueTy; Written = name; Called = resolvedName; At = SyntaxTree.nameSpan spanOpt expr }
@@ -672,7 +808,9 @@ and private inferPipe (env: TypeEnv) (state: InferState) (expr: Expression) (val
             let current = checkArgumentsOnly ()
             Ok (mkTypedExpr expr Unifier.errorType None None None, { current with UnknownTypeUses = expr.Id :: current.UnknownTypeUses })
         else
-        match PipeLookups.misfit env nextState lookup (not args.IsEmpty) with
+        // A callee whose parameters have defaults takes the value as its first, as one given more arguments does.
+        let fillsDefaults = TypeEnv.tryFind name env |> Option.bind _.Symbol |> Option.exists nextState.ParameterDefaults.ContainsKey
+        match PipeLookups.misfit env nextState lookup (not args.IsEmpty || fillsDefaults) with
         | Some misfit ->
             // A plain function the value's type attaches nothing in place of, which does not take the value, is
             // the pipe's error, on its name, rather than the call's mismatch.
@@ -791,6 +929,16 @@ and internal inferTypeOfValues (env: TypeEnv) (state: InferState) (typeExpr: Typ
 and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression) (annotation: DefAnnotations.ReadAnnotation) : Result<TypedExpr * InferState, Diagnostic list> =
     match expr.Kind with
     | Lambda(args, body, _) when annotation.ExpectedInput.IsSome || annotation.ExpectedReturn.IsSome ->
+        // The body is checked against the return type where it is written (see `AnnotationSpans`).
+        let state =
+            match annotation.ExpectedReturn, DefAnnotations.writtenReturn annotation with
+            | Some expectedReturn, Some written -> noteAnnotation body.Span written expectedReturn state
+            | _ -> state
+        // A signature that requires a context with a `#collect` member collects the lambda's statements.
+        let state =
+            match annotation.Contexts, annotation.ExpectedReturn with
+            | Some contexts, Some result -> CollectStatements.markDef contexts result expr state
+            | _ -> state
         inferLambdaWithExpected env state expr args body annotation.ExpectedInput annotation.ExpectedReturn
     | _ ->
     // A square-bracket literal builds the type the def is declared at, if it is one with a `fromArray`.
@@ -820,7 +968,7 @@ and internal inferDefValue (env: TypeEnv) (state: InferState) (expr: Expression)
                 | Error _ -> false
             match annotation.AttachedInput, Unifier.unalias typed.Type with
             | Some attached, TyFunc(input, _, _) when
-                isOpen input && Solving.unify ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
+                isOpen input && Solving.unifyFresh ((input, attached, Equal, expr.Span) :: agreeing) |> Result.isOk
                 ->
                 typed, addConstraintAt expr.Span input attached next
             | _ -> typed, next)
@@ -910,7 +1058,15 @@ and private inferLambdaAfterTypeOfs (env: TypeEnv) (state: InferState) (lambda: 
             match expectedInputOpt with
             | Some expectedInput -> expectedInput
             | None -> inputTypeFromArgs argTys
-        Ok (mkTypedExpr lambda (TyFunc(inputTy, bodyExpr.Type, used)) (Some bodyExpr) None None, withReturnConstraint)
+        // A body that failed to check gives back a variable that takes the error type only where nothing else says what
+        // it is: the constraint is older than the one the call it is passed to adds, which is solved first, so the
+        // lambda is of the function type the callee calls it at, and its trap is reached through that call (#3462).
+        let resultTy, withReturnConstraint =
+            if Unifier.isError bodyExpr.Type then
+                let result, next = freshVar withReturnConstraint
+                result, addConstraintAt body.Span result Unifier.errorType next
+            else bodyExpr.Type, withReturnConstraint
+        Ok (mkTypedExpr lambda (TyFunc(inputTy, resultTy, used)) (Some bodyExpr) None None, withReturnConstraint)
         // Called directly for a lambda whose input is known, not only through `inferExpr`.
         |> recordExprType
     | Error err -> Error err
@@ -924,6 +1080,8 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
         let mutable lastExpr = mkTypedExpr (Expression.synthetic (LiteralExpr (IntLit 0I))) (TyPrimitive "unit") None None None
         let mutable typedStatements: TypedStatement list = []
         let mutable errors: Diagnostic list = []
+        // What the handlers of the capturing members its `use` statements load give (see `answersOfUse`).
+        let mutable answers: Ty list = []
         for statement in statements do
             match statement.Kind with
             | DefStatement(isExport, name, typeOpt, written) ->
@@ -955,7 +1113,7 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 let ty, st = freshVar declaredState
                                 ty, st, selfVisible ty, true
                         let nextStateWithReq =
-                            let written = recordWrittenType name typeOpt preboundState
+                            let written = recordWrittenType name typeOpt preboundState |> ParameterTypes.record symbol declaredTypeExprOpt value
                             match contextOpt with
                             | Some contexts -> registerLocalContextRequirement written symbol name contexts declaredTypeExprOpt
                             | None -> written
@@ -985,6 +1143,7 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 finalState
                                 |> recordSymbolType symbol declaredTy
                                 |> recordAnnotated symbol expectedDeclaredOpt.IsSome
+                                |> LazyCycles.checkLocal name expr declaredTy
                             // Each `_` the def's contexts are applied to is the type its value made it, and so is one
                             // elsewhere in its type that the value made a variable the type names.
                             let typeOpt =
@@ -1011,16 +1170,23 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                                 // A cell holds values of one type: its own, not one for each use.
                                 elif (match expr.Kind with MutSyntax.Call _ -> true | _ -> false) then TypeEnv.mono declaredTy, MemoryCells.declareCell env' symbol (NumericLiterals.settleWithin [ declaredTy ] (MemoryCells.typeMut expr declaredTy current))
                                 else
-                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy) ArithmeticInference.LocalDef current
+                                    let infersContexts = expectedDeclaredOpt.IsNone && contextOpt.IsNone
+                                    let generalising = if infersContexts then ArithmeticInference.InferredLocalDef else ArithmeticInference.LocalDef
+                                    let scheme, generalized = ArithmeticInference.generalize (fun state -> generalizeDef env' state declaredTy |> fun (scheme, state) -> FunctionsInValues.restrict value scheme, state) generalising current
+                                    let scheme, generalized = if expectedDeclaredOpt.IsNone then EmptyLists.close generalized scheme else scheme, generalized
                                     // The parameterised contexts a local def that writes no type requires are part of
-                                    // its type, as if written.
-                                    if expectedDeclaredOpt.IsNone && contextOpt.IsNone then
+                                    // its type, as if written, and so are those of its arithmetic on its own variables.
+                                    if infersContexts then
                                         let earlier = pendingBefore |> List.map (fun p -> p.Call, p.Index) |> Set.ofList
                                         let calls = current.PendingContextInstances |> List.filter (fun p -> not (earlier.Contains (p.Call, p.Index)))
                                         match ContextInference.unfixedValueType current name (declarationSpan current DefValue expr) declaredTy calls with
                                         | [] -> ()
                                         | err -> errors <- err
-                                        scheme, ContextInference.resolveLocal name symbol scheme pendingBefore generalized
+                                        let arithmetic, generalized = ArithmeticInference.requireLocal generalized scheme
+                                        let inputOf ty = inputTypeFromArgs [ ty; ty ]
+                                        scheme,
+                                        ContextInference.resolveLocal name symbol scheme pendingBefore generalized
+                                        |> ArithmeticInference.callMembers inputOf arithmetic
                                     else scheme, generalized
                             current <-
                                 let used =
@@ -1037,6 +1203,11 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                             lastExpr <- typedExpr
                         | Error err -> errors <- err
             | ImportStatement items ->
+                // What the imports bring in means their definitions from here to the end of the block (see `LocalImport`).
+                env' <-
+                    items
+                    |> List.collect (fun item -> current.LocalImports |> Map.tryFind item.Span |> Option.map _.Names |> Option.defaultValue [])
+                    |> List.fold (fun env (name, scheme) -> TypeEnv.extend name scheme env) env'
                 typedStatements <- typedStatements @ [ TypedImportStatement items ]
             // An attribute is for the linters (see `Allows`), and `Attributes` has checked it.
             | AttributeStatement _ -> ()
@@ -1046,8 +1217,8 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                 typedStatements <- typedStatements @ [ TypedTypeDefStatement(name, modifiers, parameters, body) ]
             | UseStatement value when errors.IsEmpty && (ContextNames.loaded env' current value).IsSome ->
                 let scheme, instance = (ContextNames.loaded env' current value).Value
-                current <- ContextNames.recordLoad value scheme instance current
-                env' <- ContextNames.load env' instance
+                current <- ContextNames.recordLoad value scheme instance current |> ContextNames.noteUnchanged env' value instance |> LambdaContexts.enterUse value
+                env' <- ContextNames.load env' value instance
                 typedStatements <- typedStatements @ [ TypedUseStatement (mkTypedExpr value scheme.Type None None None) ]
             | UseStatement value when errors.IsEmpty && not (UseDischarge.notLoadable env' current value).IsEmpty ->
                 errors <- UseDischarge.notLoadable env' current value
@@ -1058,11 +1229,12 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
                         let withFields = extendEnvWithRecordFields (FromUse value.Id) next env' typedExpr.Type
                         let withUse, next = useInstance withFields next value typedExpr.Type
                         let scopeErrors, withUse = ScopedCalls.instanceInScope withUse next value
-                        match ownInstanceErrors withFields withUse next value @ scopeErrors with
+                        match ownInstanceErrors withFields withUse next (answersOfUse next typedExpr.Type) value @ scopeErrors with
                         | _ :: _ as replaced -> errors <- replaced
                         | [] ->
                             current <- next
                             env' <- withUse
+                            answers <- answers @ answersOfUse next typedExpr.Type
                             typedStatements <- typedStatements @ [ TypedUseStatement typedExpr ]
                     | Error err -> errors <- err
             | ExprStatement expr ->
@@ -1082,7 +1254,11 @@ and inferBlock (env: TypeEnv) (state: InferState) (block: Expression) (statement
             current <- WorkflowRests.joinArguments env' statements current
             let localDefs = statements |> List.choose (fun statement -> match statement.Kind with DefStatement(_, name, _, _) -> Some name | _ -> None)
             current <- leaveLocalContextRequirements state localDefs current
-            let blockExpr = mkTypedExpr block lastExpr.Type (Some lastExpr) (Some typedStatements) None
+            // The rest of the block after a `use` of a capturing member is what its handler handles, so the block gives
+            // the handler's answer (see `Resumes`).
+            current <- answers |> List.fold (fun next answer -> addAssignableConstraintAt lastExpr.Expr.Span lastExpr.Type answer next) current
+            let blockTy = answers |> List.tryHead |> Option.defaultValue lastExpr.Type
+            let blockExpr = mkTypedExpr block blockTy (Some lastExpr) (Some typedStatements) None
             Ok (blockExpr, current)
         else
             Error errors

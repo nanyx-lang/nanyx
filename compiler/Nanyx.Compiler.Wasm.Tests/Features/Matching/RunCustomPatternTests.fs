@@ -270,16 +270,19 @@ not two halves
 """
 
 [<Fact>]
-let ``Run - a pattern's arguments may be any expressions, several of them a tuple`` () =
+let ``Run - a pattern's arguments are literals and names, several of them a tuple`` () =
+    // Anything else is bound with a `def` before the match first (#2064).
     """
 pattern (int, int) -> int -> #Between | _ = { low, high ->
   { n -> n >= low and n <= high }
 }
 
 def size = { n: int, limit: int ->
+  def half = limit // 2
+  def bigFrom = half + 1
   match n
-    | #Between(0, limit // 2) -> "small"
-    | #Between(limit // 2 + 1, limit) -> "big"
+    | #Between(0, half) -> "small"
+    | #Between(bigFrom, limit) -> "big"
     | _ -> "out of range"
 }
 
@@ -315,14 +318,15 @@ println(fizz(4))
 
 [<Fact>]
 let ``Run - an imported pattern runs as the module's own does`` () =
-    use directory = new TempDirectory()
-    directory.Write "parity.nyx" """
-module parity
+    runWithLib
+        [ "parity.nyx",
+          """
+export module parity
 
 export pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
-"""
-    directory.Write "main.nyx" """
-import parity
+""" ]
+        """
+import lib/parity
 
 def parityOf = { n: int ->
   match n
@@ -332,7 +336,7 @@ def parityOf = { n: int ->
 
 println(parityOf(3))
 """
-    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "odd\n"
+    |> assertRan "odd\n"
 
 [<Fact>]
 let ``Run - a use may leave out the payload of a tag that carries one, with or without arguments`` () =
@@ -378,7 +382,7 @@ small
 let ``Run - a pattern declared in a function's block is in scope for the rest of the block`` () =
     """
 def classify = { input ->
-  pattern string -> #Num(int) | #Skip = { s ->
+  pattern string -> #Num(int) | #Skip = {
     | "" -> #Skip
     | _ -> #Num(1)
   }
@@ -478,4 +482,128 @@ println(
 zero
 negative
 +
+"""
+
+[<Fact>]
+let ``Run - a pattern given a value a call made, bound first, runs`` () =
+    """
+pattern list(int) -> int -> #OneOf | _ = { choices -> { n -> choices \list.contains(n) } }
+
+def evens = { (limit: int) -> [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] \list.filter { n -> n <= limit and n % 2 == 0 } }
+
+def describe = { (n: int) ->
+  def small = evens(10)
+  match n
+    | #OneOf(small) -> "a small even number"
+    | _ -> "something else"
+}
+
+println(describe(4))
+println(describe(5))
+"""
+    |> printsAs """
+a small even number
+something else
+"""
+
+[<Fact>]
+let ``Run - a pattern inside a tag's payload matches, or falls through to the next arms`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def describe = { x ->
+  match x
+    | #some(#Even) -> "some even"
+    | #some(n) -> "some {n}"
+    | #none -> "none"
+}
+
+println(describe(#some(4)))
+println(describe(#some(3)))
+println(describe(#none))
+"""
+    |> printsAs """
+some even
+some 3
+none
+"""
+
+[<Fact>]
+let ``Run - a pattern inside a tuple sits beside a binding`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def pairs = { p ->
+  match p
+    | (#Even, y) -> "even beside {y}"
+    | (x, y) -> "{x} and {y}"
+}
+
+println(pairs((2, "a")))
+println(pairs((3, "b")))
+"""
+    |> printsAs """
+even beside a
+3 and b
+"""
+
+[<Fact>]
+let ``Run - a pattern inside a pattern inside another pattern`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+pattern int -> #Small(int) | _ = { n -> if n < 10 then #Small(n) else _ }
+
+def deep = { x ->
+  match x
+    | #some(#Small(#Even)) -> "small even"
+    | #some(#Small(n)) -> "small {n}"
+    | _ -> "other"
+}
+
+println(deep(#some(8)))
+println(deep(#some(7)))
+println(deep(#some(12)))
+"""
+    |> printsAs """
+small even
+small 7
+other
+"""
+
+[<Fact>]
+let ``Run - a pattern inside another pattern runs only once its arm is reached`` () =
+    """
+pattern int -> #Small(int) | _ = { n ->
+  if n == 99 then crash("the pattern ran") else if n < 10 then #Small(n) else _
+}
+
+def f = { x ->
+  match x
+    | #some(99) -> "ninety-nine"
+    | #some(#Small(n)) -> "small {n}"
+    | _ -> "other"
+}
+
+println(f(#some(99)))
+println(f(#some(3)))
+"""
+    |> printsAs """
+ninety-nine
+small 3
+"""
+
+[<Fact>]
+let ``Run - an except arm uses a pattern's tag`` () =
+    """
+pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
+
+def evens = { x: int -> x except | #Odd -> 0 }
+
+println(evens(3))
+println(evens(4))
+"""
+    |> printsAs """
+0
+4
 """

@@ -12,14 +12,14 @@ let ``/ gives each number type's fraction`` () =
     let source =
         normalized """def i = 7 / 2
 def n = { x: int, y: int -> x / y }
-def s = { x: I8, y: I8 -> x / y }
-def u = { x: U64, y: U64 -> x / y }
+def s = { x: Int8, y: Int8 -> x / y }
+def u = { x: UInt64, y: UInt64 -> x / y }
 def f = { x: float, y: float -> x / y }
-def g = { x: F32, y: F32 -> x / y }
+def g = { x: Float32, y: Float32 -> x / y }
 def d = -7.5 / 2.0
 """
     Assert.Equal<string list>(
-        [ "float"; "int, int -> float"; "I8, I8 -> float"; "U64, U64 -> float"; "float, float -> float"; "F32, F32 -> F32"; "float" ],
+        [ "float"; "int, int -> float"; "Int8, Int8 -> float"; "UInt64, UInt64 -> float"; "float, float -> float"; "Float32, Float32 -> Float32"; "float" ],
         typesOf source [ "i"; "n"; "s"; "u"; "f"; "g"; "d" ])
 
 [<Fact>]
@@ -27,18 +27,18 @@ let ``// and % give the operands' own type`` () =
     let source =
         normalized """def i = -7 // 2
 def r = -7 % 2
-def s = { x: I8, y: I8 -> (x // y, x % y) }
+def s = { x: Int8, y: Int8 -> (x // y, x % y) }
 def f = { x: float, y: float -> (x // y, x % y) }
-def g = { x: F32, y: F32 -> (x // y, x % y) }
+def g = { x: Float32, y: Float32 -> (x // y, x % y) }
 """
     Assert.Equal<string list>(
-        [ "int"; "int"; "I8, I8 -> (I8, I8)"; "float, float -> (float, float)"; "F32, F32 -> (F32, F32)" ],
+        [ "int"; "int"; "Int8, Int8 -> (Int8, Int8)"; "float, float -> (float, float)"; "Float32, Float32 -> (Float32, Float32)" ],
         typesOf source [ "i"; "r"; "s"; "f"; "g" ])
 
 [<Fact>]
 let ``A decimal literal divides to its own type, which the code around it settles`` () =
-    let source = normalized "def third: F32 = 1.0 / 3.0\ndef half: float = 1 / 2\n"
-    Assert.Equal<string list>([ "F32"; "float" ], typesOf source [ "third"; "half" ])
+    let source = normalized "def third: Float32 = 1.0 / 3.0\ndef half: float = 1 / 2\n"
+    Assert.Equal<string list>([ "Float32"; "float" ], typesOf source [ "third"; "half" ])
 
 [<Fact>]
 let ``An int divided with / is a float where an int is expected`` () =
@@ -54,10 +54,10 @@ let ``A function that writes its type divides values of a type variable to its f
         normalized """def mean: [Num(a)] list(a) -> fraction = { xs -> list.sum(xs) / fromInt(xs.length) }
 def ints = mean([1, 2, 4])
 def floats = mean([1.0, 2.0])
-def f32s = { xs: list(F32) -> mean(xs) }
+def f32s = { xs: list(Float32) -> mean(xs) }
 def halves: [Num(a)] a -> (fraction, a, a) = { x -> (x / fromInt(2), x // fromInt(2), x % fromInt(2)) }
 """
-    Assert.Equal<string list>([ "float"; "float"; "list(F32) -> F32" ], typesOf source [ "ints"; "floats"; "f32s" ])
+    Assert.Equal<string list>([ "float"; "float"; "list(Float32) -> Float32" ], typesOf source [ "ints"; "floats"; "f32s" ])
 
 [<Fact>]
 let ``A fraction is not the type it divides`` () =
@@ -77,10 +77,10 @@ let ``A function that does not write its type and divides values of a type varia
         normalized """def ratio = { x, y -> x / y }
 def a = ratio(7, 2)
 def b = ratio(7.0, 2.0)
-def c = { x: F32 -> ratio(x, x) }
+def c = { x: Float32 -> ratio(x, x) }
 """
     let typed = compileClean source
-    Assert.Equal<string list>([ "float"; "float"; "F32 -> F32" ], [ "a"; "b"; "c" ] |> List.map (fun name -> Unifier.tyToString typed.Types[name]))
+    Assert.Equal<string list>([ "float"; "float"; "Float32 -> Float32" ], [ "a"; "b"; "c" ] |> List.map (fun name -> Unifier.tyToString typed.Types[name]))
     // `ratio` requires `Num` of its operands' variable, and its `/` gives the `fraction` it requires it at.
     match Unifier.unalias typed.Types["ratio"], typed.InferredContextTypes |> Map.values |> List.ofSeq with
     | TyFunc(TyRecord(parameters, _), result, _), [ [ TyApply("Num", [ TyVar a; TyVar fraction ]) ] ] ->

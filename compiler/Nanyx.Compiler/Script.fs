@@ -8,10 +8,13 @@ open Parser.Program.DataValues
 
 /// What a script's `::` directives say: what a package's manifest would, for a file run on its own, which has none.
 type ScriptDirectives =
-    { /// The linters the `::linter` directives turn on and the severities the `::lint` lines under them set, as a
-      /// manifest's `linters` would. None when there is no `::linter` directive: then no linter runs, as for a package
-      /// whose manifest has no `linters`.
+    { /// The severities the `::lint` lines set the linter host's own checks, as a manifest's `lint` would, with no
+      /// linters: those made from `LinterPackages` join them (see `Script.linterOptions`). None when there is no
+      /// `::linter` directive: then no linter runs, as for a package whose manifest has no `linters`.
       Linters: LinterOptions option
+      /// The linter packages the `::linter` directives name, read: a shipped linter's seeded copy (see
+      /// `Script.linterOptions`).
+      LinterPackages: LinterPackage list
       /// The build the `::host` and `::install` directives make: the host the script runs under and the packages it
       /// imports from (see `Package.scriptModules`). None when there are neither, or they are wrong: then the script
       /// runs under the console host and imports only the standard library and files.
@@ -43,6 +46,9 @@ type DirectiveSetting =
     /// `::lint unusedBindings #error`: a rule's severity, for the linter whose package `linter` names, the nearest
     /// `::linter` above it.
     | LintSetting of linter: DirectiveWord * rule: DirectiveWord * severity: DataValue
+    /// `::lint lint/unusedAllows #off`: the severity of one of the linter host's own checks (see `Linters.host`), which
+    /// needs no `::linter` above it, as a manifest's `lint` is apart from its `linters`.
+    | HostCheckSetting of check: DirectiveWord * severity: DataValue
     /// `::format indentSize 4`: a formatter setting, which the formatter reads itself.
     | FormatSetting of key: DirectiveWord * value: DataValue
 
@@ -105,7 +111,7 @@ module Script =
     /// whether a linter is turned on above it already, so a rule's severity needs no `::linter` of its own.
     let private rewritten (linterAbove: bool) (text: string) : string option =
         let matching (pattern: string) = Regex.Match(text, $@"^::{pattern}\s*$")
-        let linterPackage (name: string) = Linters.all |> List.tryFind (fun linter -> linter.Name = name) |> Option.map _.Package
+        let linterPackage (name: string) = if name = "default" then Some LinterPackages.official else None
         let place (path: string) =
             if path.StartsWith "." || path.StartsWith "/" || Path.IsPathRooted path then path else "./" + path
         let linterOn = matching @"linters\.(\w+)"
@@ -149,7 +155,7 @@ module Script =
 
     /// The error for a `::lint` with no `::linter` above it, with a fix that turns on the official linter above it.
     let private lintWithoutLinter (directive: Directive) : Diagnostic =
-        let official = Linters.all |> List.map _.Package |> List.head
+        let official = LinterPackages.official
         { Diagnostics.at
               DiagnosticCodes.LintWithoutLinter
               directive.Span
@@ -180,6 +186,8 @@ module Script =
                         | Result.Error error -> Result.Error error, linter
                     | "lint" ->
                         match directive.Arguments, linter with
+                        | [ check; severity ], _ when check.Text.StartsWith $"{Linters.host.Name}/" ->
+                            valueOf directive severity |> Result.map (fun severity -> HostCheckSetting(check, severity)), linter
                         | [ rule; severity ], Some linter -> valueOf directive severity |> Result.map (fun severity -> LintSetting(linter, rule, severity)), Some linter
                         | [ _; _ ], None -> Result.Error(lintWithoutLinter directive), linter
                         | _ -> Result.Error(invalid directive.Span (usage "lint") |> Diagnostics.about "::lint"), linter
@@ -195,29 +203,50 @@ module Script =
         |> fst
 
     /// The entry the package `package`, found at `place`, is in a manifest, written at `span`, with `fields` after it:
-    /// `::install acme.util ../util` is `(package = "acme.util", path = "../util")`. A package the compiler ships,
-    /// named with neither, is named at the compiler's version.
+    /// `::install acme.util ../util` is `(package = "acme.util", from = #path("../util"))`. A package named with
+    /// neither is named at the compiler's version, `#version`. A file on GitHub is a module's entry, as `modules` lists
+    /// them, `(name = "retry", from = #github(...))`.
     let private entryOf (span: SourceSpan) (package: DirectiveWord) (place: DirectivePlace) (fields: DataField list) : DataValue =
-        let field name (word: DirectiveWord) = { Name = name; NameSpan = word.Span; Value = { Data = DataString word.Text; Location = word.Span } }
+        let text (word: DirectiveWord) = { Data = DataString word.Text; Location = word.Span }
+        let field name (value: DataValue) = { Name = name; NameSpan = value.Location; Value = value }
+        let from tag (payload: DataValue) = [ field "from" { Data = DataTag(tag, Some payload); Location = payload.Location } ]
         let named, where =
             match place with
-            | AtVersion version -> field "package" package, [ field "version" version ]
-            | AtPath path -> field "package" package, [ field "path" path ]
-            | Shipped -> field "package" package, [ field "version" { Text = Toolchain.version; Span = package.Span } ]
-            // `github:acme/snippets/retry.nyx@<commit>` is `github = "acme/snippets/retry.nyx", rev = "<commit>"`, and
-            // names a module, since it is a file.
+            | AtVersion version -> field "package" (text package), from "version" (text version)
+            | AtPath path -> field "package" (text package), from "path" (text path)
+            | Shipped -> field "package" (text package), from "version" (text { Text = Toolchain.version; Span = package.Span })
+            // `github:acme/snippets/retry.nyx@<commit>` is `#github(repo = "acme/snippets/retry.nyx", commit =
+            // "<commit>")`, and names a module, since it is a file.
             | AtGitHub place ->
                 let github, rev, isFile = gitHubPlace place
-                field (if isFile then "module" else "package") package,
-                [ field "github" { place with Text = github } ] @ (rev |> Option.map (fun rev -> field "rev" { place with Text = rev }) |> Option.toList)
+                let commit = rev |> Option.map (fun rev -> field "commit" (text { place with Text = rev })) |> Option.toList
+                field (if isFile then "name" else "package") (text package),
+                from "github" { Data = DataRecord([ field "repo" (text { place with Text = github }) ] @ commit); Location = place.Span }
         { Data = DataRecord([ named ] @ where @ fields); Location = span }
 
-    /// The linter options the `::linter` and `::lint` directives of `settings` make, as the manifest's `linters` their
-    /// entries stand for would, with what is wrong with them; none when there is no `::linter`.
-    let private linters (settings: (Directive * DirectiveSetting) list) : LinterOptions option * Diagnostic list =
+    /// Whether `place` is a file on GitHub, whose entry is a module's.
+    let private isModule (place: DirectivePlace) =
+        match place with
+        | AtGitHub place -> let _, _, isFile = gitHubPlace place in isFile
+        | _ -> false
+
+    /// The linter options the `::linter` and `::lint` directives of `settings` make, as the manifest's `linters` and
+    /// `lint` their entries stand for would, with what is wrong with them; none when there is no `::linter`.
+    /// The linter packages they name are read from `store`: a shipped linter's seeded copy.
+    let private linters (store: PackageStore) (settings: (Directive * DirectiveSetting) list) : LinterOptions option * LinterPackage list * Diagnostic list =
         let linters = settings |> List.choose (function directive, LinterSetting(package, place) -> Some(directive, package, place) | _ -> None)
+        let checks =
+            settings
+            |> List.choose (function
+                | directive, HostCheckSetting(check, severity) ->
+                    Some(directive, { Name = check.Text.Substring(Linters.host.Name.Length + 1); NameSpan = check.Span; Value = severity })
+                | _ -> None)
+        let hostSeverities, checkErrors =
+            match checks with
+            | [] -> [], []
+            | (first, _) :: _ -> Manifest.hostChecks $"`{Linters.host.Name}/`" { Data = DataRecord(checks |> List.map snd); Location = first.Span }
         match linters with
-        | [] -> None, []
+        | [] -> None, [], checkErrors
         | (first, _, _) :: _ ->
             let entry (directive: Directive, package: DirectiveWord, place) =
                 let rules =
@@ -231,40 +260,78 @@ module Script =
                     | [] -> []
                     | _ -> [ { Name = "settings"; NameSpan = directive.Span; Value = record [ { Name = "rules"; NameSpan = directive.Span; Value = record rules } ] } ]
                 entryOf directive.Span package place settingsField
-            let options, errors = Manifest.linterEntries { Data = DataList(linters |> List.map entry); Location = first.Span }
-            Some options, errors
+            // A linter named with no version is one the compiler ships.
+            let unshipped =
+                linters
+                |> List.choose (fun (_, package, place) ->
+                    match place with
+                    | Shipped when (PackageStore.seededCopy store package.Text).IsNone ->
+                        Some(
+                            invalid package.Span $"The compiler ships no linter '{package.Text}': name one it ships, as in `::linter {LinterPackages.official}`, or the version of '{package.Text}' to use, as in `::linter {package.Text} 1.2.0`"
+                            |> Diagnostics.about package.Text
+                        )
+                    | _ -> None)
+            let entries, errors = Manifest.linterEntries { Data = DataList(linters |> List.map entry); Location = first.Span }
+            let errors = unshipped @ errors
+            let packages, packageErrors = if errors.IsEmpty then Package.scriptLinters store first.Span entries else [], []
+            let severities = Map.ofList hostSeverities
+            Some { Linters.none with Severities = severities }, packages, checkErrors @ errors @ packageErrors
 
-    /// The newest version of each package that a new resolution could choose, as an index last gave it, and when.
-    let private newestFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion option>()
+    /// The versions of each package that a new resolution could choose, as an index last gave them, and when.
+    let private choosableFound = Collections.Concurrent.ConcurrentDictionary<string * string, DateTime * SemanticVersion list>()
+
+    /// The versions of `name` in the index of `store` that a new resolution could choose, oldest first (see
+    /// `Resolution.choosable`): none if it lists none or can't be read. The editor checks a script as it is typed, and
+    /// offers these as a `::install`'s version is typed, so what the index gives is kept for five minutes.
+    let choosableIn (store: PackageStore) (name: string) : SemanticVersion list =
+        match choosableFound.TryGetValue((store.Index, name)) with
+        | true, (found, choosable) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> choosable
+        | _ ->
+            let choosable = Resolution.choosable store name |> Result.defaultValue []
+            choosableFound.[(store.Index, name)] <- (DateTime.UtcNow, choosable)
+            choosable
+
+    /// The names of the packages `store` lists, and when they were read, by its index.
+    let private namesFound = Collections.Concurrent.ConcurrentDictionary<string, DateTime * string list>()
+
+    /// The names of the packages `store` lists, sorted (see `PackageIndex.namesIn`), which the editor offers as a
+    /// `::install`'s package is typed, so what the index gives is kept for five minutes, as `choosableIn` keeps versions.
+    let packagesIn (store: PackageStore) : string list =
+        match namesFound.TryGetValue store.Index with
+        | true, (found, names) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> names
+        | _ ->
+            let names = PackageIndex.namesIn store
+            namesFound.[store.Index] <- (DateTime.UtcNow, names)
+            names
 
     /// The newest version of `name` in the index of `store` that a new resolution could choose, if it has one and can be
-    /// read. The editor checks a script as it is typed, so what the index gives is kept for five minutes.
-    let private newestIn (store: PackageStore) (name: string) : SemanticVersion option =
-        match newestFound.TryGetValue((store.Index, name)) with
-        | true, (found, newest) when DateTime.UtcNow - found < TimeSpan.FromMinutes 5.0 -> newest
-        | _ ->
-            let newest = Resolution.newest store name |> Result.toOption |> Option.flatten
-            newestFound.[(store.Index, name)] <- (DateTime.UtcNow, newest)
-            newest
+    /// read (see `choosableIn`).
+    let private newestIn (store: PackageStore) (name: string) : SemanticVersion option = choosableIn store name |> List.tryLast
+
+    /// The fix that writes `version` after `package`, the name a `::install` gives with no version.
+    let private useVersion (package: DirectiveWord) (version: SemanticVersion) : Fix =
+        let length = package.Span.End - package.Span.Start
+        let atEnd = { package.Span with Start = package.Span.End; StartColumn = package.Span.StartColumn + length }
+        { Title = $"Use {package.Text} {version}"; Edits = [ { Span = atEnd; NewText = $" {version}" } ] }
 
     /// What is wrong with the package `package` a `::install` names, found at `place`, as a script names it: a package
     /// from the index needs the exact version the script uses, since a script has no lockfile and the version its
     /// directive writes is its pin. One with no version is the version of it the compiler ships, if it ships one (see
-    /// `PackageStore.seededCopy`); one it doesn't is offered the newest `store` lists.
-    let private unpinned (store: PackageStore) (package: DirectiveWord) (place: DirectivePlace) : Diagnostic list =
+    /// `PackageStore.seededCopy`); one it doesn't is offered the newest version `newest` finds of it.
+    let private unpinned (store: PackageStore) (newest: string -> SemanticVersion option) (package: DirectiveWord) (place: DirectivePlace) : Diagnostic list =
         match place with
         | Shipped when (PackageStore.seededCopy store package.Text).IsNone ->
-            let newest = newestIn store package.Text
-            let example = newest |> Option.map string |> Option.defaultValue "1.2.0"
-            let found = match newest with Some version -> $": the newest in the index is {version}" | None -> ""
+            let newest = newest package.Text
+            // Without the index's newest version, no version is given as an example: one made up reads as a real one.
+            let version, found =
+                match newest with
+                | Some version -> $", as in `::install {package.Text} {version}`", $": the newest in the index is {version}"
+                | None -> " after its name", ""
             let message =
-                $"`::install {package.Text}` needs the version of '{package.Text}' to use, as in `::install {package.Text} {example}`, or the directory it is in, as in `../{package.Text.Substring(package.Text.LastIndexOf '.' + 1)}`. A script has no lockfile, so the version it writes is the one it uses{found}"
+                $"`::install {package.Text}` needs the version of '{package.Text}' to use{version}, or the directory it is in, as in `../{package.Text.Substring(package.Text.LastIndexOf '.' + 1)}`. A script has no lockfile, so the version it writes is the one it uses{found}"
             let diagnostic = invalid package.Span message |> Diagnostics.about package.Text
             match newest with
-            | Some version ->
-                let length = package.Span.End - package.Span.Start
-                let atEnd = { package.Span with Start = package.Span.End; StartColumn = package.Span.StartColumn + length }
-                [ { diagnostic with Fixes = [ { Title = $"Use {package.Text} {version}"; Edits = [ { Span = atEnd; NewText = $" {version}" } ] } ] } ]
+            | Some version -> [ { diagnostic with Fixes = [ useVersion package version ] } ]
             | None -> [ diagnostic ]
         // One that isn't a version at all is the manifest's error, as `version = "1.x"` would be.
         | AtVersion version when
@@ -284,12 +351,20 @@ module Script =
                | FromIndex requirement -> Some(dependency.Name, requirement.Minimum)
                | _ -> None))
 
+    /// The packages and the files from GitHub that `installs`, the `::install` lines of a script, name, with what is wrong
+    /// with them, as a manifest's `dependencies` and `modules` would list them, each directory relative to `root`; `span`
+    /// is the first directive's.
+    let private dependencyEntries (root: string) (span: SourceSpan) (installs: (Directive * DirectiveWord * DirectivePlace) list) =
+        let modules, packages = installs |> List.partition (fun (_, _, place) -> isModule place)
+        let listed entries = { Data = DataList(entries |> List.map (fun (directive: Directive, package, place) -> entryOf directive.Span package place [])); Location = span }
+        Manifest.dependencyEntries root (listed packages) (listed modules)
+
     /// The build the `::host` and `::install` directives of `settings` make, if there are any, for the script at
     /// `filePath`, whose imports by path, and the directories its directives give, are relative to its directory, with
     /// the packages they name found in `store`; or what is wrong with them. A script that names no host runs under the
     /// shipped host `defaultHost`; with no directives at all under the console host, it has no build of its own, and
     /// under any other it has one that names `defaultHost`.
-    let private build (defaultHost: string) (store: PackageStore) (filePath: string) (settings: (Directive * DirectiveSetting) list) : Result<PackageModules option, Diagnostic list> =
+    let private build (defaultHost: string) (store: PackageStore) (newest: string -> SemanticVersion option) (filePath: string) (settings: (Directive * DirectiveSetting) list) : Result<PackageModules option, Diagnostic list> =
         let root = if filePath = "" then Directory.GetCurrentDirectory() else Path.GetDirectoryName filePath
         let notShipped (package: DirectiveWord) place =
             match place with
@@ -323,7 +398,7 @@ module Script =
                     renamedErrors
                 else
                     (hosts |> List.truncate 1 |> List.collect (fun (_, package, place) -> notShipped package place))
-                    @ (dependencies |> List.collect (fun (_, package, place) -> unpinned store package place))
+                    @ (dependencies |> List.collect (fun (_, package, place) -> unpinned store newest package place))
             let host, hostErrors =
                 match hosts with
                 | (directive, package, place) :: _ when unshipped.IsEmpty ->
@@ -333,7 +408,7 @@ module Script =
                 | _ -> None, []
             let dependencies, files, dependencyErrors =
                 if unshipped.IsEmpty then
-                    Manifest.dependencyEntries root { Data = DataList(dependencies |> List.map (fun (directive, package, place) -> entryOf directive.Span package place [])); Location = first.Span }
+                    dependencyEntries root first.Span dependencies
                 else
                     [], [], []
             let locked, lockErrors =
@@ -344,11 +419,8 @@ module Script =
             | [] -> Package.scriptModules defaultHost store locked filePath first.Span host dependencies files |> Result.map Some
             | errors -> Result.Error errors
 
-    /// The directives at the top of `source`, the text of the file at `filePath` (empty for one not on disk), with the
-    /// packages they name found in `store`, for a script that runs under the shipped host `defaultHost` unless it names
-    /// another. In a file of a package each is an error, since the package's manifest says these things, and they give
-    /// no linters.
-    let readFromUnder (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
+    /// `readFromUnder`, with the newest version of a package a `::install` names with no version found by `newest`.
+    let private readWith (newest: string -> SemanticVersion option) (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
         let filePath = if filePath = "" then "" else Path.GetFullPath filePath
         let directives = Directives.read filePath source
         let manifest =
@@ -356,25 +428,59 @@ module Script =
             | "" -> None
             | _ when not (Directory.Exists(Path.GetDirectoryName filePath)) -> None
             | _ -> Manifest.tryFind (Path.GetDirectoryName filePath) |> Result.defaultValue None
+        let none = { Linters = None; LinterPackages = []; Build = None; Diagnostics = [] }
         match manifest with
-        | Some _ when directives.IsEmpty -> { Linters = None; Build = None; Diagnostics = [] }
-        | Some manifest -> { Linters = None; Build = None; Diagnostics = Package.directiveErrors manifest filePath source }
-        | None when directives.IsEmpty && defaultHost = Hosts.consolePackage -> { Linters = None; Build = None; Diagnostics = [] }
+        | Some _ when directives.IsEmpty -> none
+        | Some manifest -> { none with Diagnostics = Package.directiveErrors manifest filePath source }
+        | None when directives.IsEmpty && defaultHost = Hosts.consolePackage -> none
         | None ->
             let results = settings directives
             let read = results |> List.choose (function directive, Result.Ok setting -> Some (directive, setting) | _, Result.Error _ -> None)
-            let linters, linterErrors = linters read
+            let linters, linterPackages, linterErrors = linters store read
             let build, buildErrors =
-                match build defaultHost store filePath read with
+                match build defaultHost store newest filePath read with
                 | Result.Ok build -> build, []
                 | Result.Error errors -> None, errors
             { Linters = linters
+              LinterPackages = linterPackages
               Build = build
               Diagnostics = (results |> List.choose (function _, Result.Error diagnostic -> Some diagnostic | _, Result.Ok _ -> None)) @ linterErrors @ buildErrors }
+
+    /// The directives at the top of `source`, the text of the file at `filePath` (empty for one not on disk), with the
+    /// packages they name found in `store`, for a script that runs under the shipped host `defaultHost` unless it names
+    /// another. In a file of a package each is an error, since the package's manifest says these things, and they give
+    /// no linters. A package a `::install` names with no version, which the compiler doesn't ship, is offered the newest
+    /// version the index of `store` lists.
+    let readFromUnder (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
+        readWith (newestIn store) defaultHost store filePath source
 
     /// `readFromUnder` for a script that runs under the console host unless it names another, as `nanyx run` runs one.
     let readFrom (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
         readFromUnder Hosts.consolePackage store filePath source
+
+    /// `readFrom`, without asking the index anything: a package a `::install` names with no version is told to name one,
+    /// with no newest version and no fix. The editor compiles a script as it is typed, and each new spelling of a
+    /// package's name would wait for the index (#2223): it offers the fix when asked (see `newestVersionFixes`).
+    let readFromWithoutIndex (store: PackageStore) (filePath: string) (source: string) : ScriptDirectives =
+        readWith (fun _ -> None) Hosts.consolePackage store filePath source
+
+    /// The fixes that write a version the index of `store` lists, for the editor to offer when it is asked for fixes
+    /// there, each with the span of the error it fixes, of a `::install` in `source`, the text of the script at
+    /// `filePath`: the newest version of a package named with no version that the compiler doesn't ship, at the
+    /// package's name, which `readFromWithoutIndex` leaves out; and the newest a range accepts in place of the range,
+    /// `0.4.2` for `0.4`, since a script names the exact version it uses.
+    let newestVersionFixes (store: PackageStore) (filePath: string) (source: string) : (SourceSpan * Fix) list =
+        let filePath = if filePath = "" then "" else Path.GetFullPath filePath
+        settings (Directives.read filePath source)
+        |> List.choose (function
+            | _, Result.Ok(DependencySetting(package, Shipped)) when (PackageStore.seededCopy store package.Text).IsNone ->
+                newestIn store package.Text |> Option.map (fun version -> package.Span, useVersion package version)
+            | _, Result.Ok(DependencySetting(package, AtVersion version)) when (SemanticVersion.tryParse version.Text).IsNone ->
+                VersionRequirement.tryParse version.Text
+                |> Option.bind (fun requirement -> choosableIn store package.Text |> List.filter (VersionRequirement.accepts requirement) |> List.tryLast)
+                |> Option.map (fun newest ->
+                    version.Span, { Title = $"Use {package.Text} {newest}"; Edits = [ { Span = version.Span; NewText = string newest } ] })
+            | _ -> None)
 
     /// The packages from the index the script at `filePath`, whose text is `source`, pins with its `::host` and
     /// `::install` lines, each at the exact version it names. A directive written wrong is left for the build to report.
@@ -386,23 +492,53 @@ module Script =
                 SemanticVersion.tryParse version.Text |> Option.map (fun version -> package.Text, version)
             | _ -> None)
 
+    /// The packages and the files on GitHub that the `::install` lines of the script at `filePath`, whose text is
+    /// `source`, name, and those they reach, fetched into the cache of `store` by its GitHub fetcher (see
+    /// `GitHubDependencies.fetch`). A directive written wrong is left for the build to report.
+    let private fetchGitHub (store: PackageStore) (filePath: string) (source: string) : Result<FetchedReference list, string list> =
+        let installs =
+            settings (Directives.read filePath source)
+            |> List.choose (function
+                | directive, Result.Ok(DependencySetting(package, (AtGitHub _ as place))) -> Some(directive, package, place)
+                | _ -> None)
+        match installs with
+        | [] -> Result.Ok []
+        | (first, _, _) :: _ ->
+            let dependencies, files, _ = dependencyEntries (Path.GetDirectoryName(Path.GetFullPath filePath)) first.Span installs
+            GitHubDependencies.fetch store dependencies files
+
+    /// `pulled`, what pulling the packages from the index did, followed by fetching from GitHub with `fetchGitHub`, whose
+    /// lines `linesOf` makes.
+    let private andGitHub (store: PackageStore) (filePath: string) (source: string) (linesOf: FetchedReference list -> string list) (pulled: Result<Pulled, string list>) =
+        pulled
+        |> Result.bind (fun pulled ->
+            fetchGitHub store filePath source |> Result.map (fun fetched -> { pulled with Lines = pulled.Lines @ linesOf fetched }))
+
     /// What `nanyx pull` does for the script at `filePath`, whose text is `source`: downloads into the cache of `store`
     /// each package from the index its `::host` and `::install` lines pin, and the packages they depend on (see
-    /// `ScriptDependencies.pull`), giving a line for each and a warning for each pin the index has unlisted, or what
-    /// went wrong. A directive written wrong is left for the build to report.
+    /// `ScriptDependencies.pull`), and each package and file on GitHub its `::install` lines name, with what they reach
+    /// (see `GitHubDependencies.fetch`), giving a line for each, or one that says there are none, and a warning for each
+    /// pin the index has unlisted; or what went wrong. A directive written wrong is left for the build to report.
     let pull (store: PackageStore) (filePath: string) (source: string) : Result<Pulled, string list> =
+        let where (fetched: FetchedReference) = if fetched.Downloaded then "downloaded" else "in the cache"
         ScriptDependencies.pull store filePath (directivePins filePath source)
+        |> andGitHub store filePath source (List.map (fun fetched -> $"{fetched} ({where fetched})"))
+        |> Result.map (fun pulled ->
+            match pulled.Lines with
+            | [] -> { pulled with Lines = [ $"{Path.GetFileName filePath} has no dependencies to pull" ] }
+            | _ -> pulled)
 
     /// What `nanyx run` does before it builds the script at `filePath`, whose text is `source`: `pull`, unless the
     /// cache of `store` holds every package the build uses, when it reads nothing from the index (see
-    /// `ScriptDependencies.pullUnlessCached`).
+    /// `ScriptDependencies.pullUnlessCached`), nor from GitHub, whose references are pinned to commits.
     let pullForRun (store: PackageStore) (filePath: string) (source: string) : Result<Pulled, string list> =
         ScriptDependencies.pullUnlessCached store filePath (directivePins filePath source)
+        |> andGitHub store filePath source (fun _ -> [])
 
     /// The host the script at `filePath` runs under, as its `::host` names it, found in `store`; none for a script with
     /// no directives, which runs under the console host.
     let hostOf (store: PackageStore) (filePath: string) : Host option =
-        (readFrom store filePath (File.ReadAllText filePath)).Build |> Option.bind _.Host
+        (readFrom store filePath (SharedFiles.readText filePath)).Build |> Option.bind _.Host
 
     /// `result` with the problems with `directives` before its own diagnostics. An error in a directive is not
     /// deferred: it stops a debug run too.
@@ -429,30 +565,60 @@ module Script =
         | Some build -> Compiler.compileSourceInReporting listener readFile build options (Path.GetFullPath filePath) source
         | None -> Package.compileSourceReading store listener readFile options filePath source
 
+    /// The linter options `directives` give: the linters they turn on, with those `make` makes from the linter packages
+    /// they name (see `Package.linterOptions`); no linters when they turn none on.
+    let linterOptions (make: LinterPackage -> Result<Linter, string>) (directives: ScriptDirectives) : LinterOptions =
+        match directives.Linters with
+        | Some options -> Package.linterOptions make options directives.LinterPackages
+        | None -> Linters.none
+
     /// Compiles `source` as the script at `filePath`, with the linters its directives turn on (none if they turn none
-    /// on), under the host and with the dependencies they name, as `nanyx run` does. A source file of a package is
-    /// compiled as one (see `Package.compileSourceWith`). The packages its directives name are found in `store`, and
-    /// each module's check is reported to `listener`.
+    /// on), the linters of the linter packages they name made by `make`, under the host and with the dependencies they
+    /// name, as `nanyx run` does. A source file of a package is compiled as one (see `Package.compileSourceWith`). The
+    /// packages its directives name are found in `store`, and each module's check is reported to `listener`.
+    let compileSourceMakingIn (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : CompileResult =
+        let directives = readFrom store filePath source
+        compileSourceReading store listener SharedFiles.readText directives (linterOptions make directives) filePath source
+        |> withDirectives directives
+
+    /// `compileSourceMakingIn`, running no linter: linter packages run on WebAssembly, which the compiler's core can't
+    /// run.
     let compileSourceReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : CompileResult =
         let directives = readFrom store filePath source
-        compileSourceReading store listener File.ReadAllText directives (directives.Linters |> Option.defaultValue Linters.none) filePath source
+        compileSourceReading store listener SharedFiles.readText directives Linters.none filePath source
         |> withDirectives directives
 
     /// `compileSourceReportingIn`, telling nobody.
     let compileSourceIn (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         compileSourceReportingIn store CompileListener.none filePath source
 
-    /// `compileSourceIn`, for a script that runs under the shipped host `defaultHost` unless its `::host` names another,
-    /// with the packages its directives name found in `store`: as the compiler built for the browser compiles a page's
-    /// program, under the playground host.
-    let compileUnder (defaultHost: string) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
+    /// `compileSourceMakingIn`, telling nobody, for a script that runs under the shipped host `defaultHost` unless its
+    /// `::host` names another, with the packages its directives name found in `store`: as the compiler built for the
+    /// browser compiles a page's program, under the playground host, with the linters it makes with the browser's
+    /// WebAssembly engine.
+    let compileUnder (defaultHost: string) (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (filePath: string) (source: string) : CompileResult =
         let directives = readFromUnder defaultHost store filePath source
-        compileSourceReading store CompileListener.none File.ReadAllText directives (directives.Linters |> Option.defaultValue Linters.none) filePath source
+        compileSourceReading store CompileListener.none SharedFiles.readText directives (linterOptions make directives) filePath source
         |> withDirectives directives
+
+    /// `compileSourceMakingIn` for the file at `filePath` as it is on disk.
+    let compileFileMakingIn (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
+        if File.Exists filePath then compileSourceMakingIn make store listener filePath (SharedFiles.readText filePath) else Compiler.compileFile filePath
 
     /// `compileSourceReportingIn` for the file at `filePath` as it is on disk.
     let compileFileReportingIn (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
-        if File.Exists filePath then compileSourceReportingIn store listener filePath (File.ReadAllText filePath) else Compiler.compileFile filePath
+        if File.Exists filePath then compileSourceReportingIn store listener filePath (SharedFiles.readText filePath) else Compiler.compileFile filePath
+
+    /// `compileFileMakingIn`, with the host the script runs under made what `rehost` makes of it: as
+    /// `nanyx run --files-in-memory` builds it under its host's `Host.InMemory`.
+    let compileFileRehostedMakingIn (rehost: Host -> Host) (make: LinterPackage -> Result<Linter, string>) (store: PackageStore) (listener: CompileListener) (filePath: string) : CompileResult =
+        if File.Exists filePath then
+            let source = SharedFiles.readText filePath
+            let directives = readFrom store filePath source
+            let directives = { directives with Build = directives.Build |> Option.map (fun build -> { build with Host = build.Host |> Option.map rehost }) }
+            compileSourceReading store listener SharedFiles.readText directives (linterOptions make directives) filePath source
+            |> withDirectives directives
+        else Compiler.compileFile filePath
 
     /// `compileFileReportingIn`, telling nobody.
     let compileFileIn (store: PackageStore) (filePath: string) : CompileResult = compileFileReportingIn store CompileListener.none filePath
@@ -461,31 +627,65 @@ module Script =
     /// in `store` and each module's check reported to `listener`: the compile of the script, under its own host, and, if
     /// it has tests, of a root beside it that imports it by its path (see
     /// `Package.testRootSource`), whose `Typed.Tests` are the script's own and whose diagnostics are the script's too. Or
-    /// why the test host can't be read.
-    let testBuild (store: PackageStore) (listener: CompileListener) (filePath: string) (source: string) : Result<CompileResult * CompileResult option, Diagnostic list> =
+    /// why the test host can't be read. With `filesInMemory`, the root is built under the test host's root that runs a
+    /// `#io` test with its files in memory (see `Host.InMemory`).
+    let testBuild (store: PackageStore) (listener: CompileListener) (filesInMemory: bool) (filePath: string) (source: string) : Result<CompileResult * CompileResult option, Diagnostic list> =
         let filePath = Path.GetFullPath filePath
         let directives = readFrom store filePath source
         let own = match directives.Build with Some build -> Result.Ok build | None -> Package.scriptModules Hosts.consolePackage store Lockfile.empty filePath SourceSpan.none None [] []
         own
         |> Result.bind (fun own -> Package.scriptModules Hosts.testPackage store Lockfile.empty filePath SourceSpan.none None [] [] |> Result.map (fun testHost -> own, testHost))
+        |> Result.bind (fun (own, testHost) ->
+            match testHost.Host with
+            | Some host when filesInMemory ->
+                match host.InMemory with
+                | Some inMemory -> Result.Ok (own, { testHost with Host = Some inMemory })
+                | None -> Result.Error [ Diagnostics.general DiagnosticCodes.InvalidManifestValue (Hosts.noFilesInMemory host) ]
+            | _ -> Result.Ok (own, testHost))
         |> Result.map (fun (own, testHost) ->
-            let root = Path.Combine(Path.GetDirectoryName filePath, Package.testRootFile)
+            let directory = Path.GetDirectoryName filePath
+            let root = Path.Combine(directory, Package.testRootFile)
+            // The module the script declares, if it declares one, which its doc tests are shown in.
+            let declared =
+                match parseModuleFileWithNames filePath source with
+                | Result.Ok (syntax, _, moduleBlocks) -> FileImports.declaration moduleBlocks syntax |> Option.map fst
+                | Result.Error _ -> None
+            // With doc tests, the script is compiled with them after it, as tests of its own (see `DocTests.ofScript`).
+            let docs = DocTests.ofScript filePath (declared |> Option.defaultValue (Path.GetFileNameWithoutExtension filePath)) source
+            let compiledPath, compiledSource =
+                match docs with
+                | Some docs -> docs.Path, docs.Source
+                | None -> filePath, source
             // The script keeps its own host, whose prelude it sees; only the root runs under the test host.
             let build =
                 { own with
                     TestRoot = Some root
                     TestHost = Option.map2 (fun host hostPackage -> host, hostPackage) testHost.Host testHost.HostPackage }
-            let options = directives.Linters |> Option.defaultValue Linters.none
-            let script = Compiler.compileSourceInReporting listener File.ReadAllText build options filePath source |> withDirectives directives
-            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File filePath)
+            let script =
+                Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none compiledPath compiledSource
+                |> withDirectives directives
+            let own (tests: Test list) = tests |> List.filter (fun test -> PackageModules.samePath test.Span.File compiledPath)
+            // What the script with its doc tests reports is mapped back to the script (see `DocTests.originalSpan`).
+            let placed (result: CompileResult) =
+                match docs with
+                | Some _ ->
+                    { result with
+                        Diagnostics = result.Diagnostics |> List.map DocTests.originalDiagnostic
+                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = typed.Tests |> List.map DocTests.shown }) }
+                | None -> result
             match script.Typed |> Option.map (_.Tests >> own) with
             | Some (_ :: _ as tests) ->
-                let imported = $"\"./{Path.GetFileNameWithoutExtension filePath}\""
-                let result = Compiler.compileSourceInReporting listener File.ReadAllText build Linters.none root (Package.testRootSource [ imported, tests.Length ])
-                script,
-                Some
-                    { result with
-                        Diagnostics = script.Diagnostics @ result.Diagnostics |> List.distinct
-                        ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
-                        Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) }
-            | _ -> script, None)
+                // By its path, though it declares a module (see `Library`'s check of a test root's imports).
+                let imported =
+                    let relative = Path.GetRelativePath(directory, compiledPath).Replace('\\', '/')
+                    $"\"./{relative.Substring(0, relative.Length - Path.GetExtension(relative).Length)}\""
+                let result = Compiler.compileSourceInReporting listener SharedFiles.readText build Linters.none root (Package.testRootSource [ imported, tests.Length ])
+                placed script,
+                Some (
+                    placed
+                        { result with
+                            // The root imports the script, so it reports the script's errors again, through that import.
+                            Diagnostics = script.Diagnostics @ result.Diagnostics |> List.map Diagnostics.inItsModule |> List.distinct
+                            ErrorsDeferred = script.ErrorsDeferred && result.ErrorsDeferred
+                            Typed = result.Typed |> Option.map (fun typed -> { typed with Tests = own typed.Tests }) })
+            | _ -> placed script, None)

@@ -113,6 +113,9 @@ type private Rewriter() =
                 { Patterns = taken |> List.map fst; Body = body }
         | _ -> { Patterns = patterns; Body = this.Expr arm.Body }
 
+/// Each function with drop specialisation and reuse, kept with it (see `FunctionMemo`).
+let private inserted = FunctionMemo.Memo(fun func -> { func with Body = Rewriter().Expr func.Body })
+
 /// `functions` with drop specialisation and reuse.
 let insert (functions: Function list) : Function list =
-    functions |> List.map (fun func -> { func with Body = Rewriter().Expr func.Body })
+    functions |> List.map inserted.Of

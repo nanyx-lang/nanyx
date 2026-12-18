@@ -5,25 +5,25 @@ open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
 [<Fact>]
-let ``F32 is a number of its own name`` () =
+let ``Float32 is a number of its own name`` () =
     let source =
         """
-def f = { (a: F32), (b: F32) -> -a * b + a / b - a % b }
-def less = { (a: F32), (b: F32) -> a < b }
+def f = { (a: Float32), (b: Float32) -> -a * b + a / b - a % b }
+def less = { (a: Float32), (b: Float32) -> a < b }
 def total: [Num(a)] list(a) -> a = {
   | [] -> zero
   | [x, ...rest] -> x * 2 + total(rest)
 }
-def floats = total([F32.fromInt(1), F32.zero])
+def floats = total([Float32.fromInt(1), Float32.zero])
 """
-    Assert.Equal("F32, F32 -> F32", typeOf source "f")
-    Assert.Equal("F32, F32 -> bool", typeOf source "less")
-    Assert.Equal("F32", typeOf source "floats")
+    Assert.Equal("Float32, Float32 -> Float32", typeOf source "f")
+    Assert.Equal("Float32, Float32 -> bool", typeOf source "less")
+    Assert.Equal("Float32", typeOf source "floats")
 
 [<Fact>]
-let ``An F32 is not a float`` () =
-    let source = "def mixed = { (a: F32), (b: float) -> a + b }\n"
+let ``A Float32 is not a float`` () =
+    let source = "def mixed = { (a: Float32), (b: float) -> a + b }\n"
     let result = Compiler.compile source
     let diagnostic = Assert.Single(result.Diagnostics)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
-    Assert.Equal("'F32' vs 'float'", diagnostic.Message)
+    Assert.Equal("'Float32' vs 'float'", diagnostic.Message)

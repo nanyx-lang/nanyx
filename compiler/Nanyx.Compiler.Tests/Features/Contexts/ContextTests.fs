@@ -237,7 +237,7 @@ let ``An instance is checked against the context's members at the type it is for
     match (Compiler.compile source).Diagnostics with
     | [ diagnostic ] ->
         Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
-        Assert.Equal("'int' vs 'string'", diagnostic.Message)
+        Assert.Equal("in the result of field 'show': 'int' vs 'string'", diagnostic.Message)
     | other -> failwith $"Expected one diagnostic, got %A{other}"
 
 [<Fact>]
@@ -274,7 +274,7 @@ import shows
 type Point = (x: int, y: int)
 def Point.show: Point -> string = { p -> "{p.x}" }
 def s = describe(Point(x = 1, y = 2))""")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
         Assert.Contains(Some (InstanceSynthesized [ "show", "Point.show" ]), result.Typed.Value.ContextInstances |> Map.values |> Seq.concat))
 

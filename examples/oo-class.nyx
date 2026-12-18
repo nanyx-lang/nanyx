@@ -59,8 +59,8 @@ export def AttestationCache.refresh
           { generateCertificateChain(getChallenge()) }
         )
 
-        return cache with current = #some(
-          Attestation(certificateChain = chain, generatedAt = now())
+        return cache with (
+          current = #some(Attestation(certificateChain = chain, generatedAt = now()))
         )
       }
   }
@@ -68,7 +68,7 @@ export def AttestationCache.refresh
 export def AttestationCache.certificateChain
   : AttestationCache -> #some(list(string)) | #none
   = { cache ->
-    cache.current \mapSome { a -> a.certificateChain }
+    cache.current \mapSome { .certificateChain }
   }
 
 def show: (#some(AttestationCache) | #attestationFailed) -> string = {

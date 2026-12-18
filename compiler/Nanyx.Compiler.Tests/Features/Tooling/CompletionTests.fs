@@ -79,7 +79,7 @@ let ``A qualified import is in scope by its alias, an unqualified one by the nam
         let mainPath = Path.Combine(dir, "main.nyx")
         let namesWith (mainSource: string) =
             File.WriteAllText(mainPath, mainSource)
-            namesIn (Compiler.compileFile mainPath) (offsetOf mainSource "def value" 0 0)
+            namesIn (compileInPackage mainPath) (offsetOf mainSource "def value" 0 0)
             // The names the preludes bring in are declared elsewhere.
             |> List.filter (fun (_, (_, file)) -> file.StartsWith dir)
         Assert.Equal<(string * (SymbolKind * string)) list>(
@@ -124,7 +124,7 @@ def q = p
     // A tuple's numbered items are not names, and a value not yet known to be a record has no fields.
     Assert.Empty(members "def q" [ "t" ])
     // A string's built-in property, but never what is attached to `String`: that follows a pipe.
-    let withText = withFinalNewline """import nanyx/text
+    let withText = withFinalNewline """import nanyx/string
 def s = "abc"
 def q = s"""
     Assert.Equal<(string * Completion.MemberKind * string option) list>(
@@ -176,8 +176,8 @@ let ``After an import's alias come its exports, and after a prefix the names und
         File.WriteAllText(mainPath, mainSource)
         Assert.Equal<(string * Completion.MemberKind * string option) list>(
             [ "foo", Completion.Definition, Some "int"; "twice", Completion.Definition, Some "int -> int" ],
-            membersIn (Compiler.compileFile mainPath) mainSource "def value" [ "m" ]))
-    let source = withFinalNewline """import nanyx/text as t
+            membersIn (compileInPackage mainPath) mainSource "def value" [ "m" ]))
+    let source = withFinalNewline """import nanyx/string as t
 def shout = t.string.uppercase("hi")"""
     let members = membersIn (Compiler.compile source) source "def shout"
     // A dotted export is offered a segment at a time.
@@ -202,7 +202,7 @@ let private pipeTargetsIn (source: string) (at: string) (path: string list) =
 [<Fact>]
 let ``After a pipe come the definitions attached to the piped value's type, then the functions in scope`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 def s = "abc"
 def double = { n -> n * 2 }
 def r = s
@@ -246,7 +246,7 @@ let private reserved (names: string list) = names |> List.filter (fun name -> na
 [<Fact>]
 let ``The standard library's reserved names are never offered, at the start of an expression, after a pipe or after a dot`` () =
     let written =
-        """import nanyx/text
+        """import nanyx/string
 import nanyx/math
 def s = "abc"
 def r = s
@@ -290,3 +290,111 @@ def parse = { (s: string) ->
     Assert.Contains("parse", offered)
     Assert.Contains("s", offered)
     Assert.DoesNotContain(offered, fun name -> name.StartsWith "__pattern_")
+
+// Context members: a context's members are names where code is given the context.
+
+/// The names `typedNamesInScope` offers at the start of `at` in `source`, which must check, as each name with the
+/// context it is a member of, if any, and its type.
+let private offeredAt (source: string) (at: string) =
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Completion.typedNamesInScope Unicode result (offsetOf source at 0 0)
+    |> List.map (fun name -> name.Symbol.Name, (name.Context, name.Type))
+
+[<Fact>]
+let ``A context's members are offered where a signature or a use gives the context, and not elsewhere`` () =
+    let source =
+        normalized """context Log = (log: string -> (), level: int)
+def report: [Log] () -> () = {
+  log("x")
+}
+def plain = {
+  1
+}
+def main = {
+  use Log(log = { m -> () }, level = 2)
+  report()
+}
+"""
+    let members at = offeredAt source at |> List.filter (fun (name, _) -> name = "log" || name = "level")
+    let expected = [ "level", (Some "Log", Some "int"); "log", (Some "Log", Some "string -> ()") ]
+    Assert.Equal<(string * (string option * string option)) list>(expected, members "log(\"x\")")
+    Assert.Equal<(string * (string option * string option)) list>(expected, members "report()")
+    // A def that writes no type can't call a member of a context it isn't given.
+    Assert.Empty(members "  1")
+
+[<Fact>]
+let ``A lambda given a context offers its members, at the context's arguments`` () =
+    let source =
+        normalized """context Show(a) = (show: a -> string)
+def describe: [Show(int)] int -> string = { n -> show(n) }
+def withShow: ([Show(bool)] () -> a) -> a = { f -> use Show(show = { b -> "b" }) in f() }
+def main = withShow { show(true) }
+"""
+    Assert.Contains(("show", (Some "Show", Some "int -> string")), offeredAt source "show(n)")
+    Assert.Contains(("show", (Some "Show", Some "bool -> string")), offeredAt source "show(true)")
+
+[<Fact>]
+let ``A local hides a context's member of its name`` () =
+    let source =
+        normalized """context Log = (level: int)
+def report: [Log] () -> int = {
+  def level = "high"
+  1
+}
+"""
+    Assert.Equal<(string * (string option * string option)) list>(
+        [ "level", (None, Some "string") ],
+        offeredAt source "  1" |> List.filter (fun (name, _) -> name = "level"))
+
+// Ranking: what fits the type expected where a name is written comes first.
+
+/// How each of `names` offered at `offset` in `result` fits the type expected there.
+let private fitsAt (result: CompileResult) (offset: int) (names: string list) =
+    let offered = Completion.typedNamesInScope Unicode result offset
+    names |> List.map (fun name -> name, offered |> List.tryFind (fun item -> item.Symbol.Name = name) |> Option.bind _.Fit)
+
+[<Fact>]
+let ``A name whose type fits an argument fits, and a function whose result does fits as a call`` () =
+    let source =
+        normalized """def count: string -> int = { s -> 1 }
+def name = "a"
+def total = 3
+def apply = { (f: string -> int) -> f("x") }
+def r = apply(count)
+def t: int = total
+"""
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "count", Some Completion.Value; "name", None; "total", None ],
+        fitsAt result (offsetOf source "count)" 0 0) [ "count"; "name"; "total" ])
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "total", Some Completion.Value; "count", Some Completion.Result; "name", None ],
+        fitsAt result (offsetOf source "total\n" 0 0) [ "total"; "count"; "name" ])
+
+[<Fact>]
+let ``In a call's brackets with no argument written yet, what fits the argument fits`` () =
+    let source =
+        normalized """def count: string -> int = { s -> 1 }
+def name = "a"
+def apply: (string -> int), string -> int = { f, s -> f(s) }
+def r = apply()
+"""
+    // Too few arguments is an error, but the call is typed.
+    let result = Compiler.compile source
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "count", Some Completion.Value; "name", None ],
+        fitsAt result (offsetOf source "apply()" 0 6) [ "count"; "name" ])
+
+[<Fact>]
+let ``After a dot, the fields that fit the type expected of the path fit`` () =
+    let source =
+        normalized """def p = (n = 1, s = "a")
+def k: int = p.n
+"""
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    Assert.Equal<(string * Completion.Fit option) list>(
+        [ "n", Some Completion.Value; "s", None ],
+        Completion.membersAt Unicode result (offsetOf source "p.n" 0 0) [ "p" ] |> List.map (fun item -> item.Name, item.Fit))

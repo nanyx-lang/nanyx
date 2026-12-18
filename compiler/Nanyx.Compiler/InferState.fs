@@ -17,6 +17,18 @@ type ContextScope =
     /// One that needs any runs in the script's entry point (see `Scripts`).
     | ScriptValueScope of name: Identifier
 
+/// A field of an entry point that is a record, checked where it is written against the type its host's `run` expects
+/// of it (see `EntryRecords`).
+type EntryField =
+    { /// The def marked `@entry`.
+      Entry: Identifier
+      Field: Identifier
+      /// Whether its value is a literal, which is checked from the outside in and reports a mismatch as any literal
+      /// checked against a type does, rather than as the field not fitting the host.
+      IsLiteral: bool
+      Expected: Ty
+      Found: Ty }
+
 /// A use of the unannotated top-level def `Callee`, or of a script's value (see `InferState.ScriptValues`), whose contexts are only known once every def has been inferred:
 /// `Available` are the ambient contexts something nearer than the ambient instance supplies at `Span`. A call records,
 /// by its node `Call`, what provides each ambient context there (see `TypedModule.ContextProviders`).
@@ -52,7 +64,7 @@ type PendingContextInstance =
 /// context member the operator reads: itself, or `negate` for prefix `-`. Once the def is inferred, a type that
 /// turned out to be one of the def's own variables is one the def requires the prelude's context with that member of,
 /// and any other is a number, or for `++` is left as it is (see `ArithmeticInference`). `ResultTy` is the type the
-/// operator gives: its operands', or for `/` their `fraction` (see `Fractions`).
+/// operator gives: its operands', or for `/` their `fraction` and for `-` their `delta` (see `OperatorResults`).
 type PendingArithmetic =
     { InDef: Identifier
       Operator: NodeId
@@ -61,10 +73,12 @@ type PendingArithmetic =
       ResultTy: Ty
       At: SourceSpan }
 
-/// A `/` whose operands' type, `OperandTy`, was still a variable where it is written, at `At`, and so whose result's
-/// type, `ResultTy`, is a variable too: the operands' `fraction` once they are a number (see `Fractions`).
-type PendingFraction =
-    { OperandTy: Ty
+/// A `/` or a `-`, `Operator`, whose operands' type, `OperandTy`, was still a variable where it is written, at `At`,
+/// and so whose result's type, `ResultTy`, is a variable too: the operands' `fraction` or `delta` once they settle (see
+/// `OperatorResults`).
+type PendingResult =
+    { Operator: Identifier
+      OperandTy: Ty
       ResultTy: Ty
       At: SourceSpan }
 
@@ -116,6 +130,26 @@ type BlockImport =
       /// `Visibility.blockAliases`): none until inference finds them.
       Names: Map<string, string> }
 
+/// An import written in a block of an expression, a function's body say, rather than at the top of a module. Its module
+/// is imported with the module's own imports, but what it brings in is in scope only from the import to the end of the
+/// block (see `Visibility.blockIsolationAt`).
+type LocalImport =
+    { /// Where it is in scope: from the import to the end of its block.
+      Scope: SourceSpan
+      /// The names it brings in, each with what it is bound to, which the block declares where the import is written,
+      /// so that they mean this import's definitions there whatever another import of the same names brings in.
+      Names: (string * TypeScheme) list }
+
+/// A definition a module an import brings in keeps private: what the error for its name, written as the import would
+/// bring it in, says instead of that the name is not in scope (see `Visibility.unexported`).
+type UnexportedName =
+    { /// The definition's own name, `sayHello` for `sub.sayHello`.
+      Name: Identifier
+      /// The module as the import names it: `sub`, or the path `"sub.nyx"`.
+      Module: string
+      /// Where it is defined.
+      Declaration: SourceSpan }
+
 /// An unannotated local def whose value is being inferred, which may call itself (see `LambdaContexts.enterSelf`).
 type SelfDef =
     { /// How many lambdas are being inferred once the def's own is.
@@ -135,8 +169,16 @@ type OpenMatch =
 
 /// The instance a lambda names with `context l`: the context, each of its members as the lambda's body has it where
 /// the body starts, the node of the body (the `ContextNames` the parser makes), and for `Memory`, the scope of the
-/// `memory` block it is. `use l` loads those members again, and makes the block's scope the one a `mut` takes.
-type ContextName = { Context: Identifier; Members: (Identifier * TypeScheme) list; Body: NodeId; Scope: Ty option }
+/// `memory` block it is. `use l` loads those members again, and makes the block's scope the one a `mut` takes. For a
+/// parameterised context, `Instance` is the instance the lambda is given, which `use l` puts in scope again as the
+/// nearest; for a context with no members, `Supplied` is what supplies it, which `use l` makes so again (#1870).
+type ContextName =
+    { Context: Identifier
+      Members: (Identifier * TypeScheme) list
+      Body: NodeId
+      Scope: Ty option
+      Instance: InstanceBinding option
+      Supplied: (NominalId * ContextProvider) option }
 
 /// What the variable an annotation stands for is kept under while the annotation is read (see `InferState.TypeVars`).
 type TypeVarKey =
@@ -185,12 +227,22 @@ type InferState =
             /// the host's root module as an import names it: `Console`, required by a library's function, under a host
             /// whose prelude does not bring it in. A call to such a function is an error (see `Contexts.ensureContextAvailable`).
             UnprovidedContexts: Map<Identifier, string>;
-            /// The contexts a host provides, by the names the module knows them by (`Console`, `c.Console`): a function
-            /// named as a value carries those of them it was inferred to require in its type (see `Contexts.inferredAmbientContexts`).
+            /// The contexts a host provides, by the names the module knows them by (`Console`, `c.Console`, `Later`): a
+            /// function named as a value carries those of them it was inferred to require in its type (see
+            /// `Contexts.inferredAmbientContexts`), and those with arguments its type writes that nothing where it is
+            /// named provides (see `ContextInstances.withHostInstancesCarried`).
             HostContexts: Set<Identifier>;
             ContextScope: ContextScope;
+            /// The def that writes no type a lambda inferred at the ambient contexts is written in, where the value the
+            /// lambda is given to carries what it requires (see Contexts.asCarriedArgument), as a sequence's step is:
+            /// a parameterised context the lambda requires of the def's own variables is the def's to require (#3093).
+            CarriedFrom: Identifier option;
             /// The ambient contexts each unannotated top-level def uses itself, by the def's name.
             InferredContexts: Map<Identifier, Set<Identifier>>;
+            /// Where each unannotated def comes to need each ambient context that nothing in its body supplies, by the
+            /// def's name and then the context's: each call that needs it, with what the call is ("'f' requires"). A
+            /// host that doesn't provide one to its entry point says so there (see `Hosts.unprovidedAtCalls`).
+            ContextNeeds: Map<Identifier, Map<Identifier, (string * SourceSpan) list>>;
             /// The module's unannotated top-level functions, by name, with their symbols.
             UnannotatedDefs: Map<Identifier, SymbolId>;
             /// The lambda a script's statements are, its entry point, if the module is a script (see `Scripts`).
@@ -201,6 +253,11 @@ type InferState =
             /// The script's values that need an ambient context, worked out once the module is inferred: they run in the
             /// entry point, in the order written, rather than at the top level.
             ScriptEntryValues: Set<Identifier>;
+            /// The defs marked `@entry`, by name, each with the type of its host's `run`, which its value is checked
+            /// against from the outside in (see `EntryRecords`).
+            EntryRuns: Map<Identifier, TypeScheme>;
+            /// The fields of those entry points that are records, by where each one's value is written.
+            EntryFields: Map<SourceSpan, EntryField>;
             /// The units of measure the module can write, by name: those its imports bring in, then its own (see
             /// `Units`).
             Units: Map<string, UnitInfo>;
@@ -215,14 +272,20 @@ type InferState =
             PendingCallContexts: (Identifier * Ty * SourceSpan) list;
             /// The calls whose instances are found once the def around them is inferred (see `PendingContextInstance`).
             PendingContextInstances: PendingContextInstance list;
+            /// The calls of a bounded type's constructor, each with where it is written, the type's definition and the
+            /// type the call made: checked against the type's bound once the module is inferred (see `TypeBounds`).
+            PendingBounds: (SourceSpan * TypeDefInfo * Ty) list;
             /// The nodes of the functions named as values among `PendingContextInstances`: one whose type is still open
             /// once it is resolved is never called at that type, and needs no instance (see
             /// `ContextInstances.resolvePendingInstances`).
             PendingReferences: Set<NodeId>;
             /// The arithmetic operators left to be read once the def around them is inferred (see `PendingArithmetic`).
             PendingArithmetic: PendingArithmetic list;
-            /// The `/`s whose result's type waits on their operands' (see `PendingFraction`).
-            PendingFractions: PendingFraction list;
+            /// The `/`s and `-`s whose result's type waits on their operands' (see `PendingResult`).
+            PendingResults: PendingResult list;
+            /// The ranges, by node, read as the sequence of their values rather than as an interval: one written in place
+            /// as a `for` loop's input, and one alone in `seq[...]` (see `InferCalls.inferRange`).
+            RangesAsSequences: Set<NodeId>;
             /// The number literals of the module so far, the latest first, to be checked against their types once those
             /// are known (see `NumericLiterals`).
             NumericLiterals: NumericLiteral list;
@@ -321,13 +384,23 @@ type InferState =
             /// and each candidate written as `module.name`. A reference that still resolves to that symbol is
             /// ambiguous; one to a definition of the module's own, or to a local, is not.
             AmbiguousImports: Map<string, SymbolId * string list>;
+            /// The definitions the modules imported keep private, by the name an import would bring each in under were
+            /// it exported: `sub.sayHello` for `import "sub.nyx" as sub`.
+            UnexportedImports: Map<string, UnexportedName>;
             /// The attached definition each pipe calls, by the pipe's node, where that is not the name written:
-            /// `x \trim` on a string calls `string.trim`.
+            /// `x \trim` on a string calls `string.trim`. So is the type each constructor call written through an
+            /// import's alias makes, by its own name: `q.Pt(x = 1)` makes a `Pt` (#3510).
             PipeTargets: Map<NodeId, Identifier>;
+            /// The pipes whose target is written with the name of a type, `xs \list.map`, where the name without it
+            /// calls the same definition, and no plain definition of that name is in scope to confuse a reader: what
+            /// the official linter's `redundantTypeName` draws faint (#3159).
+            RedundantTypeNames: Set<NodeId>;
             /// The standard-library modules that export each value, type and context, as their import paths
-            /// (`nanyx/text`), by the name they export it under: where the error for a name that is not in scope, or
-            /// for a pipe that could not reach a definition, says to find it.
+            /// (`nanyx/string`), by the name they export it under: where a built-in type's owned definitions are found.
             StandardLibraryExports: Lazy<Map<string, string list>>;
+            /// `StandardLibraryExports` with each module named by the public module a program imports it through
+            /// (`nanyx/collections` for `nanyx/stack`): the imports the error for a name that is not in scope suggests.
+            StandardLibraryImports: Lazy<Map<string, string list>>;
             /// The operators that call a definition, by the operator's node, with the name they call it by: `x + y`
             /// in a function that requires `[Sum(a)]` calls the context's `` `+` ``, and on a `Vector` it calls
             /// `` Vector.`+` `` when that is attached.
@@ -340,6 +413,58 @@ type InferState =
             /// as: `0` in `x + 0`, where `x` is of a type variable `a` of a function that requires `Add(a)`, is `zero`,
             /// and `x ** n` is `__pow(x, n)` (see `ArithmeticOperators`).
             ReadAs: Map<NodeId, Expression>;
+            /// The statements of a lambda given a context with a `#collect` member that are yet to be checked, each with
+            /// that member's name: one whose value is not `()` is read as a call of the member (see `CollectStatements`).
+            CollectPositions: Map<NodeId, Identifier>;
+            /// The statements read as a call of a `#collect` member, by the statement's node, each with the call, which
+            /// has a node of its own and takes the statement (see `CollectStatements.writeCollected`).
+            Collected: Map<NodeId, Expression>;
+            /// The fields a literal or a constructor call leaves out that its type's defaults fill in, by the node of the literal
+            /// or call, each with the call of the function that gives its default (see `FieldDefaults`).
+            FilledDefaults: Map<NodeId, (Identifier * Expression) list>;
+            /// The values a literal or a constructor call gives its type's optional fields, by node: one written `x = v`,
+            /// wrapped in the `#some` at the node given, and one written `x? = o`, given as it is, with none (see
+            /// `FieldDefaults.optionalArguments`).
+            OptionalArguments: Map<NodeId, NodeId option>;
+            /// The defaults of the parameters each def declares, by the node of its value, and of each context's member, by
+            /// the node of the context's body and the member's name, as the module's annotations write them (see
+            /// `FieldDefaults.parameterDefaultsOf`). A def's or a member's symbol takes them when it is declared.
+            DeclaredParameterDefaults: Map<NodeId * string, NamedDefaults>;
+            /// The source text of each default the module writes, on a type's field or a parameter, by the node of the default,
+            /// as a reader is shown it (see `FieldDefaults.defaultTexts`).
+            DefaultTexts: Map<NodeId, string>;
+            /// The module's text, with its line breaks as its spans count them, for a message that names code by what it
+            /// writes, as `'x / y'`. Empty where the module is not compiled from a text.
+            SourceText: string;
+            /// What each literal or direct call that leaves out fields or parameters with defaults fills in, by where it is
+            /// written, each as `x = default`, for an editor to show after it (see `FieldDefaults.fill`).
+            DefaultHints: Map<SourceSpan, string list>;
+            /// The named type each record literal is expected to be, where what it is written in says, by the literal's node:
+            /// what completion offers its fields from (see `FieldDefaults.fillLiteral`).
+            NamedLiterals: Map<NodeId, string>;
+            /// What each record literal or call of a named type, or direct call of a def, leaves out, by where it is written:
+            /// the named fields or parameters it must give, and each with a default as `x = default` (see
+            /// `FieldDefaults.noteMissing`), for the fixes that fill them in.
+            MissingFields: Map<SourceSpan, string list * string list>;
+            /// The defaults of the parameters of each def and context's member that has some, by its symbol: those of the
+            /// module's own, and of those it imports (see `FieldDefaults.fillParameters`).
+            ParameterDefaults: Map<SymbolId, NamedDefaults>;
+            /// The names of the module's top-level defs marked `@keepsDimension` (see `Attributes.keepsDimensionAttribute`).
+            /// A def's symbol is put in `KeepsDimension` when it is declared.
+            DeclaredKeepDimension: Set<Identifier>;
+            /// The defs marked `@keepsDimension`, by symbol: the module's own and those it imports. A call of one with a
+            /// measured value gives a value of its dimension (see `MeasuredConversions`).
+            KeepsDimension: Set<SymbolId>;
+            /// The calls of the functions that give parameters' defaults that a direct call fills in, each of the type
+            /// expected of it (see `FieldDefaults.fillParameters`).
+            DefaultCalls: Set<NodeId>;
+            /// The parameters of each lambda that is the value of a def without a signature and writes defaults or `?`, by
+            /// the lambda's node: it is checked against an input that names those parameters (see
+            /// `FieldDefaults.lambdaInput`).
+            LambdaDefaults: Map<NodeId, (Identifier * LambdaParameter) list>;
+            /// The arguments each direct call that leaves out parameters with defaults is read with, by its node, which
+            /// `FieldDefaults.writeFilled` writes it with.
+            FilledArguments: Map<NodeId, Expression list>;
             /// The calls of the built-in `assert`, by node, which the compiler writes out with what their message needs
             /// once the module is typed (see `Asserts`).
             Asserts: Set<NodeId>;
@@ -360,6 +485,10 @@ type InferState =
             /// The names a block import brings in, each with the qualified name of the definition or type it stands
             /// for: `zero` (or `m.zero`, under `as m`) for `money.zero`.
             BlockAliases: Map<string, string>;
+            /// The calls of a context's member by its own name where the context is in scope at several instances, by
+            /// the call's node, each with the instance its arguments fit, as a signature or a `use` writes it (see
+            /// `MemberCallInstances`).
+            MemberCallInstances: Map<NodeId, TypeExpr>;
             /// The names imports bring in that a module gives from its own blocks (see `CheckedModule.BlockReExports`),
             /// as written (`area`, or `g.area` under `as g`), each with the symbol of the definition it stands for and
             /// the name that definition is inlined under.
@@ -367,6 +496,8 @@ type InferState =
             /// The imports each imported definition is brought in by, as where they are written: a `module name =`
             /// block's imports are its own. An import the compiler made up (the prelude's) has no place.
             ImportSites: Map<SymbolId, SourceSpan list>;
+            /// The imports written in blocks of expressions, by the span of the import (see `LocalImport`).
+            LocalImports: Map<SourceSpan, LocalImport>;
             /// Where each call to a function that requires a parameterised context finds its instances, by the call's
             /// node (see `TypedModule.ContextInstances`).
             ContextInstances: Map<NodeId, ContextInstance option list>;
@@ -430,14 +561,42 @@ type InferState =
             /// The local defs that are cells, made with `mut`, each with the scope of the `memory` block it belongs to (see
             /// `MemoryCells`).
             Cells: Map<SymbolId, Ty>;
+            /// The cells made outside any `memory` block, which is an error (NYX0221): their uses need no `Memory`, so that
+            /// the error is not reported again as a context the def around them requires (#3117).
+            CellsOutsideMemory: Set<SymbolId>;
+            /// The element type of each `[]` inferred, a variable of its own then: one still free where its def is
+            /// generalised is `undefined` (see `EmptyLists`).
+            EmptyListElements: TyVar list;
+            /// Each type given where another is expected that holds `undefined` where a value of it gives one out (see
+            /// `Unifier.holdsBottom`), with the type expected: a variable it meets there takes nothing from it while the
+            /// constraints are solved, and is `undefined` if nothing else says what it is (see `LowerBounds`).
+            BottomGiven: (Ty * Ty) list;
             /// Where a mismatch of a call's arguments, written as one tuple, is reported instead of at the tuple, by the
             /// tuple's span: worked out only if one is (see `LambdaArguments.reportedSpan`). A record literal that a
             /// record type is expected of is one too, its fields' values the arguments.
             ArgumentSpans: Map<SourceSpan, Lazy<SourceSpan>>;
             /// Where a mismatch of the branches of a `match`, an `if` or a list literal is reported instead of at the
             /// whole, by the whole's span, and what it says instead, if anything: at the first branch that doesn't fit
-            /// with those before it, worked out only if one is (see `OddBranches`).
-            BranchSpans: Map<SourceSpan, Lazy<(SourceSpan * MismatchText option) option>>;
+            /// with those before it, worked out only if one is, with the related locations that say what the branches
+            /// before it give (see `OddBranches`).
+            BranchSpans: Map<SourceSpan, Lazy<(SourceSpan * MismatchText option * (SourceSpan * MismatchText) list) option>>;
+            /// The types written for what a constraint's origin is checked against, by that origin: where each is
+            /// written, the type a constraint from there checks against, and what a mismatch there says of the place:
+            /// a def's value against its annotation, a def's lambda's body against the return type its annotation
+            /// gives, and a call's argument against the parameter's type where the callee writes it (see
+            /// `noteAnnotation`). A mismatch there points back at them (#2717, #3109).
+            AnnotationSpans: Map<SourceSpan, (SourceSpan * Ty * string) list>;
+            /// Where the type of each parameter of a def is written, by the def's symbol: in the type the def writes, or
+            /// as its lambda's parameter's annotation; none for a parameter whose type isn't written (see
+            /// `ParameterTypes`).
+            ParameterTypes: Map<SymbolId, SourceSpan option list>;
+            /// What a mismatch reported at an item of a tuple of a callee's arguments points back at, by the item's
+            /// span, as `AnnotationSpans` does for an argument alone: the type the callee writes for its parameter, and
+            /// the types a lambda writes for its own. Only a mismatch `ArgumentSpans` moves to the item is one of them.
+            ArgumentNotes: Map<SourceSpan, (SourceSpan * string) list>;
+            /// The def each item of a tuple of a callee's arguments is given to, by the item's span, with all the items,
+            /// so that a mismatch reported at one can say what the def does with them (see `DimensionDivisions`).
+            ArgumentCallees: Map<SourceSpan, Identifier * Expression list>;
             /// The work variables (see `TaskWork`), each with where the def that starts tasks it is of was named.
             TaskWork: Map<int, SourceSpan>;
             /// The scoped contexts each call supplies to its arguments, by the call's node, each with the scope the call
@@ -486,6 +645,15 @@ type InferState =
             /// The names lambdas give the instances of contexts they are given, `context l`, by each name's symbol (see
             /// `ContextNames`).
             ContextNames: Map<SymbolId, ContextName>;
+            /// The `use`s of a name a lambda gives an instance, `use l`, that change nothing where they are: no other
+            /// instance of its context, and no other binding of its members, has come in scope since the lambda's body
+            /// began, so what they load is what is in scope already (see `ContextNames.unchanged`). The backend leaves them
+            /// out, and the members are the lambda's own there, which it may know (see `ExpressionRewrites.writeContextNames`).
+            UnchangedLoads: Set<NodeId>;
+            /// The `use`s of a name a lambda gives an instance of a parameterised context, `use o` of `context o: Ord(a)`:
+            /// an instance held on purpose, which a lambda inside its scope, such as one a `yield` makes of what follows
+            /// it, uses without requiring (see `LambdaContexts.suppliedWithin`, #4007).
+            HeldLoads: Set<NodeId>;
             /// The type each name that stands for a field, a case or a type argument of a description opened its
             /// packaged type at, by the name's symbol (see `TypeDescriptions.memberType`).
             OpenedPackages: Map<SymbolId, Ty> }
@@ -505,19 +673,25 @@ let emptyState =
             UnprovidedContexts = Map.empty;
             HostContexts = Set.empty;
             ContextScope = AmbientScope;
+            CarriedFrom = None;
             InferredContexts = Map.empty;
+            ContextNeeds = Map.empty;
             UnannotatedDefs = Map.empty;
             ScriptEntry = None;
             ScriptValues = Map.empty;
             ScriptEntryValues = Set.empty;
+            EntryRuns = Map.empty;
+            EntryFields = Map.empty;
             Units = Map.empty;
             AmbiguousUnits = Map.empty;
             DeferredContextUses = [];
             PendingCallContexts = [];
             PendingContextInstances = [];
+            PendingBounds = [];
             PendingReferences = Set.empty;
             PendingArithmetic = [];
-            PendingFractions = [];
+            PendingResults = [];
+            RangesAsSequences = Set.empty;
             NumericLiterals = [];
             UnsettledLiterals = [];
             LeftOutTypeArguments = [];
@@ -549,11 +723,30 @@ let emptyState =
             ImportedThrough = Map.empty;
             ImportReferences = Map.empty;
             AmbiguousImports = Map.empty;
+            UnexportedImports = Map.empty;
             PipeTargets = Map.empty;
+            RedundantTypeNames = Set.empty;
             StandardLibraryExports = lazy Map.empty;
+            StandardLibraryImports = lazy Map.empty;
             OperatorCalls = Map.empty;
             OperatorInstances = Map.empty;
             ReadAs = Map.empty;
+            CollectPositions = Map.empty;
+            Collected = Map.empty;
+            FilledDefaults = Map.empty;
+            OptionalArguments = Map.empty;
+            DeclaredParameterDefaults = Map.empty;
+            DefaultTexts = Map.empty;
+            SourceText = "";
+            DefaultHints = Map.empty;
+            NamedLiterals = Map.empty;
+            MissingFields = Map.empty;
+            ParameterDefaults = Map.empty;
+            DeclaredKeepDimension = Set.empty;
+            KeepsDimension = Set.empty;
+            DefaultCalls = Set.empty;
+            LambdaDefaults = Map.empty;
+            FilledArguments = Map.empty;
             Asserts = Set.empty;
             Inferred = Map.empty;
             BuiltInProperties = Map.empty;
@@ -561,8 +754,10 @@ let emptyState =
             Origin = SourceSpan.none;
             BlockImports = [];
             BlockAliases = Map.empty;
+            MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
             ImportSites = Map.empty;
+            LocalImports = Map.empty;
             ContextInstances = Map.empty;
             AssociatedArguments = Map.empty;
             AssociatedVariables = [];
@@ -582,8 +777,15 @@ let emptyState =
             DerivedDefs = [];
             DerivedCalls = Map.empty;
             Cells = Map.empty;
+            CellsOutsideMemory = Set.empty;
+            EmptyListElements = [];
+            BottomGiven = [];
             ArgumentSpans = Map.empty;
             BranchSpans = Map.empty;
+            AnnotationSpans = Map.empty;
+            ParameterTypes = Map.empty;
+            ArgumentNotes = Map.empty;
+            ArgumentCallees = Map.empty;
             TaskWork = Map.empty;
             SupplyingCalls = Map.empty;
             EscapedContexts = Set.empty;
@@ -600,6 +802,8 @@ let emptyState =
             UseDepths = Map.empty;
             SelfTypes = Map.empty;
             InferredContextVars = Map.empty;
+            UnchangedLoads = Set.empty;
+            HeldLoads = Set.empty;
             ContextNames = Map.empty;
             OpenedPackages = Map.empty }
 
@@ -660,11 +864,24 @@ let internal declareSymbol (declarer: Declarer) (holder: NodeId) (name: string) 
                 match scopeEnd with
                 | Some scopeEnd -> Scope.until scopeEnd span
                 | None -> Scope.wholeModule span.File
+            // A def's or a context member's parameters' defaults are its symbol's (see `DeclaredParameterDefaults`).
+            let parameterDefaults =
+                match declarer with
+                | DefValue -> state.DeclaredParameterDefaults |> Map.tryFind (holder, "")
+                | RecordTypeFields -> state.DeclaredParameterDefaults |> Map.tryFind (holder, name)
+                | _ -> None
             Some symbol.Id,
             { state with
                 DeclarationSymbols = state.DeclarationSymbols |> Map.add key symbol.Id
                 Symbols = state.Symbols |> Map.add symbol.Id symbol
-                Scopes = state.Scopes |> Map.add symbol.Id scope }
+                Scopes = state.Scopes |> Map.add symbol.Id scope
+                ParameterDefaults =
+                    match parameterDefaults with
+                    | Some defaults -> state.ParameterDefaults |> Map.add symbol.Id defaults
+                    | None -> state.ParameterDefaults
+                KeepsDimension =
+                    if declarer = DefValue && kind = TopLevelValue && state.DeclaredKeepDimension.Contains name then state.KeepsDimension.Add symbol.Id
+                    else state.KeepsDimension }
 
 /// Records that the function `name` requires `contexts`, and the type it declares without them, if it writes one.
 let internal registerContextRequirement (state: InferState) (name: Identifier) (contexts: TypeExpr list) (signature: TypeExpr option) =
@@ -833,8 +1050,40 @@ let internal recordReference (expr: Expression) (scheme: TypeScheme) (state: Inf
 let internal addConstraint left right (state: InferState) =
     { state with Constraints = (left, right, Equal, state.Origin) :: state.Constraints }
 
+/// `state` noting that `left`, given where `right` is expected, holds `undefined` there, if it does (see `BottomGiven`).
+let private noteBottomGiven left right (state: InferState) =
+    if Unifier.holdsBottom left then { state with BottomGiven = (left, right) :: state.BottomGiven } else state
+
 let internal addAssignableConstraint left right (state: InferState) =
-    { state with Constraints = (left, right, Assignable, state.Origin) :: state.Constraints }
+    { state with Constraints = (left, right, Assignable, state.Origin) :: state.Constraints } |> noteBottomGiven left right
+
+/// `state` noting that what is at `origin` is checked against `declared`, the type written at `written`, as a def's value
+/// is against its annotation, which a mismatch there calls `label` (see `AnnotationSpans`). A made-up span is left out.
+let internal noteAnnotationAs (label: string) (origin: SourceSpan) (written: SourceSpan) (declared: Ty) (state: InferState) =
+    if SourceSpan.isNone origin || SourceSpan.isNone written then state
+    else
+        let noted = state.AnnotationSpans |> Map.tryFind origin |> Option.defaultValue []
+        { state with AnnotationSpans = state.AnnotationSpans |> Map.add origin (noted @ [ written, declared, label ]) }
+
+/// `noteAnnotationAs` for a type an annotation writes, which a mismatch calls "the type written here".
+let internal noteAnnotation (origin: SourceSpan) (written: SourceSpan) (declared: Ty) (state: InferState) =
+    noteAnnotationAs "the type written here" origin written declared state
+
+/// Where each type a mismatch at `origin` was checked against is written, with what the mismatch says of it, if it is
+/// the constraint checking against that type that fails there: without it, the other constraints from `origin` agree
+/// with those from everywhere else. Another reported at the same place, such as an operator's in a lambda's body, fails
+/// without it too, and points at nothing.
+let internal annotationsAt (origin: SourceSpan) (state: InferState) : (SourceSpan * string) list =
+    match state.AnnotationSpans |> Map.tryFind origin with
+    | Some noted ->
+        let fromThere, elsewhere = state.Constraints |> List.partition (fun (_, _, _, span) -> span = origin)
+        let agreeing = lazy (Solving.agreeing elsewhere)
+        noted
+        |> List.filter (fun (_, declared, _) ->
+            let others = fromThere |> List.filter (fun (_, right, _, _) -> right <> declared)
+            others.Length < fromThere.Length && Solving.unifyFresh (others @ agreeing.Value) |> Result.isOk)
+        |> List.map (fun (written, _, label) -> written, label)
+    | None -> []
 
 /// `addConstraint`, reported at `span` rather than at the expression being inferred.
 let internal addConstraintAt (span: SourceSpan) left right (state: InferState) =
@@ -844,7 +1093,7 @@ let internal addConstraintAt (span: SourceSpan) left right (state: InferState) =
 /// `addAssignableConstraint`, reported at `span` rather than at the expression being inferred.
 let internal addAssignableConstraintAt (span: SourceSpan) left right (state: InferState) =
     let origin = if SourceSpan.isNone span then state.Origin else span
-    { state with Constraints = (left, right, Assignable, origin) :: state.Constraints }
+    { state with Constraints = (left, right, Assignable, origin) :: state.Constraints } |> noteBottomGiven left right
 
 /// Where the declaration `holder` makes as `declarer` writes its name, or `holder`'s own span if the parser saw none.
 let internal declarationSpan (state: InferState) (declarer: Declarer) (holder: Expression) : SourceSpan =

@@ -51,12 +51,12 @@ internal sealed class RunBox : IDisposable
     }
 
     /// <summary>
-    /// The box for <c>nanyx {what}</c> ("run emails") on <paramref name="shell"/>'s stderr when that is the process's,
-    /// and a terminal; otherwise null, and nothing the compiler writes changes.
+    /// The box for <c>nanyx {what}</c> ("run emails") on <paramref name="shell"/>'s stderr when that reaches a terminal
+    /// (see <see cref="Terminal.ScreenOf"/>); otherwise null, and nothing the compiler writes changes.
     /// </summary>
     public static RunBox? For(Shell shell, string what) =>
-        shell.Error == Console.Error && Terminal.IsTerminal(Console.Error)
-            ? new RunBox(Console.Error, $"nanyx {what}", () => Terminal.Size().Width, Terminal.InColour(Console.Error), CanWrite(Console.Error.Encoding, "╭╰"))
+        Terminal.IsTerminal(shell.Error)
+            ? new RunBox(shell.Error, $"nanyx {what}", () => Terminal.Size(shell.Error).Width, Terminal.InColour(shell.Error), CanWrite(shell.Error.Encoding, "╭╰"))
             : null;
 
     /// <summary>Where the box is drawn.</summary>

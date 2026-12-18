@@ -34,7 +34,7 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
 
     private IEnumerable<WorkspaceSymbol> Compute(string query)
     {
-        foreach (var (path, text, outline) in _index.Files(WorkspaceFolders))
+        foreach (var (path, text, outline) in _index.Files(() => WorkspaceIndex.FoldersOf(_server)))
         {
             // An open file is searched as the editor has it.
             var (uri, positions, items) = _documents.TryGetFile(path) is var (openUri, document) && document.Outline is { } openOutline
@@ -81,19 +81,6 @@ public sealed class WorkspaceSymbolsHandler : WorkspaceSymbolsHandlerBase
         }
 
         return true;
-    }
-
-    /// <summary>The workspace folders the client opened, or its root folder, as full paths.</summary>
-    private IEnumerable<string> WorkspaceFolders()
-    {
-        var settings = _server.ClientSettings;
-        var folders = settings.WorkspaceFolders?.Select(folder => folder.Uri).ToList() ?? [];
-        if (folders.Count == 0 && settings.RootUri is { } root)
-        {
-            folders.Add(root);
-        }
-
-        return folders.Where(uri => uri.Scheme == "file").Select(DocumentStore.FileNameOf);
     }
 
     protected override WorkspaceSymbolRegistrationOptions CreateRegistrationOptions(

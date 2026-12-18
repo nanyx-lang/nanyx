@@ -7,8 +7,7 @@
   time it runs.
 
   Import it with `import nanyx/random as random` to call `random.between(1, 6)` as the docs do.
-module random
-
+export module random
 import nanyx/marray
 
 --| A source of random bits. A host supplies one, and [`seeded`] makes one from a seed; a `use` of

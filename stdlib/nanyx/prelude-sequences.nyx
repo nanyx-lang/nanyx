@@ -12,8 +12,8 @@
 --| A lazy sequence of `a`s: a function that, when called, gives back the first element and the rest
   of the sequence, `#next(x, rest)`, or `#done`. Calling it changes nothing, so a sequence can be
   pulled again, and does its work again. A sequence whose steps need contexts says so in its type,
-  `[Console] seq(int)`, and the rest of it needs them too. Ranges are sequences: `1..10` is
-  `seq.range(1, 10)` and `0..` is `seq.from(0)`.
+  `[Console] seq(int)`, and the rest of it needs them too. A range is an [`Interval`], and the
+  sequence of its values is `seq[1..10]`, `seq.range(1, 10)`, or `seq[0..]`, `seq.from(0)`.
 export type Sequence(a) = [k] protected (next: [k] () -> #next(a, Sequence(a)) | #done)
 
 --| The sequence of no elements.
@@ -40,6 +40,11 @@ export def __seqLast: a -> seq(a) = { x ->
   Sequence(next = { #next(x, seq.empty()) })
 }
 
+--| `f` of each element of `s`: what a `for` loop that yields one value each time round is in a sequence's block.
+export def __seqMap: ([c] seq(a)), ([d] a -> b) -> [c, d] seq(b) = { s, f ->
+  seq.map(s, f)
+}
+
 --| `x`, then the elements of the sequence `rest` gives, which runs only when the sequence is pulled
   past `x`.
 export def seq.cons: a, ([c] () -> [d] seq(a)) -> [c, d] seq(a) = { x, rest ->
@@ -53,35 +58,118 @@ export def seq: ([c] () -> [d] seq(a)) -> [c, d] seq(a) = { block ->
   seq.delay(block)
 }
 
---| The values that come one after another, so that a range of them can be counted through: `succ`
-  gives the value after `x`. A range, `first..last`, takes the values from `first` up to `last` in
-  steps of `succ`, and stops by their [`Ord`]. A type gets it by attaching `succ`, as `int` does.
-export context Enumerable(a) = (succ: a -> a)
+--| The values that come one after another, so that a range of them can be counted through: `next`
+  gives the value after `x`, `#some(y)`, or `#last` when `x` is the last value of its type, as
+  `true` is of `bool`'s and U+10FFFF of `char`'s. A range, `first..last`, is an [`Interval`],
+  counted through from `first` up to `last` in steps of `next`, stopping by their [`Ord`], or at
+  the last value. A type gets it by attaching `next`, as `int` does.
+export context Enumerable(a) = (next: a -> #some(a) | #last)
 
---| The value after `n`: `n + 1`. `int`'s [`Enumerable`], which counts a range of `int`s.
-export def int.succ: int -> int = { n ->
-  n + 1
+--| The value after `n`, `#some(n + 1)`, or `#last` for the largest `int`. `int`'s [`Enumerable`],
+  which counts a range of `int`s.
+export def int.next: int -> #some(int) | #last = { n ->
+  if n == int.maxValue then #last else #some(n + 1)
 }
 
---| The values from `first` up to `last`, both included, each the `succ` of the one before: `1..10`.
-  Empty when `last` is less than `first`.
-export def seq.range: [Enumerable(a), Ord(a)] a, a -> seq(a) = { first, last ->
-  Sequence(next = { if first > last then #done else #next(first, seq.range(succ(first), last)) })
+--| The value after `b`: `#some(true)` after `false`, and `#last` after `true`. `bool`'s
+  [`Enumerable`], so that `false..` is both.
+export def bool.next: bool -> #some(bool) | #last = { b ->
+  if b then #last else #some(true)
 }
 
---| The values from `first` up, each the `succ` of the one before, without end: `0..`.
-export def seq.from: [Enumerable(a)] a -> seq(a) = { first ->
-  Sequence(next = { #next(first, seq.from(succ(first))) })
+--| The values from `first` up to `last`, both included, each the `next` of the one before, as
+  `seq[first..last]` gives them. Empty when `last` is less than `first`. It takes no `next` of
+  `last`, so a range that ends at the last value of its type asks for nothing past it.
+export def seq.range
+  : [Enumerable(a), Ord(a)] a, a -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), first, last ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        match compare(first, last)
+          | #greater -> #done
+          | #equal -> #next(first, seq.empty())
+          | #less ->
+            #next(
+              first
+              match next(first)
+                | #some(x) -> seq.range(x, last)
+                | #last -> seq.empty()
+            )
+      }
+    )
+  }
+
+--| The values from `first` up to `last`, which it leaves out, each the `next` of the one before, as
+  `seq[first..<last]` gives them. Empty when `last` is not more than `first`.
+export def seq.until
+  : [Enumerable(a), Ord(a)] a, a -> seq(a)
+  = { context e: Enumerable(a), context o: Ord(a), first, last ->
+    Sequence(
+      next = {
+        use e
+        use o
+
+        if first < last
+          then #next(
+            first
+            match next(first)
+              | #some(x) -> seq.until(x, last)
+              | #last -> seq.empty()
+          )
+          else #done
+      }
+    )
+  }
+
+--| The values from `first` up, each the `next` of the one before, until the last value of their
+  type, as `seq[first..]` gives them.
+export def seq.from: [Enumerable(a)] a -> seq(a) = { context e: Enumerable(a), first ->
+  Sequence(
+    next = {
+      use e
+
+      #next(
+        first
+        match next(first)
+          | #some(x) -> seq.from(x)
+          | #last -> seq.empty()
+      )
+    }
+  )
 }
 
---| [`seq.range`] of `int`s, which counts: what `1..10` calls.
+--| [`seq.range`] of `int`s, which counts: what `seq[1..10]` calls.
 export def __intRange: int, int -> seq(int) = { first, last ->
-  Sequence(next = { if first > last then #done else #next(first, __intRange(first + 1, last)) })
+  -- It stops at `last` before counting past it, which could be `int.maxValue`: what follows `last` is
+  -- `__intUntil`'s empty sequence, which costs what one more step would.
+  Sequence(
+    next = {
+      if first > last
+        then #done
+        else if first == last
+          then #next(first, __intUntil(first, first))
+          else #next(first, __intRange(first + 1, last))
+    }
+  )
 }
 
---| [`seq.from`] of an `int`, which counts: what `0..` calls.
+--| [`seq.until`] of `int`s, which counts: what `seq[0..<10]` calls.
+export def __intUntil: int, int -> seq(int) = { first, last ->
+  Sequence(next = { if first >= last then #done else #next(first, __intUntil(first + 1, last)) })
+}
+
+--| [`seq.from`] of an `int`, which counts: what `seq[0..]` calls. It ends at `int.maxValue`.
 export def __intFrom: int -> seq(int) = { first ->
-  Sequence(next = { #next(first, __intFrom(first + 1)) })
+  Sequence(
+    next = {
+      if first == int.maxValue
+        then #next(first, __intUntil(first, first))
+        else #next(first, __intFrom(first + 1))
+    }
+  )
 }
 
 --| The elements `step` gives, starting from `state`: `#some(x, next)` gives `x` and carries on from
@@ -96,20 +184,123 @@ export def seq.unfold: b, ([c] b -> #some(a, b) | #done) -> [c] seq(a) = { state
   )
 }
 
---| What can be iterated: a value of type `c` that gives a sequence of `elem`s. A `for` loop walks
-  anything `Iterable`, and the `seq` functions that read a sequence take one. A type gets it by
-  attaching `toSeq`, whose type fixes `elem`: `list.toSeq: list(a) -> seq(a)` makes the `elem` of a
-  `list(int)` an `int`. A signature that needs the element type fixes it by name,
-  `[Iterable(c, elem = string)]`. The sequence `toSeq` gives needs no contexts.
-export context Iterable(c) = (elem: type, toSeq: c -> seq(elem))
+--| What can be iterated: a value of type `c` whose `elem`s can be walked in order. A `for` loop
+  walks anything `Iterable`, and a function can take any collection by requiring it. A type gets it
+  by attaching `begin`, which gives a `cursor` where a walk begins, and `step`, which gives the
+  element at a cursor and the cursor after it, or `#done` at the end. A cursor is a value, so a
+  caller can hold two and step each in turn, and stepping the same one twice gives the same answer.
+  Their types fix `elem` and `cursor`: `list.begin: list(a) -> list(a)` and
+  `list.step: list(a), list(a) -> #next(a, list(a)) | #done` make the `elem` of a `list(int)` an
+  `int`, and its cursor the rest of the list. A signature that needs the element type fixes it by
+  name, `[Iterable(c, elem = string)]`.
 
---| `s` itself: a sequence is [`Iterable`].
+  `effect` is the contexts `begin` and `step` require together: none for a list, `Memory` for a
+  mutable array, and a sequence's own for a sequence. A function that requires `Iterable` and
+  steps the collection requires its effect where it is called.
+
+  To call a function on each element in turn, use [`loop`].
+export context Iterable(c) = (
+  elem: type
+  cursor: type
+  effect: context
+  begin: [effect] c -> cursor
+  step: [effect] (c, cursor) -> #next(elem, cursor) | #done
+)
+
+--| `f` called on each element of `xs`, in order, through its [`Iterable`], until it gives something
+  other than `#continue`, which is the result; `#done` when it reaches the end:
+  `loop([1, 5, 9], { x -> if x > 3 then #found(x) else #continue })` is `#found(5)`. It requires
+  the collection's `effect` where it is called.
+export def loop: [Iterable(c), k] c, ([k] elem -> #continue | r) -> #done | r = { xs, f ->
+  loopStepping(xs, begin(xs), f)
+}
+
+-- [`loop`] from the cursor `at` on.
+def loopStepping
+  : [Iterable(c), k] c, cursor, ([k] elem -> #continue | r) -> #done | r
+  = { xs, at, f ->
+    match step(xs, at)
+      | #next(x, rest) ->
+        match f(x)
+          | #continue -> loopStepping(xs, rest, f)
+          | stopped -> stopped
+      | #done -> #done
+  }
+
+--| `s` itself.
 export def seq.toSeq: seq(a) -> seq(a) = { s -> s }
 
+--| `s` itself, where a walk of it through its [`Iterable`] starts: a sequence's cursor is the
+  sequence still to pull.
+export def seq.begin: ([k] seq(a)) -> [k] seq(a) = { s -> s }
+
+--| The next element of `cursor` and the sequence after it, or `#done`: `cursor.next()`. A sequence
+  is [`Iterable`] by [`seq.begin`] and it, with the contexts its steps require as its `effect`.
+export def seq.step
+  : [k] ([k] seq(a)), ([k] seq(a)) -> #next(a, ([k] seq(a))) | #done
+  = { _, cursor ->
+    cursor.next()
+  }
+
+--| `f` called on each element of `s`, in order, until it gives something other than `#continue`,
+  which is the result; `#done` when it reaches the end.
+export def seq.loop: [k] seq(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
+  match s.next()
+    | #next(x, rest) ->
+      match f(x)
+        | #continue -> seq.loop(rest, f)
+        | stopped -> stopped
+    | #done -> #done
+}
+
+--| The elements of `xs`, in order, as a list, read through its [`Iterable`]:
+  `list.fromIterable(Array[1, 2])` is `[1, 2]`.
+export def list.fromIterable: [Iterable(c)] c -> list(elem) = { xs ->
+  list.reverse(steppedOnto(xs, begin(xs), []))
+}
+
+-- The elements of `xs` from the cursor `at` on, in reverse order, before `acc`.
+def steppedOnto: [Iterable(c)] c, cursor, list(elem) -> list(elem) = { xs, at, acc ->
+  match step(xs, at)
+    | #next(x, rest) -> steppedOnto(xs, rest, [x, ...acc])
+    | #done -> acc
+}
+
+--| The elements of `xs`, in order, as a sequence. They are read through its [`Iterable`] now, when
+  the sequence is made, not when it is pulled, so make a sequence that is endless as a sequence, not
+  through this.
+export def seq.fromIterable: [Iterable(c)] c -> seq(elem) = { xs ->
+  list.toSeq(list.fromIterable(xs))
+}
+
 --| The sequence of `xs`, through its [`Iterable`]: what a `for` loop walks when `xs` is not a list, a
-  sequence, a map or a set.
+  sequence, a map or a set, and it walks other collections beside it.
 export def __toSeq: [Iterable(c)] c -> seq(elem) = { xs ->
-  toSeq(xs)
+  seq.fromIterable(xs)
+}
+
+--| `xs`, with an empty list of the type of its elements beside it, read through its [`Iterable`]:
+  what a `for` loop gives [`__forEach`], so that the type of the elements is known before the
+  loop's body is checked.
+export def __iterating: [Iterable(c)] c -> (c, list(elem)) = { xs ->
+  (xs, [])
+}
+
+--| `f` called on each element of the collection in `iterating`, which [`__iterating`] gives, in
+  order, through its [`Iterable`]: what a `for` loop over one collection runs when it is not a
+  list, an array, a sequence, a map or a set, so that it makes nothing for each element.
+export def __forEach: [Iterable(c), k] (c, list(elem)), ([k] elem -> r) -> () = { iterating, f ->
+  def (xs, _) = iterating
+
+  loop(
+    xs
+    { x ->
+      f(x)
+      #continue
+    }
+  )
+
+  ()
 }
 
 --| `s` as it is, its steps' contexts and all: what a `for` loop in a sequence's block walks when it
@@ -127,6 +318,30 @@ export def list.toSeq: list(a) -> seq(a) = { xs ->
   )
 }
 
+--| `f` called on each element of `xs`, in order, until it gives something other than `#continue`,
+  which is the result; `#done` when it reaches the end: `list.loop([1, 5, 9], { x -> if x > 3 then
+  #found(x) else #continue })` is `#found(5)`.
+export def list.loop: [k] list(a), ([k] a -> #continue | r) -> #done | r = { xs, f ->
+  match xs
+    | [] -> #done
+    | [x, ...rest] ->
+      match f(x)
+        | #continue -> list.loop(rest, f)
+        | stopped -> stopped
+}
+
+--| `xs` itself, where a walk of it through its [`Iterable`] starts: a list's cursor is the rest of
+  the list.
+export def list.begin: list(a) -> list(a) = { xs -> xs }
+
+--| The first element of `cursor` and the rest of it, or `#done` when it is empty. A list is
+  [`Iterable`] by [`list.begin`] and it.
+export def list.step: list(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  match cursor
+    | [] -> #done
+    | [x, ...rest] -> #next(x, rest)
+}
+
 --| The elements of `xs`, in order: `seq.fromList([1, 2, 3]) \seq.toList` is `[1, 2, 3]`. The same
   as [`list.toSeq`].
 export def seq.fromList: list(a) -> seq(a) = { xs ->
@@ -139,7 +354,7 @@ export def seq.fromArray: array(a) -> seq(a) = { xs ->
   array.toSeq(xs)
 }
 
---| `f` applied to each element of `s`, when it is pulled: `(1..3) \seq.map { * 2 }` gives `2`, `4`
+--| `f` applied to each element of `s`, when it is pulled: `seq[1..3] \seq.map { * 2 }` gives `2`, `4`
   and `6`.
 export def seq.map: ([c] seq(a)), ([d] a -> b) -> [c, d] seq(b) = { s, f ->
   Sequence(
@@ -179,9 +394,9 @@ export def seq.append: ([c] seq(a)), ([d] seq(a)) -> [c, d] seq(a) = { s, t ->
 }
 
 --| The elements of the sequences `f` gives for each element of `s`, one after another, when it is
-  pulled: `(1..3) \seq.flatMap { n -> seq.range(1, n) }` gives `1`, `1`, `2`, `1`, `2` and `3`. Lazy:
+  pulled: `seq[1..3] \seq.flatMap { n -> seq.range(1, n) }` gives `1`, `1`, `2`, `1`, `2` and `3`. Lazy:
   `f` runs on an element only when the sequence is pulled that far.
-export def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = { s, f ->
+export def seq.flatMap: ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b) = { s, f ->
   Sequence(next = { flatMapNext(s, f) })
 }
 
@@ -189,7 +404,7 @@ export def seq.flatMap: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = {
 -- of `s` that gives one. Each inner sequence is walked here, not appended to the rest, so its elements
 -- cost one step each (see "What a step costs" in docs/src/content/deep-dives/lazy-sequences.md).
 def flatMapNext
-  : [c, d] ([c] seq(a)), ([d] a -> [d] seq(b)) -> #next(b, ([c, d] seq(b))) | #done
+  : [c, d, e] ([c] seq(a)), ([d] a -> [e] seq(b)) -> #next(b, ([c, d, e] seq(b))) | #done
   = { s, f ->
     match s.next()
       | #next(x, rest) -> flatMapInner(f(x), rest, f)
@@ -198,7 +413,8 @@ def flatMapNext
 
 -- The next element of `inner`, then of the sequences `f` gives for the elements of `rest`.
 def flatMapInner
-  : [c, d] ([d] seq(b)), ([c] seq(a)), ([d] a -> [d] seq(b)) -> #next(b, ([c, d] seq(b))) | #done
+  : [c, d, e]
+    ([e] seq(b)), ([c] seq(a)), ([d] a -> [e] seq(b)) -> #next(b, ([c, d, e] seq(b))) | #done
   = { inner, rest, f ->
     match inner.next()
       | #next(y, more) -> #next(y, flatMapFrom(more, rest, f))
@@ -207,7 +423,7 @@ def flatMapInner
 
 -- The elements of `inner`, then those of the sequences `f` gives for the elements of `rest`.
 def flatMapFrom
-  : ([d] seq(b)), ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b)
+  : ([e] seq(b)), ([c] seq(a)), ([d] a -> [e] seq(b)) -> [c, d, e] seq(b)
   = { inner, rest, f ->
     Sequence(next = { flatMapInner(inner, rest, f) })
   }
@@ -219,14 +435,14 @@ export def seq.flatten: ([c] seq(seq(a))) -> [c] seq(a) = { s ->
 }
 
 --| The values `f` yields for each element in turn, in the order it yields them: [`seq.flatMap`] for
-  a lambda with `yield` in it, which is a lazy sequence (see [`Yield`]). Lazy: the code after a
+  a lambda that gives a `seq { ... }` block (see [`Yield`]). Lazy: the code after a
   `yield` runs only when the sequence is pulled that far.
 export def seq.select: ([c] seq(a)), ([d] a -> [d] seq(b)) -> [c, d] seq(b) = { s, f ->
   seq.flatMap(s, f)
 }
 
 --| The payload of each `#some` that `f` gives for the elements of `s`, skipping each `#skip`:
-  `(1..6) \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip }` gives `20`, `40` and
+  `seq[1..6] \seq.filterMap { n -> if n % 2 == 0 then #some(n * 10) else #skip }` gives `20`, `40` and
   `60`. Lazy: pulling it pulls `s` until `f` gives a `#some`, in constant stack.
 export def seq.filterMap: ([c] seq(a)), ([d] a -> #some(b) | #skip) -> [c, d] seq(b) = { s, f ->
   Sequence(
@@ -260,7 +476,7 @@ export def seq.mapIndexed: ([c] seq(a)), ([d] int, a -> b) -> [c, d] seq(b) = { 
   seq.mapIndexedFrom(s, f, 0)
 }
 
---| `s` from the first element for which `predicate` is false: `(1..5) \seq.skipWhile { < 3 }` gives
+--| `s` from the first element for which `predicate` is false: `seq[1..5] \seq.skipWhile { < 3 }` gives
   `3`, `4` and `5`. Lazy: the elements it skips are pulled when the sequence is first pulled.
 export def seq.skipWhile: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, predicate ->
   Sequence(
@@ -277,7 +493,7 @@ export def seq.skipWhile: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, 
 }
 
 --| The running totals of a fold: `initial`, then each value [`seq.fold`] passes along:
-  `(1..3) \seq.scan(0) { + }` gives `0`, `1`, `3` and `6`. Lazy: each total is worked out when it is
+  `seq[1..3] \seq.scan(0) { + }` gives `0`, `1`, `3` and `6`. Lazy: each total is worked out when it is
   pulled, so it works on an endless sequence.
 export def seq.scan: ([c] seq(a)), b, ([d] b, a -> b) -> [c, d] seq(b) = { s, initial, step ->
   Sequence(
@@ -299,14 +515,14 @@ export def seq.scan: ([c] seq(a)), b, ([d] b, a -> b) -> [c, d] seq(b) = { s, in
 }
 
 --| `f` applied to the elements of `s` and `t` in pairs, ending when either ends, as [`seq.zip`] does:
-  `seq.zipWith(1.., 10..12, { + })` gives `11`, `13` and `15`. Lazy.
+  `seq.zipWith(seq[1..], seq[10..12], { + })` gives `11`, `13` and `15`. Lazy.
 export def seq.zipWith
   : ([c] seq(a)), ([d] seq(b)), ([e] a, b -> f) -> [c, d, e] seq(f)
   = { s, t, f ->
     seq.map(seq.zip(s, t), { (x, y) -> f(x, y) })
   }
 
---| `s` with `separator` between each pair of neighbouring elements: `(1..3) \seq.intersperse(0)`
+--| `s` with `separator` between each pair of neighbouring elements: `seq[1..3] \seq.intersperse(0)`
   gives `1`, `0`, `2`, `0` and `3`. Lazy.
 export def seq.intersperse: ([c] seq(a)), a -> [c] seq(a) = { s, separator ->
   Sequence(
@@ -328,7 +544,7 @@ def seq.takeList: [c] ([c] seq(a)), int, list(a) -> (list(a), ([c] seq(a))) = { 
 }
 
 --| `s` cut into lists of `size` elements, in order; the last is shorter when the sequence ends part
-  way through one: `(1..5) \seq.chunks(2)` gives `[1, 2]`, `[3, 4]` and `[5]`. Lazy: each list is
+  way through one: `seq[1..5] \seq.chunks(2)` gives `[1, 2]`, `[3, 4]` and `[5]`. Lazy: each list is
   pulled when it is. A `size` below 1 crashes.
 export def seq.chunks: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
   if size < 1 then crash("seq.chunks: the size must be 1 or more, but is {size}")
@@ -357,7 +573,7 @@ def seq.windowsAfter: ([c] seq(a)), int, list(a) -> [c] seq(list(a)) = { s, size
   )
 }
 
---| Every run of `size` neighbouring elements, in order: `(1..4) \seq.windows(2)` gives `[1, 2]`,
+--| Every run of `size` neighbouring elements, in order: `seq[1..4] \seq.windows(2)` gives `[1, 2]`,
   `[2, 3]` and `[3, 4]`, and a sequence shorter than `size` has none. Lazy: each window pulls one
   more element. A `size` below 1 crashes.
 export def seq.windows: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
@@ -373,9 +589,11 @@ export def seq.windows: ([c] seq(a)), int -> [c] seq(list(a)) = { s, size ->
 }
 
 --| The elements of `s` not in `seen`, each the first of its kind, adding each to `seen`.
-def seq.distinctAfter: [Eq(a)] ([c] seq(a)), list(a) -> [c] seq(a) = { s, seen ->
+def seq.distinctAfter: [Eq(a)] ([c] seq(a)), list(a) -> [c] seq(a) = { context q: Eq(a), s, seen ->
   Sequence(
     next = {
+      use q
+
       match s.next()
         | #next(x, rest) ->
           if list.contains(seen, x) then
@@ -396,18 +614,21 @@ export def seq.distinct: [Eq(a)] ([c] seq(a)) -> [c] seq(a) = { s ->
 
 --| The elements of `s` whose key is not in `seen`, each the first with its key.
 def seq.distinctByAfter
-  : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b), set(b) -> [c, d] seq(a)
-  = { s, key, seen ->
+  : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b), Set(b) -> [c, d] seq(a)
+  = { context q: Eq(b), context h: Hash(b), s, key, seen ->
     Sequence(
       next = {
+        use q
+        use h
+
         match s.next()
           | #next(x, rest) ->
             def k = key(x)
 
-            if set.contains(seen, k) then
+            if Set.contains(seen, k) then
               def more = seq.distinctByAfter(rest, key, seen)
               more.next()
-            else #next(x, seq.distinctByAfter(rest, key, set.insert(seen, k)))
+            else #next(x, seq.distinctByAfter(rest, key, Set.insert(seen, k)))
           | #done -> #done
       }
     )
@@ -418,7 +639,7 @@ def seq.distinctByAfter
 export def seq.distinctBy
   : [Eq(b), Hash(b)] ([c] seq(a)), ([d] a -> b) -> [c, d] seq(a)
   = { s, key ->
-    seq.distinctByAfter(s, key, set.empty)
+    seq.distinctByAfter(s, key, Set.empty)
   }
 
 --| The sequence of `count` elements whose element at each position is `f` applied to the position:
@@ -456,7 +677,7 @@ export def seq.filter: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, pre
 }
 
 --| The first `count` elements of `s`, or all of them if it has fewer. It pulls no more of `s` than
-  that, so it ends an endless sequence: `(0..) \seq.take(3)` is `0`, `1` and `2`.
+  that, so it ends an endless sequence: `seq[0..] \seq.take(3)` is `0`, `1` and `2`.
 export def seq.take: ([c] seq(a)), int -> [c] seq(a) = { s, count ->
   Sequence(
     next = {
@@ -510,7 +731,7 @@ export def seq.fold: [c, d] ([c] seq(a)), b, ([d] b, a -> b) -> b = { s, initial
 --| [`seq.fold`] that can stop part-way: `step` gives `#some(acc)` to go on to the next element, and
   anything else it gives ends the fold there and is its result, as it is. A fold that runs to the end
   gives `#some(acc)`. It pulls no element after it stops, so it ends on an endless sequence that
-  stops: `(1..) \seq.foldWhile(0, { total, n -> if total + n > 10 then #full(total) else
+  stops: `seq[1..] \seq.foldWhile(0, { total, n -> if total + n > 10 then #full(total) else
   #some(total + n) })` is `#full(10)`.
 export def seq.foldWhile
   : [c, d] ([c] seq(a)), b, ([d] b, a -> #some(b) | r) -> #some(b) | r
@@ -523,22 +744,22 @@ export def seq.foldWhile
       | #done -> #some(initial)
   }
 
---| The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `(1..5)
-  \seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#none`.
+--| The elements of `s`, pulled now, combined with `f`, in order, starting from the first: `seq[1..5]
+  \seq.reduce { * }` is `#some(120)`, and an empty sequence, having no first element, gives `#empty`.
   To start from another value, use [`seq.fold`].
-export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #none = { s, f ->
+export def seq.reduce: [c, d] ([c] seq(a)), ([d] a, a -> a) -> #some(a) | #empty = { s, f ->
   match s.next()
     | #next(x, rest) -> #some(seq.fold(rest, x, f))
-    | #done -> #none
+    | #done -> #empty
 }
 
---| The elements of `s`, pulled now, as a list: `(1..3) \seq.toList` is `[1, 2, 3]`. Stack-safe, but
+--| The elements of `s`, pulled now, as a list: `seq[1..3] \seq.toList` is `[1, 2, 3]`. Stack-safe, but
   an endless sequence never ends.
 export def seq.toList: [c] ([c] seq(a)) -> list(a) = { s ->
   seq.fold(s, [], { acc, x -> [x, ...acc] }) \list.reverse
 }
 
---| The elements of `s`, pulled now, as a list: `(1..3) \list.fromSeq` is `[1, 2, 3]`. It requires
+--| The elements of `s`, pulled now, as a list: `seq[1..3] \list.fromSeq` is `[1, 2, 3]`. It requires
   the contexts the sequence's steps do. An endless sequence never ends: cut it with [`seq.take`].
 export def list.fromSeq: [c] ([c] seq(a)) -> list(a) = { s ->
   seq.toList(s)
@@ -547,7 +768,7 @@ export def list.fromSeq: [c] ([c] seq(a)) -> list(a) = { s ->
 -- Reading a sequence until the answer is known. These pull `s` now, and stop at the first element
 -- that settles the answer, so they end on an endless sequence that has one.
 
---| The first element of `s` for which `matches` is true, or `#notFound`: `(1..) \seq.find { n -> n * n
+--| The first element of `s` for which `matches` is true, or `#notFound`: `seq[1..] \seq.find { n -> n * n
   > 50 }` is `#some(8)`. It pulls `s` up to that element.
 export def seq.find: [c, d] ([c] seq(a)), ([d] a -> bool) -> #some(a) | #notFound = { s, matches ->
   match s.next()
@@ -601,12 +822,12 @@ export def seq.all: [c, d] ([c] seq(a)), ([d] a -> bool) -> bool = { s, test ->
     | #notFound -> true
 }
 
---| The first element of `s`, or `#emptyList` when it has none, as [`list.head`] says. It pulls one
+--| The first element of `s`, or `#empty` when it has none, as [`list.head`] says. It pulls one
   element.
-export def seq.head: [c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.head: [c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   match s.next()
     | #next(x, _) -> #some(x)
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
 --| The element of `s` at `index`, counting from 0, or `#notFound` when `index` is negative or `s`
@@ -657,11 +878,11 @@ def seq.lastAfter: [c] ([c] seq(a)), a -> a = { s, x ->
     | #done -> x
 }
 
---| The last element of `s`, or `#emptyList` when it has none. It pulls the whole of `s`.
-export def seq.last: [c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+--| The last element of `s`, or `#empty` when it has none. It pulls the whole of `s`.
+export def seq.last: [c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   match s.next()
     | #next(x, rest) -> #some(seq.lastAfter(rest, x))
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
 --| `best`, or the element of `s` that `better` keeps over it and each of the others.
@@ -671,42 +892,38 @@ def seq.bestAfter: [c, d] ([c] seq(a)), ([d] a, a -> bool), a -> a = { s, better
     | #done -> best
 }
 
---| The element of `s` that `better` keeps over each of the others, or `#emptyList`.
-def seq.bestOf: [c, d] ([c] seq(a)), ([d] a, a -> bool) -> #some(a) | #emptyList = { s, better ->
+--| The element of `s` that `better` keeps over each of the others, or `#empty`.
+def seq.bestOf: [c, d] ([c] seq(a)), ([d] a, a -> bool) -> #some(a) | #empty = { s, better ->
   match s.next()
     | #next(x, rest) -> #some(seq.bestAfter(rest, better, x))
-    | #done -> #emptyList
+    | #done -> #empty
 }
 
---| The largest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls the
+--| The largest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls the
   whole of `s`.
-export def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.max: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   seq.bestOf(s, { x, y -> x > y })
 }
 
---| The smallest element of `s`, or `#emptyList` when it has none; of equal ones, the first. It pulls
+--| The smallest element of `s`, or `#empty` when it has none; of equal ones, the first. It pulls
   the whole of `s`.
-export def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #emptyList = { s ->
+export def seq.min: [Ord(a), c] ([c] seq(a)) -> #some(a) | #empty = { s ->
   seq.bestOf(s, { x, y -> x < y })
 }
 
---| The element of `s` whose `key` is largest, or `#emptyList` when it has none; of equal keys, the
+--| The element of `s` whose `key` is largest, or `#empty` when it has none; of equal keys, the
   first. It pulls the whole of `s`.
-export def seq.maxBy
-  : [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
-  = { s, key ->
-    seq.bestOf(s, { x, y -> key(x) > key(y) })
-  }
+export def seq.maxBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty = { s, key ->
+  seq.bestOf(s, { x, y -> key(x) > key(y) })
+}
 
---| The element of `s` whose `key` is smallest, or `#emptyList` when it has none; of equal keys, the
+--| The element of `s` whose `key` is smallest, or `#empty` when it has none; of equal keys, the
   first. It pulls the whole of `s`.
-export def seq.minBy
-  : [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #emptyList
-  = { s, key ->
-    seq.bestOf(s, { x, y -> key(x) < key(y) })
-  }
+export def seq.minBy: [Ord(b), c, d] ([c] seq(a)), ([d] a -> b) -> #some(a) | #empty = { s, key ->
+  seq.bestOf(s, { x, y -> key(x) < key(y) })
+}
 
---| The elements of `s` added up, from the element type's zero: `(1..4) \seq.sum` is `10`. It pulls
+--| The elements of `s` added up, from the element type's zero: `seq[1..4] \seq.sum` is `10`. It pulls
   the whole of `s`.
 export def seq.sum: [Add(a), c] ([c] seq(a)) -> a = { s ->
   seq.fold(s, zero, { total, x -> total + x })

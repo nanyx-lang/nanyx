@@ -9,6 +9,7 @@ open Xunit
 open NyxCompiler
 open Transpiler.Wasm
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 let private source =

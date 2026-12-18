@@ -123,7 +123,9 @@ let rec internal mentionsError (ty: Ty) =
        | TyApply(_, args)
        | TyRecursive(_, args)
        | TySelf args
+       | TyMember(_, args)
        | TyContexts args -> List.exists mentionsError args
+       | TyGroup _ -> false
        | TyFunc(arg, ret, contexts) -> List.exists mentionsError (arg :: ret :: contexts)
        | TyRecord(fields, _)
        | TyOpenRecord(fields, _) -> fields |> Map.exists (fun _ field -> mentionsError field)
@@ -147,6 +149,8 @@ let private ownSymbols (file: string) (typed: TypedModule) : Symbol list =
 /// the types in each are named together with the def's own type, so a parameter's `α` is the `α` of the def's
 /// signature. An annotated def is named with the rest but gets no lens.
 let private hints (names: TypeNotation) (file: string) (result: CompileResult) : TypeHint list * TypeHint list =
+    // A type is written a level at a time, and can nest thousands deep, as checking it does (#3119).
+    Nanyx.LargeStack.run <| fun () ->
     match result.Syntax, result.Typed with
     | Some syntax, Some typed ->
         let own = ownSymbols file typed
@@ -200,23 +204,39 @@ let private hints (names: TypeNotation) (file: string) (result: CompileResult) :
                       Kind = symbol.Kind
                       Context = contextOf annotations symbol.Declaration
                       Annotation = if canAnnotate defs lambdas symbol && not (mentionsError ty) then Some annotation else None }
+                // A def's type is written after the contexts it requires, as hover writes it, except that a def that
+                // writes its contexts has its type shown after them, so only the parameterised ones it was inferred to
+                // need are written.
+                let contextsOf (symbol: Symbol) =
+                    let required =
+                        if (contextOf annotations symbol.Declaration).IsSome then typed.InferredContextTypes
+                        else typed.ContextTypes
+                    required |> Map.tryFind symbol.Id |> Option.defaultValue []
                 // The types written for a reader in `names`, or as source writes them, by the names the file writes.
                 let writtenIn notation =
                     let named = if notation = Source then Signatures.writable typed.TypeDefs typed.Symbols else id
                     let memberTypes = List.map named memberTypes
+                    // A local def's type is written after the contexts it was inferred to require, as a top-level def's is.
+                    let memberContexts =
+                        members
+                        |> List.map (fun symbol ->
+                            if symbol.Kind = LocalValue then (contextsOf symbol |> List.map named) else [])
+                    // Each member's type after its contexts, from the types and contexts written together, `written`.
+                    let withMemberContexts (written: string list) =
+                        let typesWritten, contextsWritten = List.splitAt memberTypes.Length written
+                        let _, members =
+                            List.zip typesWritten memberContexts
+                            |> List.fold (fun (rest: string list, done') (typeWritten, contexts) ->
+                                let own, rest = List.splitAt contexts.Length rest
+                                rest, done' @ [ Signatures.withContexts own typeWritten ]) (contextsWritten, [])
+                        members
+                    let others = memberTypes @ List.concat memberContexts
                     match def |> Option.bind (fun symbol -> typed.SymbolTypes |> Map.tryFind symbol.Id |> Option.map (fun ty -> symbol, named ty)) with
                     | Some (symbol, defType) ->
-                        // The def's type is written after the contexts it requires, as hover writes it, except that a
-                        // def that writes its contexts has its type shown after them, so only the parameterised ones it
-                        // was inferred to need are written.
-                        let contexts =
-                            let required =
-                                if (contextOf annotations symbol.Declaration).IsSome then typed.InferredContextTypes
-                                else typed.ContextTypes
-                            required |> Map.tryFind symbol.Id |> Option.defaultValue [] |> List.map named
-                        let defWritten, membersWritten = Signatures.typesWithContexts typed.TypeDefs notation defType contexts memberTypes
-                        (if isInferred symbol then [ (symbol, defType), defWritten ] else []), membersWritten
-                    | None -> [], Unifier.tysToDisplayStringsIn typed.TypeDefs notation memberTypes
+                        let contexts = contextsOf symbol |> List.map named
+                        let defWritten, othersWritten = Signatures.typesWithContexts typed.TypeDefs notation defType contexts others
+                        (if isInferred symbol then [ (symbol, defType), defWritten ] else []), withMemberContexts othersWritten
+                    | None -> [], withMemberContexts (Unifier.tysToDisplayStringsIn typed.TypeDefs notation others)
                 let lens, membersWritten = writtenIn names
                 let lensSource, membersSource = writtenIn Source
                 List.map2 (fun (typed, written) (_, source) -> hint typed (written, source)) lens lensSource,
@@ -242,13 +262,17 @@ let inlayHintsWithTopLevel (names: TypeNotation) (file: string) (result: Compile
 /// after the contexts it requires, as a hover on its name shows it, with made-up type variables named by `names`, as
 /// `nanyx check` prints them. `file` is as for `typeLenses`. Empty when the module did not type-check.
 let topLevelTypes (names: TypeNotation) (file: string) (result: CompileResult) : TypeHint list =
+    // A type is written a level at a time, and can nest thousands deep, as checking it does (#3119).
+    Nanyx.LargeStack.run <| fun () ->
     match result.Typed with
     | Some typed ->
         ownSymbols file typed
         // The def the compiler makes for each def that starts tasks, which its callers' tasks run in, is not written in
-        // the file (see `TaskScopeSyntax`).
+        // the file (see `TaskScopeSyntax`), nor is the def that runs a test with its rows (see `TestCasesSyntax`).
         |> List.filter (fun symbol ->
-            symbol.Kind = TopLevelValue && (match symbol.Name with TaskScopeSyntax.InCallersScope _ -> false | _ -> true))
+            symbol.Kind = TopLevelValue
+            && not (TestCasesSyntax.isHelper symbol.Name)
+            && (match symbol.Name with TaskScopeSyntax.InCallersScope _ -> false | _ -> true))
         |> List.choose (fun symbol ->
             typed.SymbolTypes
             |> Map.tryFind symbol.Id

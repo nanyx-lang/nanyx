@@ -13,7 +13,7 @@ let private quietHost =
       "quiet.host.nyx",
       """@partial export module quiet.host
 
-import nanyx/host.runtime
+import nanyx/host
 
 export def run: [HostRuntime] (() -> a) -> () = { entry ->
   ignore(entry())
@@ -24,7 +24,7 @@ export def run: [HostRuntime] (() -> a) -> () = { entry ->
       """@partial export module quiet.host
 
 @extern("wasi_snapshot_preview1", "proc_exit")
-def procExit: [HostRuntime] I32 -> ()
+def procExit: [HostRuntime] Int32 -> ()
 
 def exitWith: [HostRuntime] () -> () = { -> procExit(7) }
 """ ]
@@ -37,7 +37,7 @@ let ``A program runs under a host whose root module is split across files`` () =
     use app = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(app.Path, "src")) |> ignore
     let hostPath = host.Path.Replace("\\", "/")
-    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.quiet.host", path = "{hostPath}"))
+    let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), host = (package = "acme.quiet.host", from = #path("{hostPath}")))
 """
     let main = """module main
 

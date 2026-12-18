@@ -14,10 +14,10 @@ let intFloorDiv = "__nanyx_int_floor_div"
 /// `%` on ints.
 let intMod = "__nanyx_int_mod"
 
-/// `//` on floats, and on `F32`s widened to floats.
+/// `//` on floats, and on `Float32`s widened to floats.
 let floatFloorDiv = "__nanyx_float_floor_div"
 
-/// `%` on floats, and on `F32`s widened to floats.
+/// `%` on floats, and on `Float32`s widened to floats.
 let floatMod = "__nanyx_float_mod"
 
 
@@ -202,7 +202,7 @@ let intHelper (op: string) =
     | "%" -> Some intMod
     | _ -> None
 
-/// The helper `op`, `//` or `%`, calls on floats, and on `F32`s widened to floats, if it is one of them.
+/// The helper `op`, `//` or `%`, calls on floats, and on `Float32`s widened to floats, if it is one of them.
 let floatHelper (op: string) =
     match op with
     | "//" -> Some floatFloorDiv

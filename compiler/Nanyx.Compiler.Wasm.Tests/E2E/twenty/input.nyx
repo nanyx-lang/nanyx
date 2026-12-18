@@ -1,7 +1,7 @@
 -- Test 20: Parameterized context instances
 -- Tests that [Describe(a), Describe(b)] works with qualified access Describe(a).f
 
-context Describe(a) = (describe: a -> String)
+context Describe(a) = (describe: a -> Utf8String)
 
 def compareStrings: [Describe(a), Describe(b)] a, b -> bool = { x, y ->
   def xString = Describe(a).describe(x)

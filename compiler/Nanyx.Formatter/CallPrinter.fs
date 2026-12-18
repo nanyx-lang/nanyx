@@ -16,6 +16,12 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
     let hasCommentsIn start finish = placement.HasCommentsIn(start, finish)
     // An item between commas or on a line of its own, the last in its brackets if `isLast`.
     let item isLast (e: Expression) = expression (isLast || Position.endsWithItsItem e) e
+    /// `children` in `opening` and `closing`, one per line, between the offsets `start` and `finish`: a comment on the
+    /// opening bracket's line before the first stays at the end of that line (see `CommentPlacement.PlaceOnOpeningLine`).
+    let onePerLine (opening: string) (closing: string) (start: int) (finish: int) (children: (int * int * (unit -> Doc)) list) =
+        let firstStart = match children with (childStart, _, _) :: _ -> childStart | [] -> finish
+        let afterOpening = placement.PlaceOnOpeningLine start firstStart
+        cat [ text opening; cat afterOpening; nest (cat [ hard; placement.Sequence false start finish children ]); hard; text closing ]
     let rec listDoc (span: SourceSpan) (segments: Choice<Expression list, Expression> list) : Doc =
         let items =
             segments
@@ -29,7 +35,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             let children =
                 items
                 |> List.mapi (fun index ((_, item: Expression) as entry) -> item.Span.Start, item.Span.End, fun () -> itemDoc index entry)
-            cat [ text "["; nest (cat [ hard; placement.Sequence false span.Start span.End children ]); hard; text "]" ]
+            onePerLine "[" "]" span.Start span.End children
         else
             bracketed "[" "]" (List.mapi itemDoc items)
 
@@ -42,38 +48,44 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
             let children =
                 entries
                 |> List.mapi (fun index ((key: Expression, value: Expression) as entry) -> key.Span.Start, value.Span.End, fun () -> entryDoc index entry)
-            cat [ text "["; nest (cat [ hard; placement.Sequence false span.Start span.End children ]); hard; text "]" ]
+            onePerLine "[" "]" span.Start span.End children
         else
             bracketed "[" "]" (List.mapi entryDoc entries)
 
     /// A table literal, the records of a list written as a header of their fields' names and a row of values for each,
-    /// with each column's `|` lined up:
+    /// with each column's `|` lined up, the rows indented in the `[` and `]`, which are on lines of their own:
     ///
-    ///   [| name     | age |
-    ///    | "Alex"   | 22  |
-    ///    | "Taylor" | 30  |]
+    ///   [
+    ///     | name     | age |
+    ///     | "Alex"   | 22  |
+    ///     | "Taylor" | 30  |
+    ///   ]
     ///
-    /// A cell is printed on one line. With a comment among the rows, the table is printed as the list it stands for,
-    /// one record per line, so that the comments have lines to go on.
+    /// A cell is printed on one line, and a blank one, whose field its row leaves out, as spaces. With a comment among
+    /// the rows, the table is printed as the list it stands for, one record per line, so that the comments have lines to
+    /// go on.
     and tableDoc (span: SourceSpan) (records: Expression list) : Doc =
         let fieldsOf (record: Expression) =
             match record.Kind with
-            | RecordExpr fields -> fields |> List.choose (function NamedField(n, value) -> Some (n, value) | PositionalField _ -> None)
+            | RecordExpr fields -> fields |> List.choose (function NamedField(n, value) -> Some (Names.written n, value) | PositionalField _ -> None)
             | _ -> []
         let rows = records |> List.map fieldsOf
         if hasCommentsIn span.Start span.End then
             listDoc span [ Choice1Of2 records ]
         else
-            let header = List.head rows |> List.map (fst >> Names.written)
-            let cells = rows |> List.map (List.map (fun (_, value) -> (Doc.render 10000 (expression false value)).TrimEnd '\n'))
+            let header = sourceText.TableHeader span
+            let cellOf row name =
+                match List.tryFind (fst >> (=) name) row with
+                | Some (_, value) -> (Doc.render 10000 (expression false value)).TrimEnd '\n'
+                | None -> ""
+            let cells = rows |> List.map (fun row -> header |> List.map (cellOf row))
             let widths =
                 header
                 |> List.mapi (fun column name -> (name :: (cells |> List.map (List.item column))) |> List.map String.length |> List.max)
-            let line (opening: string) (values: string list) =
+            let line (values: string list) =
                 let padded = List.map2 (fun (value: string) width -> value.PadRight width) values widths
-                text (opening + " " + String.concat " | " padded + " |")
-            let rowLines = cells |> List.map (fun values -> cat [ hard; line "|" values ])
-            cat [ line "[|" header; Doc.nest 1 (cat rowLines); text "]" ]
+                cat [ hard; text ("| " + String.concat " | " padded + " |") ]
+            cat [ text "["; nest (cat (line header :: List.map line cells)); hard; text "]" ]
 
     /// Items between brackets, on one line separated by commas if they fit, or else one per line, separated by line
     /// breaks, with the closing bracket on a line of its own (as a record's fields or a list's items may be written):
@@ -101,6 +113,8 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
         let fieldDoc index field =
             let isLast = index = count - 1
             match field with
+            // `x? = o`, an option given to an optional field as it is (see `OptionalFieldSyntax`).
+            | NamedField(n, { Kind = OptionalFieldSyntax.Given value }) -> cat [ text (Names.written n); text "? = "; item isLast value ]
             | NamedField(n, value) -> cat [ text (Names.written n); text " = "; item isLast value ]
             | PositionalField value when spread -> cat [ text "..."; item isLast value ]
             | PositionalField value -> item isLast value
@@ -114,7 +128,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
                 |> List.mapi (fun index field ->
                     let value = valueOf field
                     value.Span.Start, value.Span.End, fun () -> build index field)
-            cat [ text "("; nest (cat [ hard; placement.Sequence false start finish children ]); hard; text ")" ]
+            onePerLine "(" ")" start finish children
         // With a comment among them, the fields are built inside the sequence, which places the comments.
         if hasCommentsIn start finish then onePerLine fieldDoc else bracketed "(" ")" (List.mapi fieldDoc fields)
 

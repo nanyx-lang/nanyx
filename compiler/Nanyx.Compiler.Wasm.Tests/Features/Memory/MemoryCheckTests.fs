@@ -4,6 +4,7 @@ open System
 open Wasmtime
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 
 /// The checked allocator and reference counts (see `WasmOptions.CheckMemory`), instantiated on Wasmtime.
 type private CheckedAllocator(engine: Engine, store: Store, instance: Instance) =

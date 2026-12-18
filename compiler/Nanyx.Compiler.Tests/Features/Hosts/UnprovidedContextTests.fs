@@ -12,14 +12,14 @@ let private quietHost =
       "quiet/quiet.host.nyx",
       withFinalNewline """export module quiet.host
 
-import nanyx/host.runtime
+import nanyx/host
 
 export def run: [HostRuntime] (() -> a) -> () = { entry -> ignore(entry()) }""" ]
 
 /// A library, `acme.lib`, in `lib/`, that depends on `dependency` and whose module `lib` is `body`.
 let private library (dependency: string) (body: string) =
     [ "lib/acme.lib.nyxp",
-      withFinalNewline $"""(package = (name = "acme.lib", version = "0.1.0"), dependencies = [(package = "{dependency}", version = "{Toolchain.version}")])"""
+      withFinalNewline $"""(package = (name = "acme.lib", version = "0.1.0"), dependencies = [(package = "{dependency}", from = #version("{Toolchain.version}"))])"""
       "lib/lib.nyx", withFinalNewline body ]
 
 let private consoleLibrary =

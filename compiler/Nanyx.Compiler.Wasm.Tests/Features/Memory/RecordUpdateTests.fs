@@ -3,7 +3,7 @@ module TranspilerWasmTests.Features.Memory.RecordUpdate
 open Xunit
 open TranspilerWasmTestHelpers
 
-// `record with field = value` takes the record over: when it holds the only reference it updates the record in place,
+// `record with (field = value)` takes the record over: when it holds the only reference it updates the record in place,
 // and otherwise it copies it (see `UpdateRecord` in `CoreIrEmit`). The tests count the blocks the allocator hands out.
 
 let private particles =

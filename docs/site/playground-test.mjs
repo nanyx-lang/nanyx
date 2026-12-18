@@ -1,14 +1,17 @@
 // The headless test of the playground page (#2153) and the tour's runnable examples (#2248): it serves the built site as Vercel does, with the playground
 // cross-origin isolated (`vercel.json`), opens `/playground` in headless Chromium, and checks that the page loads the
-// compiler, runs hello world, gives a program its input, keeps each run's output, runs tasks that take turns where one
-// sleeps, and opens share links and the
-// tour's links without running them; and that every example in its menu that it can run, the tour's runnable ones and
+// compiler, runs hello world, gives a program its input, keeps each run's output, shows the official linter's warnings
+// for a program that turns it on, runs tasks that take turns where one sleeps, opens a package of several files in
+// its tree, edits a second file, runs it, shares it and reopens it, makes a script a package with + File, and opens
+// share links and the tour's links without running them; and that every example in its menu that it can run, the tour's runnable ones and
 // those in the repository's `examples` directory, and every example that an "Open in the playground" link on another
 // page opens, runs under the playground host, and that the menu's others open read-only, saying why; and that a tour page loads the compiler only on an example's first Run, runs an example where it is,
 // edits and runs it again, and opens it in the playground as edited; and that an example that only declares things gets
-// only its playground link. From `docs/`, with a compiler built for the browser:
+// only its playground link; and that `/demos` lists the demos the build unpacked, each of whose pages runs cross-origin
+// isolated, Nim's computer player answers a move, and Lost Ping's, Stowage's and Glowworm's start on a key. From `docs/`, with a compiler built for the browser, and the demos built
+// (`site/demos.mjs`) for them to be checked:
 //
-//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> npm run build
+//   NANYX_BROWSER_ZIP=<nanyx-browser.zip> NANYX_DEMOS_ZIP=<nanyx-demos.zip> npm run build
 //   node site/playground-test.mjs
 //
 // It needs Playwright and its Chromium (`npm install --no-save playwright` and `npx playwright install chromium`, where
@@ -21,6 +24,7 @@ import { createRequire } from "node:module";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateRawSync } from "node:zlib";
+import { demos, unpackedDemos } from "./demos.mjs";
 import { remarkPlaygroundLinks } from "./playground-examples.mjs";
 
 const docs = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -46,8 +50,8 @@ const types = {
 };
 
 /**
- * Serves `dist` with clean URLs, and the playground's route, and the compiler's worker its page starts, with the headers
- * `vercel.json` gives them.
+ * Serves `dist` with clean URLs, and the playground's route, the compiler's worker its page starts and the demos, with
+ * the headers `vercel.json` gives them.
  */
 const server = createServer((request, response) => {
   const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
@@ -60,7 +64,7 @@ const server = createServer((request, response) => {
     return;
   }
   const headers = { "Content-Type": types[extname(file)] ?? "application/octet-stream" };
-  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-")) {
+  if (pathname === "/playground" || pathname.startsWith("/playground/") || pathname.startsWith("/_astro/compile-worker-") || pathname.startsWith("/demos/")) {
     headers["Cross-Origin-Opener-Policy"] = "same-origin";
     headers["Cross-Origin-Embedder-Policy"] = "require-corp";
   }
@@ -103,13 +107,15 @@ await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin }
 /** What the page fetched of the compiler, to check that a tour page fetches nothing of it until Run. */
 const compilerRequests = [];
 const errors = [];
+/** What the test answers the page's next question for a file's path, `+ File` and Rename asking one. */
+let pathAnswer = null;
 const watch = (watched) => {
   watched.on("request", (request) => {
     if (new URL(request.url()).pathname.startsWith("/playground/compiler/")) compilerRequests.push(request.url());
   });
   watched.on("pageerror", (error) => errors.push(String(error)));
-  // Choosing an example over changed code asks first; the test says yes.
-  watched.on("dialog", (dialog) => dialog.accept());
+  // Choosing an example over changed code asks first, as adding a file does; the test says yes, and gives a path.
+  watched.on("dialog", (dialog) => (dialog.type() === "prompt" ? dialog.accept(pathAnswer ?? dialog.defaultValue()) : dialog.accept()));
 };
 let page = await context.newPage();
 watch(page);
@@ -117,10 +123,21 @@ watch(page);
 /** The editor's code, from its lines (`innerText` doubles an empty line). */
 const linesOf = (target) => target.locator(".cm-line").allTextContents().then((lines) => lines.join("\n").replace(/\u00a0/g, " ").trimEnd());
 const editorText = () => linesOf(page);
+/** `text` with `from` replaced by `to`, failing if `text` has no `from`, as when an example it edits is rewritten. */
+const edited = (text, from, to) => {
+  const result = text.replace(from, to);
+  assert.notEqual(result, text, `the text has no ${from} for the test to edit`);
+  return result;
+};
 const outputText = () => page.locator("[data-log]").innerText();
 const readyOn = (target) => target.waitForSelector("html[data-playground=ready]", { timeout: 180_000 });
 const ready = () => readyOn(page);
-const idleOn = (target) => target.waitForSelector("[data-run]:not([hidden]):not([disabled])", { timeout: 60_000 });
+/**
+ * The toolbar's Run button: `button`, since each run's part of the output pane (`.pg-run`) carries `data-run` too, its
+ * number, and a wait on `[data-run]` alone would find a run's output, there as soon as the run starts, and not wait.
+ */
+const runButton = "button[data-run]";
+const idleOn = (target) => target.waitForSelector(`${runButton}:not([hidden]):not([disabled])`, { timeout: 60_000 });
 const idle = () => idleOn(page);
 /**
  * Clicks Run on `target` and waits for the run it starts to begin, by the part of the output pane each run adds, which
@@ -129,7 +146,7 @@ const idle = () => idleOn(page);
  */
 const startRunOn = async (target) => {
   const runs = await target.locator(".pg-run").count();
-  await target.click("[data-run]");
+  await target.click(runButton);
   await target.waitForFunction((before) => document.querySelectorAll(".pg-run").length > before, runs, { polling: 100 });
 };
 const runOn = async (target) => {
@@ -159,7 +176,7 @@ const runToTheEndOn = async (target) => {
     await target.waitForFunction(
       () =>
         !document.querySelector("[data-input-line]")?.hidden ||
-        (!document.querySelector("[data-run]")?.hidden && !document.querySelector("[data-run]")?.disabled),
+        (!document.querySelector("button[data-run]")?.hidden && !document.querySelector("button[data-run]")?.disabled),
       null,
       { timeout: 60_000, polling: 100 },
     );
@@ -175,16 +192,23 @@ const pagesAtOnce = 4;
 
 /**
  * The problems `each` finds, given a playground page and one of `items`, with `items` split over `pagesAtOnce` pages
- * that each load the playground and go through their share in turn.
+ * that each load the playground and go through their share in turn. The pages load one after another: pages that fetch
+ * the compiler's `.wasm` at once share one write of it to the browser's cache, which can fail
+ * (`ERR_CACHE_WRITE_FAILURE`), and a page whose compiler didn't download never gets ready.
  */
 const onPages = async (items, each) => {
   const shares = Array.from({ length: pagesAtOnce }, (_, share) => items.filter((_, index) => index % pagesAtOnce === share));
+  const targets = [];
+  for (const _ of shares) {
+    const target = await context.newPage();
+    watch(target);
+    await target.goto(`${origin}/playground`);
+    await readyOn(target);
+    targets.push(target);
+  }
   const found = await Promise.all(
-    shares.map(async (share) => {
-      const target = await context.newPage();
-      watch(target);
-      await target.goto(`${origin}/playground`);
-      await readyOn(target);
+    shares.map(async (share, index) => {
+      const target = targets[index];
       const problems = [];
       for (const item of share) {
         const problem = await each(target, item);
@@ -199,7 +223,7 @@ const onPages = async (items, each) => {
 
 /**
  * The code each "Open in the playground" link on the built pages outside the tour opens, which the tour's are in the
- * playground's menu: each link's fragment, decoded as the playground decodes it.
+ * playground's menu: each link's fragment, and its code, decoded as the playground decodes it.
  */
 const otherPagesExamples = () => {
   const pages = (/** @type {string} */ directory) =>
@@ -210,17 +234,30 @@ const otherPagesExamples = () => {
     .filter((file) => !file.startsWith(join(dist, "docs", "tour") + sep))
     .sort()
     .flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/class="tour-run-open" href="\/playground#code=([\w-]+)"/g)].map((link) => ({
+      [...readFileSync(file, "utf8").matchAll(/class="tour-run-open" href="\/playground#(code=([\w-]+))"/g)].map((link) => ({
         page: file.slice(dist.length + 1),
-        code: inflateRawSync(Buffer.from(link[1], "base64url")).toString("utf8"),
+        fragment: link[1],
+        code: inflateRawSync(Buffer.from(link[2], "base64url")).toString("utf8"),
       })),
     );
 };
 /** What the playground page holds: its examples, by group, and the one it starts with. */
 const playgroundData = JSON.parse(readFileSync(join(dist, "playground.html"), "utf8").match(/<script id="playground-data" type="application\/json">(.*?)<\/script>/s)[1]);
-const helloWorld = playgroundData.defaultExample.code;
+const helloWorld = playgroundData.defaultExample.files[0].text;
 /** The examples in the menu: the tour's, and those in the repository's `examples` directory. */
 const menuExamples = playgroundData.groups.flatMap((group) => group.examples);
+/** The files of the menu's example `id`, each `{ path, text }`. */
+const exampleFiles = (id) => menuExamples.find((example) => example.id === id).files;
+/** The paths of the files the tree lists, in its order, and the one open. */
+const treeOf = async (target) => ({
+  files: await target.locator("[data-files] .pg-file").evaluateAll((all) => all.map((button) => button.dataset.file)),
+  open: await target.locator('[data-files] .pg-file[aria-current="true"]').getAttribute("data-file"),
+});
+/** Opens the file `path` from the tree, and waits for the editor to show it. */
+const openFile = async (target, path) => {
+  await target.click(`[data-files] [data-file="${path}"]`);
+  await target.waitForSelector(`[data-files] [data-file="${path}"][aria-current="true"]`);
+};
 
 const tests = [
   ["the editor takes typing while the compiler loads and compiles its warm-up, in a worker of its own", async () => {
@@ -252,7 +289,7 @@ const tests = [
   }],
   ["a program reads the lines typed into the input line, and Ctrl+D ends its input", async () => {
     await setEditor(echo);
-    await page.click("[data-run]");
+    await page.click(runButton);
     const input = page.locator("[data-input-line] input");
     await input.waitFor({ state: "visible", timeout: 60_000 });
     await input.fill("hello");
@@ -293,6 +330,16 @@ const tests = [
     await setEditor('println(1 + 2)\n');
     await page.waitForFunction(() => !document.querySelector(".cm-lintRange-error"), null, { timeout: 60_000, polling: 100 });
   }],
+  ["a program that turns on nanyx.lint shows its diagnostics, as the editor's warnings and before the run's output", async () => {
+    await setEditor('::linter nanyx.lint\n\ndef unused = 1\n\nprintln("linted")\n');
+    const underline = page.locator(".cm-lintRange-warning").first();
+    await underline.waitFor({ timeout: 60_000 });
+    assert.equal(await underline.innerText(), "unused");
+    await startRunOn(page);
+    await page.waitForFunction(() => [...document.querySelectorAll(".pg-run")].at(-1)?.textContent?.includes("linted"), null, { timeout: 60_000, polling: 100 });
+    await idle();
+    assert.match(await page.locator(".pg-run").last().innerText(), /default\/unusedPrivateDefinitions[\s\S]*linted/);
+  }],
   ["WebAssembly shows the WebAssembly text of the code in the output's place, and follows the code as it changes", async () => {
     await setEditor('println("first")\n');
     if (!(await canCheck())) {
@@ -332,12 +379,97 @@ const tests = [
     assert.equal(await opened.locator(".pg-stdout").count(), 0);
     await opened.close();
   }],
+  ["a package of several files opens with its files in the tree, runs, edits a second file and runs again", async () => {
+    await page.selectOption("[data-examples]", "example-greeter");
+    await idle();
+    assert.deepEqual(await treeOf(page), { files: ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"], open: "src/main.nyx" });
+    assert.match(await editorText(), /^module main/);
+    await runToTheEnd();
+    assert.match(await page.locator(".pg-run").last().innerText(), /Hello, Ada![\s\S]*Goodbye, everyone\./);
+    await openFile(page, "src/greetings.nyx");
+    const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hi, {p.name}!"'));
+    await runToTheEnd();
+    assert.match(await page.locator(".pg-run").last().innerText(), /Hi, Ada![\s\S]*Goodbye, everyone\./);
+    // The other files are as they were.
+    await openFile(page, "src/main.nyx");
+    assert.match(await editorText(), /^module main/);
+  }],
+  ["Share copies a link to every file of a package, which opens them all", async () => {
+    await page.click("[data-share]");
+    await page.waitForFunction(() => document.querySelector("[data-share]")?.dataset.link?.includes("#files="));
+    const link = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(link, /\/playground#files=[\w-]+$/);
+    const opened = await context.newPage();
+    watch(opened);
+    await opened.goto(link);
+    await opened.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("Opened the code from a link"));
+    assert.deepEqual((await treeOf(opened)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
+    await openFile(opened, "src/greetings.nyx");
+    assert.match(await linesOf(opened), /"Hi, \{p\.name\}!"/);
+    await readyOn(opened);
+    await runToTheEndOn(opened);
+    assert.match(await opened.locator(".pg-run").last().innerText(), /Hi, Ada!/);
+    await opened.close();
+  }],
+  ["a package's diagnostic names its file, which a click opens, and the tree marks it", async () => {
+    await openFile(page, "src/greetings.nyx");
+    const greetings = exampleFiles("example-greeter").find((file) => file.path === "src/greetings.nyx").text;
+    await setEditor(edited(greetings, '"Hello, {p.name}!"', '"Hello, " ++ 1'));
+    await openFile(page, "src/main.nyx");
+    await run();
+    const link = page.locator(".pg-run").last().locator(".pg-file-link").first();
+    assert.equal(await link.innerText(), "src/greetings.nyx");
+    await link.click();
+    assert.equal((await treeOf(page)).open, "src/greetings.nyx");
+    if (await canCheck()) await page.locator('[data-file="src/greetings.nyx"] .pg-file-error').waitFor({ timeout: 60_000 });
+  }],
+  ["+ File makes a script a package, its statements its @entry, and adds the file, every time", async () => {
+    // Six times, each from a script just typed, so that a run that races the conversion, or a check of the script
+    // that ends after it, can't pass by luck.
+    for (let time = 1; time <= 6; time++) {
+      await page.selectOption("[data-examples]", menuExamples.find((example) => example.files.length === 1 && !example.readOnly).id);
+      await setEditor(`println("still runs ${time}")\n`);
+      pathAnswer = `src/shapes${time}.nyx`;
+      await page.click("[data-add-file]");
+      pathAnswer = null;
+      assert.deepEqual(await treeOf(page), { files: ["playground.nyxp", "src/main.nyx", `src/shapes${time}.nyx`], open: `src/shapes${time}.nyx` });
+      assert.match(await editorText(), new RegExp(`^module shapes${time}`));
+      await openFile(page, "src/main.nyx");
+      assert.match(await editorText(), new RegExp(`^module main\\n\\n@entry\\ndef main = \\{\\n {2}println\\("still runs ${time}"\\)\\n\\}`));
+      await run();
+      const printed = await page.locator(".pg-run").last().innerText();
+      const kept = await page.evaluate(() => localStorage.getItem("nanyx.playground.files"));
+      assert.match(printed, new RegExp(`still runs ${time}`), `time ${time}, the output: ${printed}\nthe program, as the page keeps it: ${kept}`);
+      assert.equal(await page.locator(".pg-run").last().locator(".pg-diagnostic").count(), 0, printed);
+    }
+  }],
+  ["the Examples section is one page, whose links open every example in examples/ as the menu does", async () => {
+    // Its pages, beside which the build writes each one's markdown; the section's root redirects to its page, which a
+    // static build may write as an index of its own.
+    const pages = readdirSync(join(dist, "docs", "examples")).filter((name) => name.endsWith(".html") && name !== "index.html");
+    assert.deepEqual(pages, ["all-examples.html"]);
+    const html = readFileSync(join(dist, "docs", "examples", "all-examples.html"), "utf8");
+    const linked = [...html.matchAll(/href="\/playground#(code|files)=([\w-]+)"/g)].map(([, kind, data]) => {
+      const text = inflateRawSync(Buffer.from(data, "base64url")).toString("utf8");
+      return kind === "code" ? [{ path: "main.nyx", text }] : JSON.parse(text).map(([path, text]) => ({ path, text }));
+    });
+    const repository = playgroundData.groups.filter((group) => group.page.startsWith("examples-")).flatMap((group) => group.examples);
+    assert.deepEqual(linked, repository.map((example) => example.files));
+    const greeter = page.locator('.prose a[href^="/playground#files="]', { hasText: "Greeter" });
+    await page.goto(`${origin}/docs/examples/all-examples`);
+    assert.equal(await greeter.getAttribute("data-astro-reload"), "");
+    await greeter.click();
+    await page.waitForURL(/\/playground$/);
+    assert.deepEqual((await treeOf(page)).files, ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"]);
+  }],
   ["a link that doesn't decode opens hello world and says so", async () => {
     // From another page, since going from the playground to it changes only the fragment.
     await page.goto("about:blank");
     await page.goto(`${origin}/playground#code=not-a-link`);
     await page.waitForFunction(() => document.querySelector("[data-log]")?.textContent?.includes("couldn't be read"));
     assert.equal(await editorText(), helloWorld.trimEnd());
+    assert.equal(await page.locator("[data-files]").isHidden(), true, "a program of one file has no tree");
   }],
   ["reloading keeps the code last written", async () => {
     await ready();
@@ -378,11 +510,11 @@ const tests = [
     for (const example of readOnly) {
       await page.selectOption("[data-examples]", example.id);
       assert.equal(await page.locator("[data-read-only]").innerText(), example.readOnly, example.id);
-      assert.equal(await page.locator("[data-run]").isHidden(), true, `${example.id} has no Run`);
+      assert.equal(await page.locator(runButton).isHidden(), true, `${example.id} has no Run`);
       assert.equal(await page.locator(".cm-content").getAttribute("contenteditable"), "false", `${example.id} is read-only`);
-      // The editor draws only the lines in view, so a long example's text is the start of its code.
+      // The editor draws only the lines in view, so a long example's text is the start of its code, of the file open.
       const shown = await editorText();
-      assert.ok(shown.length > 0 && example.code.startsWith(shown), `${example.id} shows its code`);
+      assert.ok(shown.length > 0 && example.files.some((file) => file.text.startsWith(shown)), `${example.id} shows its code`);
     }
     // An example it can run gives Run back, and its code can be edited.
     await page.selectOption("[data-examples]", "example-nim");
@@ -395,8 +527,10 @@ const tests = [
     await ready();
     const examples = otherPagesExamples();
     assert.ok(examples.length > 150, `the pages outside the tour have ${examples.length} runnable examples`);
-    const failed = await onPages(examples, async (target, { page: from, code }) => {
-      await setEditorOn(target, code);
+    const failed = await onPages(examples, async (target, { page: from, fragment, code }) => {
+      // As its link opens it, whatever the page had open.
+      await target.evaluate((fragment) => (location.hash = fragment), fragment);
+      await target.waitForFunction(() => location.hash === "", null, { polling: 100 });
       await runToTheEndOn(target);
       const problems = await target.locator(".pg-run").last().locator(".pg-diagnostic, .pg-stderr, .pg-end").allInnerTexts();
       return problems.length > 0 ? `${from}: ${problems.join(" ").trim()}\n${code}` : undefined;
@@ -470,14 +604,89 @@ const tests = [
   ["an example that needs another host, and the error reference's, get no playground link", async () => {
     for (const value of ["match args()\n  | [name, ..._] -> println(name)\n  | [] -> ()", "::host acme.server ../server\n\nprintln(1)", "::install nanyx.json 0.2.0\n\nprintln(1)"]) {
       const tree = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value }] };
-      remarkPlaygroundLinks()(tree, { path: "/docs/src/content/advanced/example.md" });
+      remarkPlaygroundLinks()(tree, { path: "/docs/src/content/language-guide/example.md" });
       assert.equal(tree.children.length, 1, value);
     }
     // A program that declares its own `Request` is its own.
     const own = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value: "type Request = (id: int)\n\nprintln(Request(id = 1))" }] };
-    remarkPlaygroundLinks()(own, { path: "/docs/src/content/advanced/example.md" });
+    remarkPlaygroundLinks()(own, { path: "/docs/src/content/language-guide/example.md" });
     assert.equal(own.children.length, 2);
     assert.doesNotMatch(readFileSync(join(dist, "docs", "standard-tools", "errors.html"), "utf8"), /class="tour-run-open"/);
+  }],
+  ["/demos lists the demos the build unpacked, and each one's page runs cross-origin isolated", async () => {
+    const unpacked = unpackedDemos();
+    // Built with NANYX_DEMOS_ZIP, as CI builds it, the site has every demo; built from a release, those it has.
+    if (process.env.NANYX_DEMOS_ZIP) assert.deepEqual(unpacked.map((demo) => demo.name), demos.map((demo) => demo.name));
+    await page.goto(`${origin}/demos`);
+    for (const demo of unpacked) assert.equal(await page.locator(`a[href="/demos/${demo.name}"][data-astro-reload]`).count(), 1);
+    for (const demo of unpacked) {
+      const demoPage = await context.newPage();
+      watch(demoPage);
+      await demoPage.goto(`${origin}/demos/${demo.name}`);
+      assert.equal(await demoPage.evaluate(() => globalThis.crossOriginIsolated), true);
+      if (demo.name === "nim") {
+        // Drawn, and a human's move answered by Bob, who plays perfectly, after a pause: from 9 sticks he takes 1.
+        await demoPage.waitForSelector(".heap", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Nim");
+        await demoPage.locator(".take-button", { hasText: "Take 3 sticks" }).click();
+        await demoPage.locator(".moves li", { hasText: "Bob took 1" }).waitFor({ timeout: 10_000 });
+      }
+      if (demo.name === "lost-ping") {
+        // Drawn, and started by a key pressed with nothing focused, as a game is played.
+        await demoPage.waitForSelector(".room", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Lost Ping");
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".robot.running, .robot.crashed", { timeout: 10_000 });
+      }
+      if (demo.name === "stowage") {
+        // Drawn, and started by a key, when a load comes into the hold.
+        await demoPage.waitForSelector(".hold", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Stowage");
+        await demoPage.keyboard.press("Enter");
+        await demoPage.waitForSelector(".hold .cell.falling", { timeout: 10_000 });
+      }
+      if (demo.name === "glowworm") {
+        // Drawn, and started by an arrow pressed with nothing focused, which lands the first firefly.
+        await demoPage.waitForSelector(".cave", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Glowworm");
+        await demoPage.keyboard.press("ArrowUp");
+        await demoPage.waitForSelector(".firefly", { timeout: 10_000 });
+      }
+      if (demo.name === "thaw") {
+        // Drawn, and started by a key, which rests the ember on the brazier to be served, and serves it.
+        await demoPage.waitForSelector(".field", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Thaw");
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".banner.hint", { timeout: 10_000 });
+        await demoPage.keyboard.press(" ");
+        await demoPage.waitForSelector(".ember.flying", { timeout: 10_000 });
+      }
+      if (demo.name === "unfold") {
+        // Drawn with its first sample as a tree, a key clicked runs the query of its path, and a mistake typed is shown.
+        await demoPage.waitForSelector(".tree", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Unfold");
+        await demoPage.locator(".tree .key", { hasText: '"name"' }).first().click();
+        await demoPage.locator(".result", { hasText: "Riverside Library" }).waitFor({ timeout: 10_000 });
+        await demoPage.locator(".source").fill('{"a": [1, 2,]}');
+        await demoPage.locator(".status.bad", { hasText: "Line 1, column 13" }).waitFor({ timeout: 10_000 });
+      }
+      if (demo.name === "reckon") {
+        // Drawn, with the example's speeds worked out, and a change in the formula bar works out the cells that read it.
+        await demoPage.waitForSelector(".cell.number", { timeout: 60_000 });
+        assert.equal(await demoPage.title(), "Reckon");
+        // B2 is selected once the formula bar shows its text, which the bar's field must hold before it is typed over.
+        await demoPage.click(".row:nth-child(3) .cell:nth-child(3)");
+        await demoPage.waitForFunction(() => document.querySelector(".formula")?.value === "5 km", null, { timeout: 10_000 });
+        await demoPage.fill(".formula", "10 km");
+        await demoPage.press(".formula", "Enter");
+        await demoPage.waitForFunction(
+          () => document.querySelector(".row:nth-child(3) .cell:nth-child(5)")?.textContent === "24 km/h",
+          null,
+          { timeout: 10_000 },
+        );
+      }
+      await demoPage.close();
+    }
   }],
   ["an example that reads input gets only the playground link", async () => {
     const tree = { type: "root", children: [{ type: "code", lang: "nanyx", meta: "", value: "match readLine()\n  | #some(line) -> println(line)\n  | _ -> ()" }] };

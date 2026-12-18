@@ -116,7 +116,7 @@ let private typeParameter (c: Cursor) : Identifier * TypeExpr option =
 let private typeParameters (c: Cursor) : (Identifier * TypeExpr option) list =
     if c.Is LeftParen && c.OnSameLine then
         c.Take() |> ignore
-        let parameters = sepBy1 c (fun () -> typeParameter c) (fun () -> c.Expect Comma |> ignore)
+        let parameters = sepBy1If c (fun () -> typeParameter c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
         c.Expect RightParen |> ignore
         parameters
     else []
@@ -131,6 +131,23 @@ let private kindModifier (c: Cursor) : TypeDefModifier list =
             c.Report (if c.Text token = "private" then c.Start else token.Start) "A private type is nominal already, so it is not also `protected`: keep `private`"
         [ (kindOf (c.Text token)).Value; KindAt(c.SpanOf token) ]
     | _ -> []
+
+/// A type's bound, `[Num(a), ToString(a)]` between `type` and its name: each context, and the names it is applied to.
+let private typeBound (c: Cursor) : TypeDefModifier =
+    c.Expect LeftBracket |> ignore
+    let context () =
+        let name, span = identifierWithSpan c
+        let arguments =
+            if c.Adjacent && c.Is LeftParen then
+                c.Take() |> ignore
+                let names = sepBy1If c (fun () -> fst (identifierWithSpan c)) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+                c.Expect RightParen |> ignore
+                names
+            else []
+        { Context = name; Arguments = arguments; Span = c.SpanFrom span.Start }
+    let contexts = sepBy1If c context (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+    c.Expect RightBracket |> ignore
+    Bound contexts
 
 /// A type's body, and `where` and a predicate after it if it has one (`TypeWhere`).
 let private bodyWithWhere (c: Cursor) : TypeExpr =
@@ -187,6 +204,7 @@ let typeDefinition (c: Cursor) : Definition =
             elif c.IsKeyword "context" then (c.Take() |> ignore; modifiers.Add Context)
             else going <- false
         c.Expect(Keyword, "type") |> ignore
+        if c.Is LeftBracket then modifiers.Add(typeBound c)
         noDollar c
         let nameStart = c.Start
         let typeName, _ = identifierWithSpan c
@@ -202,7 +220,7 @@ let typeDefinition (c: Cursor) : Definition =
         let scope =
             let inScope () =
                 c.Expect LeftBracket |> ignore
-                let contexts = sepBy1 c (fun () -> identifierWithSpan c) (fun () -> c.Expect Comma |> ignore)
+                let contexts = sepBy1If c (fun () -> identifierWithSpan c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
                 c.Expect RightBracket |> ignore
                 if not (c.IsKeyword "protected" || c.IsKeyword "private") then raise NoMatch
                 InScopeOf contexts
@@ -211,7 +229,23 @@ let typeDefinition (c: Cursor) : Definition =
         c.Across(fun c -> c.Token.IsSome) |> ignore
         let body = bodyWithWhere c
         declaring name nameSpan (TypeDef(name, withKind (List.ofSeq modifiers) kind @ scope, parameters, body))
-    match c.Attempt contextDefinition with
+    // Whether `contextDefinition` can read past `context`, after the `export` and `scoped` it takes before it: where
+    // `context` isn't there, or `type` is the name after it, it would fail having taken what came before, and this notes
+    // what it would have noted (#3329).
+    let contextNext () =
+        let exportFirst = c.IsAt(0, Keyword, "export")
+        let afterExport = if exportFirst then 1 else 0
+        let scoped = c.IsAt(afterExport, Name, "scoped")
+        let afterScoped = if scoped then afterExport + 1 else afterExport
+        let at = if scoped && not exportFirst && c.IsAt(afterScoped, Keyword, "export") then afterScoped + 1 else afterScoped
+        if not (c.IsAt(at, Keyword, "context")) then
+            c.NoteAt(at, "`context`")
+            false
+        elif c.IsAt(at + 1, Keyword, "type") then
+            c.NoteAt(at + 2)
+            false
+        else true
+    match c.AttemptIf(contextNext (), contextDefinition) with
     | Some definition -> definition
     | None -> typeDefinition ()
 
@@ -362,7 +396,11 @@ and private definitionOrExpression (c: Cursor) (start: int) (inBlock: bool) : To
     let isDef = c.IsKeyword "def" || (c.IsKeyword "export" && nextText = "def")
     // A destructuring def is tried before any other item: `export def (a, b)` is no
     // re-export of a module called `def`.
-    let destructured = if isDef then c.Attempt(fun () -> destructuringDefinition c start) else None
+    let destructured =
+        if isDef then
+            let patternAt = if c.IsKeyword "export" then 2 else 1
+            c.AttemptIf(not (DescentPatterns.loneNameAt c patternAt true [ "`,`" ]), fun () -> destructuringDefinition c start)
+        else None
     match destructured with
     | Some statements ->
         statements
@@ -371,7 +409,28 @@ and private definitionOrExpression (c: Cursor) (start: int) (inBlock: bool) : To
             | DefStatement(isExport, name, typeOpt, value) -> TopLevelItem.at statement.Span (Def(ValueDef(isExport, name, typeOpt, value)))
             | _ -> c.GiveUp "a destructuring def's statement that isn't a def")
     | None ->
-    match c.Attempt(fun () -> if c.IsKeyword "export" then reExport () else raise NoMatch) with
+    // A re-export takes `export`, a module's path on its line, and then expects `(` or the end of the line: `export def
+    // name` is none, and fails at the name, noting nothing.
+    let reExportNext () =
+        if not (c.IsKeyword "export") then false
+        elif not (c.OnSameLineAt 1) then
+            c.NoteAt 1
+            false
+        elif c.IsAt(1, StringLiteral) then true
+        elif not (c.IsAt(1, Name) || c.IsAt(1, Keyword)) then
+            c.NoteAt 1
+            false
+        else
+            // The offset after the path, whose parts `modulePath` takes when each is straight after the one before.
+            let mutable after = 2
+            while c.AdjacentAt after && (c.IsAt(after, Dot) || c.IsAt(after, Operator, "/")) && c.AdjacentAt(after + 1)
+                  && (c.IsAt(after + 1, Name) || c.IsAt(after + 1, Keyword)) do
+                after <- after + 2
+            if (c.IsAt(after, LeftParen) && c.OnSameLineAt after) || c.IsAt(after, EndOfFile) || not (c.OnSameLineAt after) then true
+            else
+                c.NoteAt after
+                false
+    match c.AttemptIf(reExportNext (), fun () -> if c.IsKeyword "export" then reExport () else raise NoMatch) with
     | Some kind -> single kind
     | None ->
     if unitDeclarationAhead c then unitDeclaration c start else
@@ -391,6 +450,7 @@ and private definitionOrExpression (c: Cursor) (start: int) (inBlock: bool) : To
         | DefStatement(isExport, name, typeOpt, value) -> single (Def(ValueDef(isExport, name, typeOpt, value)))
         | _ -> c.GiveUp "a `mut` declaration that isn't a def"
     else
+        DescentBlocks.reassignment c
         let value = DescentControl.statementValue c
         single (Expr value)
 
@@ -465,9 +525,38 @@ let tryReadModuleWithState (file: string) (source: string) : Result<TopLevelItem
                 DocumentableStarts = c.DocumentableStarts
                 StringTexts = c.StringTexts
                 TokensRead = c.TokensRead
+                NoMatches = c.NoMatches
                 Comments = c.Comments
                 ModuleBlocks = c.ModuleBlocks }
         Ok(List.ofSeq all, state)
+    with
+    | Reported error -> Error error
+    | GiveUp _
+    | NoMatch -> Error(directiveAfterCode blanked (cursor.Value.Unexpected()))
+
+/// `source`, the text of the file at `file`, read as a record written without its brackets, its fields one to a line, as
+/// a manifest is (`DataValues.read`), with what is kept beside it (`ParseState`); None when its first code is not
+/// `name =`, and the file is read as a module; or its first mistake.
+let tryReadUnbracketedRecord (file: string) (source: string) : Result<(Expression * ParseState) option, ParseError> =
+    fill ()
+    let blanked = Header.Directives.blank source
+    let mutable cursor = None
+    try
+        let c = cursorOf file blanked
+        cursor <- Some c
+        skipLayout c
+        if not ((c.Is Name || c.Is Keyword || c.Is BacktickedName) && c.IsAt(1, Equals)) then
+            Ok None
+        else
+            let fields, span = unbracketedFields c
+            skipLayout c
+            if not (c.Is EndOfFile) then raise NoMatch
+            let state =
+                { ParseState.empty () with
+                    StringTexts = c.StringTexts
+                    TokensRead = c.TokensRead
+                    Comments = c.Comments }
+            Ok(Some(Expression.at span (RecordExpr fields), state))
     with
     | Reported error -> Error error
     | GiveUp _
@@ -486,7 +575,7 @@ let private startsTopLevelLine (source: string) (token: Token) =
 /// parser): an item that doesn't read is left out, its error is noted, and reading goes on at the first line after the
 /// item's start, from the error's line on, that starts at the first column, as the next top-level item. So an item left
 /// open, as `def b = (1 +` is, loses only itself when the error is found on the line of the item after it, and an item
-/// read before the error that runs on into its line is left out too. The lexer's mistakes are noted too, and an
+/// read before the error that runs on into its line is left out too, as are the attributes before an item left out. The lexer's mistakes are noted too, and an
 /// error at or after the first of them, which has taken the rest of the line or the file, isn't. The errors are in the
 /// order they are in the text.
 let readModuleRecovering (file: string) (source: string) : TopLevelItem list * ParseState * ParseError list =
@@ -520,7 +609,13 @@ let readModuleRecovering (file: string) (source: string) : TopLevelItem list * P
             let errorLine = lineStartOf blanked (min error.Span.Start blanked.Length)
             let runOn = all |> Seq.filter (fun item -> item.Span.Start >= resumedAt && item.Span.End > errorLine) |> List.ofSeq
             all.RemoveAll(fun item -> List.contains item runOn) |> ignore
+            // The attributes written for the item that is left out go with it, rather than be left with no item after
+            // them: the syntax error is the item's mistake, not theirs.
             let from = runOn |> List.fold (fun from item -> min from item.Span.Start) itemStart
+            while all.Count > 0
+                  && all[all.Count - 1].Span.Start < from
+                  && (match all[all.Count - 1].Kind with Attribute _ -> true | _ -> false) do
+                all.RemoveAt(all.Count - 1)
             c.Index <- 0
             let resumes () =
                 match c.Token with
@@ -539,6 +634,7 @@ let readModuleRecovering (file: string) (source: string) : TopLevelItem list * P
             DocumentableStarts = c.DocumentableStarts
             StringTexts = c.StringTexts
             TokensRead = c.TokensRead
+            NoMatches = c.NoMatches
             Comments = c.Comments
             ModuleBlocks = c.ModuleBlocks }
     List.ofSeq all, state, errors |> Seq.sortBy _.Span.Start |> List.ofSeq

@@ -9,6 +9,7 @@
 import type { EditorView } from "@codemirror/view";
 import { playgroundCode } from "../../../site/playground-code.mjs";
 import { PlaygroundUnavailable, compileAndRun, loadPlayground, type Running } from "./compiler";
+import { script } from "./files";
 import { shareLink } from "./share";
 import { Terminal } from "./terminal";
 
@@ -57,11 +58,11 @@ function wire(bar: HTMLElement) {
   bar.querySelector<HTMLAnchorElement>(".tour-run-open")?.addEventListener("click", async (event) => {
     if (code() === original + "\n") return;
     event.preventDefault();
-    location.href = await shareLink(playgroundCode(code()));
+    location.href = await shareLink(script(playgroundCode(code())));
   });
   if (bar.dataset.noOutput !== undefined || bar.dataset.readsInput !== undefined) return;
 
-  const run = button("Run", "tour-run-button");
+  const run = button("Run", "tour-run-button brand-fill");
   const reset = button("Reset", "tour-run-reset");
   reset.hidden = true;
   bar.prepend(run, reset);
@@ -87,7 +88,7 @@ function wire(bar: HTMLElement) {
       run.disabled = false;
       return;
     }
-    const exit = await compileAndRun(playground, terminal, playgroundCode(code()), {
+    const exit = await compileAndRun(playground, terminal, script(playgroundCode(code())), {
       onCompiling: () => (run.textContent = "Compiling…"),
       onStarted: (started) => {
         program = started;

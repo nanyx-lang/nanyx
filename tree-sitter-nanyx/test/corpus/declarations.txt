@@ -1,0 +1,177 @@
+============================================================
+Types, unions and contexts
+============================================================
+
+export type Shape =
+  | #circle(radius: float)
+  | #square(float)
+
+type Point = (x: int, y: int)
+
+context Show(a) = (show: a -> string)
+
+------------------------------------------------------------
+
+(source_file
+  (export_declaration
+    (type_definition
+      (type_identifier)
+      (union_block
+        (tag_type
+          (tag)
+          (record_field
+            (identifier)
+            (type_name
+              (identifier))))
+        (tag_type
+          (tag)
+          (type_name
+            (identifier))))))
+  (type_definition
+    (type_identifier)
+    (record_type
+      (record_field
+        (identifier)
+        (type_name
+          (identifier)))
+      (record_field
+        (identifier)
+        (type_name
+          (identifier)))))
+  (context_definition
+    (type_identifier)
+    (type_parameters
+      (type_name
+        (identifier)))
+    (record_type
+      (record_field
+        (identifier)
+        (function_type
+          (type_name
+            (identifier))
+          (type_name
+            (identifier)))))))
+
+============================================================
+Signatures with contexts
+============================================================
+
+def run: [Log] () -> () = { -> log("hi") }
+
+def map: [c] list(a), ([c] a -> b) -> list(b)
+
+------------------------------------------------------------
+
+(source_file
+  (function_definition
+    (identifier)
+    (function_type
+      (context_list
+        (type_name
+          (identifier)))
+      (record_type)
+      (record_type))
+    (lambda
+      (call
+        (identifier)
+        (arguments
+          (string)))))
+  (function_definition
+    (identifier)
+    (function_type
+      (context_list
+        (type_name
+          (identifier)))
+      (generic_type
+        (type_name
+          (identifier))
+        (type_name
+          (identifier)))
+      (record_type
+        (function_type
+          (context_list
+            (type_name
+              (identifier)))
+          (type_name
+            (identifier))
+          (type_name
+            (identifier))))
+      (generic_type
+        (type_name
+          (identifier))
+        (type_name
+          (identifier))))))
+
+============================================================
+Imports and modules
+============================================================
+
+module shapes
+
+import nanyx/collections
+import "./tokens.nyx" as tokens
+import (
+  nanyx/math
+  nanyx/string as str
+)
+
+------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    (module_path
+      (identifier)))
+  (import_declaration
+    (module_path
+      (identifier)
+      (identifier)))
+  (import_declaration
+    (string)
+    (identifier))
+  (import_declaration
+    (import_list
+      (import_item
+        (module_path
+          (identifier)
+          (identifier)))
+      (import_item
+        (module_path
+          (identifier)
+          (identifier))
+        (identifier)))))
+
+============================================================
+Attributes before a def
+============================================================
+
+@entry
+def main = { println("hi") }
+
+@test
+def `adds points` = { assert(1 + 1 == 2) }
+
+------------------------------------------------------------
+
+(source_file
+  (attribute
+    (identifier))
+  (function_definition
+    (identifier)
+    (lambda
+      (call
+        (identifier)
+        (arguments
+          (string)))))
+  (attribute
+    (identifier))
+  (function_definition
+    (backtick_name)
+    (lambda
+      (call
+        (identifier)
+        (arguments
+          (binary_expression
+            (binary_expression
+              (number)
+              (number))
+            (number)))))))

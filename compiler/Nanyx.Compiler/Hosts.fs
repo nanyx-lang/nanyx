@@ -1,6 +1,7 @@
 namespace NyxCompiler
 
 open Parser.Program
+open NyxCompiler.InferState
 
 /// The root module a host builds a WASI 0.3 component from, beside the root it runs core modules from, and the world it
 /// is written against (see the Components page of the docs).
@@ -14,7 +15,7 @@ type HostComponent =
       /// has one: `nanyx:console/library`, which imports what `World` does and exports nothing.
       Library: string option
       /// The host's core root, beside which the component root is built: its `run` provides every context the
-      /// component root's does (see `Hosts.componentRootErrors`).
+      /// component root's does, and may provide more (see `Hosts.componentRootErrors`).
       CoreRoot: string }
 
 /// A host: a package whose manifest declares that it is one (see `HostPackages`), with the module that runs the
@@ -36,7 +37,17 @@ type Host =
       Settings: Parser.Program.DataValues.DataField list
       /// The root it builds a component from, if it has one. A host whose `Module` is this root is the host as a
       /// component build sees it (see `asComponent`).
-      Component: HostComponent option }
+      Component: HostComponent option
+      /// The root whose `run` runs the entry point with its files in memory, over the real ones, if it has one: what
+      /// `nanyx run --files-in-memory` builds a program from (see `InMemory`).
+      FilesInMemory: string option
+      /// The directory of files that run a program built for the host, if it has one: what `nanyx build` writes beside
+      /// the module, such as the page and the scripts that run it in a browser. A full path, in `Directory`.
+      Runner: string option
+      /// Whether a core module built under it exports its start as `__nanyx_start`, for whatever runs it to call once
+      /// it has the instance, rather than running it when the module is instantiated: the browser host's page has to
+      /// read the module's memory while the program runs (`start = #exported` in its manifest).
+      ExportsStart: bool }
 
     /// The host's root module as an import names it: `nanyx.cli.host/cli.host`.
     member host.Import = $"{host.Package}/{host.Module}"
@@ -47,11 +58,20 @@ type Host =
     /// The host as a component build sees it, if it has a component root: its `run` is the component root's.
     member host.AsComponent = host.Component |> Option.map (fun built -> { host with Module = built.Root })
 
+    /// The host as `nanyx run --files-in-memory` sees it, if it has a root for that: its `run` is that root's, which keeps
+    /// what the program writes in memory. A program built without it is built from the host's own root, unchanged.
+    member host.InMemory = host.FilesInMemory |> Option.map (fun root -> { host with Module = root })
+
     /// Whether this is the host as a component build sees it (see `AsComponent`).
     member host.IsComponent = host.Component |> Option.exists (fun built -> built.Root = host.Module)
 
     /// The directory of the WIT the host's component root is written against.
     member host.WitDirectory = System.IO.Path.Combine(host.Directory, "wit")
+
+    /// Whether a program built for the host runs in a web page: its runner has an `index.html`, the page, as the browser
+    /// host's has. `nanyx run` builds such a program and serves the directory it wrote, rather than running it.
+    member host.RunsInPage = host.Runner |> Option.exists (fun runner -> System.IO.File.Exists(System.IO.Path.Combine(runner, "index.html")))
+
 /// A definition marked `@entry`, and the call of its host's `run` with it that `Attributes.applyAttributes` made up.
 type EntryPoint =
     { /// The node of the `@entry` attribute.
@@ -67,6 +87,11 @@ type EntryPoint =
 module Hosts =
     /// The function each host exports that takes the entry point and runs it.
     let runFunction = "run"
+
+    /// Why `host` can't run a program, or a test build, with its files in memory: it has no root for it (see
+    /// `Host.InMemory`).
+    let noFilesInMemory (host: Host) =
+        $"the host '{host.Package}' has no root that runs a program with its files in memory, which a host declares with `filesInMemory` in its manifest"
 
     /// The function each host's root may export that calls a function under the contexts it provides, and gives back
     /// what it returns: a component's export that requires contexts is called through it (see `providedExportName`).
@@ -92,6 +117,14 @@ module Hosts =
     /// `nanyx new` names.
     let consolePackage = "nanyx.cli.host"
 
+    /// The package of the HTTP host the compiler ships, whose entry point answers a request: what `nanyx new --host`
+    /// can name in place of the console host.
+    let httpPackage = "nanyx.http.host"
+
+    /// The package of the browser host the compiler ships, whose entry point is an app's `init`, `update` and `view`: what
+    /// `nanyx new --host` can name in place of the console host.
+    let browserPackage = "nanyx.browser.host"
+
     /// The package of the playground host the compiler ships, a stand-in for the console host in a web page: what a
     /// script runs under in the compiler built for the browser (`Nanyx.Browser`), unless it names another.
     let playgroundPackage = "nanyx.playground.host"
@@ -100,13 +133,17 @@ module Hosts =
     /// `Package.testBuild`).
     let testPackage = "nanyx.test.host"
 
+    /// The package of the linter host the compiler ships, which a lint build runs a linter's `lint` under (see
+    /// `LintBuilds`).
+    let lintPackage = "nanyx.analysis.host"
+
     /// The contexts the test host provides a test, by name: what its `run` passes a test build's entry point. A test
-    /// may require only these (see `TestChecks`).
-    let testContexts = [ "Console"; "Random" ]
+    /// may require only these (see `TestChecks`). `Async` is the host's own, so a test waits as a program does, and can
+    /// call code that reads files through a `FileSystem` it loads itself.
+    let testContexts = [ "Async"; "Console"; "Random" ]
 
     /// The contexts the test host provides a test marked `@test(#io)`: the console host's real `Console`, `Env` and
-    /// `FileSystem`, `Async`, which `FileSystem`'s members require, and the seeded `Random` (see
-    /// `Attributes.ioTestArgument`).
+    /// `FileSystem`, with `Async` and the seeded `Random`, as every test has them (see `Attributes.ioTestArgument`).
     let ioTestContexts = [ "Async"; "Console"; "Env"; "FileSystem"; "Random" ]
 
     /// The module of the foreign functions a component's core module defines itself for its host's component root,
@@ -134,6 +171,38 @@ module Hosts =
     /// `names`, each in quotes, joined by commas: `'Console', 'Random'`.
     let private quoted (names: string list) = names |> List.map (fun name -> $"'{name}'") |> String.concat ", "
 
+    /// The contexts of the functions in `ty`, a function's or, for an entry that is a record, as the browser host's
+    /// `init`, `update` and `view` are, those of its fields'.
+    let rec private contextsOf (ty: Ty option) =
+        match ty |> Option.map Unifier.unalias with
+        | Some(TyFunc(_, _, contexts)) -> contexts
+        | Some(TyRecord(fields, _)) -> fields.Values |> Seq.collect (Some >> contextsOf) |> List.ofSeq
+        | _ -> []
+
+    /// The lines that name each context of `found`, or of `required`, that `expected` doesn't provide, under `host`,
+    /// if there are any.
+    let private missingContextLines (host: Host) (expected: Ty option) (found: Ty option) (required: Ty list) =
+        let provided = contextNames (contextsOf expected) |> Set.ofList
+        let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)
+        if missing.IsEmpty then ""
+        // A component root may provide fewer contexts than its core root (see `componentRootErrors`): the program
+        // may run under `nanyx run` all the same.
+        elif host.IsComponent then
+            let them = if missing.Length = 1 then "it" else "them"
+            $"\n  it doesn't provide {quoted missing}: a component build of '{host.Package}' can't provide {them} yet, though `nanyx run` may"
+        else $"\n  it doesn't provide {quoted missing}"
+
+    /// The error for the field `field` of `entry`, an entry point that is a record, whose value, at `span`, is of type
+    /// `found` where its host's `run` expects `expected` (see `EntryRecords`). It names each context the field requires
+    /// that `run` doesn't provide.
+    let fieldMismatch (entry: EntryPoint) (span: SourceSpan) (field: string) (found: Ty) (expected: Ty) =
+        let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
+        Diagnostics.at
+            DiagnosticCodes.EntryDoesNotFitHost
+            span
+            $"Its field '{field}' doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
+        |> Diagnostics.about entry.Name
+
     /// The error for an entry point that does not fit its host's `run`: `found` is the entry point's type, `required`
     /// the contexts it requires, and `expected` the type of `run`'s parameter, where they are known. It names each context
     /// the entry point requires that `run` doesn't provide.
@@ -149,21 +218,68 @@ module Hosts =
                 | _ -> ty)
         // Shown together, so that the variables are named alike in both.
         let shown = Unifier.tysToDisplayStrings Source [ defaultArg expected unknown; defaultArg withRequired unknown ]
-        // The contexts the entry point requires that the host's `run` doesn't provide, by name.
-        let contextsOf (ty: Ty option) =
-            match ty |> Option.map Unifier.unalias with
-            | Some(TyFunc(_, _, contexts)) -> contexts
-            | _ -> []
-        let provided = contextNames (contextsOf expected) |> Set.ofList
-        let missing = contextNames (contextsOf found @ required) |> List.distinct |> List.filter (provided.Contains >> not)
-        let missingLines =
-            if missing.IsEmpty then ""
-            else $"\n  it doesn't provide {quoted missing}"
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             entry.Argument
-            $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingLines}"
+            $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
         |> Diagnostics.about entry.Name
+
+    /// The errors for `entry`, whose def writes no type, at each call in its body that needs a context its host doesn't
+    /// provide it (see `InferState.ContextNeeds`), as a def whose type is written is told at each call that needs one
+    /// it doesn't declare: the host fixes the contexts an entry point has, as such a type does. `found` is the entry
+    /// point's type, `required` the contexts it requires, and `expected` the type of `run`'s parameter. None where the
+    /// entry point has another shape than `expected`, or requires a context no call is known to need, which the error at
+    /// `@entry` then says (see `entryMismatch`).
+    let unprovidedAtCalls (state: InferState) (entry: EntryPoint) (found: Ty option) (required: Ty list) (expected: Ty option) =
+        match found |> Option.map Unifier.unalias, expected |> Option.map Unifier.unalias with
+        | Some(TyFunc(input, output, contexts)), Some(TyFunc(_, _, providedContexts) as expected) ->
+            let provided = providedContexts |> List.choose ContextNeeds.contextName
+            let isProvided name = provided |> List.exists (ContextNeeds.sameContext state name)
+            let needs = ContextNeeds.unprovided state entry.Name isProvided
+            let shapeFits = Solving.unify [ TyFunc(input, output, providedContexts), expected, Assignable, entry.Argument ] |> Result.isOk
+            if needs.IsEmpty || not shapeFits || not (ContextNeeds.covers state needs isProvided (contexts @ required)) then None
+            else
+                let providedText = Unifier.tysToDisplayStrings Source providedContexts |> String.concat ", "
+                needs
+                |> List.collect (fun (context, calls) ->
+                    // A context the host's core root provides, as `Tcp` is, may only be missing from a component build.
+                    let advice =
+                        if entry.Host.IsComponent && state.HostContexts |> Set.exists (ContextNeeds.sameContext state context) then
+                            $"a component build of '{entry.Host.Package}' can't provide it yet, though `nanyx run` may"
+                        else ContextNeeds.howToSupply state context
+                    calls
+                    |> List.map (fun (what, span) ->
+                        Diagnostics.at
+                            DiagnosticCodes.EntryDoesNotFitHost
+                            span
+                            $"{what} the context '{context}', which the host '{entry.Host.Import}' doesn't provide to the entry point '{entry.Name}': {advice}"
+                        |> Diagnostics.about entry.Name
+                        |> Diagnostics.withRelated entry.Argument $"'{entry.Name}' is the entry point, which the host runs with [{providedText}]"))
+                |> Some
+        | _ -> None
+
+    /// `errors` with the error that an entry point among `entries` doesn't fit its host replaced by what `atCalls` says
+    /// of it: the errors at the calls in its body that need contexts the host doesn't provide, where it fits but for
+    /// those (see `unprovidedAtCalls`).
+    let withUnprovidedAtCalls (entries: EntryPoint list) (atCalls: EntryPoint -> Diagnostic list option) (errors: Diagnostic list) =
+        errors
+        |> List.collect (fun diagnostic ->
+            let unfit (entry: EntryPoint) = diagnostic.Code = DiagnosticCodes.EntryDoesNotFitHost.Code && diagnostic.Span = Some entry.Argument
+            match entries |> List.tryFind unfit |> Option.bind atCalls with
+            | Some calls -> calls
+            | None -> [ diagnostic ])
+
+    /// `errors` without a `Typed` said to be missing where an entry point doesn't fit its host, as `mismatches` says: the
+    /// variables of the host's `run` are then unsettled, and the browser host's `run` requires the `Typed` of its model
+    /// and its message, which only a settled type has.
+    let withoutUnsettledTyped (mismatches: Diagnostic list) (errors: Diagnostic list) =
+        let unfitting = mismatches |> List.exists (fun diagnostic -> diagnostic.Code = DiagnosticCodes.EntryDoesNotFitHost.Code)
+        // Said of the call of `run` the entry point is passed to, which is named as the module imports it.
+        let unsettled (diagnostic: Diagnostic) =
+            diagnostic.Code = DiagnosticCodes.MissingContextMembers.Code
+            && diagnostic.Subject = Some TypeValues.typedContext
+            && diagnostic.Message.StartsWith $"'{importAlias}.{runFunction}'"
+        if unfitting then errors |> List.filter (unsettled >> not) else errors
 
     /// The error for an export marked `@component`, `export`, that requires contexts its host's root doesn't provide:
     /// `required` is the contexts it requires, and `provides` the type of the parameter of the root's `provide`, if it
@@ -190,9 +306,10 @@ module Hosts =
             $"'{export.Name}' requires contexts, and the host '{host.Import}' provides none to a component's exports: its root has no '{provideFunction}'"
         |> Diagnostics.about export.Name
 
-    /// The errors for a host's component root whose `run`, of type `componentRun`, declared at `span`, doesn't provide
-    /// the contexts its core root's `run`, of type `coreRun`, does: one more, or one fewer. A program that runs under the
-    /// one would not run under the other.
+    /// The error for a host's component root whose `run`, of type `componentRun`, declared at `span`, provides a context
+    /// its core root's `run`, of type `coreRun`, doesn't: a program written for the component would not run under
+    /// `nanyx run`. It may provide fewer, one whose WASI interface no runtime yet serves (#3406): a program that requires
+    /// one is then an error at its entry point in a component build alone (see `entryMismatch`).
     let componentRootErrors (host: Host) (span: SourceSpan) (componentRun: Ty) (coreRun: Ty) =
         let provided (run: Ty) =
             match Unifier.unalias run with
@@ -202,23 +319,14 @@ module Hosts =
                 | _ -> []
             | _ -> []
         let core = provided coreRun
-        let built = provided componentRun
         let root = host.Component |> Option.map _.CoreRoot |> Option.defaultValue host.Module
-        let differences =
-            [ match built |> List.filter (fun name -> not (List.contains name core)) with
-              | [] -> ()
-              | extra -> $"provides {quoted extra}, which the core root '{host.Package}/{root}' doesn't"
-              match core |> List.filter (fun name -> not (List.contains name built)) with
-              | [] -> ()
-              | missing -> $"doesn't provide {quoted missing}, which the core root '{host.Package}/{root}' does" ]
-        match differences with
+        match provided componentRun |> List.filter (fun name -> not (List.contains name core)) with
         | [] -> []
-        | _ ->
-            let said = differences |> String.concat ", and "
+        | extra ->
             [ Diagnostics.at
                   DiagnosticCodes.ComponentRootContextsDiffer
                   span
-                  $"The component root's '{runFunction}' {said}: a component root provides the contexts its core root does" ]
+                  $"The component root's '{runFunction}' provides {quoted extra}, which the core root '{host.Package}/{root}' doesn't: a component root provides no context its core root doesn't" ]
 
     /// The errors for each foreign function of `componentModule` that the module `origin` declares, unless it may require
     /// `HostRuntime` (see `mayRequireRuntime`, with `isHost`): the module is the compiler's own.

@@ -1,0 +1,48 @@
+--| The official linter, `default`: the rules its manifest declares, written against
+  `nanyx.analysis` as any linter is.
+export module lint
+
+import (
+  lint.duplicates as (duplicateItems)
+  lint.pulls as (repeatedPulls)
+  lint.recursion as (nonTailRecursion)
+  lint.results as (unawaitedTask, unusedResults, uselessExpressions)
+  lint.style as (semicolons, shadowedPreludeNames, strayDocComments, unmarkedDocExamples, useInBraces)
+  lint.types as (noTagInCommon, redundantTypeNames, resultOnlyTypeVariable, unannotatedExports, unconstructibleType)
+  lint.unreachable as (undefinedPayloadArm, unreachableArms, unreachableCode)
+  lint.unused as (unusedBindings, unusedContexts, unusedImports, unusedPrivateDefinitions)
+  nanyx.analysis/analysis as (Analysis, Report)
+  nanyx.analysis/syntax as (Module)
+)
+
+--| The reports of every rule about a module, rule by rule in the order the manifest declares
+  them.
+export def lint: [Analysis] Module -> list(Report) = { m ->
+  list.flatten(
+    [
+      unusedBindings(m)
+      nonTailRecursion(m)
+      unreachableArms(m)
+      unusedImports(m)
+      noTagInCommon(m)
+      unusedPrivateDefinitions(m)
+      unreachableCode(m)
+      useInBraces(m)
+      strayDocComments(m)
+      unannotatedExports(m)
+      resultOnlyTypeVariable(m)
+      unusedResults(m)
+      uselessExpressions(m)
+      unawaitedTask(m)
+      shadowedPreludeNames(m)
+      semicolons(m)
+      unconstructibleType(m)
+      unusedContexts(m)
+      repeatedPulls(m)
+      redundantTypeNames(m)
+      undefinedPayloadArm(m)
+      duplicateItems(m)
+      unmarkedDocExamples(m)
+    ]
+  )
+}

@@ -9,12 +9,13 @@
   says so, `type MSlice(a) = [Memory] private (...)`, every operation requires the block's
   `Memory`, and the slice can't leave the block.
 
-  Bounds clamp, as an [`Slice`](slice)'s do: `MArray.slice(xs, from, to)` is the elements from
-  `from` up to but not including `to`, each moved into `0` to the length. Reading or setting one
+  A slice is taken by an [`Interval`] of indices, which clamp, as a [`Slice`](slice)'s do:
+  `xs \slice(1..<4)` is the elements from 1 up to but not including 4, each index moved into `0`
+  to the length. Reading or setting one
   element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
-  Each function is attached to `MSlice`, so with `import nanyx/mslice` it is called as
-  `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0, 3)` makes a slice of the mutable array `xs`.
+  Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
+  `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0..<3)` makes a slice of the mutable array `xs`.
   Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
   `MArray.sortBy(xs, key)` and the rest, each stable.
 module mslice
@@ -23,30 +24,119 @@ import nanyx/marray
 
 export type MSlice(a) = [Memory] private (items: MArray(a), start: int, length: int)
 
---| `value` moved into the range from `low` to `high`.
-def clamp: int, int, int -> int = { value, low, high ->
-  if value < low then low else if value > high then high else value
-}
-
---| The run of `length` elements of `items` from `start`, bounds from `from` up to `to` clamped into
-  it.
+--| The elements of the run of `length` of `items` from `start` at the indices `indices` takes of
+  it, clamped into it (see [`Interval.startIndexIn`] and [`Interval.endIndexIn`]).
 def within
-  : [Memory] MArray(a), int, int, int, int -> MSlice(a)
-  = { items, start, length, from, to ->
-    def first = clamp(from, 0, length)
-    def last = clamp(to, first, length)
-    MSlice(items = items, start = start + first, length = last - first)
+  : [Memory] MArray(a), int, int, Interval(int) -> MSlice(a)
+  = { items, start, length, indices ->
+    def first = Interval.startIndexIn(indices, length)
+    def last = Interval.endIndexIn(indices, length)
+    MSlice(items = items, start = start + first, length = if last > first then last - first else 0)
   }
 
---| The elements of `xs` from `from` up to but not including `to`, sharing `xs`'s storage, so that a
-  change to one shows in the other: each bound is moved into `0` to the length of `xs`.
-export def MArray.slice: [Memory] MArray(a), int, int -> MSlice(a) = { xs, from, to ->
-  within(xs, 0, MArray.length(xs), from, to)
+--| The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage, so that a change to
+  one shows in the other: `xs \slice(0..<3)` is the first three. The indices are moved into `0` to
+  the length of `xs`.
+export def MArray.slice: [Memory] MArray(a), Interval(int) -> MSlice(a) = { xs, indices ->
+  within(xs, 0, MArray.length(xs), indices)
+}
+
+--| A slice of all of a new [`MArray`](marray) of the elements of `xs`, in order.
+export def MSlice.fromList: [Memory] list(a) -> MSlice(a) = { xs ->
+  whole(MArray.fromList(xs))
+}
+
+--| A slice of all of a new [`MArray`](marray) of a copy of the elements of `xs`, in order: changing
+  it leaves `xs` as it is.
+export def MSlice.fromArray: [Memory] Array(a) -> MSlice(a) = { xs ->
+  whole(MArray.fromArray(xs))
+}
+
+-- The slice of all of `items`.
+def whole: [Memory] MArray(a) -> MSlice(a) = { items ->
+  MSlice(items = items, start = 0, length = MArray.length(items))
 }
 
 --| How many elements `s` views.
 export def MSlice.length: [Memory] MSlice(a) -> int = { s ->
   s.length
+}
+
+--| Whether `s` views no elements.
+export def MSlice.isEmpty: [Memory] MSlice(a) -> bool = { s ->
+  s.length == 0
+}
+
+--| `step` applied to `initial` and the first element of `s`, then to that and the second, and so
+  on to the last. It reads the elements where they are, in the array `s` views, copying none.
+export def MSlice.fold: [Memory, c] MSlice(a), b, ([c] b, a -> b) -> b = { s, initial, step ->
+  foldFrom(s, 0, initial, step)
+}
+
+def foldFrom: [Memory, c] MSlice(a), int, b, ([c] b, a -> b) -> b = { s, index, acc, step ->
+  if index >= s.length then acc else foldFrom(s, index + 1, step(acc, element(s, index)), step)
+}
+
+-- The position in `s` of the first element from `index` on that `matches` holds for.
+def findIndexFrom
+  : [Memory, c] MSlice(a), int, ([c] a -> bool) -> #some(int) | #notFound
+  = { s, index, matches ->
+    if index >= s.length
+      then #notFound
+      else if matches(element(s, index)) then #some(index) else findIndexFrom(s, index + 1, matches)
+  }
+
+--| The first element of `s` that `matches` holds for, or `#notFound`.
+export def MSlice.find
+  : [Memory, c] MSlice(a), ([c] a -> bool) -> #some(a) | #notFound
+  = { s, matches ->
+    match findIndexFrom(s, 0, matches)
+      | #some(index) -> #some(element(s, index))
+      | #notFound -> #notFound
+  }
+
+--| The position of the first element of `s` that `matches` holds for, counting from 0 at the start
+  of `s`, as [`MSlice.at`] does, or `#notFound`.
+export def MSlice.findIndex
+  : [Memory, c] MSlice(a), ([c] a -> bool) -> #some(int) | #notFound
+  = { s, matches ->
+    findIndexFrom(s, 0, matches)
+  }
+
+--| The first value `f` yields, running it on the elements of `s` in turn, or `#notFound` when it
+  yields none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see [`Yield`]), so this
+  stops at the first yield: `f` runs on no element after the one it yields for.
+export def MSlice.selectOne
+  : [Memory, c, d] MSlice(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { s, f ->
+    selectOneFrom(s, 0, f)
+  }
+
+-- The first value `f` yields for the elements of `s` from `index` on.
+def selectOneFrom
+  : [Memory, c, d] MSlice(a), int, ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { s, index, f ->
+    if index >= s.length then #notFound else
+      def selected = f(element(s, index))
+
+      match selected.next()
+        | #next(y, _) -> #some(y)
+        | #done -> selectOneFrom(s, index + 1, f)
+  }
+
+--| Whether `test` holds for any element of `s` (so `false` for an empty slice).
+export def MSlice.any: [Memory, c] MSlice(a), ([c] a -> bool) -> bool = { s, test ->
+  findIndexFrom(s, 0, test) is #some(_)
+}
+
+--| Whether `test` holds for every element of `s` (so `true` for an empty slice).
+export def MSlice.all: [Memory, c] MSlice(a), ([c] a -> bool) -> bool = { s, test ->
+  findIndexFrom(s, 0, { x -> not test(x) }) is #notFound
+}
+
+--| Whether an element of `s` is equal to `x`. Elements are compared with `==`, by their structure.
+export def MSlice.contains: [Memory, Eq(a)] MSlice(a), a -> bool = { s, x ->
+  MSlice.any(s, { y -> y == x })
 }
 
 --| The element of `s` at `index` now, counting from 0 at the start of `s`, or `#notFound` when
@@ -72,10 +162,10 @@ export def MSlice.swap: [Memory] MSlice(a), int, int -> #ok | #outOfRange = { s,
     else #outOfRange
 }
 
---| The elements of `s` from `from` up to but not including `to`, counting from the start of `s`,
-  sharing the same storage. The bounds clamp into `s`.
-export def MSlice.slice: [Memory] MSlice(a), int, int -> MSlice(a) = { s, from, to ->
-  within(s.items, s.start, s.length, from, to)
+--| The elements of `s` at the indices `indices` takes, counting from the start of `s`, sharing the
+  same storage. The indices clamp into `s`.
+export def MSlice.slice: [Memory] MSlice(a), Interval(int) -> MSlice(a) = { s, indices ->
+  within(s.items, s.start, s.length, indices)
 }
 
 --| Sets every element of `s` to `value`.
@@ -114,7 +204,7 @@ export def MSlice.sortWith
     sortRuns(s, 0, order)
 
     if s.length > runLength then
-      def scratch = MArray.slice(MArray.init(s.length, { index -> element(s, index) }), 0, s.length)
+      def scratch = whole(MArray.init(s.length, { index -> element(s, index) }))
       mergeRuns(s, scratch, runLength, false, order)
     else ()
   }
@@ -143,34 +233,44 @@ export def MSlice.sortByDescending: [Memory, Ord(b), c] MSlice(a), ([c] a -> b) 
   MSlice.sortWith(s, { x, y -> compare(key(y), key(x)) })
 }
 
+--| Sets every element of `xs` to `value`.
+export def MArray.fill: [Memory] MArray(a), a -> () = { xs, value ->
+  MSlice.fill(whole(xs), value)
+}
+
+--| Reverses the order of the elements of `xs`, in place.
+export def MArray.reverse: [Memory] MArray(a) -> () = { xs ->
+  MSlice.reverse(whole(xs))
+}
+
 --| Sorts the elements of `xs` in the order `order` gives, in place, as [`MSlice.sortWith`] does.
 export def MArray.sortWith
   : [Memory, c] MArray(a), ([c] a, a -> #less | #equal | #greater) -> ()
   = { xs, order ->
-    MSlice.sortWith(MArray.slice(xs, 0, MArray.length(xs)), order)
+    MSlice.sortWith(whole(xs), order)
   }
 
 --| Sorts the elements of `xs` from least to greatest by their `Ord`, in place, as [`MSlice.sort`]
   does: `MArray.sort(xs)`.
 export def MArray.sort: [Memory, Ord(a)] MArray(a) -> () = { xs ->
-  MSlice.sort(MArray.slice(xs, 0, MArray.length(xs)))
+  MSlice.sort(whole(xs))
 }
 
 --| Sorts the elements of `xs` from greatest to least by their `Ord`, in place, as
   [`MSlice.sortDescending`] does.
 export def MArray.sortDescending: [Memory, Ord(a)] MArray(a) -> () = { xs ->
-  MSlice.sortDescending(MArray.slice(xs, 0, MArray.length(xs)))
+  MSlice.sortDescending(whole(xs))
 }
 
 --| Sorts the elements of `xs` in ascending order of `key`, in place, as [`MSlice.sortBy`] does.
 export def MArray.sortBy: [Memory, Ord(b), c] MArray(a), ([c] a -> b) -> () = { xs, key ->
-  MSlice.sortBy(MArray.slice(xs, 0, MArray.length(xs)), key)
+  MSlice.sortBy(whole(xs), key)
 }
 
 --| Sorts the elements of `xs` in descending order of `key`, in place, as [`MSlice.sortByDescending`]
   does.
 export def MArray.sortByDescending: [Memory, Ord(b), c] MArray(a), ([c] a -> b) -> () = { xs, key ->
-  MSlice.sortByDescending(MArray.slice(xs, 0, MArray.length(xs)), key)
+  MSlice.sortByDescending(whole(xs), key)
 }
 
 --| The lesser of `a` and `b`.
@@ -283,10 +383,29 @@ def copyFrom: [Memory] MSlice(a), MSlice(a), int -> () = { from, to, index ->
   else ()
 }
 
---| The elements of `s` now, in order, as a sequence: changing them later doesn't change it. A
-  mutable slice is [`Iterable`] by it, so a `for` loop walks one.
+--| The elements of `s` now, in order, as a sequence: changing them later doesn't change it.
 export def MSlice.toSeq: [Memory] MSlice(a) -> seq(a) = { s ->
   list.toSeq(MSlice.toList(s))
+}
+
+--| The elements of `s` as they are now, as [`MSlice.toList`] gives them, where a walk of it through
+  its [`Iterable`] starts: a walk doesn't see what is changed after it starts.
+export def MSlice.begin: [Memory] MSlice(a) -> list(a) = { s ->
+  MSlice.toList(s)
+}
+
+--| The first of the elements in `cursor` and the rest, or `#done` when there are none left. A
+  mutable slice is [`Iterable`] by [`MSlice.begin`] and it, with `Memory` as its `effect`, so a
+  `for` loop walks one.
+export def MSlice.step: MSlice(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  list.step(cursor, cursor)
+}
+
+--| `f` called on each element of `s` as they are now, in order, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the end. Changing them in `f` doesn't
+  change what it is called with.
+export def MSlice.loop: [Memory, k] MSlice(a), ([k] a -> #continue | r) -> #done | r = { s, f ->
+  list.loop(MSlice.toList(s), f)
 }
 
 --| The elements of `s` now, in order, as a list.
@@ -295,9 +414,9 @@ export def MSlice.toList: [Memory] MSlice(a) -> list(a) = { s ->
 }
 
 --| The elements of `s` combined with `f`, in order, starting from the first: a slice of `1` to `5`
-  reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives `#none`.
+  reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives `#empty`.
   To start from another value, use [`list.fold`].
-export def MSlice.reduce: [Memory, c] MSlice(a), ([c] a, a -> a) -> #some(a) | #none = { s, f ->
+export def MSlice.reduce: [Memory, c] MSlice(a), ([c] a, a -> a) -> #some(a) | #empty = { s, f ->
   list.reduce(MSlice.toList(s), f)
 }
 

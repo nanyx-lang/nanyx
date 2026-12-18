@@ -4,10 +4,10 @@ description: Maps whose keys are sequences, with prefix queries
 order: 10.83
 ---
 
-Import it as `nanyx/trie`. A `Trie` maps keys that are lists to values, and also finds the keys that start with a prefix, and the longest key that is a prefix of another: what autocompletion and routing tables need. A `StringTrie` does the same with string keys.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `Trie` maps keys that are lists to values, and also finds the keys that start with a prefix, and the longest key that is a prefix of another: what autocompletion and routing tables need. A `StringTrie` does the same with string keys.
 
 ```nanyx
-import nanyx/trie
+import nanyx/collections
 
 def routes = StringTrie["/" => "home", "/users" => "users", "/users/admin" => "admin"]
 
@@ -40,7 +40,7 @@ A `Trie`'s keys come out in the order they were added in, those below one elemen
 below the next, and each key before the keys it is a prefix of: its elements need no order. A
 `StringTrie`'s come out sorted.
 
-Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/trie` it is called as
+Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/collections` it is called as
 `Trie.insert(t, [1, 2], "a")`, or as `t \insert([1, 2], "a")`. A literal of `key => value`
 entries makes one: `Trie[[1] => "a", [1, 2] => "b"]`, or `StringTrie["a" => 1, "ab" => 2]`.
 
@@ -75,13 +75,13 @@ def Trie.remove: [Eq(k), Hash(k)] Trie(k, v), list(k) -> Trie(k, v)
 `trie` without `key`, and without the nodes that leaves with no value and nothing below them.
 The same trie when it has no `key`.
 
-## `Trie.get`
+## `Trie.at`
 
 ```nanyx fragment
-def Trie.get: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #none
+def Trie.at: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #notFound
 ```
 
-The value `trie` maps `key` to, or `#none` when it has no `key`.
+The value `trie` maps `key` to, or `#notFound` when it has no `key`.
 
 ## `Trie.containsKey`
 
@@ -192,7 +192,7 @@ in.
 type StringTrie(v) = protected Trie(char, v)
 ```
 
-A trie whose keys are strings, each read as its characters, as [`string.chars`](text#stringchars) gives them. Its
+A trie whose keys are strings, each read as its characters, as [`string.chars`](string#stringchars) gives them. Its
 functions take and give strings, and give its keys sorted.
 
 ## `StringTrie.empty`
@@ -219,13 +219,13 @@ def StringTrie.remove: StringTrie(v), string -> StringTrie(v)
 
 `trie` without `key`, and without the nodes that leaves with no value and nothing below them.
 
-## `StringTrie.get`
+## `StringTrie.at`
 
 ```nanyx fragment
-def StringTrie.get: StringTrie(v), string -> #some(v) | #none
+def StringTrie.at: StringTrie(v), string -> #some(v) | #notFound
 ```
 
-The value `trie` maps `key` to, or `#none` when it has no `key`.
+The value `trie` maps `key` to, or `#notFound` when it has no `key`.
 
 ## `StringTrie.containsKey`
 

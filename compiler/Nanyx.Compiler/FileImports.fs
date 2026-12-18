@@ -32,31 +32,17 @@ module FileImports =
     let declaredName (moduleBlocks: (ModuleName * SourceSpan) list) (module': Module) : string option =
         declaration moduleBlocks module' |> Option.map fst
 
-    /// The full path of the file `item` imports, from the directory `baseDir` of the importing file: a file path as
-    /// written, or a module import `a.b/c` as the file `a/b/c.nyx`.
-    let resolvePath (baseDir: string) (item: ImportItem) : Result<string, Diagnostic> =
-        let rawPath =
-            match item.Source with
-            | PathImport path ->
-                if Path.IsPathRooted path then path else Path.Combine(baseDir, path)
-            | ModuleImport name ->
-                let relative =
-                    name.Replace(".", string Path.DirectorySeparatorChar)
-                        .Replace("/", string Path.DirectorySeparatorChar)
-                Path.Combine(baseDir, relative + ".nyx")
-        let fullPath =
-            if Path.GetExtension rawPath = "" then rawPath + ".nyx" else rawPath
-        let renamed =
-            match item.Source with
-            | ModuleImport name -> RenamedPackages.inImport name
-            | PathImport _ -> None
-        if File.Exists fullPath then
+    /// The full path of the file that `item`, an import of the file `path`, names, from the directory `baseDir` of the
+    /// importing file, with `.nyx` added to a path written without an extension. A module import never names a file: it
+    /// names a module by its declared name (see `PackageModules.resolveImport`).
+    let resolvePath (baseDir: string) (item: ImportItem) (path: string) : Result<string, Diagnostic> =
+        let rawPath = if Path.IsPathRooted path then path else Path.Combine(baseDir, path)
+        let fullPath = if Path.GetExtension rawPath = "" then rawPath + ".nyx" else rawPath
+        // A file a build made up, as a script with its doc tests (see `SharedFiles.generate`), is there too.
+        if File.Exists fullPath || (SharedFiles.tryGenerated (Path.GetFullPath fullPath)).IsSome then
             Ok (Path.GetFullPath fullPath)
         else
-            match renamed, item.Source with
-            | Some message, ModuleImport name -> Error (Diagnostics.at DiagnosticCodes.ImportNotFound item.Span message |> Diagnostics.about name)
-            | _ ->
-                Error (Diagnostics.at DiagnosticCodes.ImportNotFound item.Span "There is no file at this path, which is read from the importing file's directory" |> Diagnostics.about rawPath)
+            Error (Diagnostics.at DiagnosticCodes.ImportNotFound item.Span "There is no file at this path, which is read from the importing file's directory" |> Diagnostics.about (Path.GetFullPath fullPath))
 
     /// The error for a file-path import with no alias, which would bring the file's exports in unqualified.
     let missingAlias (item: ImportItem) : Diagnostic option =
@@ -77,7 +63,7 @@ module FileImports =
         let named =
             match item.Source, name with
             | PathImport path, Some name ->
-                [ Diagnostics.at DiagnosticCodes.NamedModuleImportedByPath item.Span $"'{path}' declares the module name '{name}', so it is imported by its name, not by file path: write `import {name}`" |> Diagnostics.about path ]
+                [ Diagnostics.at DiagnosticCodes.NamedModuleImportedByPath item.Span $"'{path}' declares the module name '{name}', so it is imported by its name, with `import {name}` in a file of its package, not by file path" |> Diagnostics.about path ]
             | _ -> []
         let entrypoint =
             if syntax |> List.exists (function Kind (Expr _) -> true | _ -> false) then

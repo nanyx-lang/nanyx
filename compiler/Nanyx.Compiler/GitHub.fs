@@ -12,8 +12,8 @@ type GitHubRepository =
 
     override this.ToString() = $"{this.Owner}/{this.Name}"
 
-/// A manifest's reference to code in a GitHub repository, pinned to a commit: a whole package, `github = "acme/web"`,
-/// or one file, `github = "acme/snippets/retry.nyx"`.
+/// A manifest's reference to code in a GitHub repository, pinned to a commit: a whole package, `#github(repo =
+/// "acme/web", ...)`, or one file, `#github(repo = "acme/snippets/retry.nyx", ...)`.
 type GitHubReference =
     { Repository: GitHubRepository
       /// The file's path in the repository, `retry.nyx`; none for a whole package.
@@ -106,6 +106,11 @@ module GitHub =
     /// Where the package cache `cache` keeps the file at `path` of `repository` at `commit`, fetched on its own.
     let fileIn (cache: string) (repository: GitHubRepository) (commit: string) (path: string) =
         Path.Combine(cache, "github-files", repository.Owner, repository.Name, commit, path)
+
+    /// Where the package cache `cache` keeps the package of one file, `name`, that the file at `path` of `repository` at
+    /// `commit` is when it declares a module name of its own (see `Package.filePackages`).
+    let filePackageIn (cache: string) (repository: GitHubRepository) (commit: string) (path: string) (name: string) =
+        Path.Combine(cache, "github-file-packages", repository.Owner, repository.Name, commit, path, name)
 
     /// What a fetcher downloads with: the bytes at an address, sent with headers, none when there is nothing there.
     type Get = (string * string) list -> string -> Result<byte array option, string>

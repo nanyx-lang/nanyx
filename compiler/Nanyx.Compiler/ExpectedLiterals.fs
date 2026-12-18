@@ -1,7 +1,7 @@
 /// The types literals are checked against where what they are written in says what it expects of them (#1798): the
 /// value of a def declared at a type, an argument of a function whose parameter's type is known, and, inside those, an
 /// element of a list literal expected to be a `list(a)`, the payload of a tag expected to be one of a union's, and the
-/// value of an entry of a map literal expected to be a `map(k, v)`. A literal checked alone is inferred from its items,
+/// value of an entry of a map literal expected to be a `Map(k, v)`. A literal checked alone is inferred from its items,
 /// so `[#n(1)]` is a `list(#n(int))`, which no other list of tags is, lists being invariant: checked against `list(T)`,
 /// its items are `T`s, and `#arr([#arr([#n(1)]), #arr([#b(true)])])` is a `T` as declared.
 module internal NyxCompiler.ExpectedLiterals
@@ -37,10 +37,22 @@ let blockResultOf (state: InferState) (expr: Expression) : Ty option =
 let expectedOrBlockResultOf (state: InferState) (expr: Expression) : Ty option =
     state.ExpectedTypes |> Map.tryFind expr.Id |> Option.orElse (blockResultOf state expr)
 
+/// `state` with the square-bracket literal that ends `body`, a lambda's, checked against `expected`, the lambda's
+/// result: it builds that type, if it is one with a `fromArray` (see `CollectionLiterals`, #1868).
+let rec expectLiteralResult (body: Expression) (expected: Ty) (state: InferState) : InferState =
+    match body.Kind with
+    | Block statements ->
+        match SyntaxTree.blockValue statements with
+        | Some last -> expectLiteralResult last expected state
+        | None -> state
+    | _ when (CollectionSyntax.segments body).IsSome -> expect expected state body
+    | _ -> state
+
 /// The type `expr` is checked against, as far as `state` has settled it, aliases looked through, if what it is written in
-/// expects one.
+/// expects one, or if it is the last statement of a typed def's block: a literal on the lines under a def's `=` is
+/// checked as one on its line is.
 let private expectedOf (state: InferState) (expr: Expression) : Ty option =
-    state.ExpectedTypes |> Map.tryFind expr.Id |> Option.map (resolveSoFar state >> Unifier.unalias)
+    expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state >> Unifier.unalias)
 
 /// Whether what `expr` is written in expects a `char` of it (see `CharLiterals`).
 let expectsChar (state: InferState) (expr: Expression) : bool =
@@ -48,15 +60,49 @@ let expectsChar (state: InferState) (expr: Expression) : bool =
     | Some Chars.CharType -> true
     | _ -> false
 
-/// The type the items of the list literal `expr` are checked against: the element type of the list expected of it.
+/// Whether what `expr` is written in expects a sequence or an interval of `char`s of it, as of a range (see
+/// `InferCalls.inferRange`). `Interval` is an alias, so it is read before aliases are looked through.
+let expectsChars (state: InferState) (expr: Expression) : bool =
+    let isChar (element: Ty) = match resolveSoFar state element |> Unifier.unalias with Chars.CharType -> true | _ -> false
+    match expectedOrBlockResultOf state expr |> Option.map (resolveSoFar state) with
+    | Some (TyAlias(name, [ element ], _)) when name = Seqs.intervalTypeName -> isChar element
+    | Some expected ->
+        match Unifier.unalias expected with
+        | Seqs.SeqType element -> isChar element
+        | _ -> false
+    | None -> false
+
+/// The list expected of `expr`, if one is: as it is written where it is written a list, not as far as `state` has
+/// settled it, so that a variable in it that an argument before has bound to that argument's own tags, as `[#start]` binds
+/// `a` in `node([#start], [child])` for a `list(a), list(Node(a)) -> Node(a)`, still takes the type of an item given for
+/// it, `Node(Msg)` (#3827); else as far as `state` has settled it.
+let private expectedList (state: InferState) (expr: Expression) : Ty option =
+    match expectedOrBlockResultOf state expr |> Option.map Unifier.unalias with
+    | Some (Lists.ListType _ as written) -> Some written
+    | _ ->
+        match expectedOf state expr with
+        | Some (Lists.ListType _ as settled) -> Some settled
+        | _ -> None
+
+/// The type the items of the list literal `expr` are checked against: the element type of the list expected of it (see
+/// `expectedList`).
 let elementOf (state: InferState) (expr: Expression) : Ty option =
-    match expectedOf state expr with
+    match expectedList state expr with
     | Some (Lists.ListType element) -> Some element
     | _ -> None
 
 /// The type the payload of the tag `name`, at `expr`, is checked against: that of the tag of the union expected there.
 let payloadOf (state: InferState) (expr: Expression) (name: string) : Ty option =
     expectedOf state expr |> Option.bind (Unifier.payloadOfTag name)
+
+/// `state` with both sides of the `++` the list literal `expr` that spreads is written as (see
+/// `CollectionSyntax.segments`) checked against the list expected of it, if one is: so that a run of items before a
+/// spread, `[#d(n), ...hs]`, is a list of the union expected, not of its own tags (#3692).
+let intoSpreadRuns (state: InferState) (expr: Expression) : InferState =
+    match expr.Kind, expectedList state expr with
+    | BinaryOp(_, None, left, right), Some expected when (CollectionSyntax.segments expr).IsSome ->
+        expect expected (expect expected state left) right
+    | _ -> state
 
 /// `state` with each value of the map literal `expr` checked against the value type of the map expected of it, if
 /// `expr` is a map literal and one is.

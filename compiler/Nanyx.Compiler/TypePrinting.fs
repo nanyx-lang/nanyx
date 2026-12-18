@@ -59,8 +59,10 @@ module TypePrinting =
         | TyAlias(_, args, _)
         | TyApply(_, args)
         | TyUnion args
-        | TySelf args -> all args
+        | TySelf args
+        | TyMember(_, args) -> all args
         | TyRecursive(body, _) -> scopedContextsInPrintOrder body
+        | TyGroup(selected, members) -> scopedContextsInPrintOrder members.[selected].Body
         | _ -> []
 
     /// A union alias in scope, by the name it is known by there, and the tags it stands for: a union that holds all of
@@ -69,19 +71,88 @@ module TypePrinting =
 
     /// How `printTy` writes a type: an open record's or union's rest is spread with `Spread`, each scoped context of a
     /// name `ty` requires at more than one scope is numbered by its scope's place in `Scopes`, `Associated` gives
-    /// the names of the associated types of a context, its last arguments (see `AssociatedTypes`), and a union is
+    /// the names of the associated types of a context, its last arguments (see `AssociatedTypes`), and
+    /// `AssociatedContexts` which of them are associated contexts, written as a list of contexts, and a union is
     /// written with the names of the `Unions` whose tags it holds (see `withUnionAliases`).
     type internal Printing =
         { Spread: string
           Scopes: Map<string, Ty list>
           Associated: string -> string list
-          Unions: UnionAlias list }
+          AssociatedContexts: string -> string list
+          Unions: UnionAlias list
+          /// How many arguments a type of a name writes, where it has more it doesn't write (see
+          /// `TypeDefInfo.WrittenParameters`), and the variables a context of the type printed names: an argument it
+          /// doesn't write is printed only where it is one of those, as in `[ToString(a)] W(a) -> string` (#3984).
+          Written: string -> int option
+          ContextVars: Set<string> }
+
+    /// How many arguments a type of each name of `typeDefs` writes, where it has parameters it doesn't write (see
+    /// `TypeDefInfo.WrittenParameters`), by the name it is known by there and by its own.
+    let writtenArgumentsIn (typeDefs: Map<string, TypeDefInfo>) : string -> int option =
+        let counts =
+            typeDefs
+            |> Map.toList
+            |> List.filter (fun (_, info) -> info.WrittenParameters < info.Parameters.Length)
+            |> List.collect (fun (name, info) -> [ name, info.WrittenParameters; info.Name, info.WrittenParameters ])
+            |> Map.ofList
+        fun name -> counts.TryFind name
+
+    /// How a variable is known when the printer is told which variables contexts name: by its id, or, once a reader's
+    /// names are put in for the variables (see `Unifier.displayRenaming`), by that name.
+    let private variableKey (id: int) = $"#{id}"
+
+    /// Whether `name`, a type printed by name, is a variable's name that a reader's names put in: `a`, `b1`, `α`.
+    let private isVariableName (name: string) =
+        name.Length > 0
+        && (System.Char.IsLower name[0] || (name[0] >= 'α' && name[0] <= 'ω'))
+        && name |> Seq.skip 1 |> Seq.forall System.Char.IsDigit
+
+    /// The key `ContextVars` knows `ty` by, if it is a variable, or a variable's name a reader's names put in.
+    let private variableKeyOf (ty: Ty) =
+        match ty with
+        | TyVar v -> Some (variableKey v.Id)
+        | TyPrimitive name when isVariableName name -> Some name
+        | _ -> None
+
+    /// The variables the contexts of the function types in `ty` name.
+    let private contextVariables (ty: Ty) : Set<string> =
+        let found = System.Collections.Generic.HashSet<string>()
+        let rec vars (ty: Ty) =
+            match variableKeyOf ty with
+            | Some key -> found.Add key |> ignore
+            | None -> Ty.fold (fun () child -> vars child) () ty
+        let rec visit (ty: Ty) =
+            match ty with
+            | TyFunc(input, output, contexts) ->
+                contexts |> List.iter vars
+                visit input
+                visit output
+            | _ -> Ty.fold (fun () child -> visit child) () ty
+        visit ty
+        Set.ofSeq found
+
+    /// `args`, the arguments of a type named `name`, as `p` prints them: without those the type doesn't write, but where
+    /// one is a variable a context names.
+    let private printedArguments (p: Printing) (name: string) (args: Ty list) : Ty list =
+        match p.Written name with
+        | Some written when written < args.Length ->
+            let hidden = List.skip written args
+            if hidden |> List.exists (variableKeyOf >> Option.exists p.ContextVars.Contains) then args
+            else List.truncate written args
+        | _ -> args
 
     /// The names of the associated types of each context of `typeDefs`, by the name it is known by there: none for
     /// any other name.
     let associatedIn (typeDefs: Map<string, TypeDefInfo>) (context: string) : string list =
         match typeDefs.TryFind context with
         | Some info when info.IsContext -> info.AssociatedTypes
+        | _ -> []
+
+    /// The names of the associated contexts of each context of `typeDefs` (see `TypeDefInfo.AssociatedContexts`), by
+    /// the name it is known by there: none for any other name.
+    let associatedContextsIn (typeDefs: Map<string, TypeDefInfo>) (context: string) : string list =
+        match typeDefs.TryFind context with
+        | Some info when info.IsContext -> info.AssociatedContexts
         | _ -> []
 
     /// The union aliases of `typeDefs` a union is written with, in the order `withUnionAliases` tries them: the one of
@@ -132,14 +203,35 @@ module TypePrinting =
             else members) members
 
     /// `Printing` for `ty`: the scopes of each scoped context it requires at more than one, in order of first appearance.
-    let internal printingFor (spread: string) (associated: string -> string list) (unions: UnionAlias list) (ty: Ty) : Printing =
+    let internal printingFor (spread: string) (associated: string -> string list) (associatedContexts: string -> string list) (unions: UnionAlias list) (written: string -> int option) (ty: Ty) : Printing =
         let scopes =
             scopedContextsInPrintOrder ty
             |> List.groupBy fst
             |> List.map (fun (name, found) -> name, found |> List.map snd |> List.distinct)
             |> List.filter (fun (_, scopes) -> scopes.Length > 1)
             |> Map.ofList
-        { Spread = spread; Scopes = scopes; Associated = associated; Unions = unions }
+        { Spread = spread
+          Scopes = scopes
+          Associated = associated
+          AssociatedContexts = associatedContexts
+          Unions = unions
+          Written = written
+          ContextVars = contextVariables ty }
+
+    /// The variables the contexts among `tys`, types written together, name: a def's contexts are written apart from its
+    /// type, `[ToString(a)] W(a) -> string`. `isContext` says which names are contexts.
+    let internal namedByContexts (isContext: string -> bool) (tys: Ty list) : Set<string> =
+        let rec vars (ty: Ty) : string list =
+            match variableKeyOf ty with
+            | Some key -> [ key ]
+            | None -> Ty.children ty |> List.collect vars
+        tys
+        |> List.collect (fun ty ->
+            match ty with
+            | TyApply(name, args)
+            | TyAlias(name, args, _) when isContext name -> args |> List.collect vars
+            | _ -> [])
+        |> Set.ofList
 
     /// `context` as `p` writes it among a function type's contexts: a scoped one numbered when `p` numbers its name, as
     /// `Memory₁`, and without its scope.
@@ -156,6 +248,7 @@ module TypePrinting =
         | FunctionContexts.CarryingNominal(_, _, contexts) -> not (writtenContexts contexts).IsEmpty
         | TyContexts _ -> true
         | TyRecursive(body, _) -> writtenWithContexts body
+        | TyGroup(selected, members) -> writtenWithContexts members.[selected].Body
         | _ -> false
 
     /// `ty` with the fewest brackets the grammar allows. `,` binds tighter than `->`, which groups to the right,
@@ -163,6 +256,14 @@ module TypePrinting =
     /// (`(int, (a -> b))`), the input of another function (`(a -> b) -> c`) or a member of a union; a union never
     /// does. At the top, `signature` writes a function's parameters bare, as a def's annotation would:
     /// `int, (a -> b) -> a`. An open record's rest is spread with `spread`: `...` as in source, or `…` for a reader.
+    /// The name a built-in type whose name the compiler works with differs from is written and printed by: `Map` for
+    /// the `map` of `Maps.typeName`, and `Set` for `Sets.typeName`'s `set` (#3920). Any other name is as it is.
+    let private writtenName (name: string) =
+        match name with
+        | "map" -> "Map"
+        | "set" -> "Set"
+        | _ -> name
+
     let rec internal printTy (p: Printing) (signature: bool) (ty: Ty) : string =
         // A function, bracketed; in brackets its parameters are not bare.
         let grouped ty =
@@ -210,7 +311,7 @@ module TypePrinting =
             // The prelude's `Sequence` is shown by its alias, as the built-in types are (see `Seqs`).
             let name = if nominal = Seqs.nominal then Seqs.alias else nominal.Name
             let named =
-                match args |> List.filter (function FunctionContexts.ScopedContext _ | FunctionContexts.Carried _ -> false | _ -> true) with
+                match args |> List.filter (function FunctionContexts.ScopedContext _ | FunctionContexts.Carried _ -> false | _ -> true) |> printedArguments p nominal.Name with
                 | [] -> name
                 | [ arg ] -> $"{name}({soleArgument arg})"
                 | args -> $"{name}({items args})"
@@ -233,15 +334,24 @@ module TypePrinting =
                 |> List.choose (fun (associatedName, arg) ->
                     match arg with
                     | TyVar v when v.Name = Some associatedName -> None
+                    // An associated context is a list of contexts, as a signature fixes it: `effect = [Console]`.
+                    | _ when List.contains associatedName (p.AssociatedContexts name) ->
+                        Some $"{associatedName} = {printTy p false (TyContexts (FunctionContexts.flatten [ arg ]))}"
                     | _ -> Some $"{associatedName} = {grouped arg}")
             match own, named with
             | [], [] -> name
             | [ arg ], [] -> $"{name}({soleArgument arg})"
             | _ -> $"""{name}({String.concat ", " (List.map grouped own @ named)})"""
         // An alias is written by name, as the user wrote it: `Customer`, `Validator(int)`.
-        | TyAlias(name, [], _) -> name
-        | TyAlias(name, [ arg ], _) -> $"{name}({soleArgument arg})"
-        | TyAlias(name, args, _) -> $"{name}({items args})"
+        // A context renamed where another of its name takes its place is written qualified by its module,
+        // `nanyx/clock.Clock` (see `ShadowedContextNames`).
+        | TyAlias(name, args, underlying) when ShadowedContextNames.isRenamed name ->
+            printTy p signature (TyAlias(ShadowedContextNames.written name, args, underlying))
+        | TyAlias(name, args, _) ->
+            match printedArguments p name args with
+            | [] -> name
+            | [ arg ] -> $"{name}({soleArgument arg})"
+            | args -> $"{name}({items args})"
         | TyFunc(arg, ret, contexts) ->
             let argText =
                 match bareTuple arg with
@@ -296,6 +406,8 @@ module TypePrinting =
             | closed -> $"{closed.Substring(0, closed.Length - 1)}, {rowText})"
         // Tags are written with their `#`, as in source: `#some(int) | #notFound`. A record payload's fields are
         // in the tag's own brackets: `#pair(int, string)`, `#authenticated(username: string)`.
+        // The tag a custom pattern's `_` stands for is written as the pattern declares it, `_` (#3064).
+        | TyTag(name, None) when name = PatternSyntax.noMatchTag -> "_"
         | TyTag(name, payloadOpt) ->
             match payloadOpt with
             | Some (TyRecord(fields, _) as payload) when not fields.IsEmpty ->
@@ -308,17 +420,22 @@ module TypePrinting =
         // A type the checker never learns, a field's in a type's description, is written by its name, without the
         // number that makes it its own: `b` for `b#12` (see `TypeDescriptions.skolem`).
         | TyApply(name, []) when name.Contains '#' -> name.Substring(0, name.IndexOf '#')
+        | TyApply(name, args) when ShadowedContextNames.isRenamed name ->
+            printTy p signature (TyApply(ShadowedContextNames.written name, args))
         // A context with no arguments is written by its name: `Console`, and `Memory` without its scope.
         | FunctionContexts.PlainContext name -> name
         // A cell's type is written as it is in an annotation, without its scope: `mut int`.
         | FunctionContexts.CellType(held, _) -> $"mut {grouped held}"
-        | TyApply(name, [ arg ]) -> $"{name}({soleArgument arg})"
-        | TyApply(name, args) -> $"{name}({items args})"
+        | TyApply(name, [ arg ]) -> $"{writtenName name}({soleArgument arg})"
+        | TyApply(name, args) -> $"{writtenName name}({items args})"
         // A union of no tags has no values: the bottom type.
         | TyUnion [] -> "undefined"
         // A rest named nothing (see `displayRenaming`) is written as a bare spread: `#some(int) | ...`. The tags of a
         // union alias in scope are written as its name (see `withUnionAliases`).
         | TyUnion members ->
+            // A pattern's `_` goes last, as its declaration writes it: `#Num(float) | _`.
+            let isNoMatch = function TyTag(name, None) -> name = PatternSyntax.noMatchTag | _ -> false
+            let members = (members |> List.filter (isNoMatch >> not)) @ (members |> List.filter isNoMatch)
             withUnionAliases p.Unions members
             |> List.map (function TyPrimitive "" -> p.Spread | item -> grouped item)
             |> String.concat " | "
@@ -326,6 +443,9 @@ module TypePrinting =
         | TyRecursive(body, _) -> printTy p signature body
         | TySelf [] -> "self"
         | TySelf args -> $"self({items args})"
+        | TyGroup(selected, members) -> printTy p signature members.[selected].Body
+        | TyMember(index, []) -> $"member{index}"
+        | TyMember(index, args) -> $"member{index}({items args})"
         | TyParam index -> $"${index}"
         // Only where a scoped context's scope is printed on its own, which a reader never sees.
         | TyScope scope -> $"scope({soleArgument scope})"
@@ -340,7 +460,19 @@ module TypePrinting =
         | TyMeasure(dimension, storage) -> $"{Dimension.text dimension}({printTy p false storage})"
 
     /// `ty` as it would be written in a def's annotation: see `printTy`.
-    let tyToString (ty: Ty) : string = printTy (printingFor "..." (fun _ -> []) [] ty) true ty
+    let tyToString (ty: Ty) : string = printTy (printingFor "..." (fun _ -> []) (fun _ -> []) [] (fun _ -> None) ty) true ty
+
+    /// `ty` as `printTy` writes it, with a rest spread as `spread`, the associated types of the contexts of `typeDefs`
+    /// written by name, a union that holds all the tags of a union alias of `typeDefs` written with its name, and a type's
+    /// argument it doesn't write written only where a context names it, in `ty` or among `contextVars`, as one written
+    /// beside it does (see `printedArguments`).
+    let internal printWithTypeDefs (typeDefs: Map<string, TypeDefInfo>) (spread: string) (contextVars: Set<string>) (ty: Ty) : string =
+        let printing = printingFor spread (associatedIn typeDefs) (associatedContextsIn typeDefs) (unionAliasesIn typeDefs) (writtenArgumentsIn typeDefs) ty
+        printTy { printing with ContextVars = Set.union printing.ContextVars contextVars } true ty
+
+    /// The variables the contexts of `typeDefs` among `tys`, types written together, name (see `namedByContexts`).
+    let internal namedByContextsIn (typeDefs: Map<string, TypeDefInfo>) (tys: Ty list) : Set<string> =
+        namedByContexts (fun name -> typeDefs |> Map.tryFind name |> Option.exists _.IsContext) tys
 
     /// The type variables of `ty` in the order `tyToString` prints them, each as many times as it is printed. A
     /// nominal's or alias's underlying type is not printed, so its variables are not included (its arguments' are).
@@ -353,7 +485,9 @@ module TypePrinting =
             | TyNominal(_, args, _, _)
             | TyAlias(_, args, _)
             | TyRecursive(_, args)
-            | TySelf args -> args |> List.collect collect
+            | TySelf args
+            | TyMember(_, args) -> args |> List.collect collect
+            | TyGroup _ -> []
             | TyFunc(arg, ret, contexts) ->
                 (writtenContexts contexts |> List.map FunctionContexts.withoutScope |> List.collect collect) @ collect arg @ collect ret
             | TyContexts contexts -> writtenContexts contexts |> List.map FunctionContexts.withoutScope |> List.collect collect
@@ -375,3 +509,13 @@ module TypePrinting =
     /// The type variables of `ty` in the order `tyToString` prints them, each once.
     let internal varsInPrintOrder (ty: Ty) : TyVar list =
         varOccurrences ty |> List.distinctBy (fun v -> v.Id)
+
+    /// Of an instance's associated arguments, by name, the variables named after their associated type that `renamed`
+    /// doesn't name, as `cursor` is in `Iterable(α, elem = β)`: a type leaves them out, so they are not names the reader
+    /// sees.
+    let internal associatedLeftOut (associated: (string * Ty) list) (renamed: int -> bool) : Set<int> =
+        associated
+        |> List.choose (function
+            | name, TyVar v when v.Name = Some name && not (renamed v.Id) -> Some v.Id
+            | _ -> None)
+        |> Set.ofList

@@ -18,7 +18,7 @@ let private format =
     """
 @partial module utils
 
-import nanyx/text
+import nanyx/string
 
 def isNonEmpty: string -> bool = { s -> s.length > 0 }
 

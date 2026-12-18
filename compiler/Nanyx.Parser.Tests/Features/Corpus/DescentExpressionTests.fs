@@ -39,7 +39,7 @@ open ParserTestHelpers
 [<InlineData("p.x.y")>]
 [<InlineData("t.0.name")>]
 [<InlineData("(a + b).x")>]
-[<InlineData("p with x = 1, y = 2")>]
+[<InlineData("p with (x = 1, y = 2)")>]
 [<InlineData("p with (x = 1)")>]
 [<InlineData("Show(int).show(1)")>]
 [<InlineData("Show(int).show")>]

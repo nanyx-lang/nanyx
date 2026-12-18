@@ -1,0 +1,21 @@
+module state
+
+export type State = (count: int, message: #some(string) | #none)
+export def State.default: State = (count = 0, message = #none)
+export type Msg = #increment | #decrement | #messageDismissed
+
+export def handleIncrement: State -> State = { state ->
+  if state.count >= 10
+    then state with (message = #some("Maximum count reached"))
+    else state with (count = state.count + 1, message = #none)
+}
+
+export def handleDecrement: State -> State = { state ->
+  if state.count <= 0
+    then state with (message = #some("Minimum count reached"))
+    else state with (count = state.count - 1, message = #none)
+}
+
+export def handleMessageDismissed: State -> State = { state ->
+  state with (message = #none)
+}

@@ -6,6 +6,8 @@
 /// - a field read from a known closure's environment is the value the closure captured there, and one read from a
 ///   record made in the function that nothing but such reads, and matches that take it apart, uses is the value it was
 ///   made with, so the record is not made (as a function whose parameter is a tuple makes one of its elements, #1884);
+/// - a variable bound to a literal is read as that literal, and an operator on literals, a join of two string literals,
+///   and text made only of literals are worked out (see `CoreIrConstants`), as is an `if` on a known `bool`;
 /// - a `match` takes the one arm its known scrutinees match, leaves out the arms they cannot, and no longer tests a
 ///   scrutinee that every arm matches whatever it is;
 /// - the code after an `if` or a `match` that gives a tag is copied into each branch when it matches on that tag, where
@@ -14,7 +16,7 @@
 /// - a binding that nothing reads, of a value that has no effect, is not made;
 /// - once nothing more is inlined, a local read once and at once is a temporary (`withTemporaries`).
 ///
-/// What is known about a variable comes from its binding (a closure, a tag, another variable) and from the arm it is
+/// What is known about a variable comes from its binding (a closure, a tag, a literal, another variable) and from the arm it is
 /// in (the tag its pattern tests, and those the arms before it tested and failed). A value is read again somewhere else
 /// only from a variable that no other variable shares a local with and that nothing assigns, never from a temporary,
 /// which is used once, where it is computed.
@@ -35,6 +37,12 @@ type private Fact =
     | Record of Atom option list
     /// None of these tags.
     | NotTags of Set<string>
+    /// A literal (see `CoreIrConstants.isConstant`), which reads of the variable are replaced with.
+    | Constant of Atom
+    /// A string an `Interpolate` of these parts builds, read nowhere but in a hole of another, which takes the parts in
+    /// its place (#3654). Each hole of the parts reads a variable that no other shares a local with and nothing assigns,
+    /// so it still holds its value where the other string is built.
+    | Built of InterpolationPart list
 
 /// Whether a value matches a pattern, as far as is known.
 type private Decision =
@@ -74,12 +82,12 @@ let private heldAlike (taken: IrType) (ty: IrType) = CoreIrLayout.valueType take
 let private reads (e: Expr) : Dictionary<int, int> =
     let counts = Dictionary<int, int>()
     let read (v: Var) = counts.[v.Id] <- (match counts.TryGetValue v.Id with | true, n -> n + 1 | _ -> 1)
-    for e in allExprs e do
+    e |> iterExprs (fun e ->
         for atom in directAtoms e do
             match atom with
             | AVar v -> read v
             | _ -> ()
-        directVars e |> List.iter read
+        directVars e |> List.iter read)
     counts
 
 /// `e` without the bindings that nothing reads of values that have no effect, and without the `do`s of such values. A
@@ -172,15 +180,15 @@ let private copyLimit = 40
 
 /// The variables bound in `e`: by a `let`, a pattern, a guard or a loop.
 let private boundIn (e: Expr) : Var list =
-    allExprs e
-    |> Seq.collect (fun e ->
+    e
+    |> chooseExprs (fun e ->
         match e.Kind with
-        | Let(v, _, _) -> [ v ]
+        | Let(v, _, _) -> Some [ v ]
         | Match(_, arms) ->
-            arms |> List.collect (fun arm -> arm.Patterns |> List.collect (fun p -> Pattern.binds p @ List.map fst (Pattern.guards p)))
-        | ForEach loop -> ForLoop.locals loop
-        | _ -> [])
-    |> List.ofSeq
+            Some (arms |> List.collect (fun arm -> arm.Patterns |> List.collect (fun p -> Pattern.binds p @ List.map fst (Pattern.guards p))))
+        | ForEach loop -> Some (ForLoop.locals loop)
+        | _ -> None)
+    |> List.concat
 
 /// Whether `rest` matches on the value of `var`, or of a variable the chain gives that value to.
 let private matchesOn (var: Var) (rest: Expr) =
@@ -193,14 +201,14 @@ let private matchesOn (var: Var) (rest: Expr) =
                 | Let(alias, { Kind = Atom(AVar v) }, _) when names.Contains v.Id -> names.Add alias.Id
                 | _ -> names)
             (Set.singleton var.Id)
-    allExprs rest
-    |> Seq.exists (fun e ->
+    rest
+    |> existsExpr (fun e ->
         match e.Kind with
         | Match(scrutinees, _) -> scrutinees |> List.exists (fun s -> names.Contains s.Id)
         | _ -> false)
 
-/// Whether what is known about a variable of type `ty` can tell something: not a number, a string or a `bool`, whose
-/// values the simplifier knows nothing of.
+/// Whether a variable of type `ty` can be known more of in a copy of a chain that knows a tag: not a number, a string or a
+/// `bool`, which are known only when they are bound to literals.
 let private carriesFacts (ty: IrType) =
     match ty with
     | IrInt
@@ -253,13 +261,13 @@ type private ChainShape(links: Expr list, last: Expr) =
     let readsAt =
         Array.init (n + 1) (fun place ->
             let read = HashSet<int>()
-            for e in allExprs (partAt place) do
+            (partAt place) |> iterExprs (fun e ->
                 for atom in directAtoms e do
                     match atom with
                     | AVar v -> read.Add v.Id |> ignore
                     | _ -> ()
                 for v in directVars e do
-                    read.Add v.Id |> ignore
+                    read.Add v.Id |> ignore)
             read)
     let readers = Dictionary<int, ResizeArray<int>>()
     do
@@ -311,7 +319,7 @@ type private ChainShape(links: Expr list, last: Expr) =
 let private recordTemps = 32
 
 /// One pass of the simplifier over the body of `f`, given the functions it may call.
-type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
+type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
     // How often each kind and name of variable is bound in the function: those of a variable that is the only one with
     // its local.
     let bound = Dictionary<VarKind * string, int>()
@@ -319,6 +327,13 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
     let assigned = HashSet<int>()
     // The variables read other than as the record a field is read from or a match takes apart.
     let usedWhole = HashSet<int>()
+    // Of those, the variables read whole only as a tag's payload, as `#next(x, rest)` reads its tuple.
+    let onlyTagged = HashSet<int>()
+    // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
+    // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
+    let probed = HashSet<int>()
+    // How often each variable is read.
+    let readCounts = reads f.Body
     let mutable changed = false
     // Whether the code after a branch is being tried in each branch, inside which it is not tried again.
     let mutable trying = false
@@ -328,7 +343,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         let bind (v: Var) =
             bound.[(v.Kind, v.Name)] <- (match bound.TryGetValue((v.Kind, v.Name)) with | true, n -> n + 1 | _ -> 1)
         f.Params |> List.iter bind
-        for e in allExprs f.Body do
+        f.Body |> iterExprs (fun e ->
             match e.Kind with
             | Let(v, _, _) -> bind v
             | Match(_, arms) ->
@@ -339,6 +354,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
             | ForEach loop -> ForLoop.locals loop |> List.iter bind
             | Assign(v, _)
             | SetField(v, _, _) -> assigned.Add v.Id |> ignore
+            | Probe(_, locals) -> locals |> List.iter (fun local -> probed.Add local.Var.Id |> ignore)
             | _ -> ()
             match e.Kind with
             | Field _ -> ()
@@ -350,13 +366,22 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                         | PFields _
                         | PWildcard -> true
                         | _ -> false
-                    if not (List.forall takesApart arms) then usedWhole.Add scrutinee.Id |> ignore)
+                    if not (List.forall takesApart arms) then
+                        usedWhole.Add scrutinee.Id |> ignore
+                        onlyTagged.Remove scrutinee.Id |> ignore)
+            | MakeTag(_, AVar v) when not (usedWhole.Contains v.Id) ->
+                usedWhole.Add v.Id |> ignore
+                onlyTagged.Add v.Id |> ignore
             | _ ->
                 for atom in directAtoms e do
                     match atom with
-                    | AVar v -> usedWhole.Add v.Id |> ignore
+                    | AVar v ->
+                        usedWhole.Add v.Id |> ignore
+                        onlyTagged.Remove v.Id |> ignore
                     | _ -> ()
-                directVars e |> List.iter (fun v -> usedWhole.Add v.Id |> ignore)
+                directVars e |> List.iter (fun v ->
+                    usedWhole.Add v.Id |> ignore
+                    onlyTagged.Remove v.Id |> ignore))
 
     /// Whether `atom` can be read again where it was not: a constant, or a variable that nothing assigns, whose local
     /// it has to itself, and that is a parameter, a local or a name a pattern binds: not a temporary, which is used once,
@@ -387,7 +412,21 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | AVar v -> facts.TryFind v.Id
         | ATag name -> Some(Tag(name, None))
         | AStaticClosure(name, _, _) -> Some(Closure(name, []))
+        | _ when CoreIrConstants.isConstant atom -> Some(Constant atom)
         | _ -> None
+
+    /// `atom`, or the literal it is known to be.
+    let constant (facts: Map<int, Fact>) (atom: Atom) : Atom =
+        match atom with
+        | AVar v ->
+            match facts.TryFind v.Id with
+            | Some(Constant value) when atomType value = v.Type -> value
+            | _ -> atom
+        | _ -> atom
+
+    /// Whether `var` is read once, as a tag's payload, as the tuple `#next(x, rest)` is.
+    let taggedOnce (var: Var) =
+        onlyTagged.Contains var.Id && (match readCounts.TryGetValue var.Id with | true, 1 -> true | _ -> false)
 
     /// What is known about the variable `var` bound to `value`.
     let factOfValue (facts: Map<int, Fact>) (var: Var) (value: Expr) : Fact option =
@@ -395,21 +434,34 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | MakeClosure(name, _, captured) -> Some(Closure(name, List.map known captured))
         | MakeTag(name, payload) -> Some(Tag(name, known payload))
         | MakeRecord fields when not (usedWhole.Contains var.Id) -> Some(Record(fields |> List.map (snd >> known)))
+        // A record read once, as a tag's payload, is known where the tag is matched, so that case-of-case leaves
+        // `#next(x, rest)` unmade where a match takes it apart at once.
+        | MakeRecord fields when taggedOnce var ->
+            Some(Record(fields |> List.map (snd >> known)))
         | Atom atom -> factOf facts atom
+        | Interpolate parts when
+            (match readCounts.TryGetValue var.Id with | true, 1 -> true | _ -> false)
+            && parts |> List.forall (function
+                | Hole(hole, _) -> not (assigned.Contains hole.Id) && (match bound.TryGetValue((hole.Kind, hole.Name)) with | true, 1 -> true | _ -> false)
+                | Text _ -> true)
+            ->
+            Some(Built parts)
         | _ -> None
 
     /// `facts` with what is known about `var` added, unless something assigns it.
     let learn (var: Var) (fact: Fact option) (facts: Map<int, Fact>) =
         match fact with
+        | Some(Constant _ | Built _) when probed.Contains var.Id -> facts
         | Some fact when not (assigned.Contains var.Id) -> facts.Add(var.Id, fact)
         | _ -> facts
 
     /// Whether `value` matches `pattern`, as far as `facts` tell.
     let rec decide (facts: Map<int, Fact>) (pattern: Pattern) (value: Atom) : Decision =
-        match pattern, value with
+        match pattern, constant facts value with
         | PWildcard, _ -> Matches []
         | PBind var, _ -> Matches [ var, value ]
         | PInt expected, (AInt actual | ASized(_, actual)) -> if expected = actual then Matches [] else Fails
+        | PIntRange(low, high), AInt actual -> if low <= actual && actual <= high then Matches [] else Fails
         | PBool expected, ABool actual -> if expected = actual then Matches [] else Fails
         | PString expected, AString actual -> if expected = actual then Matches [] else Fails
         | PTag(name, inner), _ ->
@@ -480,7 +532,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         let rec collect (bound: Expr list) (rest: Expr list) =
             match rest with
             | _ when bound.Length > recordTemps -> None
-            | ({ Kind = Let(var, { Kind = MakeRecord fields }, _) } as record) :: _ when var.Kind <> Temp && not (usedWhole.Contains var.Id) ->
+            | ({ Kind = Let(var, { Kind = MakeRecord fields }, _) } as record) :: _ when var.Kind <> Temp && (not (usedWhole.Contains var.Id) || taggedOnce var) ->
                 let temps = bound |> List.rev |> List.map (fun link -> match link.Kind with Let(temp, _, _) -> temp.Id | _ -> -1)
                 let read = fields |> List.choose (function _, AVar v when v.Kind = Temp -> Some v.Id | _ -> None)
                 if read = temps then Some(List.rev bound, record) else None
@@ -604,7 +656,7 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                 | true, value when readable value && heldAlike (atomType value) last.Type ->
                     changed <- true
                     { last with Kind = Atom value; Type = atomType value }
-                | _ -> last
+                | _ -> this.Value facts last
             | None, _ -> this.Value facts last
         Chain.rebuild (fun rebuild next -> rebuild next) (List.ofSeq rebuilt) last
 
@@ -671,8 +723,8 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
         | CallClosure(closure, args, _) ->
             match facts.TryFind closure.Id with
             | Some(Closure(name, _)) ->
-                match functions.TryGetValue name with
-                | true, callee when callee.Params.Length = args.Length + 1 && callee.Result = e.Type ->
+                match shapeOf name with
+                | Some(arity, result) when arity = args.Length + 1 && result = e.Type ->
                     changed <- true
                     { e with Kind = Call(name, AVar closure :: args) }
                 | _ -> e
@@ -695,11 +747,94 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
                     { e with Kind = Atom value }
                 | _ -> e
             | _ -> e
-        | If(condition, ifTrue, ifFalse) -> { e with Kind = If(condition, this.Sequence facts ifTrue, this.Sequence facts ifFalse) }
+        | If(condition, ifTrue, ifFalse) ->
+            match constant facts condition with
+            | ABool known when heldAlike (if known then ifTrue else ifFalse).Type e.Type ->
+                changed <- true
+                this.Sequence facts (if known then ifTrue else ifFalse)
+            | _ -> { e with Kind = If(condition, this.Sequence facts ifTrue, this.Sequence facts ifFalse) }
         | Match(scrutinees, arms) -> this.Match facts e scrutinees arms
+        | Atom _
+        | Prim _
+        | Call _
+        | CallRuntime _
+        | CallImport _
+        | MakeTag _
+        | MakeRecord _
+        | MakeList _
+        | MakeClosure _
+        | Interpolate _ -> this.Constants facts e
         | ForEach loop -> { e with Kind = ForEach { loop with Body = this.Sequence facts loop.Body } }
         | While loop -> { e with Kind = While { loop with Condition = this.Sequence facts loop.Condition; Body = this.Sequence facts loop.Body } }
         | _ -> e
+
+    /// An instruction with each variable known to be a literal read as that literal, and what it gives when that is known
+    /// (see `CoreIrConstants`).
+    member _.Constants (facts: Map<int, Fact>) (e: Expr) : Expr =
+        let mutable replaced = false
+        let atom (a: Atom) =
+            let value = constant facts a
+            if value <> a then replaced <- true
+            value
+        let atoms = List.map atom
+        let kind =
+            match e.Kind with
+            | Atom a -> Atom(atom a)
+            | Prim(op, args) ->
+                let args = atoms args
+                match CoreIrConstants.operator op args e.Type with
+                | Some value -> replaced <- true; Atom value
+                | None -> Prim(op, args)
+            | Call(name, args) -> Call(name, atoms args)
+            | CallRuntime(name, args, returnsValue) ->
+                let args = atoms args
+                match CoreIrConstants.joined name args with
+                | Some value -> replaced <- true; Atom value
+                | None -> CallRuntime(name, args, returnsValue)
+            | CallImport(declared, args) -> CallImport(declared, atoms args)
+            | MakeTag(name, payload) -> MakeTag(name, atom payload)
+            | MakeRecord fields -> MakeRecord(fields |> List.map (fun (name, value) -> name, atom value))
+            | MakeList items -> MakeList(atoms items)
+            | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
+            | Interpolate parts ->
+                // A string hole that reads a string built from parts of its own reads them in its place.
+                let parts =
+                    parts
+                    |> List.collect (fun part ->
+                        match part with
+                        | Hole(var, HoleString) ->
+                            match facts.TryFind var.Id with
+                            | Some(Built inner) -> replaced <- true; inner
+                            | _ -> [ part ]
+                        | _ -> [ part ])
+                // Text next to text is one piece.
+                let parts =
+                    parts
+                    |> List.fold
+                        (fun merged part ->
+                            match part, merged with
+                            | Text text, Text before :: rest -> replaced <- true; Text(before + text) :: rest
+                            | _ -> part :: merged)
+                        []
+                    |> List.rev
+                let shown =
+                    parts
+                    |> List.map (fun part ->
+                        match part with
+                        | Hole(var, holeType) ->
+                            match CoreIrConstants.holeText holeType (constant facts (AVar var)) with
+                            | Some text -> replaced <- true; Text text
+                            | None -> part
+                        | Text _ -> part)
+                if shown |> List.forall (function Text _ -> true | Hole _ -> false) then
+                    replaced <- true
+                    Atom(AString(shown |> List.map (function Text text -> text | Hole _ -> "") |> String.concat ""))
+                else Interpolate shown
+            | kind -> kind
+        if replaced then
+            changed <- true
+            { e with Kind = kind }
+        else e
 
     /// A `match`: without the scrutinees every arm matches whatever they are, and the arms its scrutinees cannot match,
     /// and the arm they are known to match in its place.
@@ -749,16 +884,16 @@ type private Simplifier(functions: Dictionary<string, Function>, f: Function) =
 /// The most passes the simplifier makes over a body before it is given back as it is by then.
 let private passes = 8
 
-/// The body of `f` simplified, given the functions it may call as they are by now, and whether it is settled: whether the
-/// last pass changed nothing, so that simplifying it again would give it back as it is. A
-/// pass reads only the number of parameters and the result type of the functions it may call, which inlining into them
-/// never changes, so a settled body stays settled until something else changes it (see `CoreIrInline`).
-let simplify (functions: Dictionary<string, Function>) (f: Function) : Expr * bool =
+/// The body of `f` simplified, given the number of parameters and the result type of each function it may call
+/// (`shapeOf`), which is all a pass reads of them, and whether it is settled: whether the last pass changed nothing, so
+/// that simplifying it again would give it back as it is. Inlining into a function never changes its shape, so a settled
+/// body stays settled until something else changes it (see `CoreIrInline`).
+let simplify (shapeOf: string -> (int * IrType) option) (f: Function) : Expr * bool =
     let mutable body = f.Body
     let mutable changed = true
     let mutable pass = 0
     while changed && pass < passes do
-        let simplifier = Simplifier(functions, { f with Body = body })
+        let simplifier = Simplifier(shapeOf, { f with Body = body })
         let simplified = simplifier.Sequence Map.empty body
         let stripped, didStrip = withoutUnread simplified
         changed <- simplifier.Changed || didStrip

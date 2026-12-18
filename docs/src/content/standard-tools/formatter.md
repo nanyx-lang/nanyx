@@ -64,7 +64,7 @@ nanyx format --stdin < src/file1.nyx
 
 ## Files and exit codes
 
-A directory means every `.nyx` file under it, leaving out `bin`, `obj` and `node_modules`, whatever their case, and hidden directories. Each file keeps its line endings.
+A directory means every `.nyx` file and `.nyxp` manifest under it, leaving out `bin`, `obj` and `node_modules`, whatever their case, and hidden directories. Each file keeps its line endings.
 
 A file that does not parse is left as it is and its syntax error is reported. The formatter also parses its own output before writing it, and leaves a file alone if the result would not mean exactly the same as before.
 
@@ -75,7 +75,7 @@ A file that does not parse is left as it is and its syntax error is reported. Th
 The formatter uses two spaces of indent and a line width of 100, unless the package [configures](#configuration)
 others. Indent is always measured from the start of the line, never from a keyword's column. It puts one space around
 binary operators and `->`, after commas, and inside a lambda's braces: `{ a, b -> a + b }`. It aligns nothing but the
-`|`s of a match's cases and the columns of a [table literal](../getting-started/basics#table-literals), so that one edit never changes the lines around it,
+`|`s of a match's cases and the columns of a [table literal](../tour/collections#table-literals), so that one edit never changes the lines around it,
 but for a table, whose columns are the point of writing one.
 
 It never renames anything or reorders anything but imports. It changes whitespace and where lines break, puts back
@@ -143,11 +143,12 @@ def heading: [Console] string -> () = { title ->
 
 def id: a -> a = { x -> x }
 
-def upTo: int -> seq(int) = { n -> 1..n }
+def upTo: int -> Interval(int) = { n -> 1..n }
 ```
 
-A type or context whose body is a record of more than three fields, or one too long for the line, puts each field on
-its own line:
+Where a type or context's body is a record, you choose its layout with the line break after its `(`, as Prettier does
+for objects. Written with a line break right after the `(`, the record keeps each field on its own line, without
+commas, and its `)` on a line of its own, even if it would fit on one line:
 
 ```nanyx
 type Product = (
@@ -157,6 +158,21 @@ type Product = (
   stock: int
 )
 ```
+
+Written with its first field on the `(`'s line, the record goes on one line if it fits, wherever else its fields were
+broken:
+
+```nanyx unformatted
+-- before
+type FileOptions = (mode: #read | #readwrite = #read,
+  encoding: #utf8 | #ascii | #binary = #utf8)
+
+-- after
+type FileOptions = (mode: #read | #readwrite = #read, encoding: #utf8 | #ascii | #binary = #utf8)
+```
+
+A record that doesn't fit on one line, or that has a comment or an attribute among its fields, has one field per line
+however it was written. A record inside a field's type stays on the field's line.
 
 A union written over more than one line, or too long for one, puts each case on its own line, starting with `|` and
 indented once. A union written on one line that fits stays on it:
@@ -178,13 +194,15 @@ line, and the `}` on a line of its own. A single case that fits stays on the lam
 loop or an `except` with one arm keeps it on the head's line, `for xs | x -> body`; with several arms, each goes on a
 line of its own, indented once.
 
-A lambda whose body starts on the `->`'s line but spans lines indents the body once, and puts its `}` back at the
-indent of the line the lambda starts on, so two closing braces never line up:
+A lambda is one line, `{ x -> body }`, or, when that doesn't fit, three: `{ x ->`, the body on a line of its own,
+indented once, and the `}`. A body that spans lines because it has a block of its own, such as a workflow, starts on the
+`->`'s line instead, and the `}` goes back to the indent of the line the lambda starts on, so two closing braces never
+line up:
 
 ```nanyx fragment
 def checkOrder = { products, lines -> proc {
     match lines
-      | [] -> (return [])
+      | [] -> return []
       | [first, ...rest] -> ...
   }
 }
@@ -240,20 +258,27 @@ def two = 2
 Blank lines inside an expression, between a lambda's match cases or a record's fields, are removed. Imports in a row
 stay together, and an attribute such as `@entry` stays on the line before its item.
 
+# Examples in doc comments
+
+The code of a block fenced ```` ```nanyx ```` in a [doc comment](../tour/comments#doc-comments), a
+[test](../tour/testing#tests-in-doc-comments), a fragment or a plain one, is formatted as a file is, and stays
+indented as its fence is. A block whose code doesn't parse, as a fragment that stands for code with `...` may not, is
+left as it is.
+
 # Imports
 
 Imports in a row go in one bracketed `import (...)`, and their names are sorted: standard library modules (`nanyx/...`) first, then other packages' modules, then imports by path, each alphabetical. A blank line keeps groups of imports apart, and a comment on a line of its own (or a `---` block comment) starts a new group inside the brackets. A comment at the end of an import's line moves with it.
 
 ```nanyx unformatted
 -- before
-import nanyx/text
+import nanyx/string
 import "./tokens.nyx" as tokens
 import nanyx/math -- for sqrt
 
 -- after
 import (
   nanyx/math -- for sqrt
-  nanyx/text
+  nanyx/string
   "./tokens.nyx" as tokens
 )
 ```
@@ -298,7 +323,7 @@ def next = { x ->
 
 # Comments at the end of a def's line
 
-A comment at the end of a def written on one line stays on the def's first line when the formatter puts its body on lines of its own: after the `{` or `->` that ends that line, not after the `}`. A comment written there, after a lambda's `{` or `->`, stays there too.
+A comment at the end of a def written on one line stays on the def's first line when the formatter puts its body on lines of its own: after the `{` or `->` that ends that line, not after the `}`. A comment written there, after a lambda's `{` or `->`, stays there too, as does one after the opening bracket of a list, a call or a record, on the bracket's line.
 
 ```nanyx unformatted
 context Tx = (commit: () -> ())
@@ -359,14 +384,16 @@ A pipeline that doesn't fit puts each stage on its own line, and a record, list,
 
 ```nanyx unformatted
 -- before
-def report = orders \list.filter { o -> o.paid and o.total > 100 } \list.map { o -> Summary(id = o.id, customer = o.customer.name, total = o.total, placed = o.placedAt, items = o.lines.length) } \list.take(10)
+def report = orders \list.filter { o -> o.paid and o.total > 100 } \list.map { o -> Summary(id = o.id, customer = o.customer.name, email = o.customer.email, total = o.total, placed = o.placedAt, items = o.lines.length) } \list.take(10)
 
 -- after
 def report = orders
   \list.filter { o -> o.paid and o.total > 100 }
-  \list.map { o -> Summary(
+  \list.map { o ->
+    Summary(
       id = o.id
       customer = o.customer.name
+      email = o.customer.email
       total = o.total
       placed = o.placedAt
       items = o.lines.length

@@ -9,7 +9,7 @@ open Nanyx.Compiler.Tests.TestSupport
 /// it is reported at. The module must type-check, or no linter would run. Its line endings are made `\n`, as for spans.
 let private reported (source: string) =
     let source = source.ReplaceLineEndings "\n"
-    let result = Compiler.compileWith Linters.everyLinter source
+    let result = Compiler.compileWith (everyLinter ()) source
     Assert.True(result.TypeChecked && not (result.Diagnostics |> List.exists Diagnostics.isError), sprintf "%A" result.Diagnostics)
     result.Diagnostics
     |> List.filter (fun diagnostic -> diagnostic.Code = "default/strayDocComments")
@@ -47,7 +47,7 @@ let ``A doc comment that documents nothing is reported, with a fix that makes it
 let ``A doc comment that documents something is not reported`` () =
     let source =
         """--| The module.
-import nanyx/text
+import nanyx/string
 
 --| A point.
 type Point = (

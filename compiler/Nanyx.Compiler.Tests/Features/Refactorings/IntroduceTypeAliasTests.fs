@@ -158,3 +158,7 @@ let ``A type in a module block becomes an alias in the block`` () =
             """module shapes =
   def keep: [[list(#some(int) | #missing)]], int -> list(#some(int) | #missing) = { xs, n -> xs }
 """)
+
+[<Fact>]
+let ``A selection of only spaces offers nothing`` () =
+    Assert.Empty(snd (offersAt """def keep: list(int) -> int = { xs ->[[   ]]0 }"""))

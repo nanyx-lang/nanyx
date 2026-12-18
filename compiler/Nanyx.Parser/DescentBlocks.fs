@@ -111,14 +111,28 @@ and private typeDefinitionStatement (c: Cursor) (start: int) =
     | TypeDef(name, modifiers, parameters, body) -> statementFrom c start (TypeDefStatement(name, modifiers, parameters, body))
     | ValueDef _ -> raise NoMatch
 
+/// Reports a statement that is a name given a value with `=`, `x = 20`: a def's value can't change, and the statement
+/// reads as one, as it would in most languages, rather than as the name and then a `=` that nothing expects (#3563).
+/// The parser can't tell a def from a `mut` cell, so the message names both ways to write it. Only a name that starts
+/// its line, or follows a `;`, starts such a statement.
+and internal reassignment (c: Cursor) : unit =
+    let startsStatement = not c.OnSameLine || (match c.At -1 with Code previous -> previous.Kind = Semicolon | _ -> true)
+    if startsStatement && (c.Is Name || c.Is BacktickedName) && c.IsAt(1, Equals) && c.OnSameLineAt 1 then
+        match c.At 1 with
+        | Code equals ->
+            c.ReportBetween c.Start equals.End
+                "A def can't be reassigned: bind a new name with `def`, or, in a `memory` block, change a `mut` cell with `:=`"
+        | _ -> ()
+
 /// One line's statement as the statements it stands for: one, or the defs a destructuring def desugars into. A def
 /// written `export` is an error, as only a module exports (#2960).
 and private statementItems (c: Cursor) : Statement list =
     let start = c.Start
+    reassignment c
     if c.IsKeyword "export" && (match c.At 1 with Code next -> c.Text next = "def" | _ -> false) then
         c.Report start "A def in a function's block is local to it, so it can't be exported: declare it at the top level, or in a module block, to export it"
     if c.IsKeyword "def" then
-        match c.Attempt(fun () -> destructuringDefinition c start) with
+        match c.AttemptIf(not (DescentPatterns.loneNameAt c 1 true [ "`,`" ]), fun () -> destructuringDefinition c start) with
         | Some statements -> statements
         | None -> [ statement c ]
     else [ statement c ]
@@ -136,7 +150,7 @@ and internal destructuringDefinition (c: Cursor) (start: int) : Statement list =
         c.Collecting(fun () ->
             try
                 let patternStart = c.Start
-                match sepBy1 c (fun () -> DescentPatterns.pattern c) (fun () -> c.Expect Comma |> ignore) with
+                match sepBy1If c (fun () -> DescentPatterns.pattern c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore) with
                 | [ single ] -> single
                 | several -> Pattern.at (c.SpanFrom patternStart) (TuplePattern(several, false))
             with
@@ -144,6 +158,8 @@ and internal destructuringDefinition (c: Cursor) (start: int) : Statement list =
             | Reported _ -> raise NoMatch)
     match pattern.Kind with
     | IdentifierPattern _ -> raise NoMatch
+    // `def f(a) = …` is a function written as a header, which `nameAndType` reports (#4021).
+    | RecordPattern(typeName, _) when System.Char.IsLower(typeName, typeName.LastIndexOf '.' + 1) -> raise NoMatch
     | _ -> ()
     if not (c.Is Equals) then raise NoMatch
     let value = defValue c
@@ -198,7 +214,7 @@ and internal useValue (c: Cursor) : Expression =
             match c.Attempt named with
             | Some argument -> argument
             | None -> DescentTypes.typeExpr c
-        let arguments = sepBy1 c typeArgument (fun () -> c.Expect Comma |> ignore)
+        let arguments = sepBy1If c typeArgument (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
         c.Expect RightParen |> ignore
         let context = TypeExpr.at (c.SpanFrom start) (TypeApply(contextName, arguments))
         if c.Is Equals then
@@ -274,7 +290,7 @@ and internal armsWith (c: Cursor) (isLast: 'a -> bool) (arm: unit -> 'a list) : 
 and private arm (c: Cursor) : MatchArm list =
     let alternatives, names =
         c.Collecting(fun () ->
-            let alternative () = sepBy1 c (fun () -> DescentPatterns.pattern c) (fun () -> c.Expect Comma |> ignore)
+            let alternative () = sepBy1If c (fun () -> DescentPatterns.pattern c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
             let all = ResizeArray [ alternative () ]
             let mutable going = true
             while going do
@@ -385,6 +401,10 @@ and internal nameAndType (c: Cursor) : Identifier * SourceSpan * TypeExpr option
         match c.Token with
         | Some token -> c.ReportFound token "Expected a name after `def`"
         | None -> raise NoMatch
+    // `def f(a) = …`, a function written as a name with parameters, as other languages write one: a lowercase name is no
+    // type's, so it can't be a destructuring def's pattern (#4021).
+    if first.IsSome && c.Adjacent && c.Is LeftParen && System.Char.IsLower(parts[parts.Count - 1], 0) then
+        functionHeader c start (String.concat "." parts)
     let nameSpan = c.SpanFrom start
     // A def with nothing after its name on the line is a declaration with no type, which the type checker reports.
     let lineEnds = c.Is EndOfFile || (c.Token.IsNone || not c.OnSameLine) && not (c.Is Colon || c.Is Equals)
@@ -399,6 +419,55 @@ and internal nameAndType (c: Cursor) : Identifier * SourceSpan * TypeExpr option
         let operators = binaryOperators |> List.filter (fun op -> isDefinableOperator op.Text) |> List.map (fun op -> $"`{op.Text}`")
         c.Report operatorAt $"""`{last}` is not one of Nanyx's operators, so it cannot be defined: the operators are {String.concat ", " operators}"""
     String.concat "." parts, nameSpan, defType c
+
+/// The error for `def f(a: int) = a + 1`, from `start`, with the cursor at the `(` after the name `name`: a function is
+/// a lambda a `def` binds, so the error shows it written so, `def f = { a: int -> a + 1 }`, with the value written on the
+/// line, or `...` for one on the lines after it. Nothing is reported when what follows is not parameters and an `=`.
+and private functionHeader (c: Cursor) (start: int) (name: Identifier) : unit =
+    let header =
+        c.Attempt(fun () ->
+            c.Expect LeftParen |> ignore
+            let parameters = ResizeArray<string>()
+            let mutable parameterStart = -1
+            let mutable depth = 0
+            let close finish =
+                if parameterStart >= 0 then parameters.Add(c.Source.Substring(parameterStart, finish - parameterStart).Trim())
+                parameterStart <- -1
+            while depth >= 0 do
+                match c.Token with
+                | None -> raise NoMatch
+                | Some token when token.Kind = EndOfFile -> raise NoMatch
+                | Some token ->
+                    match token.Kind with
+                    | RightParen when depth = 0 ->
+                        close c.LastEnd
+                        depth <- -1
+                    | Comma when depth = 0 ->
+                        close c.LastEnd
+                        c.Take() |> ignore
+                    | _ ->
+                        if parameterStart < 0 then parameterStart <- token.Start
+                        if token.Kind = LeftParen then depth <- depth + 1
+                        elif token.Kind = RightParen then depth <- depth - 1
+                        c.Take() |> ignore
+            c.Expect RightParen |> ignore
+            let headerEnd = c.LastEnd
+            c.Expect Equals |> ignore
+            List.ofSeq parameters, headerEnd, c.LastEnd)
+    match header with
+    | Some (parameters, headerEnd, equalsEnd) ->
+        let lineEnd =
+            match c.Source.IndexOf('\n', equalsEnd) with
+            | -1 -> c.Source.Length
+            | index -> index
+        let written = c.Source.Substring(equalsEnd, lineEnd - equalsEnd).Trim()
+        let body =
+            if written = "" || written.StartsWith "--" then "..."
+            elif written.StartsWith "{" && written.EndsWith "}" then written.Substring(1, written.Length - 2).Trim()
+            else written
+        let arrow = if parameters.IsEmpty then "->" else String.concat ", " parameters + " ->"
+        c.ReportBetween start headerEnd $"A function is a lambda that a `def` binds, not a name with parameters: write `def {name} = {{ {arrow} {body} }}`"
+    | None -> ()
 
 /// `= value` after a def's name and type: on the line, or at the start of a line indented further than the def's. The
 /// value is an indented block on the lines after it, or what is on the line.
@@ -486,16 +555,24 @@ and private lambdaBody (c: Cursor) : Expression =
         blockOf c start (List.ofSeq statements)
 
 /// A lambda parameter: a name and its type if written, `x` or `x: int`, noted as declared by
-/// the lambda.
+/// the lambda, with a default, `x = 3`, or `?`, `x?`, if it has one (see `LambdaDefaultSyntax`).
 and private parameter (c: Cursor) (annotation: Cursor -> TypeExpr) : Identifier * TypeExpr option =
-    let name, span = identifierWithSpan c
+    let name, span = name c
     c.NoteName name span
+    let isOptional = c.Adjacent && c.Is(Operator, "?")
+    if isOptional then c.Take() |> ignore
     let typeOpt =
         if c.Is Colon && c.OnSameLine then
             c.Take() |> ignore
             Some(annotation c)
         else None
-    name, typeOpt
+    let defaultValue =
+        if not isOptional && c.Is Equals && c.OnSameLine then
+            c.Take() |> ignore
+            Some(expression Crossing c)
+        else None
+    if isOptional || defaultValue.IsSome then name, Some(LambdaDefaultSyntax.parameterType typeOpt defaultValue)
+    else name, typeOpt
 
 /// A parameter in brackets, `(x: int -> int)`, whose type may be a function type without brackets of its own.
 and private bracketedParameter (c: Cursor) =
@@ -515,7 +592,7 @@ and private parameters (c: Cursor) : Choice<Identifier * TypeExpr option, Patter
             let name, held = parameter c DescentTypes.typeUnion
             Choice1Of2(name, Some(CellPassingSyntax.parameterType held))
         else
-            match c.Attempt(fun () -> bracketedParameter c) with
+            match c.AttemptIf(c.Expects LeftParen, fun () -> bracketedParameter c) with
             | Some named -> Choice1Of2 named
             | None ->
                 // A pattern the parser stops at is no pattern parameter here: the next reading, a name, is tried, as it
@@ -530,14 +607,18 @@ and private parameters (c: Cursor) : Choice<Identifier * TypeExpr option, Patter
                     | IdentifierPattern _
                     | WildcardPattern -> raise NoMatch
                     | _ -> Choice2Of2(pattern, names)
-                match c.Attempt patternParameter with
+                match c.AttemptIf(not (DescentPatterns.loneNameAt c 0 false []), patternParameter) with
                 | Some destructured -> destructured
                 | None -> Choice1Of2(parameter c DescentTypes.typeUnion)
-    if c.Is Arrow then [] else sepBy1 c one (fun () -> c.Expect Comma |> ignore)
+    if c.Is Arrow then [] else sepBy1If c one (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
 
 /// What follows `{` and its spaces, as a function of the lambda's span: the forms of a lambda, in the order they are
 /// tried.
 and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
+    let isShorthandOperator () =
+        match c.Token with
+        | Some token -> token.Kind = Operator && (binaryOperatorNamed (c.Text token)).IsSome
+        | None -> false
     let shorthandOperator () =
         match c.Token with
         | Some token when token.Kind = Operator && (binaryOperatorNamed (c.Text token)).IsSome -> token
@@ -561,7 +642,7 @@ and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
                 false)
     let withArgument () =
         let leftOut =
-            match c.Attempt shorthandOperator with
+            match c.AttemptIf(isShorthandOperator (), shorthandOperator) with
             | Some token -> c.SpanOf token
             | None ->
                 if c.Is Dot && (match c.At 1 with Code next -> (next.Kind = Name || next.Kind = Keyword) && next.Start = c.Start + 1 | _ -> false) then
@@ -588,7 +669,7 @@ and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
                         Some(DescentTypes.typeUnion c)
                     else None
                 instance, typeOpt, span
-            let names = sepBy1 c one (fun () -> c.Expect Comma |> ignore; if not (c.IsKeyword "context") then raise NoMatch)
+            let names = sepBy1If c one (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore; if not (c.IsKeyword "context") then raise NoMatch)
             if c.Is Comma then c.Take() |> ignore
             Some names
     let underContextNames (names: (Identifier * TypeExpr option * SourceSpan) list option) (body: Expression) =
@@ -614,17 +695,9 @@ and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
             else None
         if not (c.Is Arrow && c.OnSameLine) then raise NoMatch
         c.Take() |> ignore
-        // Names and then arms match the arms against the parameters, which stay in scope in each arm.
-        if nextCodeIs c Bar && contexts.IsNone && resultType.IsNone then
-            let named = written |> List.map (function Choice1Of2 named -> named | Choice2Of2 _ -> c.GiveUp "a pattern parameter before arms, which is a mistake")
-            let armsStart = nextCodeStart c
-            let written = arms c
-            let armsSpan = c.SpanFrom armsStart
-            skipLayout c
-            fun span ->
-                let scrutinees = named |> List.map (fun (name, _) -> Expression.at armsSpan (IdentifierExpr name))
-                Lambda(named, Expression.at span (Match(scrutinees, written)), false)
-        else
+        // Arms take the place of a lambda's parameters, so they don't follow them: `{ m, f -> | ... }` is a mistake.
+        if nextCodeIs c Bar then
+            c.Report (nextCodeStart c) "A lambda's arms take the place of its parameters: leave out the parameters and write `{ | ... }`, or `match` on them in the body"
         let body = withResult resultType (lambdaBody c)
         skipLayout c
         let destructured =
@@ -662,13 +735,19 @@ and private lambdaKind (c: Cursor) : SourceSpan -> ExpressionKind =
             let names = [ 1..arity ] |> List.map (fun index -> ($"arg{index}", None))
             Lambda(names, made (Match(names |> List.map (fun (name, _) -> made (IdentifierExpr name)), written)), false)
     if nextCodeIs c Bar then matchArms () else
-    match c.Attempt empty with
+    // Each form is tried only where what it reads first is there: `}` for `empty`, an operator for `binaryAlone`, and an
+    // operator, `.name` or `\` for `withArgument`, none of which notes what it expected.
+    let leftOutNext () =
+        isShorthandOperator ()
+        || (c.Is Dot && (match c.At 1 with Code next -> (next.Kind = Name || next.Kind = Keyword) && next.Start = c.Start + 1 | _ -> false))
+        || c.Is Backslash
+    match c.AttemptIf(nextCodeIs c RightBrace, empty) with
     | Some kind -> kind
     | None ->
-        match c.Attempt binaryAlone with
+        match c.AttemptIf(isShorthandOperator (), binaryAlone) with
         | Some kind -> kind
         | None ->
-            match c.Attempt withArgument with
+            match c.AttemptIf(leftOutNext (), withArgument) with
             | Some kind -> kind
             | None ->
                 match c.Attempt withParameters with

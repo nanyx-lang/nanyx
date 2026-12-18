@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - string take and skip cut at a byte count, clamped to the string`` () =
     let source =
-        """import nanyx/text
+        """import nanyx/string
 
 @entry
 def main = {

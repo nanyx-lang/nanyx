@@ -33,7 +33,7 @@ def x = m.abs(3)
         organised
             """import (
   nanyx/math as m
-  nanyx/text as t
+  nanyx/string as t
 )
 
 def x = m.abs(3)
@@ -59,7 +59,7 @@ let ``Imports are merged into one and sorted`` () =
         normalized
             """import (
   nanyx/math as m
-  nanyx/text
+  nanyx/string
 )
 
 def x = m.abs(3)
@@ -67,7 +67,7 @@ def x = m.abs(3)
 def y = "abc" \take(1)
 """,
         organised
-            """import nanyx/text
+            """import nanyx/string
 
 def x = m.abs(3)
 
@@ -94,6 +94,6 @@ let ``Nothing is offered when the imports are organised`` () =
 
 [<Fact>]
 let ``Imports with comments among them are refused`` () =
-    match snd (offersFor "import (\n  -- for abs\n  nanyx/math as m\n  nanyx/text as t\n)\n\ndef x = m.abs(3)\n") with
+    match snd (offersFor "import (\n  -- for abs\n  nanyx/math as m\n  nanyx/string as t\n)\n\ndef x = m.abs(3)\n") with
     | [ Refused(_, RefactoringKind.OrganiseImports, reason) ] -> Assert.Equal("The imports have comments among them, which organising would lose", reason)
     | offers -> failwithf "expected a refusal, got %A" offers

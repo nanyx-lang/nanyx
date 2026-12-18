@@ -1,0 +1,9 @@
+module main
+
+type Msg = #load | #loaded(string)
+
+def update = { model: string, msg: Msg ->
+  later({ #loaded("x") })
+  model
+}
+

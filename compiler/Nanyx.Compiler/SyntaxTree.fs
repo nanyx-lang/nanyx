@@ -356,7 +356,7 @@ module SyntaxTree =
     and referencedNamesInPattern (pattern: Pattern) : string list =
         match pattern.Kind with
         | GuardPattern predicate -> referencedNames predicate
-        | RangePattern(startValue, endValue) -> referencedNames startValue @ referencedNames endValue
+        | RangePattern(startValue, endValue, _) -> referencedNames startValue @ referencedNames endValue
         | TagPattern(_, Some payload) -> referencedNamesInPattern payload
         | ArgumentTagPattern(_, arguments, payload) -> referencedNames arguments @ (payload |> Option.toList |> List.collect referencedNamesInPattern)
         | TuplePattern(patterns, _)
@@ -366,6 +366,7 @@ module SyntaxTree =
         | RecordPattern(_, patterns) -> patterns |> List.collect referencedNamesInPattern
         | RecordMemberPattern(members, _) -> members |> List.collect (snd >> referencedNamesInPattern)
         | TagPattern(_, None)
+        | StringTemplatePattern _
         | LiteralPattern _
         | IdentifierPattern _
         | WildcardPattern
@@ -432,6 +433,22 @@ module SyntaxTree =
             | _ -> None)
         |> List.collect id
 
+    /// The imports written in the blocks of `module'`'s expressions, a function's body say, each with the span it is in
+    /// scope over: from the import to the end of its block.
+    let blockStatementImports (module': Module) : (ImportItem * SourceSpan) list =
+        module'
+        |> List.collect ofItem
+        |> List.collect expressionsWithin
+        |> List.collect (fun expr ->
+            match expr.Kind with
+            | Block statements ->
+                statements
+                |> List.collect (fun statement ->
+                    match statement.Kind with
+                    | ImportStatement items -> items |> List.map (fun item -> item, { statement.Span with End = expr.Span.End })
+                    | _ -> [])
+            | _ -> [])
+
     /// Every import in `module'`, a re-export's among them: at the top level and in module blocks, in the order they are
     /// written, then those in blocks.
     let allImports (module': Module) : ImportItem list =
@@ -439,12 +456,4 @@ module SyntaxTree =
             match item.Kind with
             | ModuleBlock(_, items) -> items |> List.collect ofTopLevel
             | _ -> collectImports [ item ]
-        let inBlocks =
-            module'
-            |> List.collect ofItem
-            |> List.collect expressionsWithin
-            |> List.collect (fun expr ->
-                match expr.Kind with
-                | Block statements -> statements |> List.collect (fun statement -> match statement.Kind with ImportStatement items -> items | _ -> [])
-                | _ -> [])
-        (module' |> List.collect ofTopLevel) @ inBlocks
+        (module' |> List.collect ofTopLevel) @ (blockStatementImports module' |> List.map fst)

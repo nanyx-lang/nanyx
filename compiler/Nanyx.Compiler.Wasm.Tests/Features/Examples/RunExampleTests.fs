@@ -1,6 +1,7 @@
 /// Runs the examples in examples/, and checks what each prints. Every example is run here, or listed in `notRun` with
-/// why it isn't. Each is run as `nanyx run` runs it, and compiled as `nanyx wasm` and the playground compile it, without
-/// debug probes, which leaves the core IR with temporaries where a probe would read a local (#2906).
+/// why it isn't. Each is run as `nanyx run` runs it, compiled as `nanyx wasm` and the playground compile it, both without
+/// debug probes, which leaves the core IR with temporaries where a probe would read a local (#2906), and compiled with
+/// probes, as the debugger will compile it (#2225).
 module TranspilerWasmTests.Features.Examples.Run
 
 open System.IO
@@ -140,22 +141,22 @@ x.y.z: not a version number
 
 Receipt for Ada
 -------------------------------------------
-Breakfast tea          2 x  £2.89   £5.78
-Semi-skimmed milk      1 x  £1.25   £1.25
-Sourdough loaf         1 x  £3.50   £3.50
+Breakfast tea          2 x   £2.89    £5.78
+Semi-skimmed milk      1 x   £1.25    £1.25
+Sourdough loaf         1 x   £3.50    £3.50
 -------------------------------------------
-Subtotal                            £10.53
-Total (4 items)                     £10.53
+Subtotal                             £10.53
+Total (4 items)                      £10.53
 
 Receipt for Grace
 -------------------------------------------
-Free-range eggs        6 x  £3.10  £18.60
-Raspberry jam          2 x  £2.15   £4.30
-Semi-skimmed milk      4 x  £1.25   £5.00
+Free-range eggs        6 x   £3.10   £18.60
+Raspberry jam          2 x   £2.15    £4.30
+Semi-skimmed milk      4 x   £1.25    £5.00
 -------------------------------------------
-Subtotal                            £27.90
-Bulk discount                       -£2.79
-Total (12 items)                    £25.11
+Subtotal                             £27.90
+Bulk discount                        -£2.79
+Total (12 items)                     £25.11
 
 Order for Alan refused: there is no product COF
 Order for Edsger refused: not enough Mature cheddar in stock
@@ -182,21 +183,21 @@ Running low: Sourdough loaf, Mature cheddar
 2 two *               do not know 'two'
 
 == TAKINGS ==
-  8:00 £12 ####
-  9:00 £30 ##########
- 10:00 £41 #############
- 11:00 £25 ########
- 12:00 £18 ######
- 13:00 £52 #################
- 14:00 £47 ###############
- 15:00 £22 #######
- 16:00 £15 #####
- 17:00 £33 ###########
-Total:   £295
-Best:    £52 at 13:00
-Median:  £30
-Sorted:  12, 15, 18, 22, 25, 30, 33, 41, 47, 52
-Quiet hours: 3 (12, 18, 15)
+  8:00 £12.00 ####
+  9:00 £30.00 ##########
+ 10:00 £41.00 #############
+ 11:00 £25.00 ########
+ 12:00 £18.00 ######
+ 13:00 £52.00 #################
+ 14:00 £47.00 ###############
+ 15:00 £22.00 #######
+ 16:00 £15.00 #####
+ 17:00 £33.00 ###########
+Total:   £295.00
+Best:    £52.00 at 13:00
+Median:  £30.00
+Sorted:  £12.00, £15.00, £18.00, £22.00, £25.00, £30.00, £33.00, £41.00, £47.00, £52.00
+Quiet hours: 3 (£12.00, £18.00, £15.00)
 """
           "source-generator.nyx",
           """using System;
@@ -304,9 +305,12 @@ let examplesRun () : obj array seq = prints |> Map.keys |> Seq.map (fun name -> 
 [<MemberData(nameof examplesRun)>]
 let ``Running an example prints what it should`` (example: string) =
     let outcome = runFile (Path.Combine(examplesDirectory, example))
-    Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
-    Assert.Equal(prints[example].ReplaceLineEndings "\n", outcome.StandardOutput.ReplaceLineEndings "\n")
-    Assert.Equal("", outcome.StandardError)
+    // An example of definitions alone prints nothing, and `nanyx run` says it has nothing to run.
+    if prints[example] = "" then assertRanNothing outcome
+    else
+        Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
+        Assert.Equal(prints[example].ReplaceLineEndings "\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+        Assert.Equal("", outcome.StandardError)
 
 [<Theory>]
 [<MemberData(nameof examplesRun)>]
@@ -316,6 +320,14 @@ let ``Compiled by nanyx wasm, without debug probes, an example prints what it sh
     let compiled = nanyxIn examplesDirectory [ "wasm"; example; "--wat"; "-o"; wat ]
     Assert.True((compiled.ExitCode = 0), $"nanyx wasm {example} failed:\n{compiled.StandardError}")
     match runHost [ example ] (File.ReadAllText wat) with
+    | Ok printed -> Assert.Equal(prints[example].ReplaceLineEndings "\n", printed.ReplaceLineEndings "\n")
+    | Error error -> failwith $"{example} didn't run: %A{error}"
+
+[<Theory>]
+[<MemberData(nameof examplesRun)>]
+let ``Compiled with debug probes, as the debugger will compile it, an example prints what it should`` (example: string) =
+    let wat = transpileScriptWith probedOptions (Path.Combine(examplesDirectory, example))
+    match runHost [ example ] wat with
     | Ok printed -> Assert.Equal(prints[example].ReplaceLineEndings "\n", printed.ReplaceLineEndings "\n")
     | Error error -> failwith $"{example} didn't run: %A{error}"
 

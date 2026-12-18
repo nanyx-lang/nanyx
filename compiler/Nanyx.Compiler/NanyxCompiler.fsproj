@@ -13,12 +13,16 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="SharedFiles.fs" />
     <Compile Include="Diagnostics.fs" />
     <Compile Include="NameSuggestions.fs" />
     <Compile Include="StandardLibraryImports.fs" />
     <Compile Include="Rationals.fs" />
     <Compile Include="TypedAst.fs" />
+    <Compile Include="DocTests.fs" />
+    <Compile Include="ShadowedContextNames.fs" />
     <Compile Include="SizedIntegers.fs" />
+    <Compile Include="FormatSpecs.fs" />
     <Compile Include="RecursiveAliases.fs" />
     <Compile Include="TypeEnv.fs" />
     <Compile Include="Constraints.fs" />
@@ -26,14 +30,20 @@
     <Compile Include="RecursiveNominals.fs" />
     <Compile Include="Seqs.fs" />
     <Compile Include="TypePrinting.fs" />
+    <Compile Include="MismatchPaths.fs" />
+    <Compile Include="JoinRests.fs" />
+    <Compile Include="UnionSplicing.fs" />
     <Compile Include="Unifier.fs" />
     <Compile Include="Solving.fs" />
     <Compile Include="Lists.fs" />
     <Compile Include="Arrays.fs" />
     <Compile Include="Maps.fs" />
     <Compile Include="Sets.fs" />
+    <Compile Include="LazyCells.fs" />
     <Compile Include="Boxes.fs" />
+    <Compile Include="FunctionsInValues.fs" />
     <Compile Include="TypeValues.fs" />
+    <Compile Include="Variances.fs" />
     <Compile Include="TaskWork.fs" />
     <Compile Include="InferState.fs" />
     <Compile Include="FieldCalls.fs" />
@@ -51,6 +61,8 @@
     <Compile Include="ArmUnion.fs" />
     <Compile Include="ScrutineeRests.fs" />
     <Compile Include="UnknownTagArms.fs" />
+    <Compile Include="PayloadFieldArms.fs" />
+    <Compile Include="RepeatedBinders.fs" />
     <Compile Include="NestedCatchAlls.fs" />
     <Compile Include="InterpolationHoles.fs" />
     <Compile Include="WellKnownContexts.fs" />
@@ -58,9 +70,11 @@
     <Compile Include="OrderingOperators.fs" />
     <Compile Include="AttachedOperators.fs" />
     <Compile Include="OperatorContexts.fs" />
+    <Compile Include="MeasuredHelp.fs" />
     <Compile Include="NumericLiterals.fs" />
+    <Compile Include="MeasuredText.fs" />
     <Compile Include="Units.fs" />
-    <Compile Include="Fractions.fs" />
+    <Compile Include="OperatorResults.fs" />
     <Compile Include="ArithmeticOperators.fs" />
     <Compile Include="MeasuredArithmetic.fs" />
     <Compile Include="AppendOperator.fs" />
@@ -68,6 +82,7 @@
     <Compile Include="CoalesceOperator.fs" />
     <Compile Include="ContextShapes.fs" />
     <Compile Include="ContextInference.fs" />
+    <Compile Include="LowerBounds.fs" />
     <Compile Include="ArithmeticInference.fs" />
     <Compile Include="InlineContexts.fs" />
     <Compile Include="StructuralInstances.fs" />
@@ -82,8 +97,13 @@
     <Compile Include="UseDischarge.fs" />
     <Compile Include="DuplicateDefinitions.fs" />
     <Compile Include="SyntaxTree.fs" />
+    <Compile Include="LambdaCaptures.fs" />
     <Compile Include="DimensionSignatures.fs" />
+    <Compile Include="BoundSignatures.fs" />
     <Compile Include="EmitLambdas.fs" />
+    <Compile Include="Resumes.fs" />
+    <Compile Include="ResumingUses.fs" />
+    <Compile Include="CollectStatements.fs" />
     <Compile Include="ProtectedShapes.fs" />
     <Compile Include="DuplicateFields.fs" />
     <Compile Include="ContextSeparators.fs" />
@@ -93,13 +113,19 @@
     <Compile Include="MatchExhaustiveness.fs" />
     <Compile Include="DefinitionOrder.fs" />
     <Compile Include="InitialisationCycles.fs" />
+    <Compile Include="LazyCycles.fs" />
+    <Compile Include="PatternPurity.fs" />
     <Compile Include="MemoryCells.fs" />
     <Compile Include="MisspelledFields.fs" />
+    <Compile Include="MeasuredMismatches.fs" />
     <Compile Include="ScopedCalls.fs" />
     <Compile Include="Loops.fs" />
     <Compile Include="RecordSpread.fs" />
     <Compile Include="CollectionLiterals.fs" />
     <Compile Include="ExpectedLiterals.fs" />
+    <Compile Include="RecordFieldChecks.fs" />
+    <Compile Include="EntryRecords.fs" />
+    <Compile Include="FieldDefaults.fs" />
     <Compile Include="CharLiterals.fs" />
     <Compile Include="Unreached.fs" />
     <Compile Include="ArgumentCount.fs" />
@@ -107,9 +133,12 @@
     <Compile Include="PipeLookups.fs" />
     <Compile Include="Contexts.fs" />
     <Compile Include="AttachedContextDefs.fs" />
+    <Compile Include="MemberCallInstances.fs" />
     <Compile Include="HiddenKeywords.fs" />
     <Compile Include="ScopedTypes.fs" />
+    <Compile Include="AssociatedContexts.fs" />
     <Compile Include="ContextInstances.fs" />
+    <Compile Include="TypeBounds.fs" />
     <Compile Include="ContextNames.fs" />
     <Compile Include="WorkflowRests.fs" />
     <Compile Include="WorkflowMembers.fs" />
@@ -118,29 +147,37 @@
     <Compile Include="TypeDescriptions.fs" />
     <Compile Include="TypeMatches.fs" />
     <Compile Include="InferMatch.fs" />
+    <Compile Include="ParameterTypes.fs" />
+    <Compile Include="MeasuredConversions.fs" />
     <Compile Include="InferCalls.fs" />
+    <Compile Include="EmptyLists.fs" />
     <Compile Include="Infer.fs" />
+    <Compile Include="NeverReturns.fs" />
     <Compile Include="InferModule.fs" />
     <Compile Include="RequiredContexts.fs" />
     <Compile Include="Builtins.fs" />
     <Compile Include="Toolchain.fs" />
+    <Compile Include="ContextNeeds.fs" />
     <Compile Include="Hosts.fs" />
     <Compile Include="Externs.fs" />
     <Compile Include="ComponentInterface.fs" />
+    <Compile Include="TestCases.fs" />
     <Compile Include="Attributes.fs" />
     <Compile Include="Scripts.fs" />
     <Compile Include="TaskScopes.fs" />
     <Compile Include="TaskCaptures.fs" />
-    <Compile Include="TailPosition.fs" />
     <Compile Include="Signatures.fs" />
     <Compile Include="WrittenReferences.fs" />
     <Compile Include="LinterModel.fs" />
-    <Compile Include="LinterResultRules.fs" />
-    <Compile Include="LinterTaskRules.fs" />
-    <Compile Include="LinterRepeatedPulls.fs" />
+    <Compile Include="MatchCoverage.fs" />
+    <Compile Include="ExpressionPurity.fs" />
+    <Compile Include="LintData.fs" />
+    <Compile Include="LintSyntax.fs" />
+    <Compile Include="LintAnswers.fs" />
     <Compile Include="Linters.fs" />
     <Compile Include="ImportFixes.fs" />
     <Compile Include="ExpressionRewrites.fs" />
+    <Compile Include="StringPatterns.fs" />
     <Compile Include="CustomPatterns.fs" />
     <Compile Include="BuiltinTypeNames.fs" />
     <Compile Include="TypeNames.fs" />
@@ -148,34 +185,58 @@
     <Compile Include="RenamedPackages.fs" />
     <Compile Include="FileImports.fs" />
     <Compile Include="PackageModules.fs" />
+    <Compile Include="DbgSites.fs" />
     <Compile Include="PackageExports.fs" />
+    <Compile Include="LongPaths.fs" />
     <Compile Include="ShippedPackages.fs" />
     <Compile Include="HostPackages.fs" />
+    <Compile Include="LinterPackages.fs" />
     <Compile Include="PartialModules.fs" />
     <Compile Include="WorkflowDesugaring.fs" />
     <Compile Include="DeferredErrors.fs" />
     <Compile Include="Asserts.fs" />
+    <Compile Include="FormatSpecChecks.fs" />
     <Compile Include="LookAlikes.fs" />
     <Compile Include="CheckedModule.fs" />
+    <Compile Include="ShadowedContexts.fs" />
     <Compile Include="BinaryData.fs" />
+    <Compile Include="TypedHoles.fs" />
+    <Compile Include="DimensionDivisions.fs" />
     <Compile Include="CheckedLibrary.fs" />
     <Compile Include="CheckedPackages.fs" />
     <Compile Include="CompileListener.fs" />
     <Compile Include="ModuleLinking.fs" />
     <Compile Include="OwnedDefinitions.fs" />
     <Compile Include="ModuleOrigins.fs" />
+    <Compile Include="ReachedTypes.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="TestChecks.fs" />
+    <Compile Include="TypedItems.fs" />
+    <Compile Include="DocTables.fs" />
+    <Compile Include="ParameterNames.fs" />
+    <Compile Include="InlinedTypes.fs" />
+    <Compile Include="KeptCompiles.fs" />
+    <Compile Include="ShippedHostChecks.fs" />
     <Compile Include="Library.fs" />
+    <Compile Include="LiveMode.fs" />
+    <Compile Include="ShapeHashes.fs" />
     <Compile Include="Downloads.fs" />
     <Compile Include="GitHub.fs" />
     <Compile Include="SemanticVersions.fs" />
     <Compile Include="VersionSolver.fs" />
     <Compile Include="Lockfile.fs" />
     <Compile Include="PackageStore.fs" />
+    <Compile Include="SpdxExpression.fs" />
+    <Compile Include="ManifestFields.fs" />
+    <Compile Include="ManifestTypes.fs" />
     <Compile Include="Manifest.fs" />
+    <Compile Include="GitHubDependencies.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
+    <Compile Include="Project.fs" />
+    <Compile Include="StandardLibraryTests.fs" />
+    <Compile Include="ManifestEditing.fs" />
+    <Compile Include="LintBuilds.fs" />
     <Compile Include="PackageArchive.fs" />
     <Compile Include="GitHubApi.fs" />
     <Compile Include="PackageIndex.fs" />
@@ -183,21 +244,30 @@
     <Compile Include="ScriptDependencies.fs" />
     <Compile Include="NewPackage.fs" />
     <Compile Include="Script.fs" />
+    <Compile Include="TestListing.fs" />
     <Compile Include="Migration.fs" />
     <Compile Include="PackageDependencies.fs" />
     <Compile Include="BuiltInTypeHover.fs" />
     <Compile Include="DimensionHover.fs" />
     <Compile Include="Hover.fs" />
+    <Compile Include="LambdaCaptureHover.fs" />
+    <Compile Include="Evaluation.fs" />
     <Compile Include="Definition.fs" />
+    <Compile Include="Implementations.fs" />
+    <Compile Include="DocumentLinks.fs" />
     <Compile Include="NominalNames.fs" />
     <Compile Include="SemanticTokens.fs" />
     <Compile Include="TypeHints.fs" />
+    <Compile Include="ParameterHints.fs" />
     <Compile Include="Completion.fs" />
+    <Compile Include="TagCompletion.fs" />
+    <Compile Include="SignatureHelp.fs" />
     <Compile Include="SelectedExpression.fs" />
     <Compile Include="TypeScopes.fs" />
     <Compile Include="InfoView.fs" />
     <Compile Include="ContextFlow.fs" />
     <Compile Include="Outline.fs" />
+    <Compile Include="Folding.fs" />
     <Compile Include="Refactorings/Refactoring.fs" />
     <Compile Include="Refactorings/SelectionRanges.fs" />
     <Compile Include="Refactorings/WriteInferredType.fs" />
@@ -209,21 +279,29 @@
     <Compile Include="Refactorings/Inline.fs" />
     <Compile Include="Refactorings/CallAndPipe.fs" />
     <Compile Include="Refactorings/ShorthandLambda.fs" />
+    <Compile Include="Refactorings/ListAndTable.fs" />
     <Compile Include="Refactorings/MatchAndIf.fs" />
     <Compile Include="Refactorings/Interpolation.fs" />
     <Compile Include="Refactorings/ImplementContext.fs" />
     <Compile Include="Refactorings/ImportName.fs" />
     <Compile Include="Refactorings/OrganiseImports.fs" />
     <Compile Include="Refactorings/FieldSites.fs" />
+    <Compile Include="Highlights.fs" />
+    <Compile Include="CallHierarchy.fs" />
     <Compile Include="Refactorings/ModuleSites.fs" />
     <Compile Include="Refactorings/Rename.fs" />
     <Compile Include="Refactorings/MakeNominal.fs" />
+    <Compile Include="Refactorings/MoveToModule.fs" />
+    <Compile Include="Refactorings/MoveFile.fs" />
+    <Compile Include="Refactorings/NamedParameter.fs" />
+    <Compile Include="Refactorings/WriteDefaults.fs" />
     <Compile Include="Documentation.fs" />
     <Compile Include="StandardLibraryDocs.fs" />
     <Compile Include="PackageApi.fs" />
     <Compile Include="SeededPackages.fs" />
     <Compile Include="Publishing.fs" />
     <Compile Include="LibraryCatalog.fs" />
+    <Compile Include="PackageCatalog.fs" />
     <Compile Include="LibrarySearch.fs" />
   </ItemGroup>
 
@@ -238,9 +316,9 @@
     <!--
       The packages the compiler ships (the console host) are source directories in packages/ at the repository root.
       They are copied beside the compiler, in every project that uses it and in the published `nanyx`, which finds them
-      there (see ShippedPackages.fs).
+      there (see ShippedPackages.fs). A lockfile is left behind: a shipped package reads none (see Package.lookupFor).
     -->
-    <None Include="..\..\packages\**\*" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\packages\**\*" Exclude="..\..\packages\**\nanyx.lock" Link="packages\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

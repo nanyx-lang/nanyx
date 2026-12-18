@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 /// The start of each program: four people, two of each age, and `nameOf`, which names the person a `minBy` or
 /// `maxBy` found.
 let private withPeople (body: string) =
-    """import nanyx/text
+    """import nanyx/string
 
 type Person = (name: string, age: int)
 
@@ -22,7 +22,7 @@ def people = [
 
 def nameOf = {
   | #some(p) -> p.name
-  | #emptyList -> "none"
+  | #empty -> "none"
 }
 
 def names = { ps -> string.join(list.map(ps, { p -> p.name }), ",") }

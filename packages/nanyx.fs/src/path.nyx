@@ -8,7 +8,7 @@
   the rest by those names.
 export module path
 
-import nanyx/text
+import nanyx/string
 
 --| Where a file or a directory is, written with `/` between its parts. Make one with [`of`]: a
   string is never taken for a path, so a string passed where a path was meant is an error.

@@ -2,6 +2,7 @@
 /// storages, and is written in its parts' default display units.
 module TranspilerWasmTests.Features.Units.RunDerivedDimension
 
+open System.IO
 open Xunit
 open TranspilerWasmTestHelpers
 
@@ -20,8 +21,9 @@ def speed: Length(float), Time(float) -> Speed(float) = { d, t -> d / t }
 def v = speed(100.0m, 9.58s)
 println(v)
 println(v * 9.58s)
-println(2.0m * 3.0m)
-println(10.0m / 2.0s / 1.0s)
+println(2m * 3m)
+def perSecond = 10.0m / 2.0s
+println(perSecond / 1.0s)
 def ratio: float = 1.0km / 1.0m
 println(ratio)
 dbg(v)
@@ -33,10 +35,10 @@ dbg(v)
             "\n"
             [ "10.438413361169102m/s"
               "100.0m"
-              "6.0m*m"
+              "6m*m"
               "5.0m/(s*s)"
               "1000.0"
-              "(Length / Time)(1.0438413361169103e-8)"
+              "10.438413361169102m/s"
               "" ])
 
 // The result's type is left to inference, and was the def's own fraction at the call, which no instance fixed, so the
@@ -123,26 +125,56 @@ def main = {
   println(90.0kmh)
   println(1500mm * 1mm)
   println(2000mm * 1000mm)
-  println(1.0m / 1.0s / 1.0s)
+  def perSecond = 1.0m / 1.0s
+  println(perSecond / 1.0s)
   dbg(1m / 1s)
 }
 """
+    // A metre a second over a second, worked out with floats that round, is a little under a metre a second a second.
     runSource (normalized source)
     |> assertRanWithDbg
-        "1.0m/s\n10.438413361169102m/s\n25.0m/s\n1500mm*mm\n2m*m\n1.0m/(s*s)\n"
-        "[main.nyx:19] (Distance / Time)(0.000001)\n"
+        "1.0m/s\n10.438413361169102m/s\n25.0m/s\n1500mm*mm\n2m*m\n0.9999999999999999m/(s*s)\n"
+        "[main.nyx:20] 1.0m/s\n"
 
+// A module that sees a dimension's default storage unit and not its display unit writes a value in the storage unit, and
+// one that sees neither writes the dimension around its number, a derived one in brackets: `Height / Time(9.0e-8)` would
+// read as `Height` over `Time(9.0e-8)` (#2970). `dbg` writes each as `toString` does.
 [<Fact>]
-let ``Run - dbg writes a derived dimension in brackets around its number, and a single one without`` () =
-    // `Distance / Time(1.0)` would read as `Distance` over `Time(1.0)` (#2970).
-    let source =
-        normalized """dimension Distance
-@baseUnit unit m: Distance
-dimension Time
-@baseUnit unit s: Time
+let ``Run - a value whose units the module doesn't see is written in its storage units, or as its dimension around its number`` () =
+    let lib =
+        """export module distances
 
-(1m / 1s) \dbg
-(1m * 2m) \dbg
-(1m) \dbg
+export dimension Distance
+
+export unit mm: Distance
+@baseUnit unit m: Distance = 1_000mm
+
+export dimension Height
+
+@baseUnit unit cm: Height
+
+export def oneMetre = 1m
+export def tall = 180cm
 """
-    runSource source |> assertRanWithDbg "" "[main.nyx:6] (Distance / Time)(1.0)\n[main.nyx:7] (Distance * Distance)(2)\n[main.nyx:8] Distance(1)\n"
+    let main =
+        """import lib/distances
+
+def speed = oneMetre / 1s
+def pace = tall / 2s
+dbg(oneMetre)
+dbg(speed)
+dbg(tall)
+dbg(pace)
+dbg(tall * 1mm)
+println("{oneMetre}")
+println("{speed}")
+println("{tall}")
+println("{pace}")
+println("{tall * 1mm}")
+"""
+    let written = [ "1000mm"; "0.000001mm/ns"; "Height(180)"; "(Height / Time)(9.0e-8)"; "(Distance * Height)(180)" ]
+    // The script's lines come after the two of its `::install` line (see `runWithLib`).
+    runWithLib [ "distances.nyx", normalized lib ] (normalized main)
+    |> assertRanWithDbg
+        (written |> List.map (fun line -> line + "\n") |> String.concat "")
+        (written |> List.mapi (fun index line -> $"[main.nyx:{index + 7}] {line}\n") |> String.concat "")

@@ -90,15 +90,15 @@ def main = {
 
 [<Fact>]
 let ``Run - with record update`` () =
-    // Regression: `alice with age = 31` was a parse error (#40).
+    // Regression: `alice with (age = 31)` was a parse error (#40).
     let source =
         normalized """type Point = (x: int, y: int)
-def shiftedX: Point -> int = { p -> (p with x = p.x + 1).x }
+def shiftedX: Point -> int = { p -> (p with (x = p.x + 1)).x }
 @entry
 def main = {
   def alice = (name = "Alice", age = 30)
-  def older = alice with age = 31
-  def renamed = older with name = "Al" ++ "ice", age = older.age + 1
+  def older = alice with (age = 31)
+  def renamed = older with (name = "Al" ++ "ice", age = older.age + 1)
   println("{older.age} {alice.age} {renamed.name} {renamed.age}")
   println("{shiftedX(Point(x = 3, y = 4))}")
 }
@@ -219,7 +219,7 @@ println(label((city = "York", name = "b")))
 show(#some((name = "c", age = 3)), "one")
 show(#some((zip = 1, name = "d")), "two")
 def home = (name = "e", city = "Bath")
-def moved = home with city = "Ely"
+def moved = home with (city = "Ely")
 println(label(moved))
 println(twice((name = "f", city = "Hull", extra = 0)))
 def people = [(name = "g", city = "X"), (name = "h", city = "Y")]
@@ -235,7 +235,7 @@ let ``Run - records, tuples and nominal values through the core IR`` () =
 
 type Money = private int
 
-def older: Person -> Person = { p -> p with age = p.age + 1 }
+def older: Person -> Person = { p -> p with (age = p.age + 1) }
 
 def nOf = { r -> r.n }
 
@@ -281,7 +281,7 @@ println("{list.length(big([P(x = 1), P(x = 2)]))}")
 let ``Run - field reads on the parameters of lambdas passed to list functions`` () =
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 type Product = (name: string, price: int, stock: int)
 
@@ -310,7 +310,7 @@ let ``Run - an open record parameter takes a record with more fields, and a name
     let source = """
 def g: (x: int, y: int, ...) -> int = { x, y -> x + y }
 
-def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with x = p.x + 1 }
+def moveRight: (x: int, ...r) -> (x: int, ...r) = { p -> p with (x = p.x + 1) }
 
 def main = {
   def data = (x = 1, y = 2, z = 3)
@@ -336,3 +336,19 @@ println(total([(price = 1), (price = 2)]))
 println(total2([(price = 1.5, name = "a"), (price = 2.0, name = "b")]))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "3\n3.5\n"
+
+[<Fact>]
+let ``Run - a record's empty list updated by with takes the type of the list it is updated to`` () =
+    // The field stayed a `list(undefined)`, so the backend laid out `[1]` as one and wrote invalid WebAssembly (#4012).
+    let source =
+        normalized """def s = (xs = [], n = 0)
+def ints = s with (xs = [1])
+def floats = s with (xs = [1.5, 2.0])
+def strings = s with (xs = ["a"])
+def made = { -> (xs = [], n = 0) }
+def counted = { n: int -> made() with (xs = [n, n + 1], n = n) }
+def total = list.fold([1, 2, 3], (xs = [], n = 0), { acc, x -> acc with (xs = acc.xs ++ [x], n = acc.n + x) })
+
+println("{ints.n} {ints.xs} {floats.xs} {strings.xs} {s.xs} {counted(4).xs} {total.xs} {total.n}")
+"""
+    runSource source |> assertRan "0 [1] [1.5, 2.0] [a] [] [4, 5] [1, 2, 3] 6\n"

@@ -1,0 +1,77 @@
+--| What the page keeps: the game being played, who plays each side, and the scores, and the
+  messages that change them.
+module model
+
+import game
+
+--| Who plays a side: one of the strategies, or a person clicking.
+export type Strategy = #perfect | #random | #cheating | #human
+
+export def Strategy.all: list(Strategy) = [#perfect, #random, #cheating, #human]
+
+export def Strategy.name: Strategy -> string = {
+  | #perfect -> "Perfect"
+  | #random -> "Random"
+  | #cheating -> "Cheating"
+  | #human -> "Human"
+}
+
+--| The games each player has won, and the cheats the checks have caught.
+export type Scores = (alice: int, bob: int, caught: int)
+
+--| The page's model. `round` numbers the games, so that a computer move started for one game is
+  dropped once another has begun, and `waiting` says a computer move is on its way.
+export type Model = (
+  size: int
+  alice: Strategy
+  bob: Strategy
+  checked: bool
+  game: Game
+  round: int
+  waiting: bool
+  scores: Scores
+)
+
+export def Model.start: Model = (
+  size = 12
+  alice = #human
+  bob = #perfect
+  checked = false
+  game = Game.start(12, false)
+  round = 0
+  waiting = false
+  scores = (alice = 0, bob = 0, caught = 0)
+)
+
+export type Msg =
+  | #take(int)
+  | #computerMoves(int, int)
+  | #choose(Player, Strategy)
+  | #checkToggled
+  | #newGame
+  | #resize(int)
+  | #playRounds
+
+--| The smallest and largest heaps a game can start with.
+export def smallestHeap: int = 3
+export def largestHeap: int = 30
+
+--| How many games "Play rounds" plays at once.
+export def roundsAtOnce: int = 100
+
+--| Who plays `player`'s side.
+export def strategyOf: Model, Player -> Strategy = { model, player ->
+  match player
+    | #alice -> model.alice
+    | #bob -> model.bob
+}
+
+--| `scores` with the game that ended as `outcome` counted.
+export def counted: Scores, Outcome -> Scores = { scores, outcome ->
+  match outcome
+    | #playing -> scores
+    | #won(#alice) -> scores with (alice = scores.alice + 1)
+    | #won(#bob) -> scores with (bob = scores.bob + 1)
+    | #cheated(#alice) -> scores with (bob = scores.bob + 1, caught = scores.caught + 1)
+    | #cheated(#bob) -> scores with (alice = scores.alice + 1, caught = scores.caught + 1)
+}

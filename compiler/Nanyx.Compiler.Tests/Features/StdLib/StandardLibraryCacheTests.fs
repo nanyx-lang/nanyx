@@ -96,6 +96,20 @@ let ``A library module whose source has changed is not taken from the checked li
 let ``A checked library checked from another library is not read`` () =
     Assert.True((CheckedLibrary.read CheckedLibrary.path (CheckedLibrary.build + "0")).IsNone)
 
+[<Fact>]
+let ``A checked library another build wrote is told apart without reading it, and gives no warning when it is this build's`` () =
+    Assert.False(CheckedLibrary.isOfAnotherBuild CheckedLibrary.path CheckedLibrary.build)
+    Assert.True(CheckedLibrary.isOfAnotherBuild CheckedLibrary.path (CheckedLibrary.build + "0"))
+    Assert.False(CheckedLibrary.isOfAnotherBuild (CheckedLibrary.path + ".missing") CheckedLibrary.build)
+    Assert.Empty(Compiler.checkedLibraryWarnings ())
+
+[<Fact>]
+let ``A file that isn't a checked library is another build's`` () =
+    withTempDir (fun dir ->
+        let path = Path.Combine(dir, CheckedLibrary.fileName)
+        File.WriteAllBytes(path, [| 3uy; 97uy |])
+        Assert.True(CheckedLibrary.isOfAnotherBuild path CheckedLibrary.build))
+
 // A process reads a module of the checked library only when it imports it (#1852).
 
 [<Fact>]
@@ -215,8 +229,19 @@ let private consoleFile = Path.Combine(ShippedPackages.directoryOf "nanyx.cli", 
 [<Fact>]
 let ``The checked library has the shipped packages' modules, with paths beside this compiler`` () =
     let shipped = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value.Shipped
+    // Every shipped host's package and the packages it depends on, as a build under that host checks them, not only the
+    // console host's.
     Assert.Equal<string list>(
-        [ "nanyx.cli.host/src/cli.host.nyx"
+        [ "nanyx.analysis.host/src/analysis.data.nyx"
+          "nanyx.analysis.host/src/analysis.host.nyx"
+          "nanyx.analysis.host/src/analysis.prelude.nyx"
+          "nanyx.analysis/src/analysis.nyx"
+          "nanyx.analysis/src/syntax.nyx"
+          "nanyx.browser.host/src/browser.carry.nyx"
+          "nanyx.browser.host/src/browser.host.nyx"
+          "nanyx.browser.host/src/browser.prelude.nyx"
+          "nanyx.cli.host/src/cli.host.memory.nyx"
+          "nanyx.cli.host/src/cli.host.nyx"
           "nanyx.cli.host/src/cli.host.wasi.files.nyx"
           "nanyx.cli.host/src/cli.prelude.nyx"
           "nanyx.cli/src/console.nyx"
@@ -225,22 +250,35 @@ let ``The checked library has the shipped packages' modules, with paths beside t
           "nanyx.fs/src/file.nyx"
           "nanyx.fs/src/filesystem.nyx"
           "nanyx.fs/src/path.nyx"
+          "nanyx.html/src/attribute.nyx"
+          "nanyx.html/src/html.nyx"
+          "nanyx.html/src/key.nyx"
+          "nanyx.http.host/src/http.host.nyx"
+          "nanyx.http.host/src/http.host.wasi.nyx"
+          "nanyx.http.host/src/http.prelude.nyx"
           "nanyx.http/src/client.nyx"
-          "nanyx.http/src/http.nyx"
           "nanyx.http/src/request.nyx"
           "nanyx.http/src/response.nyx"
           "nanyx.http/src/wire.nyx"
+          "nanyx.playground.host/src/playground.host.nyx"
+          "nanyx.playground.host/src/playground.prelude.nyx"
+          "nanyx.test.host/src/test.host.memory.nyx"
+          "nanyx.test.host/src/test.host.nyx"
+          "nanyx.test.host/src/test.prelude.nyx"
+          "nanyx.test.host/src/test.runs.nyx"
           "nanyx.wasi/src/abi.nyx"
           "nanyx.wasi/src/cli.nyx"
           "nanyx.wasi/src/clocks.nyx"
           "nanyx.wasi/src/files.nyx"
           "nanyx.wasi/src/http.nyx"
           "nanyx.wasi/src/http.service.nyx"
+          "nanyx.wasi/src/keyvalue.nyx"
           "nanyx.wasi/src/preview1.nyx"
           "nanyx.wasi/src/preview1.system.files.nyx"
           "nanyx.wasi/src/random.nyx"
           "nanyx.wasi/src/runtime.nyx"
           "nanyx.wasi/src/stdin.nyx"
+          "nanyx.wasi/src/tcp.nyx"
           "nanyx.wasi/src/waits.nyx" ],
         shipped |> List.choose (fun entry -> ShippedPackages.tryDisplay entry.Key) |> List.sort)
     for entry in shipped do
@@ -255,6 +293,26 @@ let ``A compile of a loose script takes the console host's modules from the chec
     Assert.Equal<string list>([ "start <source>" ], recording.Events |> Seq.filter (fun event -> event.StartsWith "start ") |> List.ofSeq)
     // The console host's module is kept under its first file by name (see the test above).
     Assert.Contains($"""reused {consoleHostFile}""", recording.Events)
+
+[<Fact>]
+let ``A compile under the browser host takes the host's modules from the checked library`` () =
+    let source =
+        """::host nanyx.browser.host
+
+def view: int -> Html(#increment) = { count -> button([onClick(#increment)]) { text("{count}") } }
+
+@entry
+def main = (init = 0, update = { count, _ -> count + 1 }, view = view)
+"""
+    use directory = new TempPackage([ "main.nyx", source ])
+    let recording = Recording()
+    let result = Script.compileSourceReportingIn (SeededPackages.user ()) recording (directory.Path "main.nyx") source
+    Assert.True(result.TypeChecked, sprintf "%A" result.Diagnostics)
+    // Before the checked library had them, the browser host's and nanyx.html's modules were checked from their source on
+    // every compile in a new process.
+    Assert.Empty(recording.Events |> Seq.filter (fun event -> event.StartsWith "start " && event.Contains ShippedPackages.directory))
+    let browserHost = Path.Combine(ShippedPackages.directoryOf "nanyx.browser.host", "src", "browser.host.nyx")
+    Assert.Contains($"""reused {browserHost}""", recording.Events)
 
 [<Fact>]
 let ``A shipped module whose files have changed is not taken from the checked library`` () =
@@ -275,20 +333,40 @@ let ``The checked library has the library's exports, as its sources give them`` 
 [<Fact>]
 let ``The checked library has the module each file of the console host's packages declares`` () =
     let files = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value.Files
-    Assert.Equal(Some (Some ("console", true)), files |> List.tryFind (fun file -> file.Path = consoleFile) |> Option.map _.Declares)
+    Assert.Equal(Some(Some("console", true)), files |> List.tryFind (fun file -> file.Path = consoleFile) |> Option.map _.Declares.Module)
     for file in files do
         Assert.Equal(File.ReadAllText file.Path, file.Text)
         Assert.Equal(Some file.Declares, PackageModules.declaration file.Path)
+
+/// What a file declares, as a module `name` it doesn't export, with no `@entry`.
+let private declaring (name: string) : FileDeclaration = { FileDeclaration.Module = Some(name, false); DeclaresEntry = false }
 
 [<Fact>]
 let ``A file's declaration is taken from elsewhere only while the file reads the same`` () =
     withTempDir (fun dir ->
         let path = Path.Combine(dir, "shapes.nyx")
         File.WriteAllText(path, "module shapes\n")
-        PackageModules.knowDeclaration path "module other\n" (Some ("other", false))
-        Assert.Equal(Some (Some ("shapes", false)), PackageModules.declaration path)
+        PackageModules.knowDeclaration path "module other\n" (declaring "other")
+        Assert.Equal(Some(declaring "shapes"), PackageModules.declaration path)
         let known = Path.Combine(dir, "known.nyx")
         File.WriteAllText(known, "module shapes\n")
         // The text is the file's, so the declaration given is taken, and the file is not parsed for it.
-        PackageModules.knowDeclaration known "module shapes\n" (Some ("taken", true))
-        Assert.Equal(Some (Some ("taken", true)), PackageModules.declaration known))
+        PackageModules.knowDeclaration known "module shapes\n" { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }
+        Assert.Equal(Some { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }, PackageModules.declaration known)
+        // Whether it declares an `@entry` is taken with its module, so that isn't parsed for either (#2308).
+        Assert.True(PackageModules.declaresEntry known))
+
+[<Fact>]
+let ``A file's @entry is read with its module`` () =
+    withTempDir (fun dir ->
+        let main = Path.Combine(dir, "main.nyx")
+        File.WriteAllText(main, "module main\n\n@entry\ndef main = {\n  println(\"hi\")\n}\n")
+        let shapes = Path.Combine(dir, "shapes.nyx")
+        File.WriteAllText(shapes, "module shapes\n\nexport def area = { side -> side * side }\n")
+        let broken = Path.Combine(dir, "broken.nyx")
+        File.WriteAllText(broken, "module broken\n\n@entry\ndef main = {\n")
+        Assert.Equal(Some { FileDeclaration.Module = Some("main", false); DeclaresEntry = true }, PackageModules.declaration main)
+        Assert.True(PackageModules.declaresEntry main)
+        Assert.False(PackageModules.declaresEntry shapes)
+        // A file that doesn't parse declares nothing; building it reports why.
+        Assert.False(PackageModules.declaresEntry broken))

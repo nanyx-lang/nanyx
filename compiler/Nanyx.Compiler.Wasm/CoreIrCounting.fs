@@ -46,6 +46,7 @@ let private operands (ownership: Ownership) (e: Expr) : (Atom * Use) list =
     | MakeList items -> all Owned items
     | CallRuntime(name, args, _) -> args |> List.mapi (fun index arg -> arg, Helpers.operandUse name index)
     | CopyArrayInto(target, at, source) -> all Borrowed [ target; at; source ]
+    | WriteArrayData(target, at, values) -> all Borrowed (target :: at :: values)
     // A float is passed as the number in its box, which is only read.
     | CallImport(_, args) -> all Borrowed args
     | MakeClosure(_, _, captured) -> all Owned captured
@@ -61,6 +62,9 @@ let private operands (ownership: Ownership) (e: Expr) : (Atom * Use) list =
     | CrashWith text -> [ text, Borrowed ]
     | ForEach loop -> all Borrowed (ForLoop.sourceAtoms loop)
     | If(cond, _, _) -> [ cond, Borrowed ]
+    // A probe before a call that never returns borrows the locals it writes, so they are still alive there: nothing
+    // after it reads them, and the program ends, so keeping them costs nothing on the way out (see `CoreIrProbes`).
+    | Probe(Crashing, locals) -> locals |> List.map (fun local -> AVar local.Var, Borrowed)
     | FloatConstant _
     | Crash _
     | Probe _
@@ -75,19 +79,24 @@ let private operands (ownership: Ownership) (e: Expr) : (Atom * Use) list =
     | Reuse _
     | FreeToken _ -> []
 
+/// The nodes of each expression `nodes` was asked for, for as long as the expression is held: the passes here ask for
+/// those of a function's body many times over, once and more for each round of `inferOwnership`.
+let private nodesOf = System.Runtime.CompilerServices.ConditionalWeakTable<Expr, Expr array>()
+
 /// Every expression in `e` that is a node of its own: `e`, the values and bodies of its lets, branches, arms, guards
-/// and loop bodies, and so on down (see `Expr.children`). The last child is yielded in tail position, so a chain as long
-/// as a function takes no stack to walk.
-let rec private nodes (e: Expr) : Expr seq =
-    seq {
-        yield e
-        match Expr.children e with
-        | [] -> ()
-        | children ->
-            for child in List.take (children.Length - 1) children do
-                yield! nodes child
-            yield! nodes (List.last children)
-    }
+/// and loop bodies, and so on down (see `Expr.children`), each before those inside it and a child before the next. They
+/// are gathered with a stack of their own, so a chain as long as a function takes none of the thread's to walk.
+let private nodes (e: Expr) : Expr array =
+    nodesOf.GetValue(e, fun e ->
+        let found = ResizeArray<Expr>()
+        let waiting = Stack<Expr>()
+        waiting.Push e
+        while waiting.Count > 0 do
+            let next = waiting.Pop()
+            found.Add next
+            for child in List.rev (Expr.children next) do
+                waiting.Push child
+        found.ToArray())
 
 /// The expressions whose values `e` gives: the end of its chain, in each branch and arm.
 let rec private results (e: Expr) : Expr list =
@@ -574,16 +583,91 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
         let dropped = if drops.IsEmpty then e else Expr.make (DropAfter(e, drops)) e.Type
         if dups.IsEmpty then dropped else Expr.make (Dup(dups, dropped)) e.Type
 
-/// `functions` with reference counting inserted, by the parameters `ownership` says each owns.
+/// `func` with each probe before a call that never returns (see `ProbeKind.Crashing`) writing only the locals it can
+/// read without changing what the code before it frees or reuses: not a value on the heap the code has already taken
+/// over on the way there, by an owning use or as a value a `match` takes apart, which may reuse its memory in place. Reading such a
+/// local would keep it alive past that use, which would copy where the code reused, in every run of a debug build, not
+/// only one that crashes: a loop that maps a list it owns, before a check that crashes, would copy the list each time
+/// round. The code runs in the order of its chains' links; after a branch, a local either branch took over counts as
+/// taken over. Each loop's body only borrows what it reads from outside, so nothing in it takes such a local over.
+let private crashingProbesTrimmed (ownership: Ownership) (func: Function) : Function =
+    let takenOverBy (e: Expr) =
+        operands ownership e |> List.choose (function AVar var, Owned when var.Kind <> Temp && isHeapType var.Type -> Some var.Id | _ -> None) |> Set.ofList
+    // `e`, with its crash probes trimmed, where `taken` were taken over before it, and what is taken over once it's done.
+    let rec walk (taken: Set<int>) (e: Expr) : Expr * Set<int> =
+        let links, last = Chain.split e
+        let mutable taken = taken
+        let links =
+            links
+            |> List.map (fun link ->
+                match link.Kind with
+                | Let(var, value, following) ->
+                    let value, after = walk taken value
+                    taken <- after
+                    { link with Kind = Let(var, value, following) }
+                | Do(value, following) ->
+                    let value, after = walk taken value
+                    taken <- after
+                    { link with Kind = Do(value, following) }
+                | _ -> link)
+        let last, after = walkLast taken last
+        Chain.rebuild Chain.relink links last, after
+    and walkLast (taken: Set<int>) (e: Expr) : Expr * Set<int> =
+        match e.Kind with
+        | Probe(Crashing, locals) -> { e with Kind = Probe(Crashing, locals |> List.filter (fun local -> not (taken.Contains local.Var.Id))) }, taken
+        | If(cond, ifTrue, ifFalse) ->
+            let ifTrue, afterTrue = walk taken ifTrue
+            let ifFalse, afterFalse = walk taken ifFalse
+            { e with Kind = If(cond, ifTrue, ifFalse) }, Set.union afterTrue afterFalse
+        | Match(scrutinees, arms) ->
+            // An arm may reuse the memory of a value it takes apart.
+            let inArms = Set.union taken (scrutinees |> List.filter (fun var -> isHeapType var.Type) |> List.map _.Id |> Set.ofList)
+            let arms, after =
+                arms
+                |> List.map (fun arm ->
+                    let body, after = walk inArms arm.Body
+                    { arm with Body = body }, after)
+                |> List.unzip
+            { e with Kind = Match(scrutinees, arms) }, Set.unionMany (inArms :: after)
+        | ForEach loop ->
+            let body, _ = walk taken loop.Body
+            { e with Kind = ForEach { loop with Body = body } }, Set.union taken (takenOverBy e)
+        | While loop ->
+            let condition, _ = walk taken loop.Condition
+            let body, _ = walk taken loop.Body
+            { e with Kind = While { loop with Condition = condition; Body = body } }, taken
+        | _ -> e, Set.union taken (takenOverBy e)
+    let hasCrashingProbe = nodes func.Body |> Seq.exists (fun e -> match e.Kind with Probe(Crashing, _) -> true | _ -> false)
+    if hasCrashingProbe then { func with Body = fst (walk Set.empty func.Body) } else func
+
+/// `func` with reference counting inserted, by the parameters `ownership` says it owns.
+let private counted (ownership: Ownership) (addressResults: AddressResults) (owningEntries: Map<string, string>) (func: Function) =
+    let func = crashingProbesTrimmed ownership func
+    let owned =
+        func.Params
+        |> List.indexed
+        |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Owned)
+        |> List.map (snd >> _.Id)
+        |> Set.ofList
+    { func with Body = Counter(ownership, snd (addressFlow addressResults false func), owningEntries, func).Count owned Set.empty func.Body }
+
+/// The names whose facts counting a function reads: its own, and those of the functions it calls by name, kept with it
+/// (see `FunctionMemo`).
+let private namesRead =
+    FunctionMemo.Memo(fun func ->
+        func.Name :: (nodes func.Body |> Seq.choose (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> Seq.distinct |> List.ofSeq))
+
+/// Each function counted, kept with it for the facts counting it read (see `FunctionMemo.MemoWhen`): how it and the
+/// functions it calls use their parameters, which of those give an address in a string, and their owning entries.
+let private countedFor = FunctionMemo.MemoWhen<(Use list option * int list option * string option) list, Function>()
+
+/// `functions` with reference counting inserted, by the parameters `ownership` says each owns. A function is counted
+/// from what it is and the facts of its own and of the functions it calls, so one whose facts are as they were when it
+/// was last counted is given back as it was counted then.
 let internal insert (ownership: Ownership) (functions: Function list) : Function list =
     let addressResults = inferAddressResults functions
     let owningEntries = CoreIrClosureEntries.owningEntries functions
     functions
     |> List.map (fun func ->
-        let owned =
-            func.Params
-            |> List.indexed
-            |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Owned)
-            |> List.map (snd >> _.Id)
-            |> Set.ofList
-        { func with Body = Counter(ownership, snd (addressFlow addressResults false func), owningEntries, func).Count owned Set.empty func.Body })
+        let facts = namesRead.Of func |> List.map (fun name -> ownership.TryFind name, addressResults.TryFind name, owningEntries.TryFind name)
+        countedFor.Of(func, facts, fun () -> counted ownership addressResults owningEntries func))

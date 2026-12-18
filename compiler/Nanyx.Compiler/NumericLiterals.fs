@@ -4,18 +4,45 @@ open Parser.Program
 open NyxCompiler.InferState
 
 /// Number literals of the type the code around them expects (see "Sized numbers" in the docs' work in progress):
-/// `def small: U8 = 200`. A literal's type is a variable of its own (`typeOf`), which the code around it settles. One
-/// that nothing settles is `int`, or `float` with a decimal point, once the def it is in is generalised (`settle`).
+/// `def small: UInt8 = 200`. A literal's type is a variable of its own (`typeOf`), which the code around it settles. One
+/// that nothing settles is `int`, or `float` with a decimal point, once the def it is in is generalised (`settle`); a
+/// number with a unit is `int` when it is a whole number of its dimension's default storage unit that fits one.
 /// Once every type is known, each literal is checked (`check`): an integer literal must be of an integer type, and fit
 /// it, and a decimal one of a floating-point type.
 module internal NumericLiterals =
-    /// The type a literal is when nothing settles it.
-    let private defaultType (literal: Literal) =
+    /// How many default storage units of its dimension the number with a unit `number unitName` is, exactly.
+    let inStorageUnits (state: InferState) (number: WrittenNumber) (unitName: Identifier) : Rational =
+        let scale = state.Units |> Map.tryFind unitName |> Option.map _.Scale |> Option.defaultValue Rational.one
+        Rational.multiply (Rational.ofWritten number) scale
+
+    /// The type a literal is when nothing settles it. A number with a unit is stored as an `int` when it is a whole
+    /// number of its dimension's default storage unit that fits one, however it is written: `0.5s` and `500ms` are both
+    /// 500000000 `ns`. One that is a fraction of that unit, `0.25ns`, or too many of it for an `int`, is a `float`.
+    let private defaultType (state: InferState) (literal: Literal) =
         match literal with
         | FloatLit _ -> TyPrimitive "float"
-        // A number with a unit is stored as the number it is written as: `0.5s` in a `float`, `500ms` in an `int`.
-        | UnitLit(number, _) when number.Decimal -> TyPrimitive "float"
+        | UnitLit(number, unitName) ->
+            let value = inStorageUnits state number unitName
+            if Rational.isWhole value && value.Numerator >= bigint System.Int64.MinValue && value.Numerator <= bigint System.Int64.MaxValue then
+                TyPrimitive "int"
+            else
+                TyPrimitive "float"
         | _ -> TyPrimitive "int"
+
+    /// The type each of `literals` is when nothing settles it. A number with a unit of the same type (a variable `resolve`
+    /// gives) as one that is a `float` is a `float` too, so that `2.0 * 1.5s` scales a `Time(float)` and `[0.5s, 0.25ns]`
+    /// holds two. An integer literal with no unit stays an `int`, as `1` is never a `float`.
+    let private sharedDefaults (state: InferState) (resolve: Ty -> Ty) (literals: NumericLiteral list) : NumericLiteral -> Ty =
+        let varOf (literal: NumericLiteral) = match resolve literal.Type with TyVar v -> Some v.Id | _ -> None
+        let floatVars =
+            literals
+            |> List.filter (fun literal -> defaultType state literal.Value = TyPrimitive "float")
+            |> List.choose varOf
+            |> Set.ofList
+        fun literal ->
+            match literal.Value, varOf literal with
+            | UnitLit _, Some id when floatVars.Contains id -> TyPrimitive "float"
+            | value, _ -> defaultType state value
 
     /// The type of `literal`, written at `span` (as the expression `node`, unless it is a pattern), and `state` with it
     /// recorded: a variable of its own for a number, and the literal's type for any other. For a number with a unit, it
@@ -133,16 +160,22 @@ module internal NumericLiterals =
             let written = if operands then writtenVariables subst state else Map.empty
             let settling, unsettled = state.UnsettledLiterals |> List.partition (fun literal -> isFor literal && (openVar literal.Type).IsNone)
             keepUnsettled operands (unsettled |> List.filter isFor |> List.choose (_.Type >> openVar) |> List.distinctBy _.Id) unsettled state.Constraints
+            let defaultOf = sharedDefaults state (Unifier.applySolved subst) settling
             settling
             |> List.fold (fun current literal ->
                 match Unifier.applySolved subst literal.Type, literal.Operator with
                 | TyVar v, Some (op, node) when literal.Requires.IsSome && written.ContainsKey v.Id ->
                     let error = undeclared current literal.At op literal.Requires.Value { v with Name = Some written.[v.Id] }
                     { current with FailedExprs = (node, [ error ]) :: current.FailedExprs }
-                | TyVar _, _ -> addConstraint literal.Type (defaultType literal.Value) current
+                | TyVar _, _ -> addConstraint literal.Type (defaultOf literal) current
                 | ty, Some (op, node) when isKnownNonNumber ty ->
                     let error = Diagnostics.at DiagnosticCodes.TypeMismatch literal.At (notANumber op ty)
                     { current with FailedExprs = (node, [ error ]) :: current.FailedExprs }
+                // A literal the code around it made a type that is no number, `mut n = 0` and then `n := "x"`, is of its
+                // default type, as `check` makes it once the module is checked, so that the def is generalised blaming
+                // what the module's solve blames, the code around it, and not the literal (#3915).
+                | TyMeasure _, None -> current
+                | ty, None when isKnownNonNumber ty -> addConstraintAt literal.At literal.Type (defaultOf literal) current
                 | _ -> current) { state with UnsettledLiterals = unsettled }
         // Under constraints that fail, a later solution need not agree with an earlier one, so each literal is looked at.
         match (if failures.IsEmpty then settlesNone operands isFor openVar state.Constraints state.UnsettledLiterals else None) with
@@ -154,7 +187,8 @@ module internal NumericLiterals =
     /// `state` with each literal not yet settled whose type is still a variable of its own, and one `isOwn` says the
     /// def being generalised has, made its default type. So is one of a variable a type annotation names, which a
     /// literal cannot be of, since it is not of every type: the def's annotation is then more general than its value.
-    /// A literal of any other type is settled as it is.
+    /// One the code around it made a type known not to be a number is made its default type too, at the literal, so that
+    /// the conflict is the code around it's, as `check` finds it. A literal of any other type is settled as it is.
     ///
     /// The operands of an operator left for the code around them to settle (see `awaitOperand`) are settled the same
     /// way, once the literals are, so that `1.5` in the def makes them `float` rather than both defaulting. Those settled
@@ -212,7 +246,8 @@ module internal NumericLiterals =
 
     /// `state` with each of `literals` made its default type.
     let settleLiterals (literals: NumericLiteral list) (state: InferState) : InferState =
-        literals |> List.fold (fun current literal -> addConstraint literal.Type (defaultType literal.Value) current) state
+        let defaultOf = sharedDefaults state (resolveSoFar state) literals
+        literals |> List.fold (fun current literal -> addConstraint literal.Type (defaultOf literal) current) state
 
     /// The literals with no unit not yet settled that are where a measured value is, `isLong(0)` for a `Time`, each with
     /// the measured type's storage, still a variable, that is in `tys`. `check` reports such a literal, and makes its
@@ -236,7 +271,7 @@ module internal NumericLiterals =
         | [], [] -> None
         | settling, measured ->
             let state = settleLiterals settling state
-            Some (measured |> List.fold (fun current (literal, storage) -> addConstraint (TyVar storage) (defaultType literal.Value) current) state)
+            Some (measured |> List.fold (fun current (literal, storage) -> addConstraint (TyVar storage) (defaultType current literal.Value) current) state)
 
     /// Whether a value of the type `ty`, as far as `state` knows it, can be of the type `target`: `ty` is `target`, or
     /// it is still a literal's own variable and `target` is a number of the literal's kind.
@@ -245,7 +280,7 @@ module internal NumericLiterals =
         | TyVar v ->
             match openLiterals state |> Seq.tryFind (fun (_, other) -> other.Id = v.Id), Unifier.unalias target with
             | Some ({ Value = IntLit _ }, _), (TyPrimitive "int" | SizedIntegerType _)
-            | Some ({ Value = FloatLit _ }, _), TyPrimitive ("float" | "F32") -> true
+            | Some ({ Value = FloatLit _ }, _), FloatingType -> true
             | Some _, _ -> false
             | None, _ -> TyVar v = target
         | resolved -> resolved = target
@@ -258,8 +293,10 @@ module internal NumericLiterals =
     /// one type. Only arithmetic leaves a literal to be whatever number the code around it settles: any other operator
     /// reads its operands' type, once they are one type, so a literal still of its own variable then is of its default
     /// type, as in `1 == 2`, while `x == 1` is `x`'s. An operand that failed to check says nothing of the other, so the
-    /// two are not made one type, and a literal there is of its default type.
+    /// two are not made one type, and a literal there is of its default type. An operand of type `undefined`, as `???`
+    /// is, is the one given, since `undefined` agrees with a type only where it is given for it (#3279).
     let atOperator (arithmetic: bool) (left: Ty) (right: Ty) (state: InferState) : InferState * InferState =
+        let left, right = if Unifier.isBottom (resolveSoFar state right) then right, left else left, right
         let state = if arithmetic then state else settleLiterals (openIn [ left ] (addConstraint left right state)) state
         let constrained =
             if [ left; right ] |> List.exists (fun ty -> Unifier.isError (resolveSoFar state ty)) then settleWithin [ left; right ] state
@@ -277,9 +314,9 @@ module internal NumericLiterals =
         | IntLit value, TyPrimitive "int" -> range value "int" (bigint System.Int64.MinValue) (bigint System.Int64.MaxValue)
         | IntLit value, SizedIntegerType integer ->
             range value (SizedInteger.name integer) (SizedInteger.minValue integer) (SizedInteger.maxValue integer)
-        | FloatLit value, TyPrimitive "F32" when System.Single.IsInfinity(float32 value) && not (System.Double.IsInfinity value) ->
+        | FloatLit value, Float32Type when System.Single.IsInfinity(float32 value) && not (System.Double.IsInfinity value) ->
             let written = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)
-            Some $"'{written}' does not fit in F32: it is past the largest F32, about 3.4e38"
+            Some $"'{written}' does not fit in {Float32.name}: it is past the largest {Float32.name}, about 3.4e38"
         | _ -> None
 
     /// Whether `ty` can be a literal of `literal`'s kind: an integer type for an integer literal, and a floating-point
@@ -287,7 +324,7 @@ module internal NumericLiterals =
     let private ofItsKind (literal: NumericLiteral) (ty: Ty) =
         match literal.Value, Unifier.unalias ty with
         | IntLit _, (TyPrimitive "int" | SizedIntegerType _)
-        | FloatLit _, TyPrimitive ("float" | "F32") -> true
+        | FloatLit _, FloatingType -> true
         | _, ty -> Unifier.isError ty
 
     /// The error for an integer literal `value`, at `span`, where the floating-point type `ty` is expected: it is not a
@@ -298,16 +335,10 @@ module internal NumericLiterals =
             Fixes = [ { Title = $"Write `{value}.0`"; Edits = [ { Span = span; NewText = $"{value}.0" } ] } ] }
 
     /// The error for the plain number literal `literal`, at `span`, where a value of the dimension `dimension` is
-    /// expected: a number with no unit is never a measured value.
-    let private withoutUnit (span: SourceSpan) (literal: Literal) (dimension: Dimension) : Diagnostic =
+    /// expected (see `MeasuredHelp.literalWithoutUnit`).
+    let private withoutUnit (state: InferState) (span: SourceSpan) (literal: Literal) (dimension: Dimension) : Diagnostic =
         let written = match literal with IntLit value -> string value | FloatLit value -> string value | _ -> "it"
-        Diagnostics.at DiagnosticCodes.TypeMismatch span
-            $"'{written}' has no unit, so it is no '{Dimension.text dimension}': write it with a unit of '{Dimension.text dimension}', or `zero` for nothing of it"
-
-    /// How many default storage units of its dimension the number with a unit `number unitName` is, exactly.
-    let inStorageUnits (state: InferState) (number: WrittenNumber) (unitName: Identifier) : Rational =
-        let scale = state.Units |> Map.tryFind unitName |> Option.map _.Scale |> Option.defaultValue Rational.one
-        Rational.multiply (Rational.ofWritten number) scale
+        MeasuredHelp.literalWithoutUnit state span written dimension
 
     /// What the number with a unit `number unitName`, at `span`, stored as `ty`, is at run time, the plain number of
     /// default storage units it is, or why it can't be stored so: a fraction of a default storage unit is no integer,
@@ -317,7 +348,7 @@ module internal NumericLiterals =
         // A derived dimension has no default storage unit of its own: it is stored in its parts', multiplied and
         // divided, `m/ns`.
         let baseOf (dimension: Dimension) =
-            state.Units |> Map.tryFindKey (fun _ other -> other.Dimension = dimension && UnitInfo.isStorage other)
+            state.Units |> Map.values |> Seq.filter (fun other -> other.Dimension = dimension) |> List.ofSeq |> UnitInfo.storageText
         let partBase (id: NominalId) = baseOf (Dimension.ofBase id)
         let baseUnit =
             state.Units
@@ -337,14 +368,21 @@ module internal NumericLiterals =
                 else $"write it as a decimal, `{WrittenNumber.text { number with Decimal = true; Digits = number.Digits * 10I; Exponent = number.Exponent - 1 }}{unitName}`, to store it as a `float`"
             Error (
                 Diagnostics.at DiagnosticCodes.TypeMismatch span
-                    $"'{written}' is {Rational.text value} of a '{baseUnit}', which is no whole number of '{baseUnit}', so it can't be stored as '{Unifier.tyToString ty}': {fix}")
+                    $"'{written}' is {Rational.text value} of a '{baseUnit}', which is no whole number of '{baseUnit}', so it can't be stored as '{Unifier.typeText state.TypeDefs ty}': {fix}")
         | TyPrimitive "int"
         | SizedIntegerType _ ->
             let integer = IntLit value.Numerator
             match outOfRange { Type = ty; Value = integer; At = span; Node = None; Operator = None; Requires = None } ty with
             | Some message -> Error (Diagnostics.at DiagnosticCodes.LiteralOutOfRange span $"'{written}' is {value.Numerator} '{baseUnit}': {message}")
             | None -> Ok integer
-        | _ -> Ok (FloatLit (Rational.toFloat value))
+        | _ ->
+            // In a unit that is a whole number of default storage units, the number is read as a `float` times that
+            // many, as `number * 1unit` is worked out, so that the text a float quantity is written as reads back as it
+            // (see the prelude's `__measuredFloatToString`, #3299).
+            match state.Units |> Map.tryFind unitName with
+            | Some info when Rational.isWhole info.Scale ->
+                Ok (FloatLit (Rational.toFloat (Rational.ofWritten number) * Rational.toFloat info.Scale))
+            | _ -> Ok (FloatLit (Rational.toFloat value))
 
     /// `state` with every literal settled, and each that cannot be of the type it has, as the constraints solve it, an
     /// error. A number with a unit is stored as its number of default storage units, the plain literal it is read as
@@ -371,11 +409,11 @@ module internal NumericLiterals =
                 | Ok _, None -> current, errors
                 | Error error, _ -> report literal error (current, errors)
             | UnitLit _, resolved, _ when Unifier.isError resolved -> current, errors
-            | UnitLit _, _, _ -> addConstraintAt literal.At literal.Type (defaultType literal.Value) current, errors
+            | UnitLit _, _, _ -> addConstraintAt literal.At literal.Type (defaultType current literal.Value) current, errors
             // Its storage is the literal's kind, so that what the measured value requires of it is found, and not reported too.
             | (IntLit _ | FloatLit _), TyMeasure(dimension, storage), _ ->
-                report literal (withoutUnit literal.At literal.Value dimension) (addConstraintAt literal.At storage (defaultType literal.Value) current, errors)
-            | IntLit value, TyPrimitive ("float" | "F32"), _ -> report literal (integerAsFloat literal.At value ty) (current, errors)
-            | _ when not (ofItsKind literal ty) -> addConstraintAt literal.At literal.Type (defaultType literal.Value) current, errors
+                report literal (withoutUnit current literal.At literal.Value dimension) (addConstraintAt literal.At storage (defaultType current literal.Value) current, errors)
+            | IntLit value, FloatingType, _ -> report literal (integerAsFloat literal.At value ty) (current, errors)
+            | _ when not (ofItsKind literal ty) -> addConstraintAt literal.At literal.Type (defaultType current literal.Value) current, errors
             | _, _, None -> current, errors
             | _, _, Some message -> report literal (Diagnostics.at DiagnosticCodes.LiteralOutOfRange literal.At message) (current, errors)) (settled, [])

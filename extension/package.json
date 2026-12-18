@@ -8,7 +8,7 @@
     "url": "https://github.com/nanyx-lang/nanyx"
   },
   "license": "MIT",
-  "version": "0.9.38",
+  "version": "0.9.86",
   "icon": "img/nanyx.png",
   "galleryBanner": {
     "color": "#5b5bf2",
@@ -22,7 +22,8 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onLanguage:nanyx"
+    "onLanguage:nanyx",
+    "onDebugResolve:nanyx"
   ],
   "contributes": {
     "languages": [
@@ -50,6 +51,10 @@
       {
         "id": "unresolved",
         "description": "A name that names nothing in scope: an unknown value, function, member, type, context or module"
+      },
+      {
+        "id": "unit",
+        "description": "A unit of measure: in its unit line, and km in a number written 2km"
       }
     ],
     "semanticTokenScopes": [
@@ -58,6 +63,9 @@
         "scopes": {
           "unresolved": [
             "invalid.illegal"
+          ],
+          "unit": [
+            "keyword.other.unit"
           ]
         }
       }
@@ -109,10 +117,85 @@
         {
           "id": "nanyx.library",
           "name": "Library"
+        },
+        {
+          "id": "nanyx.live",
+          "name": "Live mode"
+        },
+        {
+          "id": "nanyx.traces",
+          "name": "Traces"
+        }
+      ],
+      "debug": [
+        {
+          "type": "webview",
+          "id": "nanyx.timeline",
+          "name": "Timeline"
+        },
+        {
+          "id": "nanyx.timelineModel",
+          "name": "Timeline model"
         }
       ]
     },
     "commands": [
+      {
+        "command": "nanyx.timeline.debugUpdate",
+        "title": "Nanyx: Debug this update"
+      },
+      {
+        "command": "nanyx.timeline.setAddress",
+        "title": "Nanyx: Set the address of the Timeline's app"
+      },
+      {
+        "command": "nanyx.timeline.replayFromStart",
+        "title": "Nanyx: Replay from start"
+      },
+      {
+        "command": "nanyx.timeline.save",
+        "title": "Nanyx: Save the app's timeline"
+      },
+      {
+        "command": "nanyx.startLiveMode",
+        "title": "Nanyx: Start live mode",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveMode",
+        "title": "Nanyx: Stop live mode",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.startLiveRun",
+        "title": "Nanyx: Start live run",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveRun",
+        "title": "Nanyx: Stop live run",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.startLiveTests",
+        "title": "Nanyx: Start live tests",
+        "icon": "$(play)"
+      },
+      {
+        "command": "nanyx.stopLiveTests",
+        "title": "Nanyx: Stop live tests",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.toggleShowValues",
+        "title": "Nanyx: Toggle showing every value",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "nanyx.showLiveOutput",
+        "title": "Nanyx: Show live mode's terminal",
+        "icon": "$(terminal)"
+      },
       {
         "command": "nanyx.downloadCompiler",
         "title": "Nanyx: Download the compiler"
@@ -128,8 +211,24 @@
         "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
       },
       {
+        "command": "nanyx.runPackage",
+        "title": "Nanyx: Run the current package",
+        "icon": "$(run-all)",
+        "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
+      },
+      {
+        "command": "nanyx.debugFile",
+        "title": "Nanyx: Debug the current file",
+        "icon": "$(debug-alt)",
+        "enablement": "editorLangId == nanyx || resourceLangId == nanyx"
+      },
+      {
         "command": "nanyx.showInfoView",
         "title": "Nanyx: Show info view"
+      },
+      {
+        "command": "nanyx.showDbgValues",
+        "title": "Nanyx: Show dbg values"
       },
       {
         "command": "nanyx.library.open",
@@ -144,6 +243,34 @@
         "command": "nanyx.library.search",
         "title": "Nanyx: Search library by type",
         "icon": "$(search)"
+      },
+      {
+        "command": "nanyx.traces.pick",
+        "title": "Replay this trace"
+      },
+      {
+        "command": "nanyx.traces.unpick",
+        "title": "Nanyx: Stop replaying the trace",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "nanyx.traces.pin",
+        "title": "Pin this trace",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "nanyx.traces.unpin",
+        "title": "Unpin this trace",
+        "icon": "$(pinned)"
+      },
+      {
+        "command": "nanyx.traces.refresh",
+        "title": "Nanyx: Refresh traces",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "nanyx.toggleCoverage",
+        "title": "Nanyx: Show or hide test coverage"
       }
     ],
     "keybindings": [
@@ -163,12 +290,49 @@
         {
           "command": "nanyx.library.addImport",
           "when": "false"
+        },
+        {
+          "command": "nanyx.traces.pick",
+          "when": "false"
+        },
+        {
+          "command": "nanyx.traces.pin",
+          "when": "false"
+        },
+        {
+          "command": "nanyx.traces.unpin",
+          "when": "false"
         }
       ],
       "view/title": [
         {
           "command": "nanyx.library.search",
           "when": "view == nanyx.library",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.startLiveMode",
+          "when": "view == nanyx.live && !nanyx.liveModeOn",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.stopLiveMode",
+          "when": "view == nanyx.live && nanyx.liveModeOn",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.showLiveOutput",
+          "when": "view == nanyx.live",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.traces.refresh",
+          "when": "view == nanyx.traces",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.traces.unpick",
+          "when": "view == nanyx.traces",
           "group": "navigation"
         }
       ],
@@ -177,12 +341,59 @@
           "command": "nanyx.library.addImport",
           "when": "view == nanyx.library && viewItem == importable",
           "group": "inline"
+        },
+        {
+          "command": "nanyx.startLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.startLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOff",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveRun",
+          "when": "view == nanyx.live && viewItem == liveRunOn",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.stopLiveTests",
+          "when": "view == nanyx.live && viewItem == liveTestsOn",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.toggleShowValues",
+          "when": "view == nanyx.live && viewItem == showSwitch",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.traces.pin",
+          "when": "view == nanyx.traces && viewItem == trace",
+          "group": "inline"
+        },
+        {
+          "command": "nanyx.traces.unpin",
+          "when": "view == nanyx.traces && viewItem == pinnedTrace",
+          "group": "inline"
         }
       ],
       "editor/title/run": [
         {
           "command": "nanyx.runFile",
           "when": "resourceExtname == .nyx && !isInDiffEditor",
+          "group": "navigation"
+        },
+        {
+          "command": "nanyx.debugFile",
+          "when": "resourceExtname == .nyx && !isInDiffEditor",
+          "group": "navigation"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "nanyx.runPackage",
+          "when": "resourceExtname == .nyx && resourcePath in nanyx.packageFiles && !isInDiffEditor",
           "group": "navigation"
         }
       ]
@@ -251,6 +462,16 @@
           "default": true,
           "markdownDescription": "Show an inlay hint with the inferred type of each variable a pattern binds. Turning it off passes `--no-pattern-variable-type-hints` to `nanyx lsp`, which needs a compiler that has it."
         },
+        "nanyx.inlayHints.defaults": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint after each record literal and call that leaves out fields or parameters with defaults, with what fills them in: `connect(url) timeout = 30`. Turning it on passes `--default-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
+        "nanyx.inlayHints.parameterNames": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Show an inlay hint naming the parameter before each argument of a call that is a literal, a tag or `()`: `string.pad(s, width: 8, ' ')`. A parameter named by a single letter, a call of one parameter and the value a pipe passes get none. Turning it on passes `--parameter-name-hints` to `nanyx lsp`, which needs a compiler that has it."
+        },
         "nanyx.formattingHints": {
           "type": "boolean",
           "default": true,
@@ -288,6 +509,40 @@
           ],
           "default": "editor",
           "markdownDescription": "Where the info view opens a link to the docs site, nanyx.dev, such as a message's error code, which links to its entry in the errors reference. Other links open as VS Code opens links."
+        },
+        "nanyx.live.timeLimit": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "markdownDescription": "How many seconds each of a file's tests may run, in live mode's task for them, before it is stopped and fails (`nanyx test --timeout`). A live run of a program goes on until the next save, or until its task is stopped. See **Live mode** in the Nanyx sidebar."
+        },
+        "nanyx.live.show": {
+          "type": "string",
+          "enum": [
+            "dbg",
+            "every"
+          ],
+          "enumDescriptions": [
+            "What each `dbg` writes, as `⦚ 84` at the end of its line (`nanyx.live.dbgMarker` sets the `⦚`).",
+            "Every value the program's code binds or gives, each `def` that isn't a function and each statement that gives more than `()`, as `= 84` at the end of its line, and what each `dbg` writes."
+          ],
+          "default": "dbg",
+          "markdownDescription": "What a live run shows in the editor. **Live mode** in the Nanyx sidebar and **Nanyx: Toggle showing every value** switch it."
+        },
+        "nanyx.live.dbgMarker": {
+          "type": "string",
+          "default": "⦚",
+          "markdownDescription": "What starts each `dbg`'s value at the end of its line, as in `⦚ 84`. A blank one means `⦚`. A shown value starts with `=` whatever this is."
+        },
+        "nanyx.timeline.address": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "The address `nanyx run` serves the browser app at whose timeline the **Timeline** view shows, as `http://localhost:3000/`. Empty, it is the address live mode's task serves the app at, or else the browser host's, `http://localhost:3000/`. **Nanyx: Set the address of the Timeline's app** sets it."
+        },
+        "nanyx.testing.coverage": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Record which lines each test runs (`nanyx test --coverage`) when tests run from the Testing view or in live mode, and mark each line beside it: green when only passing tests ran it, red when a failing test ran it, grey when no test ran it, and a cross where a test failed. Live mode then re-runs, on each save, the tests of the whole script or package that the change reaches (`nanyx test --impacted`); off, it re-runs the saved file's own tests. **Run with Coverage** records it whatever this says. Needs compiler 0.79.0 or later."
         }
       }
     },
@@ -301,6 +556,184 @@
           "highContrast": "#4FC1FF",
           "highContrastLight": "#0070C1"
         }
+      },
+      {
+        "id": "nanyx.valueForeground",
+        "description": "The values a run, a test or a replayed trace shows at the end of a line: what `dbg` printed, or every value with live mode's \"every value\". An inlay hint's colour unless set.",
+        "defaults": {
+          "dark": "editorInlayHint.foreground",
+          "light": "editorInlayHint.foreground",
+          "highContrast": "editorInlayHint.foreground",
+          "highContrastLight": "editorInlayHint.foreground"
+        }
+      },
+      {
+        "id": "nanyx.valueBackground",
+        "description": "The background of the values a run, a test or a replayed trace shows at the end of a line. An inlay hint's background unless set.",
+        "defaults": {
+          "dark": "editorInlayHint.background",
+          "light": "editorInlayHint.background",
+          "highContrast": "editorInlayHint.background",
+          "highContrastLight": "editorInlayHint.background"
+        }
+      },
+      {
+        "id": "nanyx.coveragePassed",
+        "description": "The mark in the overview ruler of a line only passing tests ran.",
+        "defaults": {
+          "dark": "#3FB950",
+          "light": "#1A7F37",
+          "highContrast": "#3FB950",
+          "highContrastLight": "#1A7F37"
+        }
+      },
+      {
+        "id": "nanyx.coverageFailed",
+        "description": "The mark in the overview ruler of a line a failing test ran, and of a line a test failed at.",
+        "defaults": {
+          "dark": "#F85149",
+          "light": "#CF222E",
+          "highContrast": "#F85149",
+          "highContrastLight": "#CF222E"
+        }
+      },
+      {
+        "id": "nanyx.coverageNotRun",
+        "description": "The mark in the overview ruler of a line that can run and that no test ran.",
+        "defaults": {
+          "dark": "#8B949E80",
+          "light": "#6E778180",
+          "highContrast": "#8B949E80",
+          "highContrastLight": "#6E778180"
+        }
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "nanyx"
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "nanyx",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The nanyx command the task runs: `run`."
+          },
+          "file": {
+            "type": "string",
+            "description": "The file, or the package's directory, it runs."
+          }
+        }
+      },
+      {
+        "type": "nanyx-live",
+        "required": [
+          "key"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "What live mode's task is for: the script or the package's directory whose program it re-runs, or `tests:` and the file whose tests it re-runs."
+          }
+        }
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "nanyx",
+        "label": "Nanyx",
+        "languages": [
+          "nanyx"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The script, or a package's directory, to debug. Without it, the active file.",
+                "default": "${file}"
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The program's command-line arguments.",
+                "default": []
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop at the program's first statement.",
+                "default": false
+              },
+              "cwd": {
+                "type": "string",
+                "description": "The directory the program runs in. Without it, the script's directory, or the package's.",
+                "default": "${workspaceFolder}"
+              },
+              "record": {
+                "type": "string",
+                "description": "Record the run to this file, as nanyx run --record does: everything the program reads, in full, so that a session can replay it."
+              },
+              "replay": {
+                "type": "string",
+                "description": "Replay the recording in this file, made by nanyx run --record of the same program: the session reads what the recorded run read, and can step backwards."
+              },
+              "step": {
+                "type": "string",
+                "description": "Debug the recorded step of a browser app's timeline in this file, which the Timeline view's Debug this update writes: its update runs once, on the model before the step and its message, and the session can step backwards."
+              },
+              "console": {
+                "type": "string",
+                "enum": [
+                  "integratedTerminal",
+                  "debugConsole"
+                ],
+                "enumDescriptions": [
+                  "The program runs in a terminal of its own, which it reads and writes; the debugger listens on a port of 127.0.0.1 that the session connects to.",
+                  "What the program writes is in the Debug Console, and its input is empty."
+                ],
+                "description": "Where the program reads and writes.",
+                "default": "integratedTerminal"
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "nanyx",
+            "request": "launch",
+            "name": "Debug the current file",
+            "program": "${file}"
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Nanyx: Debug the current file",
+            "description": "Debug the active .nyx file with nanyx run --debug.",
+            "body": {
+              "type": "nanyx",
+              "request": "launch",
+              "name": "Debug the current file",
+              "program": "^\"\\${file}\""
+            }
+          },
+          {
+            "label": "Nanyx: Debug a package",
+            "description": "Debug a package's @entry with nanyx run --debug.",
+            "body": {
+              "type": "nanyx",
+              "request": "launch",
+              "name": "Debug the package",
+              "program": "^\"\\${workspaceFolder}\""
+            }
+          }
+        ]
       }
     ]
   },

@@ -7,3 +7,21 @@ def s = "a\nb\{c}\u{e9}"
 
 def r = 'a\nb'
 --        ^^ string.quoted.single.raw.nanyx - constant.character.escape.nanyx
+
+def t = """a\n "b" {x}"""
+--      ^^^ punctuation.definition.string.begin.nanyx
+--          ^^ string.quoted.triple.nanyx - constant.character.escape.nanyx
+--              ^ string.quoted.triple.nanyx
+--                 ^ punctuation.section.interpolation.begin.nanyx
+--                    ^^^ punctuation.definition.string.end.nanyx
+
+def m = """"
+--      ^^^^ punctuation.definition.string.begin.nanyx
+  holds """ and {x}
+--      ^^^ string.quoted.triple.nanyx
+--              ^ punctuation.section.interpolation.begin.nanyx
+  """"
+--^^^^ punctuation.definition.string.end.nanyx
+
+def w = '''{raw}'''
+--         ^^^^^ string.quoted.triple.raw.nanyx - meta.embedded.interpolation.nanyx

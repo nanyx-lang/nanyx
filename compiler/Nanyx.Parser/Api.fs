@@ -4,7 +4,8 @@ module Parser.Program.Api
 
 open Parser.Program
 
-let internal normalizeSource (input: string) =
+/// `input` with its line endings `\n` and no whitespace at its end, as the parser reads it: the offsets of its spans are into this.
+let normalizeSource (input: string) =
     input.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd()
 
 /// Parses normalised source, returning the top-level items as written and the final state (`DescentTopLevel`), or the
@@ -46,6 +47,19 @@ let parseModuleWithTrivia (filePath: string) (input: string) : Result<SourceModu
         { Items = items
           Trivia = collectTrivia filePath normalized state.Comments state.StringTexts
           Source = normalized })
+
+/// Parses the source of a file of data, a `.nyxp` manifest, as `parseModuleWithTrivia` does. A record written without
+/// its brackets, its fields one to a line, is one item, the record, whose span runs from its first field to its last.
+let parseDataWithTrivia (filePath: string) (input: string) : Result<SourceModule, ParseError> =
+    let normalized = normalizeSource input
+    match DescentTopLevel.tryReadUnbracketedRecord filePath normalized with
+    | Ok(Some(record, state)) ->
+        Ok
+            { Items = [ TopLevelItem.at record.Span (Expr record) ]
+              Trivia = collectTrivia filePath normalized state.Comments state.StringTexts
+              Source = normalized }
+    | Ok None -> parseModuleWithTrivia filePath input
+    | Error error -> Error error
 
 /// Parses the source of the file at `filePath`, which is what the spans of the module's nodes refer to. Line
 /// endings are normalised to `\n` first, so span offsets are into the normalised source (lines and columns are

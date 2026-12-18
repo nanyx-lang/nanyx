@@ -21,8 +21,6 @@
 
   (func $main__build (result i64) (local $value__in1 i32)
     i32.const 3
-    local.set $value__in1
-    local.get $value__in1
     i32.const 3
     call $__nanyx_equals_tags_ok
     (if (result i64)

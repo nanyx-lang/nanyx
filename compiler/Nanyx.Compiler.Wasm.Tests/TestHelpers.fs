@@ -7,7 +7,23 @@ open System.Text.RegularExpressions
 open NyxCompiler
 open Parser.Program
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open Xunit
+
+/// Has the thread pool start a thread as soon as work waits for one, up to many more than it otherwise would, rather
+/// than one or two a second. The tests run in parallel, and many block a pool thread while they wait, so the pool runs
+/// short; `nanyx run` serves in the tests' process, and a server whose requests reach it through the pool, as an
+/// `HttpListener`'s do, then takes its first request a minute late (#3820, #2367).
+type ThreadPoolMinimum() =
+    do
+        let workers, completions = Threading.ThreadPool.GetMinThreads()
+        Threading.ThreadPool.SetMinThreads(max workers 512, max completions 512) |> ignore
+
+/// The tests run with a package cache of their own (see `TestPackageCache`), and a thread pool that doesn't run short
+/// (see `ThreadPoolMinimum`).
+[<assembly: AssemblyFixture(typeof<Nanyx.TestPackageCache.Cache>)>]
+[<assembly: AssemblyFixture(typeof<ThreadPoolMinimum>)>]
+do ()
 
 let private testRootDir = __SOURCE_DIRECTORY__
 let private featureRootDir = Path.Combine(testRootDir, "Features")
@@ -51,7 +67,11 @@ let transpileWatNotInlined (source: string) = transpileWatWith { WasmOptions.Def
 
 /// The text of the function `name` in `wat`, from its `(func` to the line that closes it.
 let functionText (name: string) (wat: string) =
-    let start = wat.IndexOf($"(func ${name} ")
+    // A function with no parameters, result or locals has nothing after its name on its first line.
+    let start =
+        match wat.IndexOf($"(func ${name} ") with
+        | -1 -> wat.IndexOf($"(func ${name}\n")
+        | found -> found
     Assert.True(start >= 0, $"no function {name}")
     wat.Substring(start, wat.IndexOf("\n  )", start) - start)
 
@@ -94,39 +114,44 @@ type RunOutcome =
       StandardError: string }
 
 /// Runs `command` in this process, in a shell (see `Shell`) whose directory is `workingDirectory` and whose program
-/// reads `standardInput` and sees the environment variables `variables`. What the command and the program write to
-/// stdout is captured, and so is what they write to stderr, in the order written.
+/// reads the file `inputFile` as its standard input and sees the environment variables `variables`. What the command
+/// and the program write to stdout is captured, and so is what they write to stderr, in the order written.
+let private inProcessReading (store: NyxCompiler.PackageStore option) (github: NyxCompiler.GitHubClient option) (stop: Threading.CancellationToken) (workingDirectory: string) (inputFile: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
+    use output = new MemoryStream()
+    use error = new MemoryStream()
+    // Flushed at every write, so that the CLI's messages and the program's own output stay in the order written.
+    use outputs = new StreamWriter(output, Text.UTF8Encoding(false), AutoFlush = true)
+    use errors = new StreamWriter(error, Text.UTF8Encoding(false), AutoFlush = true)
+    let shell = Shell(workingDirectory, outputs, errors, Nanyx.Runtime.ProgramIo.Redirected(inputFile, output, error, variables))
+    let shell =
+        Shell(
+            shell.Directory,
+            shell.Out,
+            shell.Error,
+            shell.Io,
+            Packages = (store |> Option.defaultValue shell.Packages),
+            Stop = stop,
+            GitHub = (match github with Some github -> github | None -> Unchecked.defaultof<_>)
+        )
+    let exitCode = command shell
+    { ExitCode = exitCode
+      StandardOutput = Text.Encoding.UTF8.GetString(output.ToArray())
+      StandardError = Text.Encoding.UTF8.GetString(error.ToArray()) }
+
+/// `inProcessReading`, whose program reads `standardInput`.
 let private inProcessWith (store: NyxCompiler.PackageStore option) (github: NyxCompiler.GitHubClient option) (stop: Threading.CancellationToken) (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
     let inputFile = Path.Combine(Path.GetTempPath(), $"nanyx-stdin-{Guid.NewGuid():N}.txt")
     File.WriteAllText(inputFile, standardInput)
     try
-        use output = new MemoryStream()
-        use error = new MemoryStream()
-        // Flushed at every write, so that the CLI's messages and the program's own output stay in the order written.
-        use outputs = new StreamWriter(output, Text.UTF8Encoding(false), AutoFlush = true)
-        use errors = new StreamWriter(error, Text.UTF8Encoding(false), AutoFlush = true)
-        let shell = Shell(workingDirectory, outputs, errors, Nanyx.Runtime.ProgramIo.Redirected(inputFile, output, error, variables))
-        let shell =
-            Shell(
-                shell.Directory,
-                shell.Out,
-                shell.Error,
-                shell.Io,
-                Packages = (store |> Option.defaultValue shell.Packages),
-                Stop = stop,
-                GitHub = (match github with Some github -> github | None -> Unchecked.defaultof<_>)
-            )
-        let exitCode = command shell
-        { ExitCode = exitCode
-          StandardOutput = Text.Encoding.UTF8.GetString(output.ToArray())
-          StandardError = Text.Encoding.UTF8.GetString(error.ToArray()) }
+        inProcessReading store github stop workingDirectory inputFile variables command
     finally
         File.Delete inputFile
 
+
 /// The packages from the index that the tests' programs and the docs' examples use, so that no test needs the network:
 /// the packages the compiler ships, seeded into the store (see `SeededPackages`), and, though the compiler doesn't ship
-/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0 and 0.5.1, and `nanyx.regex` 0.1.1 and 0.1.2, the `.nyxpkg`s their releases on nanyx-lang/json
-/// and nanyx-lang/regex carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
+/// them, `nanyx.json` 0.1.0, 0.2.0, 0.4.2, 0.5.0, 0.5.1, 0.5.2, 0.6.0, 0.7.0 and 0.8.0, `nanyx.regex` 0.1.4, 0.1.5, 0.2.0 and 0.3.0 and `nanyx.redis` 0.1.0, 0.1.1, 0.1.2, 0.2.0 and 0.3.0, the `.nyxpkg`s their
+/// releases on nanyx-lang/json, nanyx-lang/regex and nanyx-lang/redis carry (`Packages/<package>-<version>.nyxpkg`, downloaded from the
 /// releases, whose SHA-256s the index records). They are listed in an index on disk, in a directory of its own, and
 /// downloaded into the store's cache once, before any test reads them, so that tests run in parallel never unpack one at
 /// the same time.
@@ -140,7 +165,7 @@ let private packagesForTests =
          Directory.CreateDirectory(Path.Combine(store.Index, "artifacts")) |> ignore
          Directory.CreateDirectory(Path.Combine(store.Index, "index", "nanyx")) |> ignore
          File.WriteAllText(Path.Combine(store.Index, "config.json"), """{ "format": 1, "index": "index/" }""")
-         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1" ]; "nanyx.regex", [ "0.1.1"; "0.1.2" ] ] do
+         for name, versions in [ "nanyx.json", [ "0.1.0"; "0.2.0"; "0.4.2"; "0.5.0"; "0.5.1"; "0.5.2"; "0.6.0"; "0.7.0"; "0.8.0" ]; "nanyx.regex", [ "0.1.4"; "0.1.5"; "0.2.0"; "0.3.0" ]; "nanyx.redis", [ "0.1.0"; "0.1.1"; "0.1.2"; "0.2.0"; "0.3.0" ] ] do
              let versions =
                  versions
                  |> List.map (fun version ->
@@ -171,7 +196,7 @@ let private packagesForTests =
 let testStore () : PackageStore = packagesForTests.Value
 
 /// `inProcessWith` the tests' package store (see `testStore`).
-let private inProcess (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
+let inProcess (workingDirectory: string) (standardInput: string) (variables: (string * string) list) (command: Shell -> int) : RunOutcome =
     inProcessWith (Some(testStore ())) None Threading.CancellationToken.None workingDirectory standardInput variables command
 
 /// The `nanyx` command `arguments` names, with its options, as a call of what the CLI runs for it (see `CliCommands`).
@@ -195,7 +220,9 @@ let private command (arguments: string list) : Shell -> int =
     match arguments with
     | [ "--version" ] -> CliCommands.VersionIn
     | [ "parse"; inputFile ] -> fun shell -> CliCommands.ParseIn(shell, inputFile)
-    | "new" :: name :: directory ->fun shell -> CliCommands.NewIn(shell, name, Array.ofList directory)
+    | "new" :: name :: rest ->
+        let _, _, _, host, directory = options (null, false, false, null, []) rest
+        fun shell -> CliCommands.NewIn(shell, name, directory, host)
     | "manifest" :: rest ->
         let json, rest = takeFlag "--json" rest
         fun shell -> CliCommands.ManifestIn(shell, json, Array.ofList rest)
@@ -205,6 +232,10 @@ let private command (arguments: string list) : Shell -> int =
     | "run" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let yieldAtEveryWait, rest = takeFlag "--yield-at-every-wait" rest
+        let filesInMemory, rest = takeFlag "--files-in-memory" rest
+        let showValues, rest = takeFlag "--show-values" rest
+        let debug, rest = takeFlag "--debug" rest
+        let noTraces, rest = takeFlag "--no-traces" rest
         let checkMemory, rest = takeFlag "--check-memory" rest
         let memory, rest = takeFlag "--memory" rest
         let memoryCheck = if memory then MemoryCheck.Report elif checkMemory then MemoryCheck.Check else MemoryCheck.Off
@@ -220,19 +251,42 @@ let private command (arguments: string list) : Shell -> int =
             match rest with
             | "--profile" :: file :: rest -> file, rest
             | _ -> null, rest
+        let dbgTo, rest =
+            match rest with
+            | "--dbg-to" :: file :: rest -> file, rest
+            | _ -> null, rest
+        // `--record <file>`, `--replay <file>` and `--live`, in that order, before the path.
+        let record, rest =
+            match rest with
+            | "--record" :: file :: rest -> file, rest
+            | _ -> null, rest
+        let replay, rest =
+            match rest with
+            | "--replay" :: file :: rest -> file, rest
+            | _ -> null, rest
+        let live, rest = takeFlag "--live" rest
+        let step, rest =
+            match rest with
+            | "--step" :: file :: rest -> file, rest
+            | _ -> null, rest
+        let recordMode = if isNull record && isNull replay && not live then null else RecordMode(record, replay, live)
         let _, _, timings, host, path = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait)
+        fun shell ->
+            CliCommands.RunIn(shell, memoryCheck, path, timings, host, not noInline, Array.ofList allowed, profile, yieldAtEveryWait, dbgTo, filesInMemory, showValues, (if debug then DebugMode(System.Nullable(), null) else null), recordMode, noTraces, step)
     | "build" :: rest ->
         let noInline, rest = takeFlag "--no-inline" rest
         let wat, rest = takeFlag "--wat" rest
         let locked, rest = takeFlag "--locked" rest
         let core, rest = takeFlag "--core" rest
+        let native, rest = takeFlag "--native" rest
         let outputPath, release, timings, host, path = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core)
+        fun shell -> CliCommands.BuildIn(shell, outputPath, release, path, timings, host, not noInline, (if wat then ProgramFormat.Text else ProgramFormat.Binary), locked, core, native = native)
     | "wasm" :: inputFile :: rest ->
         let wat, rest = takeFlag "--wat" rest
+        let ir, rest = takeFlag "--ir" rest
         let outputPath, release, _, _, _ = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, (if wat then ProgramFormat.Text else ProgramFormat.Binary))
+        let format = if ir then ProgramFormat.CoreIr elif wat then ProgramFormat.Text else ProgramFormat.Binary
+        fun shell -> CliCommands.WasmIn(shell, inputFile, outputPath, release, format)
     | "migrate" :: rest ->
         let name, path =
             match rest with
@@ -247,11 +301,29 @@ let private command (arguments: string list) : Shell -> int =
             | name :: value :: rest when List.contains name named -> valued named (Map.add name value found) kept rest
             | argument :: rest -> valued named found (argument :: kept) rest
             | [] -> found, List.rev kept
-        let given, rest = valued [ "--filter"; "--seed"; "--timeout"; "--format" ] Map.empty [] rest
+        let given, rest = valued [ "--filter"; "--seed"; "--timeout"; "--format"; "--test"; "--module" ] Map.empty [] rest
         let value name = given |> Map.tryFind name |> Option.toObj
+        let list, rest = takeFlag "--list" rest
+        let filesInMemory, rest = takeFlag "--files-in-memory" rest
+        let showOutput, rest = takeFlag "--show-output" rest
+        let noTraces, rest = takeFlag "--no-traces" rest
+        let coverage, rest = takeFlag "--coverage" rest
+        let stdlib, rest = takeFlag "--stdlib" rest
+        let impacted, rest = takeFlag "--impacted" rest
         let _, release, timings, _, path = options (null, false, false, null, []) rest
-        fun shell -> CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format")
+        fun shell ->
+            CliCommands.TestIn(shell, path, value "--filter", value "--seed", value "--timeout", release, timings, value "--format", list, value "--test", value "--module", filesInMemory, showOutput, noTraces, coverage = coverage, stdlib = stdlib, impacted = impacted)
     | "pull" :: path -> fun shell -> CliCommands.PullIn(shell, Array.ofList path)
+    | "traces" :: rest ->
+        // `--format <format>` and `--dbg-to <file>`, wherever they are, as the command line's parser takes them.
+        let rec valued (found: Map<string, string>) (kept: string list) (rest: string list) =
+            match rest with
+            | ("--format" | "--dbg-to" as name) :: value :: rest -> valued (Map.add name value found) kept rest
+            | argument :: rest -> valued found (argument :: kept) rest
+            | [] -> found, List.rev kept
+        let given, rest = valued Map.empty [] rest
+        let value name = given |> Map.tryFind name |> Option.toObj
+        fun shell -> CliCommands.TracesIn(shell, Array.ofList rest, value "--format", value "--dbg-to")
     | "bump" :: path -> fun shell -> CliCommands.BumpIn(shell, Array.ofList path)
     | [ "api-check"; older; newer ] -> fun shell -> CliCommands.ApiCheckIn(shell, older, newer)
     | "publish" :: path -> fun shell -> CliCommands.PublishIn(shell, Array.ofList path)
@@ -274,14 +346,12 @@ let private command (arguments: string list) : Shell -> int =
 let nanyxWithInput (standardInput: string) (arguments: string list) : RunOutcome =
     inProcess (Directory.GetCurrentDirectory()) standardInput [] (command arguments)
 
-/// Runs `nanyx` with `arguments` in a process of its own: the CLI built beside the tests (`nanyx.dll`), started by the
-/// `dotnet` that runs them. For a command that measures the run, such as `run --profile`, which this process's
-/// collections of garbage would disturb: they stop its managed threads, though not the WebAssembly the run is executing
-/// (#2491).
-let nanyxProcess (arguments: string list) : RunOutcome =
-    let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
-    let start = ProcessStartInfo(host, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true)
-    start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "nanyx.dll"))
+/// The outcome of `start`, a process of `nanyx`, given `arguments` and run in `workingDirectory`.
+let private runNanyx (start: ProcessStartInfo) (workingDirectory: string) (arguments: string list) : RunOutcome =
+    start.RedirectStandardOutput <- true
+    start.RedirectStandardError <- true
+    start.RedirectStandardInput <- true
+    start.WorkingDirectory <- workingDirectory
     for argument in arguments do
         start.ArgumentList.Add argument
     use run = Process.Start start
@@ -293,6 +363,33 @@ let nanyxProcess (arguments: string list) : RunOutcome =
       StandardOutput = output
       StandardError = error.Result }
 
+/// How to start the CLI built in `cliDirectory` (`nanyx.dll`) in a process of its own, with the `dotnet` that runs the
+/// tests.
+let dotnetNanyx (cliDirectory: string) =
+    let host = Environment.GetEnvironmentVariable "DOTNET_HOST_PATH" |> Option.ofObj |> Option.defaultValue "dotnet"
+    let start = ProcessStartInfo(host)
+    start.ArgumentList.Add(Path.Combine(cliDirectory, "nanyx.dll"))
+    start
+
+/// Runs `nanyx` with `arguments` in a process of its own: the CLI built beside the tests (`nanyx.dll`), started by the
+/// `dotnet` that runs them. For a command that measures the run, such as `run --profile`, which this process's
+/// collections of garbage would disturb: they stop its managed threads, though not the WebAssembly the run is executing
+/// (#2491).
+let nanyxProcess (arguments: string list) : RunOutcome =
+    runNanyx (dotnetNanyx AppContext.BaseDirectory) (Directory.GetCurrentDirectory()) arguments
+
+/// `nanyxProcess`, run in `directory`: for a test of how the command line itself is read, which the in-process
+/// `nanyxIn` passes by, calling `CliCommands` directly.
+let nanyxProcessIn (directory: string) (arguments: string list) : RunOutcome =
+    runNanyx (dotnetNanyx AppContext.BaseDirectory) directory arguments
+
+/// Runs `nanyx` with `arguments` in `workingDirectory`, started as a user starts it: `nanyx.exe` in `cliDirectory`, a
+/// spelling of the directory the CLI is built in, where there is one, and `nanyx.dll` there otherwise.
+let nanyxExecutableFrom (cliDirectory: string) (workingDirectory: string) (arguments: string list) : RunOutcome =
+    let executable = Path.Combine(cliDirectory, "nanyx.exe")
+    let start = if OperatingSystem.IsWindows() && File.Exists executable then ProcessStartInfo(executable) else dotnetNanyx cliDirectory
+    runNanyx start workingDirectory arguments
+
 /// Does what `nanyx` does with `arguments`, with the environment variables `variables` (see `nanyxWithInput`).
 let nanyxWithVariables (variables: (string * string) list) (arguments: string list) : RunOutcome =
     inProcess (Directory.GetCurrentDirectory()) "" variables (command arguments)
@@ -301,10 +398,43 @@ let nanyxWithVariables (variables: (string * string) list) (arguments: string li
 let nanyxIn (directory: string) (arguments: string list) : RunOutcome =
     inProcess directory "" [] (command arguments)
 
+/// `nanyxIn`, with the environment variables `variables`.
+let nanyxInWithVariables (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
+    inProcess directory "" variables (command arguments)
+
 /// `nanyxIn` for a command that serves a program until `stop` is cancelled, as `nanyx run` does one whose host
 /// answers HTTP requests.
 let nanyxInUntil (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
     inProcessWith None None stop directory "" [] (command arguments)
+
+/// `nanyxIn` for `nanyx run` or `nanyx test` and their `arguments`, with `--watch`: run, and again on each change, in
+/// this process, until `stop` is cancelled (see `CliCommands.RunWatching`), `onRun` given each run's number as it starts
+/// and as it ends, with whether it has. The path is the last argument that isn't an option. Each run reads the file
+/// `inputFile` as its standard input, as it is when the run reads it, and with `--no-replay` among `arguments` starts afresh
+/// rather than replaying the last run (see `CliCommands.RunReplayingLast`).
+let nanyxWatchingReading (stop: Threading.CancellationToken) (directory: string) (inputFile: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+    let replays = not (List.contains "--no-replay" arguments)
+    let arguments = arguments |> List.filter ((<>) "--no-replay")
+    let path = arguments |> List.tail |> List.filter (fun argument -> not (argument.StartsWith "-")) |> List.rev |> List.truncate 1 |> Array.ofList
+    inProcessReading (Some(testStore ())) None stop directory inputFile [] (fun shell ->
+        CliCommands.RunWatching(shell, path, null, Func<Shell, int>(command arguments), Action<int, bool>(onRun), replays))
+
+/// `nanyxWatchingReading`, whose runs read nothing.
+let nanyxWatching (stop: Threading.CancellationToken) (directory: string) (arguments: string list) (onRun: int -> bool -> unit) : RunOutcome =
+    let inputFile = Path.Combine(Path.GetTempPath(), $"nanyx-stdin-{Guid.NewGuid():N}.txt")
+    File.WriteAllText(inputFile, "")
+    try
+        nanyxWatchingReading stop directory inputFile arguments onRun
+    finally
+        File.Delete inputFile
+
+/// `nanyxInUntil`, with the environment variables `variables`.
+/// `nanyxIn` until `stop` is cancelled, which stops what the command is doing, as a watch stops a run when a file changes.
+let nanyxInStopping (stop: Threading.CancellationToken) (directory: string) (arguments: string list) : RunOutcome =
+    inProcessWith (Some(testStore ())) None stop directory "" [] (command arguments)
+
+let nanyxInUntilWith (stop: Threading.CancellationToken) (directory: string) (variables: (string * string) list) (arguments: string list) : RunOutcome =
+    inProcessWith None None stop directory "" variables (command arguments)
 
 /// `nanyxIn`, with the package cache and index of `store` in place of the user's.
 let nanyxInStore (store: NyxCompiler.PackageStore) (directory: string) (arguments: string list) : RunOutcome =
@@ -378,6 +508,64 @@ type TempDirectory() =
     interface IDisposable with
         member _.Dispose() = try Directory.Delete(path, true) with _ -> ()
 
+/// Runs the script `main`, with its memory checked (see `runFile`), beside the package `lib` in the directory `lib`, whose
+/// source files are `modules` (each a file name and its source). The script starts `::install lib ./lib`, which this
+/// adds, so it imports a module the package declares with `export module shapes` as `lib/shapes`: a script imports
+/// another file's named module only from a package.
+let runWithLib (modules: (string * string) list) (main: string) : RunOutcome =
+    use directory = new TempDirectory()
+    directory.Write "lib/lib.nyxp" "(package = (name = \"lib\", version = \"0.1.0\"))\n"
+    for name, source in modules do
+        directory.Write ("lib/" + name) source
+    directory.Write "main.nyx" ("::install lib ./lib\n\n" + main)
+    runFile (Path.Combine(directory.Path, "main.nyx"))
+
+/// A process a test starts, which disposing kills with everything it started, if it is still running: when a test fails
+/// before its child exits, a child left running keeps the test host's output pipe open, which it inherited, and
+/// `dotnet test` never finishes.
+type ChildProcess() =
+    inherit Process()
+
+    override this.Dispose(disposing: bool) =
+        if disposing then
+            try
+                if not this.HasExited then this.Kill true
+            with _ -> ()
+        base.Dispose disposing
+
+/// Starts a process as `start` says, as a `ChildProcess`.
+let startChild (start: ProcessStartInfo) : ChildProcess =
+    let child = new ChildProcess(StartInfo = start)
+    child.Start() |> ignore
+    child
+
+/// Connects to the debugger of `program`, started with `--debug --dap-port 0 --dap-port-file portFile`, once it has
+/// written its port to `portFile`, waiting up to `seconds` for it. The caller has not taken `program` over yet, so when
+/// no port comes or the connection fails, it is killed here before the test fails; otherwise it would be left waiting for
+/// a debugger, and `dotnet test` would never finish (#3643).
+let connectToDebugger (program: ChildProcess) (portFile: string) (seconds: float) : Net.Sockets.TcpClient =
+    try
+        let deadline = DateTime.UtcNow.AddSeconds seconds
+        while not (File.Exists portFile) && DateTime.UtcNow < deadline && not program.HasExited do
+            Threading.Thread.Sleep 50
+        if not (File.Exists portFile) then
+            failwith $"The debugger wrote no port to {portFile} in {seconds} seconds"
+        // The file is moved into place whole, but may be held a moment longer just after, as a virus scanner on Windows
+        // holds a file it has just seen be made (#3727): it is read again until it can be.
+        let rec written () =
+            try
+                File.ReadAllText portFile
+            with :? IOException when DateTime.UtcNow < deadline ->
+                Threading.Thread.Sleep 50
+                written ()
+        let text = written ()
+        match Int32.TryParse text with
+        | true, port -> new Net.Sockets.TcpClient("127.0.0.1", port)
+        | false, _ -> failwith $"The debugger wrote no port, but: {text}"
+    with _ ->
+        program.Dispose()
+        reraise ()
+
 /// `nanyx run --memory` with `options` on a script of `source`, which writes its memory report to stderr after the
 /// program's own.
 let runWithMemoryReportUsing (options: string list) (source: string) : RunOutcome =
@@ -410,7 +598,7 @@ let publishCore (directory: TempDirectory) (store: NyxCompiler.PackageStore) (ve
 /// what it printed and whether it wrote the program to out/app.wasm.
 /// A manifest's `host` entry naming the console host the compiler ships, at its version: what an application with an
 /// `@entry` writes.
-let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", version = \"{Toolchain.version}\")"
+let consoleHostEntry = $"host = (package = \"{Hosts.consolePackage}\", from = #version(\"{Toolchain.version}\"))"
 
 /// What `nanyx` printed for `arguments` (`{package}` standing for the package's directory) on an application under the
 /// console host whose source files, in `src`, are `files`, with `dependencies` as its manifest's `dependencies`; and
@@ -434,7 +622,7 @@ let nanyxOnPackage (files: (string * string) list) (arguments: string list) : Ru
 /// `nanyxOnPackageWith` an application that depends on the console host's interface package, `nanyx.cli`, so
 /// that its files can import `nanyx.cli/console`.
 let nanyxOnPackageWithConsoleCore (files: (string * string) list) (arguments: string list) : RunOutcome * bool =
-    nanyxOnPackageWith $"[(package = \"nanyx.cli\", version = \"{Toolchain.version}\")]" files arguments
+    nanyxOnPackageWith $"[(package = \"nanyx.cli\", from = #version(\"{Toolchain.version}\"))]" files arguments
 
 /// What `nanyx check` printed for a script holding `source`, saved as `main.nyx` in a directory of its own.
 let checkScript (source: string) =
@@ -490,6 +678,9 @@ let private docExampleKind (page: string) (line: int) (info: string) =
     | [ "nanyx"; "fragment" ] -> Fragment
     | [ "nanyx"; "unformatted" ] -> Unformatted
     | [ "nanyx"; tag ] when tag.StartsWith "skip=#" -> Skip(int (tag.Substring "skip=#".Length))
+    // A test block in a doc comment, which a page shows inside a doc comment fenced with four backticks: the doc comment
+    // is the example, and the block is part of it.
+    | "nanyx" :: test :: _ when test = "test" || test.StartsWith "test(" -> Fragment
     | _ -> failwith $"{page}:{line}: a docs example's fence is ```nanyx, ```nanyx fragment, ```nanyx skip=#<issue> or ```nanyx unformatted, not ```{info}"
 
 /// The ```nanyx blocks of the page at `path`, by the line of their opening fence.
@@ -546,6 +737,20 @@ let runSourceBothWays (source: string) : RunOutcome * RunOutcome =
         | None -> compiling, compiling
     finally Directory.Delete(directory, true)
 
+/// The script at `inputPath` compiled as `nanyx run` compiles it, its packages pulled first, and written with `options`,
+/// on a large stack as `nanyx run` writes it: the WebAssembly text.
+let transpileScriptWith (options: WasmOptions) (inputPath: string) : string =
+    let mutable compiled = None
+    let compiling =
+        inProcess (Path.GetDirectoryName inputPath) "" [] (fun shell ->
+            if CliCommands.TryPullScript(shell, inputPath) then
+                compiled <- Some(CliCommands.CompileScript(shell, inputPath, false))
+                0
+            else 1)
+    match compiled |> Option.bind (fun result -> result.Typed) with
+    | Some typed -> Nanyx.LargeStack.run (fun () -> transpileTypedModuleWithOptions options typed |> fst)
+    | None -> failwith $"{inputPath} didn't compile:\n{compiling.StandardError}"
+
 let runSourceWith (checkMemory: bool) (standardInput: string) (source: string) : RunOutcome =
     runSourceWithOptions checkMemory true standardInput source
 
@@ -569,6 +774,12 @@ let assertRan (expectedOutput: string) (outcome: RunOutcome) =
     Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
     Assert.Equal(expectedOutput, outcome.StandardOutput)
     Assert.Equal("", outcome.StandardError)
+
+/// `assertRan` for a script of definitions alone: it runs, prints nothing, and `nanyx run` says it has nothing to run.
+let assertRanNothing (outcome: RunOutcome) =
+    Assert.True((outcome.ExitCode = 0), $"Expected exit code 0, got {outcome.ExitCode}. stderr:\n{outcome.StandardError}")
+    Assert.Equal("", outcome.StandardOutput)
+    Assert.Contains("has nothing to run: mark a def @entry", outcome.StandardError)
 
 /// `assertRan` for `expected` written in a test's source, whose line breaks are a checkout's: they are made `\n`.
 let assertPrinted (expected: string) (outcome: RunOutcome) = assertRan (expected.ReplaceLineEndings "\n") outcome
@@ -703,8 +914,11 @@ let callsInLinearTime (program: WasmProgram) (name: string) (n: int) =
     Assert.True(isLinear atQuarter atN, $"{name}({n:N0}) took {atN:F1} ms, {atN / atQuarter:F1} times the {atQuarter:F1} ms of {name}({n / 4:N0})")
 
 /// `wat`, a module compiled with `checkedOptions`, instantiated and run (see `WasmProgram`), with the drop functions of `dropped`
-/// exported.
-let instantiateWat (wat: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) =
+/// exported, and what `define` defines in its linker besides WASI.
+let rec instantiateWat (wat: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) = instantiateWatWith ignore wat dropped
+
+/// `instantiateWat`, with what `define` defines in the linker besides WASI: the imports of a debug build's probes, say.
+and instantiateWatWith (define: Wasmtime.Linker -> unit) (wat: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) =
     let dropName = Transpiler.Wasm.CoreIrDrop.dropName
     let exports =
         dropped |> List.map (fun ty -> $"  (export \"{dropName ty}\" (func ${dropName ty}))") |> String.concat "\n"
@@ -716,11 +930,24 @@ let instantiateWat (wat: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) =
     use module' = Wasmtime.Module.FromText(engine, "program", wat.Substring(0, wat.LastIndexOf ')') + exports + "\n)")
     use linker = new Wasmtime.Linker(engine)
     linker.DefineWasi()
+    define linker
     let instance = linker.Instantiate(store, module')
     match instance.GetAction CheckedExports.start with
     | null -> ()
     | start -> start.Invoke()
     new WasmProgram(engine, store, instance)
+
+/// `f`'s result, computed on a thread of its own with a stack of 256 MB: for a test that compiles an array literal of
+/// thousands of items, whose lowering takes more stack than a test's thread has (#3859).
+let onLargeStack (f: unit -> 'T) : 'T =
+    let mutable result = Unchecked.defaultof<'T>
+    let mutable failure: exn option = None
+    let thread = Threading.Thread((fun () -> try result <- f () with error -> failure <- Some error), 256 * 1024 * 1024)
+    thread.Start()
+    thread.Join()
+    match failure with
+    | Some error -> raise error
+    | None -> result
 
 /// `source` compiled with memory checks, instantiated and run (see `instantiateWat`).
 let instantiateWasm (source: string) (dropped: Transpiler.Wasm.CoreIr.IrType list) =
@@ -730,7 +957,7 @@ let instantiateWasm (source: string) (dropped: Transpiler.Wasm.CoreIr.IrType lis
 /// `nanyx/host.memory` for its iovec. The host imports `nanyx/host.memory` and `nanyx/host.runtime`.
 let hostWriteStdout =
     """@extern("wasi_snapshot_preview1", "fd_write")
-def fdWrite: [HostRuntime] I32, I32, I32, I32 -> I32
+def fdWrite: [HostRuntime] Int32, Int32, Int32, Int32 -> Int32
 
 def writeStdout: [HostRuntime] string -> () = { text ->
   def iovec = allocate(12)
@@ -762,6 +989,19 @@ let runHost (arguments: string list) (wat: string) : Result<string, Nanyx.Runtim
     finally
         File.Delete input
 
+/// The options of a debug build with probes (see `WasmOptions.Probes`), which only code that listens to them asks for:
+/// the debugger, when it attaches, and a test. `nanyx run` compiles without them (#2225).
+let probedOptions = { WasmOptions.Default with Places = true; Probes = true; CrashToRuntime = true }
+
+/// `source`, saved as `main.nyx`, compiled with `probedOptions`, on a large stack as `nanyx run` compiles, and run by
+/// the runtime, with nothing listening to its probes: what it writes to stdout.
+let runProbed (source: string) : Result<string, Nanyx.Runtime.RunError> =
+    use directory = new TempDirectory()
+    let path = Path.Combine(directory.Path, "main.nyx")
+    File.WriteAllText(path, source.ReplaceLineEndings "\n")
+    let wat = Nanyx.LargeStack.run (fun () -> transpileWatFileWith probedOptions path)
+    runHost [ "main" ] wat
+
 /// `runHost` for a module compiled with `checkedOptions`: what it writes to stdout, and how many blocks it left
 /// allocated.
 let runCheckedHost (arguments: string list) (wat: string) : Result<string * int, Nanyx.Runtime.RunError> =
@@ -774,13 +1014,29 @@ let runCheckedHost (arguments: string list) (wat: string) : Result<string * int,
     finally
         File.Delete input
 
-/// A port nothing is listening on, as the system gives it for a moment.
-let freePort () =
-    let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
-    listener.Start()
-    let port = (listener.LocalEndpoint :?> Net.IPEndPoint).Port
-    listener.Stop()
-    port
+/// The ports `freePort` gives: below the system's dynamic range, from which it gives the local ports of outgoing
+/// connections and a listener on port 0, so that nothing but another test can take one between `freePort` and the
+/// server's bind (#3819, #3820). That range starts at 32768 on Linux and 49152 on Windows and macOS, so these end below
+/// the lower (#3985). Each process starts at a place of its own in the range.
+let private firstPort, portCount = 20000, 12768
+
+/// The first and last port `freePort` gives.
+let freePortRange = firstPort, firstPort + portCount - 1
+let private portsGiven = ref (Random.Shared.Next portCount)
+
+/// A port nothing is listening on, which this process hasn't given before: a test's server binds it after, and
+/// `freePort` never gives it again, nor a port of the system's dynamic range, which any connection may take meanwhile.
+let rec freePort () =
+    let port = firstPort + Threading.Interlocked.Increment(&portsGiven.contents) % portCount
+    let free =
+        try
+            let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, port)
+            listener.Start()
+            listener.Stop()
+            true
+        // Taken, or reserved by the system.
+        with :? Net.Sockets.SocketException -> false
+    if free then port else freePort ()
 
 /// A server on a port of its own on this machine, for as long as it is held, that answers each request with what
 /// `answer` makes of its method, path, headers and body: a status, headers and a body. It answers each on a thread of
@@ -827,6 +1083,112 @@ type TestServer(answer: string -> string -> (string * string) list -> string -> 
             listener.Stop()
             listener.Close()
 
+/// A TCP server on a port of its own on this machine, for as long as it is held, that answers each line a connection
+/// sends with the line `answer` makes of it, and closes the connection when `answer` gives none. It serves each
+/// connection on a thread of its own.
+type TestTcpServer(answer: string -> string option) =
+    let listener = new Net.Sockets.TcpListener(Net.IPAddress.Loopback, 0)
+    do listener.Start()
+    let serve (client: Net.Sockets.TcpClient) =
+        try
+            use client = client
+            use stream = client.GetStream()
+            use reader = new StreamReader(stream, Text.Encoding.UTF8)
+            use writer = new StreamWriter(stream, Text.UTF8Encoding false, AutoFlush = true)
+            let rec answering () =
+                match reader.ReadLine() with
+                | null -> ()
+                | line ->
+                    match answer line with
+                    | Some reply ->
+                        writer.Write(reply + "\n")
+                        answering ()
+                    | None -> ()
+            answering ()
+        with _ -> ()
+    let accepting =
+        Threading.Thread(
+            (fun () ->
+                try
+                    while true do
+                        let client = listener.AcceptTcpClient()
+                        Threading.Thread((fun () -> serve client), IsBackground = true).Start()
+                with _ -> ()),
+            IsBackground = true)
+    do accepting.Start()
+
+    /// The port it listens on, on `localhost`.
+    member _.Port = (listener.LocalEndpoint :?> Net.IPEndPoint).Port
+
+    interface IDisposable with
+        member _.Dispose() = listener.Stop()
+
+/// A package in `directory` whose host is the HTTP host, serving on `port`, with `main` as its one source file.
+let writeHttpHostPackage (directory: string) (port: int) (main: string) =
+    let manifest =
+        $"""(
+  package = (name = "server", version = "0.1.0", sources = ["src/**/*.nyx"])
+  host = (package = "nanyx.http.host", from = #version("{NyxCompiler.Toolchain.version}"), settings = (port = {port}))
+  dependencies = [(package = "nanyx.http", from = #version("{NyxCompiler.Toolchain.version}"))]
+)
+"""
+    Directory.CreateDirectory(Path.Combine(directory, "src")) |> ignore
+    File.WriteAllText(Path.Combine(directory, "server.nyxp"), manifest)
+    File.WriteAllText(Path.Combine(directory, "src", "main.nyx"), main)
+
+/// Waits for the server that `run`, started now, serves on `port` to answer a first request, for up to `limit`, then
+/// fails with what it wrote, as it does if it stops first; `stop` stops it then. The first request may wait for as long as
+/// the server has left to start, not the 30 seconds a later one may: a machine busy with other work can take a while to
+/// answer a new server's first (#3820). It is sent and read on this thread, which a pool short of threads can't hold up.
+let waitForServer (port: int) (limit: TimeSpan) (run: Threading.Tasks.Task<RunOutcome>) (stop: Threading.CancellationTokenSource) =
+    let started = DateTime.UtcNow
+    let deadline = started + limit
+    use waiting = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = Threading.Timeout.InfiniteTimeSpan)
+    let rec wait () =
+        let answered =
+            try
+                use left = new Threading.CancellationTokenSource(max TimeSpan.Zero (deadline - DateTime.UtcNow))
+                use request = new Net.Http.HttpRequestMessage(Net.Http.HttpMethod.Get, "/")
+                waiting.Send(request, left.Token).Dispose()
+                true
+            with
+            | :? Net.Http.HttpRequestException -> false
+            // A request the server took and didn't answer before the deadline: says what the server said meanwhile.
+            | :? OperationCanceledException ->
+                stop.Cancel()
+                failwith $"The server didn't answer its first request within {(DateTime.UtcNow - started).TotalSeconds:F1} s of being started, the thread pool at {Threading.ThreadPool.ThreadCount} threads with {Threading.ThreadPool.PendingWorkItemCount} work items waiting:\n{run.Result.StandardError}"
+        if not answered then
+            if run.IsCompleted || DateTime.UtcNow > deadline then
+                stop.Cancel()
+                failwith $"The server didn't start:\n{run.Result.StandardError}"
+            Threading.Thread.Sleep 200
+            wait ()
+    wait ()
+
+/// Runs `nanyx run` on the package in `directory`, which serves on `port`, calls `requests` with a client once it
+/// answers, then stops it, and gives what the run printed.
+let rec serving (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    servingWith [] [] directory port requests
+
+/// `serving`, with the environment variables `variables` and `options` after `run`.
+and servingWith (variables: (string * string) list) (options: string list) (directory: string) (port: int) (requests: Net.Http.HttpClient -> unit) : RunOutcome =
+    use stop = new Threading.CancellationTokenSource()
+    // On a thread of its own, not the thread pool's, which it would hold for as long as it serves: the pool also
+    // finishes the requests it answers, and the test's own, and on a loaded machine is slow to make up a thread it lacks
+    // (#2367).
+    let run = Threading.Tasks.Task.Factory.StartNew((fun () -> nanyxInUntilWith stop.Token directory variables ("run" :: options)), Threading.Tasks.TaskCreationOptions.LongRunning)
+    use client = new Net.Http.HttpClient(BaseAddress = Uri $"http://localhost:{port}", Timeout = TimeSpan.FromSeconds 30.0)
+    try
+        waitForServer port (TimeSpan.FromSeconds 60.0) run stop
+        // An answer from a server that has stopped is another's on the same port: this one couldn't take it.
+        if run.IsCompleted then failwith $"The server stopped before it was asked anything, and another answered on its port:\n{run.Result.StandardError}"
+        requests client
+    finally
+        stop.Cancel()
+    let outcome = run.Result
+    { outcome with StandardError = outcome.StandardError.ReplaceLineEndings "\n" }
+
+
 /// The core module `wat`, of a component, instantiated on Wasmtime with each of its imports the function `implement`
 /// gives for it, or else a function that traps.
 let instantiateCoreWith (implement: Wasmtime.FunctionImport -> Wasmtime.Function.UntypedCallbackDelegate option) (wat: string) =
@@ -845,6 +1207,7 @@ let instantiateCoreWith (implement: Wasmtime.FunctionImport -> Wasmtime.Function
         | _ -> ()
     engine, store, linker.Instantiate(store, module')
 
+
 /// The core module `wat`, of a component, instantiated on Wasmtime with each of its imports a function that traps.
 let instantiateCore (wat: string) = instantiateCoreWith (fun _ -> None) wat
 
@@ -853,7 +1216,7 @@ let instantiateCore (wat: string) = instantiateCoreWith (fun _ -> None) wat
 let private componentCore (hostEntry: string) (main: string) =
     use directory = new TempDirectory()
     Directory.CreateDirectory(Path.Combine(directory.Path, "src")) |> ignore
-    let dependencies = $"""[(package = "nanyx.http", version = "{Toolchain.version}")]"""
+    let dependencies = $"""[(package = "nanyx.http", from = #version("{Toolchain.version}"))]"""
     let manifest = $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = {dependencies}, {hostEntry})"""
     File.WriteAllText(Path.Combine(directory.Path, "app.nyxp"), manifest + "\n")
     File.WriteAllText(Path.Combine(directory.Path, "src", "main.nyx"), main)
@@ -867,7 +1230,7 @@ let consoleComponentCore (main: string) = componentCore consoleHostEntry main
 
 /// The core module of the component `nanyx build` writes for a handler under the HTTP host whose `main.nyx` is `main`.
 let httpComponentCore (main: string) =
-    componentCore $"host = (package = \"nanyx.http.host\", version = \"{Toolchain.version}\")" main
+    componentCore $"host = (package = \"nanyx.http.host\", from = #version(\"{Toolchain.version}\"))" main
 
 /// What a fake host's waitable gives when its time comes: the event's code and its value.
 type private FakeWaitable = { Deadline: int64; Event: int; Value: int }
@@ -1137,17 +1500,43 @@ let testBuildOf (directory: TempDirectory) : byte array * Diagnostic list =
     let store = testStore ()
     match Package.ofManifestFrom store (Path.Combine(directory.Path, "tested.nyxp")) with
     | Ok found ->
-        let build = Package.testBuild store found |> Result.defaultWith failwith
+        let build = Package.testBuild store false found |> Result.defaultWith failwith
         let root = (Package.testResult build).Value
         let typed = root.Typed |> Option.defaultWith (fun () -> failwith $"%A{build.Diagnostics @ root.Diagnostics}")
         let options = { WasmOptions.Default with Places = true; SourceRoot = Some directory.Path }
-        Transpiler.Wasm.TestBuild.assemble options typed,
+        Transpiler.Wasm.TestBuild.assemble options typed |> Result.defaultWith (fun error -> failwith $"%A{error}"),
         build.Diagnostics @ root.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError |> List.distinct
     | Error problems -> failwith $"%A{problems}"
 
 /// Each test of the test build `wasm`, by its full name, run as `nanyx test` runs it, with `seed` and a time limit of
 /// `timeout`, a `#io` test in this process's directory.
 let runTestsOf (wasm: byte array) (seed: int64) (timeout: TimeSpan) : Map<string, Nanyx.Runtime.TestRun> =
-    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout ignore with
+    match Nanyx.Runtime.WasmTester.run wasm (Directory.GetCurrentDirectory()) [] (fun _ -> true) seed timeout None Nanyx.Runtime.Unrecorded System.Threading.CancellationToken.None ignore with
     | Ok runs -> runs |> List.map (fun run -> run.Test.FullName, run) |> Map.ofList
     | Error error -> failwith $"%A{error}"
+
+/// The lint build of the linter script at `inputPath`, whose `@entry` is a linter's `lint` and whose host is the linter
+/// host, `nanyx.analysis.host`, compiled as `nanyx run` compiles a script, with the tests' package store: the module, in
+/// the binary format (see `Transpiler.Wasm.LintBuild`).
+let lintBuildOf (inputPath: string) : byte array =
+    let mutable compiled = None
+    let compiling =
+        inProcess (Path.GetDirectoryName inputPath) "" [] (fun shell ->
+            if CliCommands.TryPullScript(shell, inputPath) then
+                compiled <- Some(CliCommands.CompileScript(shell, inputPath, false))
+                0
+            else 1)
+    match compiled with
+    | Some result when result.Diagnostics |> List.exists NyxCompiler.Diagnostics.isError ->
+        failwith $"{inputPath} has errors:\n%A{result.Diagnostics |> List.filter NyxCompiler.Diagnostics.isError}"
+    | Some { Typed = Some typed } -> Nanyx.LargeStack.run (fun () -> Transpiler.Wasm.LintBuild.assemble WasmOptions.Default typed)
+    | _ -> failwith $"{inputPath} didn't compile:\n{compiling.StandardError}"
+
+/// The linter `name`, with the rules `rules`, that runs the lint build `wasm` (see `lintBuildOf`) over each module, as
+/// the compiler runs a linter package.
+let lintBuildLinter (name: string) (rules: NyxCompiler.Rule list) (wasm: byte array) : NyxCompiler.Linter =
+    let run = Nanyx.Runtime.WasmLinter.compile CheckedExports.start wasm |> Result.defaultWith (fun error -> failwith $"%A{error}")
+    { Name = name
+      Package = $"{name}.lint"
+      Rules = rules
+      Lint = NyxCompiler.LintAnswers.lintWith (fun answer -> run answer |> Result.mapError (fun error -> $"%A{error}")) }

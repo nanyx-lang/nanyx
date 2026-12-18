@@ -63,7 +63,7 @@ def exists: (#some(Todo) | #notFound) -> #some(Todo) | #todoDoesNotExist = {
 def toggle: [TodoStore] TodoId -> UpdateResult = { id ->
   match proc {
     def existing = try exists(find(id))
-    return try update(existing with completed = not existing.completed)
+    return try update(existing with (completed = not existing.completed))
   }
     | #some(todo) -> #updated(todo)
     | #todoDoesNotExist -> #updateError(#todoDoesNotExist)
@@ -127,24 +127,24 @@ def serve: [TodoStore, Clock, Console] () -> () = {
 @entry
 def main = {
   memory {
-    mut todos: map(TodoId, Todo) = map.empty
+    mut todos: Map(TodoId, Todo) = Map.empty
     mut nextId = 1
 
     use TodoStore(
-      findAll = { todos \map.values \sortBy { todo -> todo.id } }
+      findAll = { todos \values \sortBy { .id } }
       find = { id -> todos(id) }
       insert = { todo ->
-        def saved = todo with id = nextId
-        todos := todos \map.insert(saved.id, saved)
+        def saved = todo with (id = nextId)
+        todos := todos \insert(saved.id, saved)
         nextId := nextId + 1
         #some(saved)
       }
       update = { todo ->
-        todos := todos \map.insert(todo.id, todo)
+        todos := todos \insert(todo.id, todo)
         #some(todo)
       }
       delete = { id ->
-        todos := todos \map.remove(id)
+        todos := todos \Map.remove(id)
         #some()
       }
     ) in serve()

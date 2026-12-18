@@ -36,6 +36,8 @@ public sealed class CompletionTests : LanguageServerTestBase
         Open(uri, "def scale = { factor ->\r\n  def offset = 1\r\n  factor * 2 + offset\r\n}\r\ndef later = 3\r\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
+        // An operand of `*`: what fits an int comes first, then a function giving one, then the rest. Within each, the
+        // nearest names come first.
         var items = await CompletionsAt(uri, 2, 2);
         var names = items.Where(item => item.Kind != CompletionItemKind.Keyword).OrderBy(item => item.SortText).ToList();
         Assert.Equal(
@@ -45,13 +47,85 @@ public sealed class CompletionTests : LanguageServerTestBase
                 ("later", CompletionItemKind.Variable, "int"),
                 ("scale", CompletionItemKind.Function, "int -> int")
             ],
-            names.Where(item => item.SortText![0] != '2').Select(item => (item.Label, item.Kind, item.Detail)));
+            names.Where(item => item.SortText![1] != '2').Select(item => (item.Label, item.Kind, item.Detail)));
         // The prelude's names come after the file's own, and keywords last.
-        Assert.Contains(names, item => item.Label == "proc" && item.SortText![0] == '2');
+        Assert.Contains(names, item => item.Label == "proc" && item.SortText![1] == '2');
         Assert.Contains(items, item => item.Label == "match" && item.Kind == CompletionItemKind.Keyword);
 
         // Outside the lambda, its parameter and locals are not in scope.
         Assert.DoesNotContain(await CompletionsAt(uri, 4, 12), item => item.Label is "factor" or "offset");
+    }
+
+    [Fact]
+    public async Task Completion_of_an_argument_offers_what_fits_its_type_first_while_the_text_does_not_parse()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-fit.nyx"));
+
+        Open(uri, """
+            def count: string -> int = { s -> 1 }
+            def name = "a"
+            def apply: (string -> int), string -> int = { f, s -> f(s) }
+            def r = apply(count, name)
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // Retyping the first argument: the text doesn't parse, so the last typed one says what goes there.
+        Change(uri, version: 2, """
+            def count: string -> int = { s -> 1 }
+            def name = "a"
+            def apply: (string -> int), string -> int = { f, s -> f(s) }
+            def r = apply(c
+
+            """.ReplaceLineEndings("\n"));
+        Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
+        var names = (await CompletionsAt(uri, 3, 15)).Where(item => item.Kind != CompletionItemKind.Keyword).OrderBy(item => item.SortText).ToList();
+        var count = names.FindIndex(item => item.Label == "count");
+        var name = names.FindIndex(item => item.Label == "name");
+        Assert.Equal('0', names[count].SortText![0]);
+        Assert.NotEqual('0', names[name].SortText![0]);
+        Assert.True(count < name, string.Join(", ", names.Select(item => item.Label)));
+    }
+
+    [Fact]
+    public async Task Completion_offers_the_members_of_a_context_the_def_is_given_with_the_contexts_name()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-context.nyx"));
+
+        Open(uri, """
+            context Log = (log: string -> ())
+            def report: [Log] () -> () = {
+              log("x")
+            }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var log = Assert.Single(await CompletionsAt(uri, 2, 2), item => item.Label == "log");
+        Assert.Equal((CompletionItemKind.Function, "string -> ()", "Log"), (log.Kind, log.Detail, log.LabelDetails?.Description));
+    }
+
+    [Fact]
+    public async Task Completion_after_with_offers_the_fields_of_the_record_it_updates()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-with.nyx"));
+
+        Open(uri, """
+            def a = (x = "x", y = "y")
+            def b = a with (x = "z")
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The field's name is being written: the text doesn't parse, so the last typed one says what `a` is.
+        Change(uri, version: 2, """
+            def a = (x = "x", y = "y")
+            def b = a with (x = "z",
+
+            """.ReplaceLineEndings("\n"));
+        Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
+        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 25)).Select(item => item.Label));
+        Assert.Equal(["x", "y"], (await CompletionsAt(uri, 1, 16)).Select(item => item.Label));
     }
 
     [Fact]
@@ -105,14 +179,14 @@ public sealed class CompletionTests : LanguageServerTestBase
 
         Assert.Empty(await CompletionsAt(uri, 0, 19));
         Assert.Empty(await CompletionsAt(uri, 1, 11));
-        Assert.Contains(await CompletionsAt(uri, 1, 15), item => item.Label == "a");
+        Assert.Contains(await CompletionsAt(uri, 1, 16), item => item.Label == "a");
         Assert.Equal(["x", "y"], (await CompletionsAt(uri, 3, 11)).Select(item => item.Label));
     }
 
     [Fact]
     public void Completion_is_triggered_by_a_dot_a_pipe_and_the_start_of_an_import_paths_next_part()
     {
-        Assert.Equal([".", "\\", "/", "\""], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
+        Assert.Equal([".", "\\", "/", "\"", "#"], _client.ServerSettings.Capabilities.CompletionProvider?.TriggerCharacters ?? []);
     }
 
     [Fact]
@@ -120,11 +194,11 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-5");
 
-        Open(uri, "import nanyx/text\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s\n");
+        Open(uri, "import nanyx/string\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         // The `\` was just typed, so the text does not parse.
-        Change(uri, version: 2, "import nanyx/text\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s \\\n");
+        Change(uri, version: 2, "import nanyx/string\ndef s = \"abc\"\ndef double = { n -> n * 2 }\ndef r = s \\\n");
         Assert.NotEmpty((await NextPublished(uri)).Diagnostics!);
 
         var items = (await CompletionsAt(uri, 3, 11)).OrderBy(item => item.SortText).ToList();
@@ -153,11 +227,34 @@ public sealed class CompletionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Completion_of_a_records_fields_shows_the_doc_comment_its_types_definition_gives_each()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("completion-field-docs.nyx"));
+
+        Open(uri, """
+            type Point = (
+              --| How far across, from [`origin`].
+              x: int
+              y: int
+            )
+            def origin = Point(x = 0, y = 0)
+            def across = { p: Point -> p.x }
+
+            """.ReplaceLineEndings("\n"));
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var items = await CompletionsAt(uri, 6, 29);
+        Assert.Equal(
+            [("x", $"How far across, from [`origin`]({uri}#L6,5)."), ("y", null)],
+            items.Select(item => (item.Label, item.Documentation?.MarkupContent?.Value)));
+    }
+
+    [Fact]
     public async Task Completion_after_a_dot_on_a_string_offers_its_length_and_nothing_attached()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-6");
 
-        Open(uri, "import nanyx/text\ndef s = \"abc\"\ndef n = s.length\n");
+        Open(uri, "import nanyx/string\ndef s = \"abc\"\ndef n = s.length\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.Equal(
@@ -170,7 +267,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-3");
 
-        Open(uri, "import nanyx/text as t\ndef shout = t.string.uppercase(\"hi\")\n");
+        Open(uri, "import nanyx/string as t\ndef shout = t.string.uppercase(\"hi\")\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.Contains(await CompletionsAt(uri, 1, 14), item => item.Label == "string" && item.Kind == CompletionItemKind.Module);
@@ -182,7 +279,7 @@ public sealed class CompletionTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:Untitled-reserved");
         var text = """
-            import nanyx/text
+            import nanyx/string
             import nanyx/math
             def s = "abc"
             def r = s
@@ -220,7 +317,7 @@ public sealed class CompletionTests : LanguageServerTestBase
         Change(uri, version: 2, "import nanyx/ma\n");
         await NextPublished(uri);
         var modules = await CompletionsAt(uri, 0, 15);
-        Assert.Equal(["array", "async", "clock", "host", "marray", "math", "mlist", "mref", "mslice", "mstack", "queue", "random", "slice", "stack", "text", "trie"], modules.Select(item => item.Label));
+        Assert.Equal(["async", "clock", "collections", "host", "keyvalue", "manifest", "math", "memory", "random", "string", "tcp", "text", "time"], modules.Select(item => item.Label));
         var math = modules.Single(item => item.Label == "math");
         Assert.Equal(new Range(0, 13, 0, 15), math.TextEdit?.TextEdit?.Range);
         Assert.StartsWith("Numeric utilities.\n", math.Documentation?.MarkupContent?.Value);

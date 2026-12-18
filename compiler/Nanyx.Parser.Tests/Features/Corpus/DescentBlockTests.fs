@@ -77,7 +77,5 @@ let ``A table literal is the list of a record for each row`` () =
 [<Theory>]
 [<InlineData("{\n  | #a -> 1\n  | _ -> 2\n}")>]
 [<InlineData("{ | 0 -> 1 | n -> n }")>]
-[<InlineData("{ m, f ->\n  | #some(v), _ -> f(v)\n  | other, _ -> other\n}")>]
-[<InlineData("{ a, b -> | 0, _ -> b | _, _ -> a }")>]
 let ``A lambda of match arms is read`` (value: string) =
     allSame $"def v = {value}\n"

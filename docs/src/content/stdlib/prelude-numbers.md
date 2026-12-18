@@ -68,13 +68,46 @@ one by attaching the two members, `def Money.zero = ...` and `` def Money.`+` = 
 
 ```nanyx fragment
 context Sub(a) = (
-  `-`: a, a -> a
+  delta: type
+  `-`: a, a -> delta
+)
+```
+
+The values of type `a` that subtract. `x - y` is read through it, and gives their `delta`, the
+type's associated type: the type itself for numbers and measured values, and a `Time` for two
+`Instant`s. A type gets one by attaching `` def Money.`-` = ... ``. A function that subtracts
+what a subtraction gives requires the two to be one type, as in `[Sub(a, delta = a)]`.
+
+## `Negate`
+
+```nanyx fragment
+context Negate(a) = (
   negate: a -> a
 )
 ```
 
-The values of type `a` that subtract. `x - y` and `-x` are read through it. A type gets one by
-attaching the two members, `` def Money.`-` = ... `` and `def Money.negate = ...`.
+The values of type `a` that have an opposite. `-x` is read through it. A type gets one by
+attaching `def Money.negate = ...`.
+
+## `Offset`
+
+```nanyx fragment
+context Offset(a) = (
+  delta: type
+  offset: a, delta -> a
+  scale: delta, int -> delta
+  stepsWithin: a, delta, a -> int
+)
+```
+
+The values of type `a` that a difference moves: `offset(x, d)` is `x` moved by `d`, a `delta`,
+`scale(d, n)` is `d` taken `n` times, and `stepsWithin(x, d, limit)`, for a `d` that moves
+forward, is how many whole steps of `d` from `x` stay at or before `limit`: the largest `n` with
+`offset(x, scale(d, n))` at or before it, or -1 when `limit` is before `x`. It is worked out
+without moving past `limit`, so it can't overflow where the values in between don't. A number is
+moved by a number and an `Instant` by a `Time`, so an interval of either can be counted through in
+steps. A type gets one by attaching the three members, `def Day.offset = ...`,
+`def Day.scale = ...` and `def Day.stepsWithin = ...`.
 
 ## `Num`
 
@@ -94,14 +127,14 @@ context Num(a) = (
 )
 ```
 
-The numbers of type `a`: [`Add`](#add)'s and [`Sub`](#sub)'s members, and `x * y`, `x / y`, `x // y` and
-`x % y`. In a function whose type requires it, any other integer literal beside a value of type
-`a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and `{ x -> x * 2 }`
-work at `int` and `float`. A function that requires `Num(a)` can call one that requires `Add(a)`
-or `Sub(a)`: a `Num` has every member they have.
+The numbers of type `a`: [`Add`](#add)'s, [`Sub`](#sub)'s and [`Negate`](#negate)'s members, and `x * y`, `x / y`,
+`x // y` and `x % y`. In a function whose type requires it, any other integer literal beside a
+value of type `a` is `fromInt` of it, so `def square: [Num(a)] a -> a = { x -> x * x }` and
+`{ x -> x * 2 }` work at `int` and `float`. A function that requires `Num(a)` can call one that
+requires `Add(a)`, `Sub(a)` or `Negate(a)`: a `Num` has every member they have.
 
 `x / y` divides with a fraction, and gives a `fraction`, the type's associated type: `float` for
-`int`, the sized integers and `float`, and `F32` for `F32`, so `7 / 2` is 3.5. `x // y` divides
+`int`, the sized integers and `float`, and `Float32` for `Float32`, so `7 / 2` is 3.5. `x // y` divides
 and rounds down, toward negative infinity, and `x % y` is what is left, with the sign of `y`, so
 `x == (x // y) * y + x % y`: `-7 // 2` is -4 and `-7 % 2` is 1. `isInteger` says which `a` is:
 `true` for an integer type, so `x ** -1` stops the program on one.
@@ -153,6 +186,33 @@ def int.negate: int -> int
 ```
 
 `n` with its sign changed.
+
+## `int.offset`
+
+```nanyx fragment
+def int.offset: int, int -> int
+```
+
+`n` moved by `d`: `n + d`. `int`'s [`Offset`](#offset).
+
+## `int.scale`
+
+```nanyx fragment
+def int.scale: int, int -> int
+```
+
+`d` taken `times` times: `d * times`.
+
+## `int.stepsWithin`
+
+```nanyx fragment
+def int.stepsWithin: int, int, int -> int
+```
+
+How many whole steps of `d`, above 0, from `x` stay at or before `limit`: `(limit - x) // d`,
+or -1 when `limit` is before `x`. It is worked out in two parts when `x` is negative and `limit`
+isn't, so that it doesn't overflow however far apart they are, and it is `int.maxValue` when the
+steps are more than that. `int`'s [`Offset`](#offset).
 
 ## `` int.`*` ``
 
@@ -298,6 +358,32 @@ def float.negate: float -> float
 ```
 
 `x` with its sign changed: `float.negate(0.0)` is negative zero.
+
+## `float.offset`
+
+```nanyx fragment
+def float.offset: float, float -> float
+```
+
+`x` moved by `d`: `x + d`. `float`'s [`Offset`](#offset).
+
+## `float.scale`
+
+```nanyx fragment
+def float.scale: float, int -> float
+```
+
+`d` taken `times` times: `d * times`, so a step taken ten times is ten steps, with one rounding.
+
+## `float.stepsWithin`
+
+```nanyx fragment
+def float.stepsWithin: float, float, float -> int
+```
+
+How many whole steps of `d`, above 0, from `x` stay at or before `limit`, the `n`th step at
+`x + d * n`, as [`float.offset`](#floatoffset) and [`float.scale`](#floatscale) work it out; -1 when `limit` is before `x`,
+and `int.maxValue` when the steps are more than that. `float`'s [`Offset`](#offset).
 
 ## `` float.`*` ``
 

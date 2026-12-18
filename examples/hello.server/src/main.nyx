@@ -10,8 +10,8 @@ def main: [Async, Clock] Request -> Response = { request ->
     | (#get, "/") -> Response.text(200, "Welcome!")
     | (#post, "/echo") -> Response.text(200, request.body)
     | (#get, "/race") -> Response.text(200, "{winner()} wins")
-    | (#get, { p -> string.startsWith(p, "/hello/") }) ->
-      Response.text(200, "Hello, {string.skip(path, 7)}!")
+    | (#get, { p -> p \startsWith("/hello/") }) ->
+      Response.text(200, "Hello, {path \skip(7)}!")
     | _ -> Response.text(404, "Not Found")
 }
 

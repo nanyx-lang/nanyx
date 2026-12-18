@@ -16,7 +16,7 @@ def loud = "hi" \shout""")
     Assert.Equal("string", Unifier.tyToString typed.Types.["loud"])
 
 [<Theory>]
-[<InlineData("def string.length: string -> int = { s -> 42 }", "string.length", "from nanyx/text")>]
+[<InlineData("def string.length: string -> int = { s -> 42 }", "string.length", "from nanyx/string")>]
 [<InlineData("def list.map = { xs, f -> [] }", "list.map", "from the prelude")>]
 [<InlineData("def string.hash: string -> int = { s -> 0 }", "string.hash", "from the prelude")>]
 [<InlineData("def int.toString: int -> string = { n -> \"lol\" }", "int.toString", "from the prelude")>]

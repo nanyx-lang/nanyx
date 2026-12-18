@@ -11,7 +11,7 @@ open Nanyx.Compiler.Tests.TestSupport
 let ``A returned lambda's parameter takes its type from the def's annotation`` () =
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 def f: string -> string -> int = { a -> { b -> b \length } }
 """
@@ -21,7 +21,7 @@ def f: string -> string -> int = { a -> { b -> b \length } }
 let ``A returned lambda at the end of a block takes its type too, at any depth`` () =
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 def f: string -> string -> string -> int = { a ->
   def unused = a

@@ -18,6 +18,7 @@ let marked (kind: ExprKind) =
     | MakeList _
     | CallRuntime _
     | CopyArrayInto _
+    | WriteArrayData _
     | CallImport _
     | MakeClosure _
     | CallClosure _
@@ -57,6 +58,7 @@ let rec tempsUsedBy (expr: Expr) : Var list =
     | MakeClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> ofAtoms atoms
     | CopyArrayInto(target, at, source) -> ofAtoms [ target; at; source ]
+    | WriteArrayData(target, at, values) -> ofAtoms (target :: at :: values)
     | MakeRecord fields -> ofAtoms (List.map snd fields)
     | UpdateRecord(record, updates) -> ofAtoms (record :: List.map snd updates)
     | MakeTag(_, atom)
@@ -93,7 +95,7 @@ type ChainReads(links: Expr list, last: Expr) =
         let parts = (links |> List.map (fun link -> Chain.relink link (Expr.make (Atom AUnit) IrUnit))) @ [ last ]
         parts
         |> List.iteri (fun place part ->
-            for e in CoreIrRewrite.allExprs part do
+            part |> CoreIrRewrite.iterExprs (fun e ->
                 for atom in CoreIrRewrite.directAtoms e do
                     match atom with
                     | AVar var -> lastRead.[var.Id] <- place
@@ -111,7 +113,7 @@ type ChainReads(links: Expr list, last: Expr) =
                     for stream in loop.Streams do
                         for var in [ stream.Element; stream.Cursor; stream.End ] do
                             lastBound.[var.Id] <- place
-                | _ -> ())
+                | _ -> ()))
 
     /// Whether a probe at `place` may write `var`: what follows it reads it, and does not bind it.
     member _.AliveAfter (place: int) (var: Var) =

@@ -21,7 +21,7 @@ println(took >= 0ns)
 
 `sleep(100ms)` waits until at least 100 milliseconds have passed: it takes a `Time(int)`, a number with a unit of time
 (`ns`, `us`, `ms`, `s`, `min`, `hr` or `d`), never a plain number. It requires `Async` too, and the program's other
-[tasks](../advanced/async) run meanwhile:
+[tasks](../language-guide/async) run meanwhile:
 
 ```nanyx
 def later: [Async, Clock, Console] string -> () = { text ->

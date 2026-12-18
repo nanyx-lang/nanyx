@@ -133,7 +133,7 @@ public sealed class ReferencesTests : LanguageServerTestBase
             (await ReferencesAt(uri, 2, 5, includeDeclaration: true)).Select(location => location.Range));
 
         var hover = await HoverAt(uri, 3, 35);
-        Assert.Equal("```nanyx\ndef Point.+: Point, Point -> Point\n```\n\n---\n\nAdds two points.", hover?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\ndef Point.`+`: Point, Point -> Point\n```\n\n---\n\nAdds two points.", hover?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(3, 35, 3, 36), hover?.Range);
         Assert.Equal(new Range(2, 4, 2, 13), (await SingleDefinitionAt(uri, 3, 35))?.Range);
         // Beside the operator, an operand is hovered as before.

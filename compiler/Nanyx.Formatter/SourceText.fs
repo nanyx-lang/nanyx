@@ -30,11 +30,33 @@ type SourceText(source: string) =
     /// The offset of the end of the line `offset` is on.
     member _.LineEnd offset = lines.End(lines.LineOf offset)
 
+    /// The offset of the start of the line `offset` is on.
+    member _.LineStart offset = lines.Start(lines.LineOf offset)
+
     /// Whether `span` is a span of the source.
     member _.Valid (span: SourceSpan) = valid span
 
     /// Whether the text at `span` starts with `s`.
     member _.StartsWith (span: SourceSpan) (s: string) = startsWith span s
+
+    /// Whether the list at `span` is written as a table (see `TableSyntax`).
+    member _.IsTable (span: SourceSpan) = valid span && TableSyntax.startsAt source span.Start
+
+    /// The field names of the header of the table at `span`, as they are written.
+    member _.TableHeader (span: SourceSpan) = TableSyntax.headerAt source span.Start
+
+    /// The character at `offset`, or `'\000'` outside the source.
+    member _.CharAt offset = if offset >= 0 && offset < source.Length then source[offset] else '\000'
+    /// The offsets between `start` and `finish` where `word` is written as a word of its own, in order.
+    member _.WordOffsets (word: string) (start: int) (finish: int) =
+        let isWordChar i = i >= 0 && i < source.Length && (Char.IsLetterOrDigit source[i] || source[i] = '_')
+        [ let mutable i = max 0 start
+          while i >= 0 && i + word.Length <= min finish source.Length do
+              let found = source.IndexOf(word, i, min finish source.Length - i, StringComparison.Ordinal)
+              if found < 0 then i <- -1
+              else
+                  if not (isWordChar (found - 1)) && not (isWordChar (found + word.Length)) then yield found
+                  i <- found + 1 ]
 
     /// The first character at or after `offset` that is not whitespace.
     member _.NextChar offset =
@@ -42,6 +64,14 @@ type SourceText(source: string) =
         while i < source.Length && Char.IsWhiteSpace source[i] do
             i <- i + 1
         if i >= 0 && i < source.Length then source[i] else '\000'
+
+    /// Whether a line break comes after `offset` before anything but spaces: whether the bracket before `offset` ends
+    /// its line.
+    member _.LineBreakAt offset =
+        let mutable i = offset
+        while i >= 0 && i < source.Length && (source[i] = ' ' || source[i] = '\t') do
+            i <- i + 1
+        i >= 0 && i < source.Length && (source[i] = '\n' || source[i] = '\r')
 
     /// The last character before `offset` that is not whitespace.
     member _.PreviousChar offset =
@@ -86,7 +116,8 @@ type SourceText(source: string) =
     member _.IsPipedMatch (e: Expression) (value: Expression) = (pipedMatchAt e value).IsSome
 
     /// The pattern of a destructuring def as written, from after `def` to the `=` outside any brackets, with its
-    /// spacing made regular. It keeps the form it was written in: `def (x, y) =` or `def x, y =`.
+    /// spacing made regular. It keeps the form it was written in: `def (x, y) =` or `def x, y =`. A name in backticks
+    /// is kept as it is written, spaces, brackets and all.
     member _.WrittenPattern (span: SourceSpan) =
         if not (valid span) then
             None
@@ -97,10 +128,13 @@ type SourceText(source: string) =
             else
                 let startAt = defAt + 3
                 let mutable depth = 0
+                let mutable inBackticks = false
                 let mutable equalsAt = -1
                 let mutable i = startAt
                 while equalsAt < 0 && i < span.End do
                     match source[i] with
+                    | '`' -> inBackticks <- not inBackticks
+                    | _ when inBackticks -> ()
                     | '(' -> depth <- depth + 1
                     | ')' -> depth <- depth - 1
                     | '=' when depth = 0 -> equalsAt <- i
@@ -109,4 +143,5 @@ type SourceText(source: string) =
                 if equalsAt < 0 then
                     None
                 else
-                    Some(Regex.Replace(source.Substring(startAt, equalsAt - startAt), @"\s+", "").Replace(",", ", "))
+                    let regular (m: Match) = if m.Value.StartsWith "`" then m.Value elif m.Value = "," then ", " else ""
+                    Some(Regex.Replace(source.Substring(startAt, equalsAt - startAt), @"`[^`]*`|\s+|,", MatchEvaluator regular))

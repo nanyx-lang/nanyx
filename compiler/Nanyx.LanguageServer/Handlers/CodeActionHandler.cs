@@ -81,26 +81,29 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         var start = document.Positions.ToOffset(request.Range.Start);
         var end = document.Positions.ToOffset(request.Range.End);
 
-        // Published diagnostics are the compiler's, one for one and in the same order.
-        var published = document.PublishedDiagnostics(uri);
-        var actions = compiled.Diagnostics
-            .Zip(published)
-            .Where(_ => quickFixes)
-            .Where(pair => FSharpOption<Parser.Program.SourceSpan>.get_IsSome(pair.First.Span))
-            .Where(pair => pair.First.Span.Value.File == document.FileName && Overlaps(pair.First.Span.Value, start, end))
-            .SelectMany(pair => pair.First.Fixes.Select((fix, index) => ToAction(uri, document, fix, pair.Second, isPreferred: index == 0)))
-            .OfType<CodeAction>()
+        // Each published diagnostic with the compiler's it was made from: the one at an import that sums up the errors
+        // the import brings in was made from none, and has no fixes of its own (#3048).
+        var converted = document.ConvertedDiagnostics(uri);
+        var published = converted.Own
+            .Zip(converted.Origins)
+            .Where(pair => pair.Second is { } origin && FSharpOption<Parser.Program.SourceSpan>.get_IsSome(origin.Span))
+            .Select(pair => (Origin: pair.Second!, Span: pair.Second!.Span.Value, Published: pair.First))
             .ToList();
+        var actions = published
+            .Where(_ => quickFixes)
+            .Where(pair => pair.Span.File == document.FileName && Overlaps(pair.Span, start, end))
+            .SelectMany(pair => pair.Origin.Fixes.Select((fix, index) => ToAction(uri, document, fix, pair.Published, isPreferred: index == 0)))
+            .ToList();
+        actions.AddRange(NewestVersionActions(uri, document, published.Where(_ => quickFixes).Where(pair => pair.Span.File == document.FileName && Overlaps(pair.Span, start, end))));
         var refactorings = Offers(uri, document, compiled, start, end, only)
             .Select(offer => Offered(uri, document, offer, start, end))
             .ToList();
 
         // Organising imports is a fix for an unused import, too.
-        var unusedImports = compiled.Diagnostics
-            .Zip(published)
-            .Where(pair => FSharpOption<Parser.Program.SourceSpan>.get_IsSome(pair.First.Span) && Overlaps(pair.First.Span.Value, start, end))
-            .Select(pair => pair.Second)
-            .Where(diagnostic => diagnostic.Code?.String?.EndsWith("/" + NyxCompiler.UnusedImports.rule.Id) == true)
+        var unusedImports = published
+            .Where(pair => Overlaps(pair.Span, start, end))
+            .Select(pair => pair.Published)
+            .Where(diagnostic => diagnostic.Code?.String?.EndsWith("/unusedImports") == true)
             .ToList();
         if (unusedImports.Count > 0 && quickFixes && document.Typed)
         {
@@ -118,6 +121,32 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         }
 
         return new CommandOrCodeActionContainer(actions.Concat(formatting).Concat(refactorings).Select(action => new CommandOrCodeAction(action)));
+    }
+
+    /// <summary>
+    /// The fix that writes the newest version the index lists of a package a script's <c>::install</c> names with no
+    /// version, for each of <paramref name="diagnostics"/> that says so. A compile doesn't ask the index (see
+    /// <c>Script.readFromWithoutIndex</c>), so it is looked up here, when the fixes at the diagnostic are asked for, and
+    /// kept for five minutes (#2223).
+    /// </summary>
+    private IEnumerable<CodeAction> NewestVersionActions(
+        DocumentUri uri,
+        OpenDocument document,
+        IEnumerable<(NyxCompiler.Diagnostic Origin, Parser.Program.SourceSpan Span, Diagnostic Published)> diagnostics)
+    {
+        var unversioned = diagnostics
+            .Where(pair => pair.Origin.Code == NyxCompiler.DiagnosticCodes.InvalidDirective.Code && pair.Origin.Fixes.IsEmpty)
+            .ToList();
+        if (unversioned.Count == 0 || document.FileName.Length == 0)
+        {
+            return [];
+        }
+
+        var fixes = NyxCompiler.Script.newestVersionFixes(_settings.PackageStore(), document.FileName, document.Text);
+        return unversioned
+            .SelectMany(pair => fixes
+                .Where(fix => fix.Item1.Start == pair.Span.Start && fix.Item1.End == pair.Span.End)
+                .Select(fix => ToAction(uri, document, fix.Item2, pair.Published, isPreferred: true)));
     }
 
     /// <summary>
@@ -232,6 +261,17 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
                 : FSharpOption<FSharpList<Rename.ModuleFile>>.None);
 
     /// <summary>
+    /// Each module of the document's package, by its name and the first file that declares it, without compiling them,
+    /// when a refactoring asks for them; none for a file in no package.
+    /// </summary>
+    private static FSharpFunc<Unit, FSharpList<Tuple<string, string>>> PackageModules(OpenDocument document) =>
+        FuncConvert.FromFunc((Unit _) =>
+            ListModule.OfSeq(
+                document.FileName.Length != 0 && NyxCompiler.PackageModule.modulesFor(NyxCompiler.SeededPackages.user(), document.FileName) is { IsOk: true } found && found.ResultValue is { } modules
+                    ? modules.Value.Modules.Select(entry => Tuple.Create(entry.Key, entry.Value.Head))
+                    : []));
+
+    /// <summary>
     /// Compiles texts of files, each a full path and a text, as a refactoring that edits several files checks what it
     /// would make: the document's package with them, or the document alone for a file in no package.
     /// </summary>
@@ -280,6 +320,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return offer;
         }
 
+        if (WriteDefaults.at(document.Text, compiled, start)?.Value is { } defaults)
+        {
+            yield return defaults;
+        }
+
         foreach (var write in WriteHoleTypes.at(options, document.FileName, document.Text, compiled, start, recompile))
         {
             yield return write;
@@ -305,6 +350,11 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             yield return convert;
         }
 
+        foreach (var convert in ListAndTable.at(options, document.FileName, document.Text, compiled, start, recompile))
+        {
+            yield return convert;
+        }
+
         foreach (var convert in MatchAndIf.at(options, document.FileName, document.Text, compiled, start, recompile))
         {
             yield return convert;
@@ -321,6 +371,16 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         }
 
         foreach (var make in MakeNominal.at(options, document.FileName, document.Text, compiled, start, PackageFiles(document), RecompileFiles(uri, document)))
+        {
+            yield return make;
+        }
+
+        foreach (var move in MoveToModule.at(options, document.FileName, document.Text, compiled, start, PackageModules(document), PackageFiles(document), RecompileFiles(uri, document)))
+        {
+            yield return move;
+        }
+
+        foreach (var make in NamedParameter.at(options, document.FileName, document.Text, compiled, start, PackageFiles(document), RecompileFiles(uri, document)))
         {
             yield return make;
         }
@@ -362,9 +422,31 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
     public const string RenameAtCommand = "nanyx.renameAt";
 
     /// <summary>
-    /// The action for <paramref name="offer"/>, which is decided. An edit of another file than the document, which a
-    /// refactoring across the package makes, is placed in that file's text: the editor's, if it is open.
+    /// <paramref name="edits"/> as a workspace edit, with an entry for each file they edit: an edit of the document, or
+    /// one that names no file, as source compiled directly does, in the document's text, and an edit of another file in
+    /// that file's text, the editor's if it is open. A refactoring across the package and a fix of another file make them.
     /// </summary>
+    internal static WorkspaceEdit EditOf(DocumentStore documents, DocumentUri uri, OpenDocument document, IEnumerable<NyxCompiler.TextEdit> edits) =>
+        new()
+        {
+            Changes = edits
+                .GroupBy(edit => edit.Span.File == document.FileName || edit.Span.File.Length == 0 ? document.FileName : edit.Span.File, DocumentStore.FilePaths)
+                .ToDictionary(
+                    file => file.Key == document.FileName ? uri : documents.TryGetFile(file.Key)?.Uri ?? DocumentUri.FromFileSystemPath(file.Key),
+                    file =>
+                    {
+                        var positions = file.Key == document.FileName
+                            ? document.Positions
+                            : new SourcePositions(documents.TryGetFile(file.Key)?.Document.Text ?? NyxCompiler.SharedFiles.readText(file.Key));
+                        return (IEnumerable<TextEdit>)file.Select(edit => new TextEdit
+                        {
+                            Range = positions.ToRange(edit.Span.Start, edit.Span.End),
+                            NewText = edit.NewText
+                        }).ToList();
+                    })
+        };
+
+    /// <summary>The action for <paramref name="offer"/>, which is decided (see <see cref="EditOf"/>).</summary>
     private CodeAction ToAction(DocumentUri uri, OpenDocument document, Offer offer) =>
         offer switch
         {
@@ -372,24 +454,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             {
                 Title = refactoring.Title,
                 Kind = KindOf(refactoring.Kind),
-                Edit = new WorkspaceEdit
-                {
-                    Changes = refactoring.Edits
-                        .GroupBy(edit => edit.Span.File == document.FileName || edit.Span.File.Length == 0 ? document.FileName : edit.Span.File, DocumentStore.FilePaths)
-                        .ToDictionary(
-                            file => file.Key == document.FileName ? uri : _documents.TryGetFile(file.Key)?.Uri ?? DocumentUri.FromFileSystemPath(file.Key),
-                            file =>
-                            {
-                                var positions = file.Key == document.FileName
-                                    ? document.Positions
-                                    : new SourcePositions(_documents.TryGetFile(file.Key)?.Document.Text ?? File.ReadAllText(file.Key));
-                                return (IEnumerable<TextEdit>)file.Select(edit => new TextEdit
-                                {
-                                    Range = positions.ToRange(edit.Span.Start, edit.Span.End),
-                                    NewText = edit.NewText
-                                }).ToList();
-                            })
-                },
+                Edit = EditOf(_documents, uri, document, refactoring.Edits),
                 Command = refactoring.Rename?.Value is { } rename ? RenameAt(uri, document, refactoring, rename) : null
             },
             Offer.Refused refused => new CodeAction
@@ -416,6 +481,9 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         };
     }
 
+    /// <summary><c>refactor.move</c>, which the protocol names from version 3.18, and the server's library doesn't yet.</summary>
+    private static readonly CodeActionKind RefactorMove = new("refactor.move");
+
     private static CodeActionKind KindOf(RefactoringKind kind) =>
         kind.Tag switch
         {
@@ -423,6 +491,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
             RefactoringKind.Tags.Rewrite => CodeActionKind.RefactorRewrite,
             RefactoringKind.Tags.Inline => CodeActionKind.RefactorInline,
             RefactoringKind.Tags.OrganiseImports => CodeActionKind.SourceOrganizeImports,
+            RefactoringKind.Tags.Move => RefactorMove,
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
 
@@ -430,42 +499,21 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
     private static bool Overlaps(Parser.Program.SourceSpan span, int start, int end) =>
         span.Start <= end && start <= span.End;
 
-    /// <summary>The quick fix for <paramref name="fix"/>, or <c>null</c> if it edits a file other than the document.</summary>
-    private static CodeAction? ToAction(
+    /// <summary>The quick fix for <paramref name="fix"/>, whose edits may be in other files than the document (see <see cref="EditOf"/>).</summary>
+    private CodeAction ToAction(
         DocumentUri uri,
         OpenDocument document,
         NyxCompiler.Fix fix,
         Diagnostic diagnostic,
         bool isPreferred) =>
-        FixEdit(uri, document, fix) is { } edit
-            ? new CodeAction
-            {
-                Title = fix.Title,
-                Kind = CodeActionKind.QuickFix,
-                Diagnostics = new Container<Diagnostic>(diagnostic),
-                IsPreferred = isPreferred,
-                Edit = edit
-            }
-            : null;
-
-    /// <summary>
-    /// The edit that makes <paramref name="fix"/> to the document, or <c>null</c> if it edits another file: what its
-    /// quick fix, and the info view's link to it, apply.
-    /// </summary>
-    internal static WorkspaceEdit? FixEdit(DocumentUri uri, OpenDocument document, NyxCompiler.Fix fix)
-    {
-        if (fix.Edits.Any(edit => edit.Span.File != document.FileName))
+        new()
         {
-            return null;
-        }
-
-        var edits = fix.Edits.Select(edit => new TextEdit
-        {
-            Range = document.Positions.ToRange(edit.Span.Start, edit.Span.End),
-            NewText = edit.NewText
-        });
-        return new WorkspaceEdit { Changes = new Dictionary<DocumentUri, IEnumerable<TextEdit>> { [uri] = edits.ToList() } };
-    }
+            Title = fix.Title,
+            Kind = CodeActionKind.QuickFix,
+            Diagnostics = new Container<Diagnostic>(diagnostic),
+            IsPreferred = isPreferred,
+            Edit = EditOf(_documents, uri, document, fix.Edits)
+        };
 
     protected override CodeActionRegistrationOptions CreateRegistrationOptions(
         CodeActionCapability capability,
@@ -475,7 +523,7 @@ public sealed class CodeActionHandler : CodeActionHandlerBase
         return new()
         {
             DocumentSelector = TextDocumentSyncHandler.Selector,
-            CodeActionKinds = new Container<CodeActionKind>(CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline, CodeActionKind.RefactorRewrite, CodeActionKind.SourceOrganizeImports),
+            CodeActionKinds = new Container<CodeActionKind>(CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline, CodeActionKind.RefactorRewrite, RefactorMove, CodeActionKind.SourceOrganizeImports),
             ResolveProvider = _clientResolvesEdits
         };
     }

@@ -109,5 +109,5 @@ def r: P = (first = "a", zzz = "b")
 """
     let code, message, fixes = suggested source
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
-    Assert.StartsWith("Record field mismatch:", message)
+    Assert.Contains("has no", message)
     Assert.Empty fixes

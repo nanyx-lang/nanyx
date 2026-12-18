@@ -21,7 +21,7 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
         withManifest
             $"""(
   package = (name = "demo", version = "0.1.0", sources = ["src/**/*.nyx"])
-  linters = [(package = "nanyx.lint", version = "{Toolchain.version}", settings = (rules = (unusedBindings = #error)))]
+  linters = [(package = "nanyx.lint", from = #version("{Toolchain.version}"), settings = (rules = (unusedBindings = #error)))]
   formatter = (lineWidth = 100)
 )
 """
@@ -40,7 +40,9 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
   "linters": [
     {
       "package": "nanyx.lint",
-      "version": "<toolchain>",
+      "from": {
+        "#version": "<toolchain>"
+      },
       "settings": {
         "rules": {
           "unusedBindings": "#error"
@@ -59,11 +61,35 @@ let ``The manifest is printed as JSON, a tag as a string`` () =
     )
 
 [<Fact>]
+let ``A package's description and license are printed with it (#2264)`` () =
+    let outcome =
+        withManifest
+            """(package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], license = "MIT", description = "A demo"))
+"""
+            [ "manifest"; "--json" ]
+    Assert.Equal("", outcome.StandardError)
+    Assert.Equal(
+        """{
+  "package": {
+    "name": "acme.demo",
+    "version": "0.1.0",
+    "sources": [
+      "src/**/*.nyx"
+    ],
+    "license": "MIT",
+    "description": "A demo"
+  }
+}
+""",
+        outcome.StandardOutput
+    )
+
+[<Fact>]
 let ``A manifest with errors prints them and no JSON`` () =
     let outcome = withManifest """(package = (name = "demo"))""" [ "manifest"; "--json"; "demo.nyxp" ]
     Assert.Equal(1, outcome.ExitCode)
     Assert.Equal("", outcome.StandardOutput)
-    assertDiagnostic "NYX0022" "Missing manifest field 'version'" "" "Package has no version, which it needs" outcome.StandardError
+    assertDiagnostic "NYX0201" "Type mismatch" "demo.nyxp:1:12" "'(description: #some(string) | #none, name: string, …)' has no 'version: string'" outcome.StandardError
 
 [<Fact>]
 let ``Without --json it is a usage error`` () =

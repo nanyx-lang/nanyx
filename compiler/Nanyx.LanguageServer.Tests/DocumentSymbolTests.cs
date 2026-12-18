@@ -69,6 +69,24 @@ public sealed class DocumentSymbolTests : LanguageServerTestBase
         Assert.Equal(("#Num", "pattern", new Range(2, 10, 2, 35)), (local.Name, local.Detail, local.SelectionRange));
     }
     [Fact]
+    public async Task A_dimension_is_a_struct_and_a_unit_a_constant()
+    {
+        var uri = DocumentUri.Parse("untitled:Untitled-Measures");
+
+        Open(uri, "dimension Length(float)\n\n@baseUnit unit m: Length\nunit km: Length = 1_000m\n\ndef walk = 2km + 350m\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        Assert.Equal(
+            [
+                ("Length", SymbolKind.Struct, new Range(0, 10, 0, 16)),
+                ("m", SymbolKind.Constant, new Range(2, 15, 2, 16)),
+                ("km", SymbolKind.Constant, new Range(3, 5, 3, 7)),
+                ("walk", SymbolKind.Variable, new Range(5, 4, 5, 8))
+            ],
+            (await DocumentSymbols(uri)).Select(symbol => (symbol.Name, symbol.Kind, symbol.SelectionRange)));
+    }
+
+    [Fact]
     public async Task Document_symbols_of_text_that_does_not_parse_are_the_last_good_ones_not_edited_since()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-7");

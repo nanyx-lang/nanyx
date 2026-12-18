@@ -1,0 +1,18 @@
+id = "nanyx"
+name = "Nanyx"
+version = "0.1.0"
+schema_version = 1
+authors = ["Richard Gibson"]
+description = "Nanyx: highlighting, outlines and the nanyx language server's errors, hovers, completion and navigation"
+repository = "https://github.com/nanyx-lang/nanyx"
+
+[language_servers.nanyx]
+name = "Nanyx"
+languages = ["Nanyx"]
+
+# The grammar is in this repository's tree-sitter-nanyx directory, at the commit named here: a change to the grammar
+# reaches Zed when a later commit moves `rev` to it.
+[grammars.nanyx]
+repository = "https://github.com/nanyx-lang/nanyx"
+rev = "71b716df9995b2efcf94978b989f98af0cb2dae8"
+path = "tree-sitter-nanyx"

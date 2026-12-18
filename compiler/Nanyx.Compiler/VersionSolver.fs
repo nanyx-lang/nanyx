@@ -229,7 +229,7 @@ module VersionSolver =
 
     /// The term that allows the versions of `package` that `requirement` accepts.
     let private accepted (state: State) (package: string) (requirement: VersionRequirement) =
-        state.Universe package |> List.filter (VersionRequirement.accepts requirement) |> Set.ofList
+        state.Universe package |> List.filter (VersionRequirement.acceptsOf package requirement) |> Set.ofList
 
     /// Reads the versions of `package`, the first time it is reached, and adds an incompatibility for each run of them that
     /// can't be chosen for the same reason. Gives whether resolution looks at it at all.

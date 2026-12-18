@@ -7,7 +7,7 @@ open Nanyx.Compiler.Tests.TestSupport
 /// What `default/unreachableCode` reports for `source`, compiled with every linter on: each diagnostic with the text
 /// it is reported at. The module must type-check, or no linter would run.
 let private diagnostics (source: string) =
-    let result = Compiler.compileWith Linters.everyLinter source
+    let result = Compiler.compileWith (everyLinter ()) source
     Assert.True(result.TypeChecked && not (result.Diagnostics |> List.exists Diagnostics.isError), sprintf "%A" result.Diagnostics)
     result.Diagnostics
     |> List.filter (fun diagnostic -> diagnostic.Code = "default/unreachableCode")
@@ -141,3 +141,14 @@ let ``A return in a branch does not make what follows the branch unreachable`` (
         + "  }\n"
         + "}\n"
     Assert.Empty(reported source)
+
+[<Fact>]
+let ``The statements after a call to a function inferred never to return are reported`` () =
+    // An unannotated function whose result is a variable nothing else has is inferred to give back undefined (#1864).
+    let source =
+        "def loop = { x -> loop(x) }\n"
+        + "def f: int -> int = { x ->\n"
+        + "  loop(x)\n"
+        + "  x + 1\n"
+        + "}\n"
+    Assert.Equal<string list>([ "x + 1" ], diagnostics source |> List.map snd)

@@ -57,13 +57,19 @@ type SemanticModel =
       CalleeTypes: Map<NodeId, Ty>
       /// The types of the defs the imports bring in, with the contexts they require, by their symbols.
       ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+      /// The pipes whose target is written with a type's name that the name without it reaches as well, by the pipe's
+      /// node: `xs \list.map` where `xs` is a list (see `InferState.RedundantTypeNames`).
+      RedundantTypeNames: Set<NodeId>
+      /// The statements a block reads as a call of a `#collect` member, which collects their values, by the statement's
+      /// node: `1` in `list.build { 1 }` (see `CollectStatements`).
+      Collected: Set<NodeId>
       /// The module's doc comments, each with what it documents, found from the parse only when a rule asks.
       DocComments: Lazy<DocComment list> }
 
 module SemanticModel =
     /// The model of a type-checked module, from the file it was compiled as (empty for source compiled directly), its
     /// text, the module as parsed, the expressions made up for its nodes, its doc comments, and what checking it found.
-    let ofTyped (file: string) (source: string) (syntax: Module) (lowered: Map<NodeId, NodeId list>) (docComments: Lazy<FileDocComments>) (typed: TypedModule) =
+    let ofTyped (file: string) (source: string) (syntax: Module) (lowered: Map<NodeId, NodeId list>) (docComments: Lazy<FileDocComments>) (redundantTypeNames: Set<NodeId>) (collected: Set<NodeId>) (typed: TypedModule) =
         let source = source.Replace("\r\n", "\n").Replace("\r", "\n")
         { File = file
           Syntax = syntax
@@ -81,6 +87,8 @@ module SemanticModel =
           ContextProviders = typed.ContextProviders
           CalleeTypes = typed.CalleeTypes
           ImportedContextTypes = typed.ImportedContextTypes
+          RedundantTypeNames = redundantTypeNames
+          Collected = collected
           DocComments = lazy docComments.Value.Comments }
 
 /// Something one of a linter's rules found. The host turns it into a diagnostic with the rule's code and
@@ -96,8 +104,8 @@ type Report =
       /// report is about. None for a headline that is the title alone.
       Subject: string option }
 
-/// A set of rules, run over each module the compiler checks. Linters are compiled into the compiler for now: there
-/// is no way yet to write one in Nanyx (#107).
+/// A set of rules, run over each module the compiler checks: a linter package's lint build, which `LintBuilds.make`
+/// makes one of, or, in the compiler's tests, a function.
 type Linter =
     { /// The first part of its rules' codes: `default`.
       Name: string
@@ -107,13 +115,13 @@ type Linter =
       Lint: SemanticModel -> Report list }
 
 /// Which linters run, and how serious their diagnostics are. `Severities` is keyed by code: `Some` severity
-/// overrides the rule's default, and `None` turns the rule off. Until the package manifest exists, this is how a
-/// project configures its linters.
+/// overrides the rule's default, and `None` turns the rule off. A manifest's `linters` and a script's `::linter`
+/// directives come to these.
 type LinterOptions =
     { Linters: Linter list
       Severities: Map<string, Severity option> }
 
-/// The edits the official linter's fixes make.
+/// The edits the linter host's fixes make.
 module private SourceEdits =
     /// An edit that removes what `span` covers with its lines: from the start of its first line to the end of its
     /// last, with a comment after it, when nothing else is written on them. Otherwise it removes the span alone.

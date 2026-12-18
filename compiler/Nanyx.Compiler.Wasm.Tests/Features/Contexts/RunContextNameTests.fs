@@ -76,3 +76,51 @@ def main = {
 main()
 """
     runSource source |> assertRan "handler: from inner\ntick\n"
+
+[<Fact>]
+let ``Run - a def shadows its Show(int) with a use, then loads its own again with use s`` () =
+    // An instance of a parameterised context can be named too (#1870).
+    let source =
+        """context Show(a) = (show: a -> string)
+
+def describe: [Show(int)] int -> string = { n -> Show(int).show(n) }
+
+def run: [Show(int), Console] int -> () = { context s: Show(int), n ->
+  use Show(int)(show = { m -> "shadowed {m}" })
+  println(describe(n))
+  use s
+  println(describe(n))
+}
+
+def main = {
+  use Show(int)(show = { m -> "#{m}" })
+  run(4)
+}
+
+main()
+"""
+    runSource source |> assertRan "shadowed 4\n#4\n"
+
+[<Fact>]
+let ``Run - an inner lambda loads with use h the instance of a context with parameters its def names, at the def's own type`` () =
+    // The def is generic in `a`, so the instance the lambda loads, `Hook(a)`, is left open where it is written: its
+    // members are names, bound as they are, not a value the backend evaluates.
+    let source =
+        """context Hook(a) = (hook: a -> a)
+
+def keep: [Hook(a)] a -> (() -> a) = { context h: Hook(a), x ->
+  {
+    use h
+    hook(x)
+  }
+}
+
+def main = {
+  use Hook(int)(hook = { x -> x * 10 })
+  def f = keep(4)
+  println(f())
+}
+
+main()
+"""
+    runSource source |> assertRan "40\n"

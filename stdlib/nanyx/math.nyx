@@ -12,8 +12,7 @@
 
   Import it with `import nanyx/math as math` to call `math.abs(x)` as the docs do, or unqualified to
   call `abs(x)`.
-module math
-
+export module math
 -- `exp` and `ln` are the prelude's `__floatExp` and `__floatLn`, which `float.pow` is written with;
 -- `floor`, `ceil`, `round` and `truncate` are the prelude's `float.toInt`, and `sqrt` the compiler
 -- intrinsic `__nanyx_float_sqrt`.

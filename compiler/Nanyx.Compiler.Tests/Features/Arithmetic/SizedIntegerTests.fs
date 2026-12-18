@@ -5,13 +5,13 @@ open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
 [<Theory>]
-[<InlineData("I8")>]
-[<InlineData("I16")>]
-[<InlineData("I32")>]
-[<InlineData("U8")>]
-[<InlineData("U16")>]
-[<InlineData("U32")>]
-[<InlineData("U64")>]
+[<InlineData("Int8")>]
+[<InlineData("Int16")>]
+[<InlineData("Int32")>]
+[<InlineData("UInt8")>]
+[<InlineData("UInt16")>]
+[<InlineData("UInt32")>]
+[<InlineData("UInt64")>]
 let ``A sized integer type is a number of its own name`` (name: string) =
     let source =
         $"""
@@ -25,11 +25,11 @@ def same = {{ (a: {name}), (b: {name}) -> a == b }}
 
 [<Fact>]
 let ``A sized integer is not an int`` () =
-    let source = "def mixed = { (a: I32), (b: int) -> a + b }\n"
+    let source = "def mixed = { (a: Int32), (b: int) -> a + b }\n"
     let result = Compiler.compile source
     let diagnostic = Assert.Single(result.Diagnostics)
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
-    Assert.Equal("'I32' vs 'int'", diagnostic.Message)
+    Assert.Equal("'Int32' vs 'int'", diagnostic.Message)
 
 [<Fact>]
 let ``A sized integer has the compiler's own Num`` () =
@@ -40,26 +40,26 @@ def total: [Num(a)] list(a) -> a = {
   | [x, ...rest] -> x * 2 + total(rest)
 }
 
-def bytes = total([U8.fromInt(1), U8.fromInt(2)])
-def text = I16.toString(I16.zero)
+def bytes = total([UInt8.fromInt(1), UInt8.fromInt(2)])
+def text = Int16.toString(Int16.zero)
 """
-    Assert.Equal("U8", typeOf source "bytes")
+    Assert.Equal("UInt8", typeOf source "bytes")
     Assert.Equal("string", typeOf source "text")
 
 [<Fact>]
 let ``A definition attached to a sized integer is reached by a pipe`` () =
     let source =
         """
-def I32.halve = { (n: I32) -> n // I32.fromInt(2) }
-def half = { (n: I32) -> n \halve }
+def Int32.halve = { (n: Int32) -> n // Int32.fromInt(2) }
+def half = { (n: Int32) -> n \halve }
 """
-    Assert.Equal("I32 -> I32", typeOf source "half")
+    Assert.Equal("Int32 -> Int32", typeOf source "half")
 
 [<Theory>]
 [<InlineData("int")>]
-[<InlineData("I8")>]
-[<InlineData("U32")>]
-[<InlineData("U64")>]
+[<InlineData("Int8")>]
+[<InlineData("UInt32")>]
+[<InlineData("UInt64")>]
 let ``Each integer type has arithmetic that wraps around`` (name: string) =
     let source =
         $"""

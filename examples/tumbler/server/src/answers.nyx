@@ -1,0 +1,100 @@
+--| The words a vault can be locked with: 787 common words chosen by hand for Tumbler from the
+  guesses (`tumbler.shared/guesses`), so each is also a pick. They are packed as the guesses are,
+  32 to a string.
+
+  They are the server's alone, and the client's module has none of them: the client is told the
+  marks of each pick, and the word itself only when the lock jams. A test of the example checks
+  that no string of this list is in what `nanyx build` writes for the client.
+module answers
+
+import tumbler.shared/guesses as (isWord, sorted)
+
+--| How many words are packed in each string.
+def perString: int = 32
+
+--| The 787 words, packed.
+def answerStrings: Array(string) = [
+  "aboutaboveabuseactoracuteadmitadoptadultafteragainagentagreeaheadalarmalbumalertalikealiveallowalonealongalteramberamongangelangerangleangryapartappleapplyarena"
+  "arguearisearmorasideassetaudioavoidawakeawardawareawfulbaconbadgebasicbasinbatchbeachbeardbeastbeganbeginbeingbelowbenchberrybirthblackbladeblameblankblastblaze"
+  "bleakblendblessblindblockbloomblownboardboastbonusboostboothboundbrainbrandbrassbravebreadbreakbrickbridebriefbringbroadbrokebrookbrownbrushbuildbuiltbunchburst"
+  "cabincablecamelcanalcandycanoecargocarrycarvecatchcausecedarchainchairchalkcharmchartchasecheapcheckcheekcheerchesschestchiefchildchillchinachoirchordciviccivil"
+  "claimclampclashclasscleanclearclerkclickcliffclimbclockcloseclothcloudclowncoachcoastcocoacolorcometcoralcouchcouldcountcourtcovercrackcraftcranecrashcratecrawl"
+  "crazycreamcreekcrestcrispcrosscrowdcrowncrumbcrushcrustcurvecycledailydairydaisydancedealtdeathdebutdecaydelaydeltadensedepthdiarydizzydodgedoubtdoughdraftdrain"
+  "dramadrankdrawndreaddreamdressdrieddriftdrilldrinkdrivedrowneagereagleearlyeartheaseleightelbowelderelecteliteemptyenjoyenterentryequalerroreruptessayeventevery"
+  "exactexistextrafablefaintfairyfaithfalsefancyfeastfenceferryfetchfeverfiberfieldfifthfiftyfightfinalflameflashfleetfleshfloatflockfloodfloorflourfluidflutefocus"
+  "foggyforceforgeforthfortyforumfoundframefreshfrontfrostfruitfudgefullyfunnygaugeghostgiantgivenglassgleamglobegloryglovegracegradegraingrandgrantgrapegraphgrasp"
+  "grassgravegravygreatgreengreetgriefgrillgrindgroangroomgroupgrovegrowlgrownguardguessguestguidehabithappyharshhastehauntheartheavyhedgehellohoneyhonorhorsehotel"
+  "houndhousehoverhumanhumorhurryidealimageimplyindexinnerinputironyivoryjellyjeweljointjollyjudgejuicejumbokayakknackkneadkneelknifeknockknownlabellaborlargelaser"
+  "laterlaughlayerlearnleaseleastleaveledgelemonlevelleverlightlimitlinenliverlocallodgelogiclooseluckylunarlunchmagicmajormakermangomanormaplemarchmarshmatchmayor"
+  "medalmetalmetermightminormirthmodelmoistmoneymonthmoralmotormoundmountmousemouthmoviemuddymusicnavalnervenevernightnoblenoisenorthnotchnovelnursenylonoceanoffer"
+  "oftenoliveonionoperaorbitorderorganotherotteroughtounceouterowneroxidepaintpanelpanicpaperpartypastapastepatchpausepeacepeachpearlpedalpennyperchphasephonephoto"
+  "pianopiecepilotpinchpitchpixelpizzaplaceplainplaneplankplantplateplazapleadpluckplumbplumeplumppointpolarporchpoundpowerpresspriceprideprimeprintpriorprismprize"
+  "probeproofproudproveprunepulsepunchpupilpuppypursequackquartqueenquestquickquietquiltquitequotaquoteradarradioraiserallyranchrangerapidravenreachreactreadyrealm"
+  "rebelreferreignrelaxrelayrenewreplyridgeriflerightrigidrinseriskyrivalriverroastrobinrobotrockyrougeroughroundrouteroyalrugbyrulerruralsaladsalonsaucescalescarf"
+  "scenescentsconescoopscopescorescoutscrapscrewseizesenseservesevenshadeshakeshallshapesharesharksharpsheepsheetshelfshellshiftshineshirtshockshoreshortshoutshrub"
+  "siegesightsillysincesixtyskateskillskirtskullslatesleepsliceslideslopesmartsmellsmilesmokesnacksnailsnakesneaksolarsolidsolvesorrysoundsouthspacesparesparkspeak"
+  "spearspeedspellspendspicespikespinespokespoonsportspraysquadstackstaffstagestainstairstakestalestampstandstartstatesteamsteelsteepsteersternstickstiffstillsting"
+  "stockstonestoolstormstorystovestrawstripstuckstudystuffstylesugarsuitesunnysupersurgeswampswarmsweatsweepsweetsweptswiftswingswordtabletakentasteteachteaseteeth"
+  "tempothankthemetherethickthiefthingthinkthirdthornthosethreethrewthrowthumbtigertighttimertiredtitletoasttodaytokentopictorchtotaltouchtoughtoweltowertoxictrace"
+  "tracktradetrailtraintraittreattrendtrialtribetricktriedtrooptrouttrucktrulytrunktrusttruthtuliptutortwicetwistultrauncleunderunionunityuntilupperupseturbanusage"
+  "usualvalidvaluevalvevaporvaultversevideovigorvinylviralvisitvitalvividvocalvoicewagonwastewatchwaterweavewedgeweighweirdwhalewheatwheelwherewhichwhilewhiskwhite"
+  "wholewidowwidthwitchwomanworldworryworthwouldwoundwovenwristwritewrongyachtyieldyoungyouthzebra"
+]
+
+--| How many words a vault can be locked with.
+export def answerCount: int = 787
+
+--| The word at `index` of `strings`, packed as above, or no letters past the end.
+def unpacked: Array(string), int -> string = { strings, index ->
+  match strings(index // perString)
+    | #some(packed) -> packed \substring(start = index % perString * 5, length = 5)
+    | #notFound -> ""
+}
+
+--| The answer at `index`, counting from 0 in alphabetical order.
+export def answer: int -> string = { index ->
+  unpacked(answerStrings, index)
+}
+
+--| The day of `at`, UTC: the number of whole days since 1 January 1970.
+export def dayOf: Instant -> int = { at ->
+  Instant.toUnixTime(at) // 1d
+}
+
+--| The day of the first vault of the day, 6 December 2026.
+export def firstDay: int = 20_793
+
+--| The index of the answer of the vault of the day `day`: the answers are walked in a fixed order
+  that jumps through them, so that days next to each other don't have words next to each other in
+  the alphabet, and every answer comes once before any comes again.
+export def dailyIndex: int -> int = { day ->
+  ((day * 331 + 97) % answerCount + answerCount) % answerCount
+}
+
+-- Tests ------------------------------------------------------------------------------------------
+
+@test
+def `the answers are sorted, and each is a word a pick may be` = {
+  assert(sorted(answer, answerCount))
+  assert([0..<answerCount] \all { i -> isWord(answer(i)) })
+  assert(answer(answerCount) == "")
+}
+
+@test
+def `the vault of the day is chosen from the date, and every answer comes once before any again` = {
+  match (
+    Instant.fromIsoString("2026-12-06T00:00:00Z")
+    Instant.fromIsoString("2026-12-06T23:59:59Z")
+    Instant.fromIsoString("2026-12-07T00:00:00Z")
+  )
+    | (#some(early), #some(late), #some(next)) ->
+      assert(dayOf(early) == firstDay)
+      assert(dayOf(late) == firstDay)
+      assert(dayOf(next) == firstDay + 1)
+    | _ -> assert(false)
+
+  def cycle = list.init(answerCount) { i -> dailyIndex(firstDay + i) }
+  assert(cycle \distinct \length == answerCount)
+  assert(dailyIndex(firstDay) != dailyIndex(firstDay + 1))
+  assert(dailyIndex(firstDay) == dailyIndex(firstDay + answerCount))
+}

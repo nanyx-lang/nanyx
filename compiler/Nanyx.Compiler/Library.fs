@@ -7,6 +7,7 @@ open Parser.Program
 open NyxCompiler.ExpressionRewrites
 open NyxCompiler.ModuleOrigins
 open NyxCompiler.ImportMerging
+open NyxCompiler.TypedItems
 
 module Compiler =
     let private normalizeSource (source: string) =
@@ -22,9 +23,9 @@ module Compiler =
         let lookAlikes, rest = LookAlikes.diagnose filePath source error
         lookAlikes @ (rest |> Option.map syntaxError |> Option.toList)
 
-    /// Whether `diagnostic` reports a mistake in the syntax: a syntax error or a look-alike character.
+    /// Whether `diagnostic` reports a mistake in the syntax: a parse error or a look-alike character.
     let private isSyntaxError (diagnostic: Diagnostic) =
-        diagnostic.Code = DiagnosticCodes.SyntaxError.Code || diagnostic.Code = DiagnosticCodes.LookAlikeCharacter.Code
+        List.contains diagnostic.Code Diagnostics.parseErrorCodes || diagnostic.Code = DiagnosticCodes.LookAlikeCharacter.Code
 
     /// Whether the text `result` is the compile of has mistakes in its syntax, so the items they are in were left out
     /// of what was typed.
@@ -53,130 +54,6 @@ module Compiler =
         | [] -> Ok (parsed, syntax)
         | oldForms -> Error (syntax @ oldForms)
 
-    /// The source of the file at `filePath` parsed, or the errors it has (see `parseWithDocs`).
-    let private parseWithDiagnostics (filePath: string) (source: string) : Result<Module * DeclaredNames * (ModuleName * SourceSpan) list, Diagnostic list> =
-        match parseWithDocs filePath source with
-        | Ok ((parsed, _), []) -> Ok parsed
-        | Ok (_, errors)
-        | Error errors -> Error errors
-
-    /// Applies the substitution found by unification to everything inference produced.
-    /// A definition's type is reported with the rest variables that only stand for tags it gives out closed (see
-    /// `Unifier.outputOnlyRestVars`): a union widened by a call, as a `proc` block's is by each `try`, is left
-    /// open for more tags, but no more can come once the definition is done. A rest a context the definition requires
-    /// is applied to is left open (`contexts` has each one's contexts): an instance can add tags to it, as
-    /// `FromString(int)`'s `#invalidInt` does to the `failure` of `[FromString(a)] string -> #some(a) | failure`.
-    let private resolveTypes (subst: Subst) (types: Map<string, Ty>) (contexts: Map<string, TypeExpr list>) (typeDefs: Map<string, TypeDefInfo>) (items: TypedTopLevelItem list) =
-        let closeOutputRests name ty =
-            let contextVars = contexts |> Map.tryFind name |> Option.defaultValue [] |> List.collect NyxCompiler.TypeResolution.annotationVarNames |> Set.ofList
-            let closed =
-                Unifier.outputOnlyRestVars ty
-                |> List.filter (fun v -> not (v.Name |> Option.exists contextVars.Contains))
-                |> List.map (fun v -> v.Id, TyUnion [])
-                |> Map.ofList
-            if closed.IsEmpty then ty else Unifier.apply closed ty
-        let resolvedTypes = types |> Map.map (fun name ty -> Unifier.applySolved subst ty |> closeOutputRests name)
-        let resolvedTypeDefs =
-            typeDefs
-            |> Map.map (fun _ info ->
-                // A definition's type variables are its own: its parameters stand for the types it is applied to, and a
-                // context's member's own variables are instantiated at each call. They mean nothing the module found
-                // for a variable of the same id: an imported definition's are numbered by the module it came from.
-                let ownSubst = TypeEnv.freeTyVars info.Underlying |> Set.fold (fun acc id -> acc |> Map.remove id) subst
-                { info with Underlying = Unifier.apply ownSubst info.Underlying })
-        let rec applyTypedExpr (typedExpr: TypedExpr) =
-            { typedExpr with
-                Type = Unifier.applySolved subst typedExpr.Type
-                Body = typedExpr.Body |> Option.map applyTypedExpr
-                Statements = typedExpr.Statements |> Option.map (List.map applyTypedStatement)
-                MatchArms = typedExpr.MatchArms |> Option.map (List.map applyTypedMatchArm)
-                Arguments = typedExpr.Arguments |> Option.map (List.map applyTypedExpr) }
-        and applyTypedStatement statement =
-            match statement with
-            | TypedDefStatement(isExport, name, typeOpt, expr) ->
-                TypedDefStatement(isExport, name, typeOpt, applyTypedExpr expr)
-            | TypedExprStatement expr -> TypedExprStatement (applyTypedExpr expr)
-            | TypedUseStatement expr -> TypedUseStatement (applyTypedExpr expr)
-            | TypedImportStatement _
-            | TypedTypeDefStatement _ -> statement
-        and applyTypedMatchArm (patterns, expr) =
-            let mappedPatterns =
-                patterns |> List.map (fun pattern -> { pattern with Type = Unifier.applySolved subst pattern.Type })
-            (mappedPatterns, applyTypedExpr expr)
-        let resolvedItems =
-            items
-            |> List.map (fun item ->
-                match item with
-                | TypedExprItem expr -> TypedExprItem (applyTypedExpr expr)
-                | TypedDef (TypedValueDef(isExport, name, typeOpt, expr)) ->
-                    TypedDef (TypedValueDef(isExport, name, typeOpt, applyTypedExpr expr))
-                | TypedDef (TypedTypeDef _)
-                | TypedImport _
-                | TypedModuleDecl _ -> item)
-        resolvedTypes, resolvedTypeDefs, resolvedItems
-
-    /// `expr` with each builder block that uses no workflow keyword (`blocks`, by the node of the call it is written
-    /// as) replaced by its block, which runs where it is written.
-    let private inlineWorkflowBlocks (blocks: Set<NodeId>) (expr: Expression) : Expression =
-        if blocks.IsEmpty then
-            expr
-        else
-            expr
-            |> mapExpressionKinds (fun current kind ->
-                match kind with
-                | FunctionCall(_, _, [ Kind (Lambda([], body, _)) ]) when blocks.Contains current.Id -> body.Kind
-                | other -> other)
-
-    /// The module as the backend will see it: the typed items turned back into syntax, with each pipe to an
-    /// attached function, and each hole that calls a derived definition, written with the name it resolved to (`pipeTargets`), each operator that calls a definition as
-    /// that call (`operatorCalls`, through the instance `operatorInstances` gives where it has one), each expression inference read as another as that one (`readAs`),
-    /// each read of a built-in property as a call (`properties`), each builder block that uses no keyword as its block
-    /// (`workflowBlocks`), and without import statements. `defer` compiles the module's errors to traps first, for a
-    /// debug build, and gives the diagnostics it placed, which are returned with the module.
-    let private moduleFromTypedItems (defer: Expression -> Expression * Diagnostic list) (pipeTargets: Map<NodeId, Identifier>) (operatorCalls: Map<NodeId, Identifier>) (operatorInstances: Map<NodeId, TypeExpr>) (readAs: Map<NodeId, Expression>) (properties: Map<NodeId, BuiltInProperty>) (workflowBlocks: Set<NodeId>) (items: TypedTopLevelItem list) : Module * Diagnostic list =
-        let lower (expr: Expression) =
-            let deferred, placed = defer expr
-            // An expression an error made a trap stays one, though inference read it as another, as it does a unit
-            // literal (#2966). A module without errors is given back as it is, with none.
-            let readAs =
-                if readAs.IsEmpty || LanguagePrimitives.PhysicalEquality deferred expr then readAs
-                else
-                    let trapped =
-                        SyntaxTree.expressionsWithin deferred
-                        |> List.choose (fun within -> match within.Kind with CrashSyntax.Call _ -> Some within.Id | _ -> None)
-                        |> Set.ofList
-                    readAs |> Map.filter (fun node _ -> not (trapped.Contains node))
-            deferred |> retargetPipes pipeTargets |> callOperators operatorCalls operatorInstances |> writeAsRead readAs |> callBuiltInProperties properties |> inlineWorkflowBlocks workflowBlocks, placed
-        let lowered =
-            items
-            |> List.choose (function
-                | TypedModuleDecl name -> Some (ModuleDecl(false, name), [])
-                | TypedImport _ -> None
-                | TypedDef (TypedValueDef(isExport, name, typeOpt, expr)) ->
-                    let value, placed = lower expr.Expr
-                    Some (Def (ValueDef(isExport, name, typeOpt, value)), placed)
-                | TypedDef (TypedTypeDef(name, modifiers, parameters, body)) ->
-                    Some (Def (TypeDef(name, modifiers, parameters, body)), [])
-                | TypedExprItem expr ->
-                    let value, placed = lower expr.Expr
-                    Some (Expr value, placed))
-        lowered |> List.map (fst >> TopLevelItem.synthetic), lowered |> List.collect snd
-
-    /// `typeDefs` with each type `origin` defines given the doc comment its definition has in `docs`, the doc comments of
-    /// `origin`'s file, which a type's description says of it (see `TypeDefInfo.Doc`).
-    let private withDocs (origin: ModuleOrigin) (docs: Lazy<FileDocComments>) (typeDefs: Map<string, TypeDefInfo>) =
-        if typeDefs |> Map.exists (fun _ info -> info.Home = origin && not info.IsContext) then
-            let docs = docs.Value
-            let declaredAt = docs.TopLevel |> Map.ofList
-            let textAt (span: SourceSpan) =
-                docs.Comments |> List.tryPick (fun comment -> match comment.Target with DocumentsDeclaration at when at = span -> Some comment.Text | _ -> None)
-            typeDefs
-            |> Map.map (fun name info ->
-                match declaredAt |> Map.tryFind name |> Option.bind textAt with
-                | Some text when info.Home = origin -> { info with Doc = text }
-                | _ -> info)
-        else typeDefs
-
     /// The modules one compilation has checked, by `originKey`, so that a module imported along several paths is
     /// checked once and every importer sees the same symbols; with the package whose files' imports are resolved
     /// through its module table, if the compilation is of a package's file; with the standard-library file open in
@@ -188,7 +65,7 @@ module Compiler =
         /// The modules an import brought in with it that have not been needed yet: those read from the checked library are
         /// read only when something needs them (see `CheckedLibrary`).
         let pending = System.Collections.Generic.Dictionary<string, Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>>()
-        new(package, edited, listener) = CheckedModules(package, edited, listener, File.ReadAllText)
+        new(package, edited, listener) = CheckedModules(package, edited, listener, SharedFiles.readText)
         new(package) = CheckedModules(package, None, CompileListener.none)
         member _.Package = package
 
@@ -252,13 +129,32 @@ module Compiler =
     /// the compilation started from (an import cycle is reported where that file enters it).
     let private checkedSourceFiles = System.Collections.Concurrent.ConcurrentDictionary<string, CheckedSourceFile>()
 
+    /// The check `checkedSourceFiles` keeps of the module `key`, if it was kept for the package `checkedModules` compiles
+    /// and every file it read reads the same now. A package checked to write its checked file reuses none: its ids move.
+    let private keptCheck (checkedModules: CheckedModules) (key: string) : CheckedSourceFile option =
+        let readsTheSame (file: string, text: string) =
+            try checkedModules.ReadFile file = text with _ -> false
+        match checkedSourceFiles.TryGetValue key with
+        | true, kept when checkedModules.Writing.IsNone && kept.Package = checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
+        | _ -> None
+
+    /// `kept`, the kept check of the module `key`, reused by `checkedModules`: reported as reused, with its imports.
+    let private reuseKept (checkedModules: CheckedModules) (key: string) (kept: CheckedSourceFile) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        checkedModules.Listener.ModuleReused key
+        for importKey, imported in kept.Imports do
+            checkedModules.AddImported(importKey, imported)
+        Ok kept.Module
+
     /// The checked files of the packages in the package cache this process has read, or written, by path; none for one
     /// it can't use (see `CheckedPackages`).
     let private checkedPackages = System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<CheckedPackage option>>()
 
-    /// Forgets the checked files of packages this process has read, so that the next compilation reads them again, as a
-    /// new process does.
-    let internal forgetCheckedPackages () = checkedPackages.Clear()
+    /// Forgets the checked files of packages this process has read, and the checks it keeps of source files under
+    /// `directory`, so that the next compilation of a package there reads them again, as a new process does.
+    let internal forgetCheckedPackages (directory: string) =
+        checkedPackages.Clear()
+        for key in checkedSourceFiles.Keys do
+            if key.StartsWith(directory, StringComparison.Ordinal) then checkedSourceFiles.TryRemove key |> ignore
 
     /// The build's host: the package's (see `PackageModules.Host`), none for a library, the one a script's `::host`
     /// names, or the console host for a loose script or source; with its package's modules, where the import of the
@@ -274,28 +170,52 @@ module Compiler =
     let private testHostModulesOf (checkedModules: CheckedModules) : PackageModules option =
         checkedModules.Package |> Option.bind _.TestHost |> Option.map snd
 
+    /// In a test build, the application the program depends on, directly or through others, that the file at `path` is
+    /// a source file of, or a file of whose host's package: a test package's tests import an application's modules, which
+    /// keep its host and see its prelude, as they do in its own test build, and so in an editor's check of a test file
+    /// (see `Package.modulesFor`). None in any other build, where a package the program depends on is a library.
+    let private applicationOf (checkedModules: CheckedModules) (path: string) : PackageModules option =
+        let rec applications (modules: PackageModules) =
+            modules.Dependencies |> List.collect (fun dependency -> (if dependency.Host.IsSome then [ dependency ] else []) @ applications dependency)
+        let owns (application: PackageModules) =
+            PackageModules.contains application path
+            || application.HostPackage |> Option.exists (fun hostModules -> (PackageModules.ownerOf hostModules path).IsSome)
+        match checkedModules.Package with
+        | Some ({ TestHost = Some _ } as package) when not (PackageModules.isProgramFile package path) -> applications package |> List.tryFind owns
+        | _ -> None
+
     /// The host of the module from `origin`, with its package's modules: the build's (see `buildHostOf`), but in a test
-    /// build for its root, and for a module of the test host's own package, which run under the test host.
+    /// build for its root, and for a module of the test host's own package, which run under the test host; and for a
+    /// module of an application the program depends on, or of its host's package, which keep its host (see
+    /// `applicationOf`).
     let private hostOf (checkedModules: CheckedModules) (origin: ModuleOrigin) : Host option * PackageModules option =
         match origin, checkedModules.Package with
         | SourceFile path, Some ({ TestHost = Some(testHost, testModules) } as package)
             when package.TestRoot |> Option.exists (PackageModules.samePath path) || (PackageModules.ownerOf testModules path).IsSome ->
             Some testHost, Some testModules
+        | SourceFile path, _ ->
+            match applicationOf checkedModules path with
+            | Some application -> application.Host, application.HostPackage
+            | None -> buildHostOf checkedModules
         | _ -> buildHostOf checkedModules
 
     /// Parses, desugars and type-checks one module, resolving and checking the modules it imports first. An
     /// error says which phase it came from. The check is reported to the listener of `checkedModules` as it starts
     /// and ends, by the module's `originKey`, with the imports' checks inside it.
     let rec internal typecheckModule (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        typecheckModuleAs false checkedModules origin source visited
+
+    /// `typecheckModule`, of a module another imports (`asImport`), or of a program's own.
+    and private typecheckModuleAs (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         checkedModules.Listener.ModuleStarted key
         let stopwatch = System.Diagnostics.Stopwatch.StartNew()
-        let checkedModule = checkModule checkedModules origin source visited
+        let checkedModule = checkModule asImport checkedModules origin source visited
         checkedModules.Listener.ModuleFinished(key, stopwatch.Elapsed)
         checkedModule
 
-    /// `typecheckModule`, unreported.
-    and private checkModule (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+    /// `typecheckModuleAs`, unreported.
+    and private checkModule (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         let buildHost, hostModules = hostOf checkedModules origin
         // A file of the host's package, or of a package it depends on, such as the interface package it implements.
@@ -315,12 +235,15 @@ module Compiler =
             || checkedModules.Package
                |> Option.exists (fun package -> package.HostLibrary && package.Files |> List.exists (PackageModules.samePath path))
         // The module's own host: the build's, for a module of the program itself, which sees the host's prelude and may
-        // declare its `@entry`. A file of a package the program depends on, or of the host's package or one it depends on,
-        // is a library's, and a module of the standard library is the standard library's: none.
+        // declare its `@entry`, and in a test build an application's, for one of its modules (see `applicationOf`). A file
+        // of another package the program depends on, or of the host's package or one it depends on, is a library's, and a
+        // module of the standard library is the standard library's: none.
+        let application = match origin with SourceFile path -> applicationOf checkedModules path | _ -> None
         let host =
             match origin with
             | StandardLibraryModule _ -> None
             | SourceFile path when inHostPackage path -> None
+            | SourceFile _ when application.IsSome -> buildHost
             | SourceFile path when checkedModules.Package |> Option.exists (fun package -> not (PackageModules.isProgramFile package path)) -> None
             | SourceFile _
             | InMemory -> buildHost
@@ -328,20 +251,22 @@ module Compiler =
         // The imports of `module'`, whose `module name =` blocks are `moduleBlocks`. Every module but the prelude imports
         // it first, so that anything it imports or defines itself wins. An import of a `module name =` block of this file
         // is not of another file: inference resolves it.
+        // Then the host's prelude, in a module of the program (see `Host.Prelude`).
+        let hostPrelude =
+            host
+            |> Option.bind _.PreludeImport
+            |> Option.map (fun prelude -> ImportItem.synthetic (ModuleImport prelude) None)
         let importsOf moduleBlocks (module': Module) =
             let blockImported = NyxCompiler.Infer.blockImports moduleBlocks module' |> List.map _.Import
             let fileImports = SyntaxTree.collectImports module' |> List.filter (fun item -> not (List.contains item blockImported))
-            // Then the host's prelude, in a module of the program (see `Host.Prelude`).
-            let hostPrelude =
-                host
-                |> Option.bind _.PreludeImport
-                |> Option.map (fun prelude -> ImportItem.synthetic (ModuleImport prelude) None)
-                |> Option.toList
+            // Those in expressions' blocks come first, so as not to replace the module's own (see `LocalImport`).
+            let localImports = SyntaxTree.blockStatementImports module' |> List.map fst
             if key = preludeKey then
-                fileImports
+                localImports @ fileImports
             else
                 ImportItem.synthetic (ModuleImport (StandardLibrary.importPrefix + StandardLibrary.preludeModuleName)) None
-                :: hostPrelude
+                :: Option.toList hostPrelude
+                @ localImports
                 @ fileImports
         // The module an import brings in, checked, with where it is from; each import is checked once.
         let importedModules = System.Collections.Generic.Dictionary<ImportItem, Result<ModuleOrigin * CheckedModule, Diagnostic list>>(HashIdentity.Structural)
@@ -357,6 +282,16 @@ module Compiler =
             imports
             |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some imported.KeywordKinds | Error _ -> None)
             |> List.fold (fun kinds imported -> Attributes.withKeywordKinds imported kinds) Map.empty
+        // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
+        // parsed, or the errors it has (see `parseWithDocs`).
+        let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
+        let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
+            match parseWithDocs path text with
+            | Ok ((parsed, docs), []) ->
+                fragmentDocs.Add((path, docs))
+                Ok parsed
+            | Ok (_, errors)
+            | Error errors -> Error errors
         let resolved =
             // A module with syntax errors is checked with the items that read, for the editor's features, and the errors
             // are its own: it cannot be run or imported.
@@ -364,7 +299,7 @@ module Compiler =
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
-                PartialModules.assemble parseWithDiagnostics (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
+                PartialModules.assemble parseFragment (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
                 |> Result.map (fun assembled -> (let ast, _, _ = parsed in ast), docComments, assembled, syntaxDiagnostics)
                 |> Result.mapError (fun diagnostics -> syntaxDiagnostics @ diagnostics))
             |> Result.mapError (fun diagnostics -> Parsed, diagnostics)
@@ -378,11 +313,12 @@ module Compiler =
                 | _, (_ :: _ as errors), _, _, _ -> Error (Desugared, syntaxDiagnostics @ errors)
                 | desugaredAst, [], memberPlaces, lowered, delayCalls ->
                     // A test build's program files, but its root, run their tests through the dispatcher it gives
-                    // them, and have no entry point.
+                    // them, and have no entry point; nor has an application's the program depends on.
                     let testBuild =
                         match origin, checkedModules.Package with
-                        | SourceFile path, Some ({ TestRoot = Some root } as package) ->
-                            PackageModules.isProgramFile package path && not (PackageModules.samePath path root)
+                        | SourceFile path, Some ({ TestRoot = Some root } as package) when PackageModules.isProgramFile package path ->
+                            not (PackageModules.samePath path root)
+                        | SourceFile path, _ -> application |> Option.exists (fun application -> PackageModules.contains application path)
                         | _ -> false
                     Attributes.applyAttributes host testBuild desugaredAst
                     |> Result.map (fun (desugared, entries, components) ->
@@ -401,8 +337,13 @@ module Compiler =
                             | StandardLibraryModule _ -> desugared, declared
                             | SourceFile _
                             | InMemory -> TaskScopes.wrap declared (fun call -> script |> Option.exists (fun (entry, _) -> entry.Call |> List.contains call.Id)) desugared
+                        // A string pattern is a custom pattern declared for it (see `StringPatterns`), whose types are
+                        // named as any others are.
+                        let desugared, templateErrors = StringPatterns.rewrite desugared
+                        // Each default on a field of a type is a function declared for it (see `FieldDefaults`).
+                        let desugared, defaultErrors = FieldDefaults.declare (normalizeSource source) declared desugared
                         let desugared, nameErrors = BuiltinTypeNames.replace declared desugared
-                        let nameErrors = TypeNames.definitionErrors declared @ nameErrors
+                        let nameErrors = TypeNames.definitionErrors declared @ templateErrors @ defaultErrors @ nameErrors
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items
@@ -412,6 +353,11 @@ module Compiler =
         | Result.Error failure -> Error failure
         | Result.Ok ((ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, nameErrors, ownKeywordKinds) ->
             let imports = importsOf moduleBlocks desugared
+            // The defaults a def's lambda writes are its symbol's, and the lambda is checked without them (see `FieldDefaults`).
+            let defaultTexts = FieldDefaults.defaultTexts (normalizeSource source) desugared
+            let parameterDefaults = FieldDefaults.parameterDefaultsOf defaultTexts desugared
+            let defaultSpans = FieldDefaults.defaultSpans desugared
+            let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
             let initial =
                 { Env =
                     match origin with
@@ -421,22 +367,30 @@ module Compiler =
                   State =
                     { NyxCompiler.Infer.emptyState with
                         Declared = declared
+                        DeclaredParameterDefaults = parameterDefaults
+                        DeclaredKeepDimension = set components.KeepDimension
+                        DefaultTexts = defaultTexts
+                        SourceText = normalizeSource source
+                        LambdaDefaults = lambdaDefaults
                         ModuleBlocks = moduleBlocks
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
                         Home = origin
                         ScriptEntry = script |> Option.map snd
-                        StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths }
+                        StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths
+                        StandardLibraryImports = CheckedLibrary.standardLibraryImportPaths }
                   Errors = []
                   DeferredImportErrors = []
                   Inlined = []
                   PreludeInlined = []
                   PreludeTypeNames = Set.empty
                   InlinedTypes = Map.empty
+                  PreludeInlinedTypes = Map.empty
                   InlinedInstances = Map.empty
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
                   ImportedContextTypes = Map.empty
+                  ContextHomes = Map.empty
                   ProvidesContexts = providesContexts host hostModules
                   HostImport = host |> Option.map _.Import
                   CarriedAmbientMembers = []
@@ -445,19 +399,12 @@ module Compiler =
                   UnqualifiedSources = Map.empty
                   ImportedFiles = Map.empty
                   ReExports = []
-                  Merged = Set.empty
-                  // A module of a host's package, or of a package the program depends on, isn't the program's own: its
-                  // imports' definitions are inlined under qualified names, so none collides with one of the program's.
-                  QualifiesImports =
-                    match origin with
-                    | SourceFile path ->
-                        inHostPackage path
-                        || checkedModules.Package |> Option.exists (fun package -> not (PackageModules.isProgramFile package path))
-                    | StandardLibraryModule _
-                    | InMemory -> false }
+                  Merged = Set.empty; HoldsMeasured = false
+                  WrittenNames = Map.empty }
             // A re-export written in a block counts for the block's exports, not the file's (see `Visibility.blockExports`).
             let reExportItems =
                 ModuleLinking.reExportsOf desugared |> List.filter (fun item -> (NyxCompiler.InferState.blockAround moduleBlocks item.Span).IsNone)
+            let localScopes = SyntaxTree.blockStatementImports desugared |> List.map (fun (item, scope) -> item.Span, scope) |> Map.ofList
             let merged =
                 imports
                 |> List.fold (fun (merged: MergedImports) item ->
@@ -468,7 +415,15 @@ module Compiler =
                         let deferred =
                             imported.Errors @ imported.ImportedErrors |> List.map (fun diagnostic -> { diagnostic with Import = Some item.Span })
                         let merged = { merged with DeferredImportErrors = merged.DeferredImportErrors @ deferred }
-                        mergeWritten preludeKey reExportItems importOrigin item imported merged) initial
+                        let merged =
+                            match localScopes |> Map.tryFind item.Span with
+                            | Some scope -> mergeLocal preludeKey scope importOrigin item imported merged
+                            | None -> mergeWritten preludeKey reExportItems importOrigin item imported merged
+                        // The types the host's prelude brings in, `Clock` say, are the prelude's too, which an import
+                        // of a type of the same name replaces (#3290).
+                        if Some item = hostPrelude then
+                            { merged with PreludeTypeNames = Set.union merged.PreludeTypeNames (Set.ofSeq merged.State.TypeDefs.Keys) }
+                        else merged) initial
             // Then the definitions owned by the types the imports bring in, from their modules (see `OwnedDefinitions`).
             // The standard library imports what it uses itself.
             let merged =
@@ -500,6 +455,16 @@ module Compiler =
                                 mergeWritten preludeKey [] owner item ownerModule merged
                         | _ -> merged) merged
             let merged = { merged with Errors = merged.Errors @ ModuleLinking.reExportClashes desugared merged.ReExports }
+            // A context the imported definitions' types name that the module gives the name of to another context, one
+            // of its own or one it imports, is renamed in them: the host's `Clock` beside the module's own (#3415).
+            let merged =
+                let own =
+                    SyntaxTree.typeDefinitions desugared
+                    |> List.choose (function TypeDef(name, _, _, _) when not (name.Contains '.') -> Some name | _ -> None)
+                    |> Set.ofList
+                let env, state, importedContextTypes =
+                    ShadowedContexts.ofImports merged.ContextHomes origin own merged.Env merged.State merged.ImportedContextTypes
+                { merged with Env = env; State = state; ImportedContextTypes = importedContextTypes }
             let env = merged.Env
             // A name two imports bring in is an error only where it is used, and only if nothing nearer binds it.
             let ambiguousImports =
@@ -513,7 +478,11 @@ module Compiler =
             let state =
                 { merged.State with
                     AmbiguousImports = ambiguousImports
-                    PreludeContexts = OperatorContexts.inModule (key = preludeKey) desugared merged.State.PreludeContexts }
+                    PreludeContexts = OperatorContexts.inModule (key = preludeKey) desugared merged.State.PreludeContexts
+                    EntryRuns =
+                        match TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env with
+                        | Some run -> entries |> List.map (fun entry -> entry.Name, run) |> Map.ofList
+                        | None -> Map.empty }
             if not merged.Errors.IsEmpty then
                 // A module imported along several paths fails each importer with the same diagnostics, each through
                 // the first import that brings it in.
@@ -530,18 +499,26 @@ module Compiler =
                     | provided, _ -> desugared, provided, []
                 // A capitalised tag is a custom pattern's, and a match on one runs the pattern (see `CustomPatterns`).
                 let patternScope = CustomPatterns.scopeOf env ambiguousImports state.ModuleBlocks desugared
-                let desugared, rewriteErrors = CustomPatterns.rewrite patternScope desugared
+                let desugared, rewriteErrors = CustomPatterns.rewrite (normalizeSource source) patternScope desugared
                 let patternErrors = CustomPatterns.check patternScope desugared @ rewriteErrors
                 // A parameter that takes a type is written as one of type `Type(a)` (see `TypeArguments`), and a
                 // context's associated types as its last parameters (see `AssociatedTypes`).
                 // A signature that names a dimension is read with the storages it leaves out, each of which requires `Num`
                 // (see `DimensionSignatures`).
                 let desugared, signatureErrors = DimensionSignatures.ofModule state.TypeDefs desugared
+                // A signature that names a bounded type requires its bound, and a type that holds one has it (see
+                // `BoundSignatures`).
+                let desugared = BoundSignatures.ofModule state.TypeDefs desugared
                 let desugared, typeArgumentErrors = TypeArguments.rewrite desugared
                 let desugared, associatedErrors = AssociatedTypes.rewrite state.TypeDefs desugared
                 let associatedErrors = signatureErrors @ typeArgumentErrors @ associatedErrors
                 let types, items, (state: NyxCompiler.Infer.InferState), inferErrors = NyxCompiler.InferModule.inferModuleWithEnv env state desugared
                 let subst, mismatches = Solving.solveLeavingUnknown state.Constraints |> fun (subst, mismatches) -> Unifier.keepWrittenNames (Seq.append types.Values (state.AssociatedVariables |> Seq.map TyVar)) subst, mismatches
+                // A `???` says what goes in its place (see `TypedHoles`), where it is reported and where a debug build defers it.
+                let withHoleTypes =
+                    TypedHoles.withExpectedTypes (Unifier.typeText state.TypeDefs) (TypedHoles.holes (TypedHoles.ofInferState state subst env) desugared)
+                let state = { state with FailedExprs = state.FailedExprs |> List.map (fun (node, diagnostics) -> node, withHoleTypes diagnostics) }
+                let inferErrors = withHoleTypes inferErrors
                 // Every error in the module is reported: the items that failed to check, and each conflict among the
                 // constraints of those that did, in the order they are in the source rather than the order solving
                 // found them. The module is typed all the same, with what did check.
@@ -554,28 +531,23 @@ module Compiler =
                     |> List.ofSeq
                 let contextTypes = RequiredContexts.ofDefs state subst ownTopLevel
                 // A mismatch where an entry point is passed to its host's `run` is the entry point not fitting the host.
-                let entryMismatch (entry: EntryPoint) =
-                    let expected =
-                        TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env
-                        |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
-                    let required =
-                        ownTopLevel
-                        |> List.tryFind (fun symbol -> symbol.Name = entry.Name)
-                        |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
-                        |> Option.defaultValue []
-                    Hosts.entryMismatch entry (types |> Map.tryFind entry.Name |> Option.map (Unifier.apply subst)) required expected
+                let entryExpected =
+                    TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env
+                    |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
+                let entryFound (entry: EntryPoint) = types |> Map.tryFind entry.Name |> Option.map (Unifier.apply subst)
+                let requiredBy (entry: EntryPoint) =
+                    ownTopLevel
+                    |> List.tryFind (fun symbol -> symbol.Name = entry.Name)
+                    |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
+                    |> Option.defaultValue []
+                let entryMismatch (entry: EntryPoint) = Hosts.entryMismatch entry (entryFound entry) (requiredBy entry) entryExpected
                 // A mismatch where an export is passed to its host's `provide` is a context it requires that the host
                 // doesn't provide.
                 let exportMismatch (export: EntryPoint) =
                     let provides =
                         TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.provideFunction}" env
                         |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
-                    let required =
-                        ownTopLevel
-                        |> List.tryFind (fun symbol -> symbol.Name = export.Name)
-                        |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
-                        |> Option.defaultValue []
-                    Hosts.exportMismatch export required provides
+                    Hosts.exportMismatch export (requiredBy export) provides
                 // As is a context missing where an export is called through `provide`, which is at the attribute.
                 let inferErrors =
                     inferErrors
@@ -584,44 +556,101 @@ module Compiler =
                         | Some export when diagnostic.Code = DiagnosticCodes.MissingContextMembers.Code || diagnostic.Code = DiagnosticCodes.UndeclaredContext.Code ->
                             exportMismatch export
                         | _ -> diagnostic)
+                    // A missing `Num` where a def divides two values of a dimension says how to write it (see
+                    // `DimensionDivisions`).
+                    |> List.map (
+                        DimensionDivisions.withoutNum
+                            desugared
+                            (normalizeSource source)
+                            (fun node -> state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst))
+                            (Unifier.typeText state.TypeDefs)
+                    )
                     |> List.distinct
+                let dividedDimensions =
+                    DimensionDivisions.diagnostic
+                        state
+                        desugared
+                        (normalizeSource source)
+                        (fun node -> state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst))
+                        (Unifier.typeText state.TypeDefs)
+                // A field of an entry point that is a record is checked where it is written (see `EntryRecords`): one
+                // that doesn't fit is reported there, and the entry point as a whole then isn't.
+                let misfitEntries =
+                    mismatches
+                    |> List.choose (fun (_, span, _) -> state.EntryFields |> Map.tryFind span |> Option.map _.Entry)
+                    |> Set.ofList
+                let mismatches =
+                    mismatches
+                    |> List.filter (fun (_, span, _) ->
+                        not (entries |> List.exists (fun entry -> entry.Argument = span && misfitEntries.Contains entry.Name)))
                 let mismatchErrors =
                     mismatches
                     // A mismatch of a call's arguments is reported at the one that doesn't fit (see `ArgumentSpans`).
                     |> List.map (fun (text, span, kind) ->
+                        let annotation = InferState.annotationsAt span state
                         match state.ArgumentSpans |> Map.tryFind span with
-                        | Some reported -> text, reported.Value, kind
-                        | None -> text, span, kind)
-                    // So is a mismatch of a construct's branches, at the one that doesn't fit (see `BranchSpans`).
-                    |> List.map (fun (text, span, kind) ->
+                        | Some reported ->
+                            let notes = state.ArgumentNotes |> Map.tryFind reported.Value |> Option.defaultValue []
+                            (if reported.Value = span then text else text >> MismatchPaths.atArgument), reported.Value, kind, annotation @ notes
+                        | None -> text, span, kind, annotation)
+                    // So is a mismatch of a construct's branches, at the one that doesn't fit, with the branches before it
+                    // as related locations (see `BranchSpans`).
+                    // A mismatch against a type written for it points back at where it is written (see `AnnotationSpans`).
+                    |> List.map (fun (text, span, kind, annotation) ->
+                        let written = annotation |> List.map (fun (at, label) -> at, (fun _ -> label) : SourceSpan * MismatchText)
                         match state.BranchSpans |> Map.tryFind span |> Option.bind _.Value with
-                        | Some (branch, said) -> Option.defaultValue text said, branch, kind
-                        | None -> text, span, kind)
-                    |> List.sortBy (fun (_, span, _) -> span.Start)
-                    |> List.map (fun (text, span, kind) ->
+                        | Some (branch, said, related) -> Option.defaultValue text said, branch, kind, related @ written
+                        | None -> text, span, kind, written)
+                    |> List.sortBy (fun (_, span, _, _) -> span.Start)
+                    |> List.map (fun (text, span, kind, related) ->
+                        let withRelated (diagnostic: Diagnostic) =
+                            related |> List.fold (fun diagnostic (at, label) -> Diagnostics.withRelated at (Unifier.messageText state.TypeDefs label) diagnostic) diagnostic
+                        withRelated <|
                         let message = Unifier.messageText state.TypeDefs text |> CharLiterals.withHint kind
                         match entries |> List.tryFind (fun entry -> entry.Argument = span), provided |> List.tryFind (fun export -> export.Argument = span) with
                         // A keyword's call that calls a local in the keyword's def's place says so (see `HiddenKeywords`).
                         | _ when state.HiddenKeywords.ContainsKey span ->
-                            HiddenKeywords.diagnostic (Unifier.apply subst >> Unifier.tyToStringIn state.TypeDefs) state.HiddenKeywords.[span]
+                            HiddenKeywords.diagnostic (Unifier.apply subst >> Unifier.typeText state.TypeDefs) state.HiddenKeywords.[span]
                         | Some entry, _ -> entryMismatch entry
                         | None, Some export -> exportMismatch export
+                        // A field of a record entry point that is no literal doesn't fit its host: a literal's mismatch is
+                        // reported as any literal's is.
+                        | None, None when (state.EntryFields |> Map.tryFind span |> Option.exists (fun field -> not field.IsLiteral)) ->
+                            let field = state.EntryFields.[span]
+                            match entries |> List.tryFind (fun entry -> entry.Name = field.Entry) with
+                            | Some entry ->
+                                // A variable of the host's type that only this field would have settled is shown as one.
+                                let settled = subst |> Map.filter (fun _ ty -> not (Unifier.isError ty))
+                                Hosts.fieldMismatch entry span field.Field (Unifier.apply subst field.Found) (Unifier.apply settled field.Expected)
+                            | None -> Diagnostics.at (MemoryCells.mismatchCode state span) span message
+                        // Two dimensions given to a def that divides them with its parameters' types unwritten say how
+                        // to write them (see `DimensionDivisions`).
+                        | None, None when (dividedDimensions span).IsSome -> (dividedDimensions span).Value
                         | None, None ->
+                            let measured found = MeasuredMismatches.diagnose state desugared (SourceSpan.textIn (normalizeSource source)) (Unifier.apply subst >> Unifier.typeText state.TypeDefs) span found message
                             match kind with
                             // Outside a nominal type's home module, a value of its shape is no value of it: the error says
                             // why, and how to make one.
-                            | NominalShape(nominal, isPrivate, shape) when not (Visibility.inNominalHome state nominal span) ->
+                            | NominalShape(nominal, _, shape, given, path) when MeasuredMismatches.isDimension state nominal -> measured (path, given, TyMeasure(Dimension.ofBase nominal, shape))
+                            | NominalShape(nominal, isPrivate, shape, _, _) when not (Visibility.inNominalHome state nominal span) ->
                                 let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
                                 ProtectedShapes.shapeError state names (normalizeSource source) desugared nominal isPrivate shape span
+                            // So does a value of another type, which no value written here could be, in a second line.
+                            | NominalExpected(nominal, isPrivate, given) when not (Visibility.inNominalHome state nominal span) ->
+                                let names = (Map.toList env.Names) @ (types |> Map.toList |> List.map (fun (name, ty) -> name, TypeEnv.mono (Unifier.apply subst ty)))
+                                let note =
+                                    match given with
+                                    | Seqs.IntervalType when nominal = Seqs.nominal -> Seqs.intervalForSequence
+                                    | _ -> ProtectedShapes.homeNote state names nominal isPrivate
+                                { Diagnostics.at (MemoryCells.mismatchCode state span) span message with Suggestions = [ note ] }
                             | ContextsNotAllowed -> Diagnostics.at DiagnosticCodes.ContextsNotAllowed span message
-                            | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) ->
-                                MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord)
-                                |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
+                            | MisspelledField(onlyLeft, rightRecord, onlyRight, leftRecord) -> MisspelledFields.diagnose state desugared span (onlyLeft, rightRecord, onlyRight, leftRecord) |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                             | FieldsDiffer(onlyLeft, onlyRight) ->
-                                Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message
-                            | TypesDiffer
-                            | CharAndString
-                            | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
+                                MisspelledFields.callFieldsDiffer state desugared span (onlyLeft, onlyRight)
+                                |> Option.defaultWith (fun () -> Diagnostics.at (MemoryCells.mismatchCode state span) (MisspelledFields.writtenField state desugared span (onlyLeft, onlyRight)) message)
+                            | SharedVariable(firstAt, first, second, named) -> MisspelledFields.sharedVariable state desugared span (firstAt, first, second, named) (Unifier.messageText state.TypeDefs) message
+                            | MeasureMismatch(path, given, expected) -> measured (path, given, expected)
+                            | TypesDiffer | NominalExpected _ | CharAndString | NominalShape _ -> Diagnostics.at (MemoryCells.mismatchCode state span) span message)
                     |> List.distinct
                 // What each call requires of the def it calls, by the call's node: `HostRuntime`, which has no members,
                 // is found by it.
@@ -655,6 +684,9 @@ module Compiler =
                         desugared
                 let runtimeErrors =
                     Hosts.runtimeErrors isHost origin (entries @ provided @ (script |> Option.map fst |> Option.toList)) (provided |> List.map (_.Name >> Hosts.providedExportName) |> Set.ofList) state.Symbols contextTypes state.ContextProviders calleeContexts desugared
+                // Each spec written in a hole that its value's type rejects (see `FormatSpecChecks`).
+                let formatSpecErrors =
+                    FormatSpecChecks.errors state.TypeDefs (Units.seenOf state >> List.map _.Name) (fun node -> state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst)) desugared
                 // A script whose statements need `HostRuntime` is told so where they need it, one whose statements use
                 // what escaped a scoped call is told of the escape (NYX0233), and one that calls a def that starts a task
                 // it can't keep is told where (see `TaskCaptures`): that its entry point, which has no span, then doesn't
@@ -664,6 +696,22 @@ module Compiler =
                     | Some _ when not runtimeErrors.IsEmpty || not state.EscapedContexts.IsEmpty || not taskErrors.IsEmpty ->
                         mismatchErrors |> List.filter (fun diagnostic -> not (diagnostic.Code = DiagnosticCodes.ContextsNotAllowed.Code && diagnostic.Span.IsNone))
                     | _ -> mismatchErrors
+                let mismatchErrors =
+                    mismatchErrors |> Hosts.withUnprovidedAtCalls entries (fun entry -> Hosts.unprovidedAtCalls state entry (entryFound entry) (requiredBy entry) entryExpected)
+                // A renamed context is named as a reader knows it (see `ShadowedContexts`).
+                let mismatchErrors = mismatchErrors |> List.map ShadowedContexts.writtenIn
+                // A literal field of a record entry point that doesn't fit says which field it is (see `EntryRecords`).
+                let mismatchErrors =
+                    mismatchErrors
+                    |> List.map (fun diagnostic ->
+                        // A diagnostic names its file as it is reported, which may not be as the field's span does: the
+                        // module's fields are told apart by where they are in it.
+                        let fieldAt (span: SourceSpan) =
+                            state.EntryFields |> Map.tryPick (fun at field -> if at.Start = span.Start && at.End = span.End then Some field else None)
+                        match diagnostic.Span |> Option.bind fieldAt with
+                        | Some field when field.IsLiteral && diagnostic.Code <> DiagnosticCodes.EntryDoesNotFitHost.Code ->
+                            Diagnostics.inField field.Field $"of the entry point '{field.Entry}'" diagnostic
+                        | _ -> diagnostic)
                 // What the file gives from its own blocks by re-exporting them, and what those blocks re-export of other
                 // files' modules, which is a re-export of each of those that selects what the block gives of it.
                 let blockReExports = ModuleLinking.blockReExports state desugared
@@ -721,10 +769,12 @@ module Compiler =
                             |> List.tryFind (fun symbol -> symbol.Name = name)
                             |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
                             |> Option.defaultValue [])
+                        (ContextNeeds.ofMissing state)
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors inferErrors @ mismatchErrors @ runtimeErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError
                 // A message the program writes names a file as a crash's place does: from the package's root, or by its
@@ -735,14 +785,16 @@ module Compiler =
                     if moduleErrors.IsEmpty then fun expr -> expr, []
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
-                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.BuiltInProperties state.WorkflowBlocks resolvedItems
-                let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
-                // Each `assert` is written out with its message's source text and values (see `Asserts`).
-                let isFunction (node: NodeId) =
+                let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.Collected state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
+                // Each `assert` is written out with its message's source text and values (see `Asserts`). A name with no
+                // type, as `list` in `list.length` is, names no value (#3845, #4019).
+                let hasNoValue (node: NodeId) =
                     match state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst >> Unifier.unalias) with
-                    | Some (TyFunc _) -> true
+                    | Some (TyFunc _)
+                    | None -> true
                     | _ -> false
-                let own = Asserts.writeOut (normalizeSource source) sourceRoot state isFunction own
+                let own = Asserts.writeOut (normalizeSource source) sourceRoot state hasNoValue own
                 // A script's entry point is a def of its own, with the values that need a context in it (see `Scripts`),
                 // which the call of the host's `run` names: typed as the entry point's lambda is.
                 let own, resolvedTypes, state =
@@ -758,14 +810,7 @@ module Compiler =
                 // An error is deferred when the diagnostic itself was placed, its place included.
                 let placed = Set.ofList placed
                 let undeferred = moduleErrors |> List.filter (placed.Contains >> not)
-                // The module's own definitions win over imported ones of the same name, a script's values that run in
-                // its entry point among them.
                 let exported = SyntaxTree.exportedValueNames own
-                let ownNames =
-                    exported
-                    |> Set.union (own |> List.choose (function Kind (Def (ValueDef(false, name, _, _))) -> Some name | _ -> None) |> Set.ofList)
-                    |> Set.union state.ScriptEntryValues
-                let instances = merged.InlinedInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) state.ContextInstances
                 // The module's name, which its component exports' interface and its tests are named by: the name its file
                 // declares, or else its file's, or `main` when it has none.
                 let moduleName =
@@ -773,13 +818,49 @@ module Compiler =
                     |> Option.orElse (Some (System.IO.Path.GetFileNameWithoutExtension(checkedModules.FileName origin)))
                     |> Option.filter (fun name -> ComponentInterface.witName name <> "")
                     |> Option.defaultValue "main"
+                // A definition of the module's own named like one of the library's inlined into it is named after the
+                // module in the backend, so that the library's code, and the host's, keep calling the library's (#3221).
+                // The standard library's modules share one set of names, so one of theirs wins over an import's instead.
+                let libraryNames =
+                    merged.Inlined @ merged.PreludeInlined |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+                let ownRenames =
+                    match origin with
+                    | StandardLibraryModule _ -> Map.empty
+                    | SourceFile _
+                    | InMemory -> ModuleLinking.ownRenames moduleName state.TypeDefs.ContainsKey libraryNames own
+                let backendOwn = ModuleLinking.renameOwn state ownRenames own
+                // In a module of the standard library, its own definitions win over imported ones of the same name, a
+                // script's values that run in its entry point among them; anywhere else, only those attached to a type,
+                // which keep their names (see `ModuleLinking.ownRenames`).
+                let ownNames =
+                    let written =
+                        exported
+                        |> Set.union (own |> List.choose (function Kind (Def (ValueDef(false, name, _, _))) -> Some name | _ -> None) |> Set.ofList)
+                    match origin with
+                    | StandardLibraryModule _ -> written |> Set.union state.ScriptEntryValues
+                    | SourceFile _
+                    | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
+                let instances = state.ContextInstances |> ImportMerging.addEntries merged.InlinedInstances
+                // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
+                // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
+                // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
+                let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters merged.InlinedTypes) else []
+                // A member access the type checker read as a field of a record, `r.last`, rather than a call of a
+                // definition attached to its type (see `ModuleLinking.reachedItems`).
+                let readsField (access: Expression) =
+                    match access.Kind with
+                    | MemberAccess(inner, memberName, _) ->
+                        match state.ExprTypes |> Map.tryFind inner.Id |> Option.map (Unifier.apply subst >> Unifier.unalias) with
+                        | Some (TyRecord(fields, _)) -> fields.ContainsKey memberName
+                        | _ -> false
+                    | _ -> false
                 let inlined =
                     merged.Inlined @ merged.PreludeInlined
                     |> List.filter (function
                         | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
                         | _ -> true)
                     |> ModuleLinking.distinctDefinitions
-                    |> ModuleLinking.reachedItems instances own (merged.ComponentExports |> List.map _.Definition)
+                    |> ModuleLinking.reachedItems instances readsField backendOwn (merged.ComponentExports |> List.map _.Definition) measured
                 // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
                 // alias), each meaning the definition the environment settled on (an explicit import's over
                 // the prelude's), less the names the module declares at the top level itself.
@@ -805,9 +886,14 @@ module Compiler =
                     |> List.filter (keptToItsBlock >> not)
                     |> List.fold (fun acc symbol -> acc |> Map.add symbol.Name symbol.Id) (imported |> List.map (fun (name, id, _) -> name, id) |> Map.ofList)
                 Ok { Typed =
-                        { Module = inlined @ own
-                          // The types of the imported definitions inlined for the backend, then the module's own.
-                          Types = resolvedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.InlinedTypes
+                        { Module = inlined @ backendOwn
+                          // The types of the imported definitions inlined for the backend, then the module's own, by the
+                          // names the backend knows them by.
+                          Types =
+                            resolvedTypes
+                            |> Map.fold
+                                (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
+                                (merged.InlinedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.PreludeInlinedTypes)
                           TypeDefs = withDocs origin docComments resolvedTypeDefs
                           Items = lazy resolvedItems
                           // Filled in for the root module only, by `compileChecked`.
@@ -821,9 +907,13 @@ module Compiler =
                           Scopes = scopes
                           ModuleNames = moduleNames
                           ImportedTypes = imported |> List.map (fun (_, id, ty) -> id, ty) |> Map.ofList
-                          ContextInstances = state.ContextInstances |> Map.fold (fun acc id found -> acc |> Map.add id found) merged.InlinedInstances
+                          ParameterDefaults = state.ParameterDefaults
+                          DefaultHints = state.DefaultHints
+                          NamedLiterals = state.NamedLiterals
+                          MissingFields = state.MissingFields
+                          ContextInstances = merged.InlinedInstances |> ImportMerging.addEntries (ContextInstances.settledVariableInstances state subst)
                           ContextProviders = state.ContextProviders
-                          UseContexts = ContextInstances.settledUseContexts state subst |> Map.fold (fun acc id context -> acc |> Map.add id context) merged.InlinedUseContexts
+                          UseContexts = merged.InlinedUseContexts |> ImportMerging.addEntries (ContextInstances.settledUseContexts state subst)
                           AssociatedArguments =
                             state.AssociatedArguments
                             |> Map.fold (fun acc id named -> acc |> Map.add id (named |> Map.map (fun _ ty -> Unifier.apply subst ty))) merged.InlinedAssociatedArguments
@@ -841,7 +931,9 @@ module Compiler =
                                 |> List.map (fun (name, _) ->
                                     { Module = moduleName
                                       Name = name
-                                      Definition = if calledThroughProvide.Contains name then Hosts.providedExportName name else name
+                                      Definition =
+                                        if calledThroughProvide.Contains name then Hosts.providedExportName name
+                                        else ownRenames |> Map.tryFind name |> Option.defaultValue name
                                       Waits =
                                         calledThroughProvide.Contains name
                                         && ownTopLevel
@@ -850,27 +942,59 @@ module Compiler =
                                            |> Option.exists ComponentInterface.requiresAsync })
                             own @ merged.ComponentExports |> List.distinctBy (fun export -> export.Module, export.Name)
                           Tests =
-                            let own = components.Tests |> List.map (fun test -> { Module = moduleName; Name = test.Name; Definition = test.Name; Span = test.Span; Io = test.Io })
-                            own @ merged.Tests |> List.distinctBy (fun test -> test.Module, test.Name)
+                            let own =
+                                components.Tests
+                                |> List.collect (fun test ->
+                                    let run row =
+                                        { Module = moduleName
+                                          Name = test.Name
+                                          Definition = ownRenames |> Map.tryFind test.Name |> Option.defaultValue test.Name
+                                          Span = test.Span
+                                          Io = test.Io
+                                          Crashes = test.Crashes
+                                          Row = row }
+                                    match test.Cases with
+                                    | None -> [ run None ]
+                                    | Some cases ->
+                                        cases.Rows |> List.mapi (fun index row -> run (Some { Number = index + 1; Values = TestCases.valuesOf (normalizeSource source) row })))
+                            own @ merged.Tests |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
                           ImportedFiles = merged.ImportedFiles
                           // Filled in for the root module only, by `compileChecked`.
                           InlinedExprTypes = Map.empty
                           InlinedCalleeTypes = Map.empty
+                          InlinedTypeDefs = Map.empty
                           ScriptEntryValues = state.ScriptEntryValues
                           Units = state.Units
-                          Declared = state.Declared }
+                          Declared = state.Declared
+                          Docs =
+                            lazy
+                                (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
+                                 DocTables.ofModule files desugared state.Declared state.Symbols)
+                          ParameterNames = lazy (ParameterNames.ofModule desugared state.Symbols)
+                          WrittenNames =
+                            own
+                            |> List.fold (fun acc item ->
+                                match item.Kind with
+                                | Def (ValueDef(_, name, _, _)) ->
+                                    let backend = ownRenames |> Map.tryFind name |> Option.defaultValue name
+                                    let written = ModuleLinking.nameAsWritten (FileImports.declaredName moduleBlocks desugared) name
+                                    if backend = written then acc else acc |> Map.add backend written
+                                | _ -> acc) merged.WrittenNames }
                      Errors = moduleErrors
                      Undeferred = undeferred
                      ImportedErrors = merged.DeferredImportErrors |> List.distinctBy Diagnostics.inItsModule
                      Warnings = moduleWarnings
                      Own = own
                      Inlined = inlined
+                     OwnRenames = ownRenames
                      Name = FileImports.declaredName moduleBlocks desugared
                      Syntax = ast
                      DocComments = docComments
                      Lowered = lowered
                      Subst = subst
                      RawExprTypes = state.ExprTypes
+                     RedundantTypeNames = state.RedundantTypeNames
+                     Collected = state.Collected |> Map.keys |> Set.ofSeq
                      RawCalleeTypes = state.CalleeTypes
                      RawSymbolTypes = state.SymbolTypes
                      // Only declarations the module made itself are in `DeclarationSymbols`.
@@ -884,6 +1008,9 @@ module Compiler =
                      ContextRequirements = state.ContextRequirements |> Map.filter (fun name _ -> exported.Contains name)
                      ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name)
                      CheckedRests = state.CheckedRests
+                     ParameterTypes = state.ParameterTypes
+                     ParameterDefaults = state.ParameterDefaults
+                     KeepsDimension = state.KeepsDimension
                      AmbientContexts =
                         Contexts.ambientContexts state
                         |> Set.union state.CarriedAmbientContexts
@@ -931,8 +1058,16 @@ module Compiler =
         | Some moduleName, _ ->
             match StandardLibrary.tryLoadSource moduleName with
             | None ->
-                let available = Diagnostics.listed (StandardLibrary.moduleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
+                let available = Diagnostics.listed (StandardLibrary.publicModuleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
                 Error [ Diagnostics.at DiagnosticCodes.UnknownStandardLibraryModule item.Span $"The modules are {available}" |> Diagnostics.about $"{StandardLibrary.importPrefix}{moduleName}" ]
+            // A module of the library that isn't public is imported only by the library's own modules; anything else
+            // imports it through the public module that re-exports it.
+            | Some _ when not (StandardLibrary.isImportable moduleName) && (match origin with StandardLibraryModule _ -> false | _ -> true) ->
+                let instead =
+                    match StandardLibrary.publicModuleOf moduleName with
+                    | Some publicModule -> $"import it from '{StandardLibrary.importPrefix}{publicModule}', with `import {StandardLibrary.importPrefix}{publicModule}`"
+                    | None -> "its public modules are " + Diagnostics.listed (StandardLibrary.publicModuleNames |> List.map (fun name -> $"'{StandardLibrary.importPrefix}{name}'"))
+                Error [ Diagnostics.at DiagnosticCodes.ModuleNotPublic item.Span $"The module '{StandardLibrary.importPrefix}{moduleName}' is internal to the standard library: {instead}" |> Diagnostics.about $"{StandardLibrary.importPrefix}{moduleName}" ]
             | Some moduleSource ->
                 match checkImport (StandardLibraryModule moduleName) (fun () -> moduleSource) with
                 | Ok (_, imported) when imported.Name <> Some moduleName ->
@@ -948,9 +1083,12 @@ module Compiler =
                 | None, Ok importPath ->
                     match checkImport (SourceFile importPath) (fun () -> checkedModules.ReadFile importPath) with
                     | Ok (_, imported) as checkedImport ->
-                        // A test build's root imports a script to run its tests, whose statements a test build leaves out.
+                        // A test build's root imports a script to run its tests, whose statements a test build leaves out,
+                        // by its path, though it declares a module: a script has no package to find it by its name.
                         let isTestRoot = checkedModules.Package |> Option.bind _.TestRoot |> Option.exists (PackageModules.samePath fullPath)
-                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && diag.Code = DiagnosticCodes.EntrypointImported.Code)) with
+                        let allowedInRoot (diag: Diagnostic) =
+                            diag.Code = DiagnosticCodes.EntrypointImported.Code || diag.Code = DiagnosticCodes.NamedModuleImportedByPath.Code
+                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && allowedInRoot diag)) with
                         | [] -> checkedImport
                         | diags -> Error diags
                     | failed -> failed
@@ -994,7 +1132,7 @@ module Compiler =
                         | None ->
                             lazy
                                 (let own = CheckedModules(None, None, checkedModules.Listener)
-                                 let checkedModule = typecheckModule own origin source visited
+                                 let checkedModule = typecheckModuleAs true own origin source visited
                                  checkedModule, own.Imported)
                     let checking = checkedStandardLibrary.GetOrAdd((key, source), check)
                     if checking.IsValueCreated then checkedModules.Listener.ModuleReused key
@@ -1004,7 +1142,7 @@ module Compiler =
                     checkedModule
                 | SourceFile path when checkedModules.Edited.IsNone -> typecheckSourceFile checkedModules origin path visited
                 | SourceFile _
-                | InMemory -> typecheckModule checkedModules origin (readSource ()) visited
+                | InMemory -> typecheckModuleAs true checkedModules origin (readSource ()) visited
             checkedModules.[key] <- checkedModule
             checkedModule
 
@@ -1028,8 +1166,10 @@ module Compiler =
             [ checkedModules.Package; snd (buildHostOf checkedModules); testHostModulesOf checkedModules ]
             |> List.choose id
             |> List.tryPick (fun modules -> PackageModules.ownerOf modules path)
+        // A test build checks an application's modules as a test build of it does, not as its checked file has them.
+        let testedApplication = applicationOf checkedModules path |> Option.exists (fun application -> PackageModules.contains application path)
         match owner with
-        | Some({ CheckedFile = Some file } as owner) when checkedModules.Writing <> Some file ->
+        | Some({ CheckedFile = Some file } as owner) when checkedModules.Writing <> Some file && not testedApplication ->
             let package =
                 checkedPackages.GetOrAdd(file, fun file ->
                     lazy (CheckedPackages.tryRead file owner |> Option.orElseWith (fun () -> writeCheckedPackage checkedModules.Listener owner file)))
@@ -1062,7 +1202,7 @@ module Compiler =
     /// be written (see `CheckedPackages.write`). The modules of other packages its modules import are read from their
     /// own checked files, written first if need be, so that this one can name them.
     and private writeCheckedPackage (listener: CompileListener) (owner: PackageModules) (file: string) : CheckedPackage option =
-        let own = CheckedModules(Some owner, None, listener, File.ReadAllText, Writing = Some file)
+        let own = CheckedModules(Some owner, None, listener, SharedFiles.readText, Writing = Some file)
         let first = CheckedPackages.startIds ()
         let checkedFiles =
             [ for path in owner.Modules |> Map.values |> Seq.choose List.tryHead |> Seq.distinct ->
@@ -1085,8 +1225,6 @@ module Compiler =
         let origin = SourceFile path
         // A package checked to write its checked file is checked from its source, and isn't kept: its ids are moved.
         let writing = checkedModules.Writing.IsSome
-        let readsTheSame (file: string, text: string) =
-            try checkedModules.ReadFile file = text with _ -> false
         let shipped () =
             match [ snd (buildHostOf checkedModules); testHostModulesOf checkedModules ] |> List.choose id with
             | hostPackages when hostPackages |> List.exists (fun hostModules -> (PackageModules.ownerOf hostModules path).IsSome) ->
@@ -1096,25 +1234,21 @@ module Compiler =
                     checkedSourceFiles.[key] <- kept
                     kept)
             | _ -> None
-        let kept =
-            match checkedSourceFiles.TryGetValue key with
-            | _ when writing -> None
-            | true, kept when kept.Package = checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
-            | _ -> shipped ()
-        match kept with
-        | Some kept ->
-            checkedModules.Listener.ModuleReused key
-            for importKey, imported in kept.Imports do
-                checkedModules.AddImported(importKey, imported)
-            Ok kept.Module
+        match keptCheck checkedModules key |> Option.orElseWith (fun () -> if writing then None else shipped ()) with
+        | Some kept -> reuseKept checkedModules key kept
         | None ->
             let read = ResizeArray<string * string>()
             let reading (file: string) =
                 let text = checkedModules.ReadFile file
                 read.Add((file, text))
                 text
-            let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
-            let checkedModule = typecheckModule own origin (reading path) visited
+            // A package checked to write its checked file is checked in one compilation, so that each of its modules is
+            // checked once, however many of the others import it: what one inlines from another then has the types the file
+            // keeps for that one, not those of a second check of it, which the file doesn't keep.
+            let own =
+                if writing then checkedModules
+                else CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
+            let checkedModule = typecheckModuleAs true own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
                 checkedModules.AddImported(importKey, imported)
@@ -1125,45 +1259,119 @@ module Compiler =
             | _ -> checkedSourceFiles.TryRemove key |> ignore
             checkedModule
 
+    /// The module of `source`, the text of the file at `origin` of the package `checkedModules` compiles, checked as a
+    /// program's own is (see `typecheckModule`), for a build of each of the package's files (see `compileAll`). It is
+    /// kept as an import's check is (see `checkedSourceFiles`), so that a later file that imports it, however deep, does
+    /// not check it again (#3326). The modules of source files `checkedModules` has already, the package's and those of
+    /// the packages it depends on, are offered to the check, so that it doesn't check them again either: each one it needs
+    /// adds the files its own check read, as `checkedSourceFiles` keeps them. One whose reads aren't known, because it
+    /// has errors, or because another compilation has since kept its own check of it, keeps this module from being kept.
+    /// A dependency's module is offered too, not left to `checkedSourceFiles`, which keeps one check of each file for the
+    /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834). A module kept
+    /// so, or as an import, whose reads all read the same is not checked again: a warm build checks only what changed.
+    and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        let key = originKey origin
+        match keptCheck checkedModules key with
+        | Some kept -> reuseKept checkedModules key kept
+        | None ->
+        let read = ResizeArray<string * string>([ key, source ])
+        let reading (file: string) =
+            let text = checkedModules.ReadFile file
+            read.Add((file, text))
+            text
+        let own = CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
+        let mutable readsKnown = true
+        let offered =
+            match checkedModules.Package with
+            | None -> []
+            | Some _ ->
+                [ for KeyValue(offeredKey, result) in Seq.toList checkedModules do
+                      // A standard-library module is the one check the process keeps of it (`checkedStandardLibrary`).
+                      if not (offeredKey.StartsWith(StandardLibrary.importPrefix, System.StringComparison.Ordinal)) then
+                          let offer =
+                              lazy
+                                  (match checkedSourceFiles.TryGetValue offeredKey, result with
+                                   // The same check read the same files, whichever package's build kept it: a shipped
+                                   // module, which every build of a console program offers, is kept by each of them.
+                                   | (true, kept), Ok checked when obj.ReferenceEquals(kept.Module, checked) ->
+                                       read.AddRange kept.Read
+                                       for importKey, imported in kept.Imports do
+                                           own.AddImported(importKey, imported)
+                                   | _ -> readsKnown <- false
+                                   result)
+                          own.AddImported(offeredKey, offer)
+                          yield offer ]
+        let checkedModule = typecheckModuleAs false own origin source Set.empty
+        let unused = System.Collections.Generic.HashSet(offered |> List.filter (fun offer -> not offer.IsValueCreated), HashIdentity.Reference)
+        let imports = own.Imported |> List.filter (fun (_, imported) -> not (unused.Contains imported))
+        for importKey, imported in imports do
+            checkedModules.AddImported(importKey, imported)
+        match checkedModule with
+        | Ok checked when checked.Errors.IsEmpty && readsKnown && checkedModules.Writing.IsNone ->
+            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports }
+        | _ -> ()
+        checkedModule
+
     /// Checks every module of the standard library, and of the console host's package and the packages it depends on,
-    /// as an import of it from a loose script does, and writes them to the file at `path` (see `CheckedLibrary`), with the
+    /// as an import of it from a loose script does, and of each other host's the compiler ships and the packages it
+    /// depends on, as a build under that host does (see `ShippedHostChecks`), and writes them to the file at `path` (see `CheckedLibrary`), with the
     /// library's exports and the module each file of those packages declares. Only the
     /// build of the compiler does, in a process of its own, before it checks anything else: the ids of what it checks
-    /// start at `CheckedLibrary.firstId`.
-    let writeCheckedLibrary (path: string) =
+    /// start at `CheckedLibrary.firstId`. A library with errors is not written: the errors are given back, for the build
+    /// to report and fail on (#3659), rather than a library whose broken module every program would then import.
+    let writeCheckedLibrary (path: string) : Diagnostic list =
         CheckedLibrary.reading <- false
         NodeId.startAt CheckedLibrary.firstId
         SymbolId.startAt CheckedLibrary.firstId
         Nanyx.LargeStack.run (fun () ->
             let checkedModules = CheckedModules(None)
-            for name in StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames do
-                let source = StandardLibrary.tryLoadSource name |> Option.defaultValue ""
-                typecheckImport checkedModules (StandardLibraryModule name) (fun () -> source) Set.empty |> ignore
-            let rec packages (modules: PackageModules) = modules :: List.collect packages modules.Dependencies
-            let shippedPackages = buildHostOf checkedModules |> snd |> Option.map packages |> Option.defaultValue []
-            let shippedFiles =
-                shippedPackages
-                // A module in several files is checked from its first, which brings in the others.
-                |> List.collect (fun modules -> modules.Modules |> Map.values |> Seq.choose List.tryHead |> List.ofSeq)
-                |> List.distinct
-            for file in shippedFiles do
-                typecheckImport checkedModules (SourceFile file) (fun () -> checkedModules.ReadFile file) Set.empty |> ignore
-            let shipped =
-                [ for file in shippedFiles do
-                      match checkedSourceFiles.TryGetValue(originKey (SourceFile file)) with
-                      | true, kept -> { CheckedShippedModule.Key = originKey (SourceFile file); Read = kept.Read; Module = kept.Module; Imports = kept.Imports }
-                      | false, _ -> () ]
-            let declarations =
-                [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
-                      match PackageModules.declaration file with
-                      | Some declares -> { CheckedShippedFile.Path = file; Text = File.ReadAllText file; Declares = declares }
-                      | None -> () ]
-            CheckedLibrary.write
-                path
-                [ for KeyValue((key, source), checking) in checkedStandardLibrary -> key, source, checking.Value ]
-                shipped
-                ImportFixes.standardLibraryExports.Value
-                declarations)
+            let libraryErrors =
+                [ for name in StandardLibrary.preludeModuleName :: StandardLibrary.moduleNames do
+                      let source = StandardLibrary.tryLoadSource name |> Option.defaultValue ""
+                      match typecheckImport checkedModules (StandardLibraryModule name) (fun () -> source) Set.empty with
+                      | Ok checked -> yield! checked.Errors
+                      | Error(_, errors) -> yield! errors ]
+            if not libraryErrors.IsEmpty then libraryErrors
+            else
+                let consolePackages = buildHostOf checkedModules |> snd |> Option.map ShippedHostChecks.packages |> Option.defaultValue []
+                let shippedPackages, written =
+                    ShippedHostChecks.checkEach
+                        (fun file -> originKey (SourceFile file))
+                        (fun key -> match checkedSourceFiles.TryGetValue key with | true, kept -> Some kept | false, _ -> None)
+                        (fun under key kept -> checkedSourceFiles[key] <- { kept with Package = Some under })
+                        (fun under files ->
+                            let checks = match under with Some _ -> CheckedModules under | None -> checkedModules
+                            for file in files do
+                                typecheckImport checks (SourceFile file) (fun () -> checks.ReadFile file) Set.empty |> ignore)
+                        consolePackages
+                let shipped =
+                    [ for KeyValue(key, kept) in written -> { CheckedShippedModule.Key = key; Read = kept.Read; Module = kept.Module; Imports = kept.Imports } ]
+                let declarations =
+                    [ for file in shippedPackages |> List.collect _.Files |> List.distinct do
+                          match PackageModules.declaration file with
+                          | Some declares -> { CheckedShippedFile.Path = file; Text = SharedFiles.readText file; Declares = declares }
+                          | None -> () ]
+                CheckedLibrary.write
+                    path
+                    [ for KeyValue((key, source), checking) in checkedStandardLibrary -> key, source, checking.Value ]
+                    shipped
+                    ImportFixes.standardLibraryExports.Value
+                    declarations
+                [])
+
+    /// `error`, one of the standard library's that `writeCheckedLibrary` gives back, as the line the compiler's build writes
+    /// for it: as MSBuild writes an error, `file(line,column): error NYX0113: message`, which the build's `Exec` reports as
+    /// one of its own, at its place; and the places it relates to, such as the first definition of a name defined again,
+    /// after its message.
+    let checkedLibraryError (error: Diagnostic) : string =
+        let place (span: SourceSpan) = $"{span.File}({span.StartLine + 1},{span.StartColumn + 1})"
+        let related = error.Related |> List.map (fun (span, message) -> $" ({message}: {place span})") |> String.concat ""
+        let at = error.Span |> Option.map (fun span -> place span + ": ") |> Option.defaultValue ""
+        $"{at}error {error.Code}: {error.Message}{related}"
+
+    /// The warning (`NYX0313`) that the checked library beside the compiler was written by another build of it, for a
+    /// command to give before it compiles; none when the library is this build's (see `CheckedLibrary.anotherBuildsWarnings`).
+    let checkedLibraryWarnings () : Diagnostic list = CheckedLibrary.anotherBuildsWarnings.Value
 
     let parse (source: string) : Result<Module, Diagnostic list> =
         match parseModuleFileWithNames "" source with
@@ -1171,11 +1379,11 @@ module Compiler =
         | Result.Error err -> Error (syntaxErrors "" source err)
 
     /// The compile of the module from `origin`, which `typecheckModule` gave as `checked` with `checkedModules`, the linters
-    /// `options` names run over it if it type-checked. A module with type or name errors is typed all the same, with what did
-    /// check, beside its errors. Only the module being compiled is analyzed: an imported module is analyzed when it is
-    /// compiled itself, so its diagnostics are not repeated in every module that imports it, and the standard library
-    /// never is (but by tests).
+    /// `options` names run over it if it type-checked, or the one kept of the same check (see `KeptCompiles`). A module
+    /// with type or name errors is typed all the same, with what did check, beside its errors. Only the module being
+    /// compiled is analyzed: an import when it is compiled itself, and the standard library never (but by tests).
     let internal compileChecked (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
+        KeptCompiles.orAfresh options source (checkedModules.FileName origin) checkedModules.Imported checked <| fun () ->
         match checked with
         | Result.Error (phase, diagnostics) ->
             { Phase = phase
@@ -1215,7 +1423,7 @@ module Compiler =
                     imported
                     |> List.tryPick (fun read ->
                         match read.Value with
-                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, Unifier.apply m.Subst ty)
+                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, InlinedTypes.resolve m ty)
                         | Result.Error _ -> None))
                 |> Map.ofSeq
             let typed =
@@ -1227,7 +1435,36 @@ module Compiler =
                         checkedModule.Typed.InferredContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
                     ContextTypes = checkedModule.Typed.ContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
                     InlinedExprTypes = resolveInlined _.RawExprTypes
-                    InlinedCalleeTypes = resolveInlined _.RawCalleeTypes }
+                    InlinedCalleeTypes = resolveInlined _.RawCalleeTypes
+                    InlinedTypeDefs =
+                        imported
+                        |> List.collect (fun read ->
+                            match read.Value with
+                            | Result.Ok m -> m.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext)
+                            | Result.Error _ -> [])
+                        |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
+                        |> List.distinctBy fst
+                        |> Map.ofList
+                    // With the doc comments of every module the compile checked, which its names may be declared in.
+                    Docs =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun table read -> match read.Value with Result.Ok m -> DocTable.union table m.Typed.Docs.Value | Result.Error _ -> table)
+                                 checkedModule.Typed.Docs.Value)
+                    ParameterNames =
+                        lazy
+                            (imported
+                             |> List.fold
+                                 (fun names read ->
+                                     match read.Value with
+                                     | Result.Ok m -> Map.fold (fun acc id parameters -> if Map.containsKey id acc then acc else Map.add id parameters acc) names m.Typed.ParameterNames.Value
+                                     | Result.Error _ -> names)
+                                 checkedModule.Typed.ParameterNames.Value) }
+                // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
+                |> ShadowedContexts.ofInlined
+                    (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))
+                    checkedModule.Own.Length
             // Callers that stop at errors (`nanyx run`, say) look at the diagnostics, and the typed module is still
             // there for the editor's features. The linters only look at a module that type-checked; a rule
             // configured as an error fails the compile as a compiler error does.
@@ -1243,15 +1480,16 @@ module Compiler =
                 if not syntaxErrors.IsEmpty then syntaxErrors
                 elif checkedModule.Errors.IsEmpty && imported.IsEmpty then
                     checkedModule.Warnings
-                    @ Linters.run options (SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments typed)
+                    @ Linters.runKeptOrLater checkedModule options source (fun () -> SemanticModel.ofTyped (checkedModules.FileName origin) source checkedModule.Syntax checkedModule.Lowered checkedModule.DocComments checkedModule.RedundantTypeNames checkedModule.Collected typed)
                 else
                     // A name another module of the package, or of a package it depends on, exports gets its import too.
                     let packageExports =
-                        match checkedModules.Package, origin with
-                        | Some package, SourceFile path when PackageModules.contains package path -> PackageExports.importable package checkedModules.ReadFile path
-                        | _ -> []
+                        lazy
+                            (match checkedModules.Package, origin with
+                             | Some package, SourceFile path when PackageModules.contains package path -> PackageExports.importable package checkedModules.ReadFile path
+                             | _ -> [])
                     imported
-                    @ (ImportFixes.addFrom packageExports CheckedLibrary.standardLibraryExportPaths.Value (normalizeSource source) checkedModule.Syntax checkedModule.Errors
+                    @ (ImportFixes.addFrom packageExports CheckedLibrary.standardLibraryImportPaths.Value (normalizeSource source) checkedModule.Syntax checkedModule.Errors
                        |> MatchArmFixes.place (normalizeSource source) checkedModule.Syntax)
                     @ checkedModule.Warnings
               Typed = Some typed
@@ -1270,7 +1508,7 @@ module Compiler =
 
     /// `compileFromReporting`, telling nobody, with the files it imports read from disk.
     let compileFrom (options: LinterOptions) (origin: ModuleOrigin) (source: string) : CompileResult =
-        compileFromReporting CompileListener.none File.ReadAllText options origin source
+        compileFromReporting CompileListener.none SharedFiles.readText options origin source
 
     /// The compile of the standard-library module `moduleName` as an import of it checks it (see `typecheckImport`):
     /// from the checked library when its source is the same, else as this process checked it, once. So the tools that
@@ -1279,7 +1517,7 @@ module Compiler =
     let compileStandardLibraryModuleReporting (listener: CompileListener) (moduleName: string) : CompileResult =
         let origin = StandardLibraryModule moduleName
         let source = (StandardLibrary.tryLoadSource moduleName).Value
-        let checkedModules = CheckedModules(None, None, listener, File.ReadAllText)
+        let checkedModules = CheckedModules(None, None, listener, SharedFiles.readText)
         Nanyx.LargeStack.run (fun () ->
             compileChecked checkedModules Linters.none origin source (typecheckImport checkedModules origin (fun () -> source) Set.empty))
 
@@ -1291,7 +1529,7 @@ module Compiler =
 
     /// `compileSourceInReporting`, telling nobody, with the package's files read from disk.
     let compileSourceIn (package: PackageModules) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
-        compileSourceInReporting CompileListener.none File.ReadAllText package options filePath source
+        compileSourceInReporting CompileListener.none SharedFiles.readText package options filePath source
 
     /// `compileFile` with the linters and severities `options` gives.
     let compileFileWith (options: LinterOptions) (filePath: string) : CompileResult =
@@ -1306,10 +1544,10 @@ module Compiler =
               Lowered = Map.empty
               DocComments = lazy DocComments.none }
         else
-            compileFrom options (SourceFile (Path.GetFullPath filePath)) (File.ReadAllText filePath)
+            compileFrom options (SourceFile (Path.GetFullPath filePath)) (SharedFiles.readText filePath)
 
     /// Compiles the file at `filePath` up to the typed module, resolving its imports (standard-library modules
-    /// from the embedded library, everything else relative to the file). It runs no linters: `compileFileWith` runs those it is given.
+    /// from the embedded library, and file paths relative to the file). It runs no linters: `compileFileWith` runs those it is given.
     let compileFile (filePath: string) : CompileResult =
         compileFileWith Linters.none filePath
 
@@ -1317,7 +1555,7 @@ module Compiler =
     let compileSourceWith (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileFrom options (SourceFile (Path.GetFullPath filePath)) source
 
-    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/text.nyx` in a
+    /// Compiles `source`, the editor's text of the standard-library file at `filePath` (`stdlib/nanyx/string.nyx` in a
     /// checkout, or the copy the editor opens a definition in), as the library module it is a file of, as a build of the
     /// library checks it: with the intrinsics in scope, without importing the prelude if it is the prelude, and with the
     /// module's other files if it is split across files. Its syntax nodes are reported in `filePath`. None if the file is
@@ -1342,7 +1580,7 @@ module Compiler =
 
     /// `compileWith`, with each module's check reported to `listener`.
     let compileReporting (listener: CompileListener) (options: LinterOptions) (source: string) : CompileResult =
-        compileFromReporting listener File.ReadAllText options InMemory source
+        compileFromReporting listener SharedFiles.readText options InMemory source
 
     /// `compile` with the linters and severities `options` gives.
     let compileWith (options: LinterOptions) (source: string) : CompileResult =

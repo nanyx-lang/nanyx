@@ -14,9 +14,9 @@ let private describe =
     | #bool -> if value then "yes" else "no"
     | #unit -> "()"
     | #list(elem) -> "[" ++ (value \list.map { x -> describe(x, elem) } \string.join(", ")) ++ "]"
-    | #set(elem) -> "a set of {set.length(value)}"
+    | #set(elem) -> "a set of {Set.length(value)}"
     | #array(elem) -> "an array of {array.length(value)}"
-    | #map(k, v) -> "a map of {map.length(value)}"
+    | #map(k, v) -> "a map of {Map.length(value)}"
     | #record(r) -> r.name ++ "(" ++ (r.fields \list.map { f -> f.name ++ " = " ++ describe(f.get(value), f.type) } \string.join(", ")) ++ ")"
     | #union(u) ->
         u.cases
@@ -50,7 +50,7 @@ let ``Run - a record's fields are walked in the order the type writes them, each
 
 println(describe(Point(x = 1, y = 2), type Point))
 println(describe((name = "n", tags = ["a", "b"], at = Point(x = 5, y = 6)), type (name: string, tags: list(string), at: Point)))
-println(describe((n = 1, m = ["a" => 1], s = set.fromList([1, 2]), xs = Array[1, 2, 3], f = 1.5), type (n: int, m: map(string, int), s: set(int), xs: array(int), f: float)))
+println(describe((n = 1, m = ["a" => 1], s = Set.fromList([1, 2]), xs = Array[1, 2, 3], f = 1.5), type (n: int, m: Map(string, int), s: Set(int), xs: array(int), f: float)))
 """
     runSource (source.ReplaceLineEndings "\n")
     |> assertRan "Point(x = 2, y = 3)\n(name = 'n', tags = ['a', 'b'], at = Point(x = 6, y = 7))\n(n = 2, m = a map of 1, s = a set of 2, xs = an array of 3, f = 1.5)\n"
@@ -144,7 +144,7 @@ println(zeros((n = 3, s = "x", xs = [true], b = false), type (n: int, s: string,
 [<Fact>]
 let ``Run - a generic encoder writes JSON for any record, union, list and built-in type`` () =
     let source =
-        """::install nanyx.json 0.5.0
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 
@@ -294,26 +294,26 @@ def run: Box(a) -> string = { b ->
 def viaTyped: [Typed(a)] a -> string = { x -> kind(typeOf) }
 
 println(run(boxFor(type list(int))))
-println(run(boxFor(type set(int))))
+println(run(boxFor(type Set(int))))
 println(kind(type list(int)))
-println(kind(type set(int)))
+println(kind(type Set(int)))
 println(viaTyped([1]))
-println(viaTyped(set.fromList([1])))
+println(viaTyped(Set.fromList([1])))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "list\nset\nlist\nset\nlist\nset\n"
 
 [<Fact>]
-let ``Run - map.map at a type only known when the program runs maps its values`` () =
+let ``Run - Map.map at a type only known when the program runs maps its values`` () =
     let source =
         """def total: a, Type(a) -> int = { value, t ->
   match t
     | #int -> value
-    | #map(_, item) -> list.sum(map.values(map.map(value, { x -> total(x, item) })))
+    | #map(_, item) -> list.sum(Map.values(Map.map(value, { x -> total(x, item) })))
     | #record(r) -> list.sum(list.map(r.fields, { f -> total(f.get(value), f.type) }))
     | else -> 0
 }
 
-println(total((m = ["a" => 1, "b" => 2]), type (m: map(string, int))))
+println(total((m = ["a" => 1, "b" => 2]), type (m: Map(string, int))))
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "3\n"
 
@@ -333,10 +333,28 @@ println("{kind(type char)} {kind(type string)} {kind(type int)}")
     runSource (normalized source) |> assertRan "a char a string something else\n"
 
 [<Fact>]
-let ``Run - json.encode of a record with a char field is an error it gives, not a compile failure`` () =
-    // #2658: nanyx.json 0.4.2 gives a description kind it doesn't know, such as `#char`, as an EncodeError.
+let ``Run - a sized number is described by its name in lower case`` () =
+    // #4062: the tags were the types' former names, `#i8` for `Int8`.
     let source =
-        """::install nanyx.json 0.4.2
+        """def kind: Type(a) -> string = { t ->
+  match t
+    | #int8 -> "int8"
+    | #uint64 -> "uint64"
+    | #float32 -> "float32"
+    | #int -> "int"
+    | else -> "something else"
+}
+
+println("{kind(type Int8)} {kind(type UInt64)} {kind(type Float32)} {kind(type Int64)}")
+"""
+    runSource (normalized source) |> assertRan "int8 uint64 float32 int\n"
+
+
+[<Fact>]
+let ``Run - json.encode of a record with a char field is an error it gives, not a compile failure`` () =
+    // #2658: nanyx.json, since 0.4.2, gives a description kind it doesn't know, such as `#char`, as an EncodeError.
+    let source =
+        """::install nanyx.json 0.7.0
 
 import nanyx.json/json as json
 

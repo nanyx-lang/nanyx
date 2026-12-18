@@ -35,16 +35,28 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.activate = activate;
 exports.deactivate = deactivate;
+const path = __importStar(require("path"));
 const vscode = __importStar(require("vscode"));
 const node_1 = require("vscode-languageclient/node");
 const compiler_1 = require("./compiler");
 const developmentMode_1 = require("./developmentMode");
 const infoView_1 = require("./infoView");
 const library_1 = require("./library");
+const timelineView_1 = require("./timelineView");
+const tracesView_1 = require("./tracesView");
+const dbgView_1 = require("./dbgView");
+const testCoverage_1 = require("./testCoverage");
+const coverageView_1 = require("./coverageView");
+const enteredView_1 = require("./enteredView");
+const liveMode_1 = require("./liveMode");
+const live_1 = require("./live");
 const run_1 = require("./run");
+const debugger_1 = require("./debugger");
+const testController_1 = require("./testController");
 const COMMAND_DOWNLOAD = "nanyx.downloadCompiler";
 const COMMAND_RESTART = "nanyx.restartServer";
 const COMMAND_RUN = "nanyx.runFile";
+const COMMAND_RUN_PACKAGE = "nanyx.runPackage";
 const COMMAND_INFO_VIEW = "nanyx.showInfoView";
 /** Run by the language server after a refactoring that makes up a name, to start renaming it. Not in the palette. */
 const COMMAND_RENAME_AT = "nanyx.renameAt";
@@ -59,6 +71,9 @@ let buildWatcher;
 let outputChannel;
 let infoView;
 let libraryView;
+let testExplorer;
+let dbgView;
+let liveMode;
 let declinedDownload = false;
 let declinedUpdate = false;
 async function activate(context) {
@@ -68,7 +83,17 @@ async function activate(context) {
     infoView = view;
     const library = new library_1.LibraryView(() => client);
     libraryView = library;
-    context.subscriptions.push(view, library, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
+    const values = new dbgView_1.DbgView(() => client);
+    dbgView = values;
+    const entered = new enteredView_1.EnteredView();
+    const coverage = new coverageView_1.CoverageView(new testCoverage_1.CoverageModel());
+    const explorer = new testController_1.TestExplorer(() => compiler, () => client, log, values, coverage);
+    const timeline = new timelineView_1.TimelineView();
+    const live = new liveMode_1.LiveMode(context.workspaceState, () => compiler, () => client, values, entered, explorer, (address, directory) => timeline.servedAt(address, directory));
+    const traces = new tracesView_1.TracesView(() => compiler, values, entered);
+    liveMode = live;
+    testExplorer = explorer;
+    context.subscriptions.push(view, library, values, entered, traces, timeline, explorer, coverage, live, vscode.commands.registerCommand(COMMAND_INFO_VIEW, () => view.show()), vscode.commands.registerCommand(COMMAND_DOWNLOAD, async () => {
         declinedDownload = false;
         const settings = (0, compiler_1.readSettings)();
         const version = await (0, compiler_1.versionToDownload)(context, settings, log);
@@ -79,7 +104,7 @@ async function activate(context) {
                 (0, compiler_1.removeDownloadedExcept)(context, version);
             }
         }
-    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
+    }), vscode.commands.registerCommand(COMMAND_RESTART, () => startOrRestart(context)), vscode.commands.registerCommand(COMMAND_RUN, (uri) => runCurrentFile(context, uri)), vscode.commands.registerCommand(COMMAND_RUN_PACKAGE, (uri) => runCurrentPackage(context, uri)), ...(0, run_1.watchPackageFiles)(), (0, run_1.registerEntryLenses)({ runFile: COMMAND_RUN, runPackage: COMMAND_RUN_PACKAGE, debug: debugger_1.COMMAND_DEBUG_FILE }), ...(0, debugger_1.registerDebugger)(() => compiler, (file) => testExplorer?.debugFile(file) ?? false), vscode.commands.registerCommand(COMMAND_RENAME_AT, renameAt), vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration("nanyx.path") ||
             event.affectsConfiguration("nanyx.developmentMode") ||
             event.affectsConfiguration("nanyx.compilerVersion") ||
@@ -95,6 +120,7 @@ async function activate(context) {
     await startOrRestart(context);
 }
 async function deactivate() {
+    (0, run_1.deleteDbgChannels)();
     buildWatcher?.dispose();
     await stopClient();
 }
@@ -135,28 +161,64 @@ async function startOrRestart(context) {
  * active editor's. It is saved first, since the compiler reads it from disk.
  */
 async function runCurrentFile(context, uri) {
+    const document = await documentToRun(uri);
+    const executable = document && (await compilerToRun(context));
+    if (document && executable) {
+        await (0, run_1.run)(executable, (0, live_1.targetOf)(document.fileName, undefined), dbgView);
+    }
+}
+/**
+ * Runs the package of a `.nyx` file with `nanyx run`, by the nearest `.nyxp` manifest above the file, whichever of
+ * its files it is: the one the editor title's button was pressed on, or else the active editor's. The package's
+ * open files are saved first, since the compiler reads them from disk.
+ */
+async function runCurrentPackage(context, uri) {
+    const document = await documentToRun(uri);
+    if (!document) {
+        return;
+    }
+    const directory = (0, live_1.packageDirectoryOf)(document.fileName);
+    if (!directory) {
+        void vscode.window.showWarningMessage(`Nanyx: ${path.basename(document.fileName)} is in no package, so there is no package to run.`);
+        return;
+    }
+    const unsaved = vscode.workspace.textDocuments.filter((other) => other.isDirty && other.uri.scheme === "file" && other.fileName.startsWith(directory + path.sep));
+    for (const other of unsaved) {
+        if (!(await other.save())) {
+            void vscode.window.showErrorMessage(`Nanyx: could not save ${other.fileName}, so the package was not run.`);
+            return;
+        }
+    }
+    const executable = await compilerToRun(context);
+    if (executable) {
+        await (0, run_1.run)(executable, (0, live_1.targetOf)(document.fileName, directory), dbgView);
+    }
+}
+/** The saved `.nyx` file at `uri`, or else the active editor's, or `undefined` after saying why there is none to run. */
+async function documentToRun(uri) {
     const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
     if (!document || document.languageId !== "nanyx" || document.fileName.endsWith(".nyxp")) {
         void vscode.window.showWarningMessage("Nanyx: open a .nyx file to run it.");
-        return;
+        return undefined;
     }
     if (document.isUntitled || document.uri.scheme !== "file") {
         void vscode.window.showWarningMessage("Nanyx: save the file to disk before running it.");
-        return;
+        return undefined;
     }
     if (document.isDirty && !(await document.save())) {
         void vscode.window.showErrorMessage(`Nanyx: could not save ${document.fileName}, so it was not run.`);
-        return;
+        return undefined;
     }
+    return document;
+}
+/** The `nanyx` to run with, starting the language server, and offering a download, if there is none yet. */
+async function compilerToRun(context) {
     if (!compiler) {
         // Asking to run is asking for a compiler, so offer the download again even if it was declined earlier.
         declinedDownload = false;
         await startOrRestart(context);
-        if (!compiler) {
-            return;
-        }
     }
-    await (0, run_1.runFile)(compiler, document.uri);
+    return compiler;
 }
 /**
  * Development mode: runs the language server from a copy of `build`, so `dotnet build` can overwrite
@@ -251,6 +313,10 @@ async function download(context, settings, version) {
 async function restartClient(context, executable) {
     await stopClient();
     compiler = executable;
+    // The tests are listed by the compiler, so a new one lists them again.
+    void testExplorer?.refresh();
+    // Live mode the workspace remembers as on starts its tasks once there is a compiler to run them.
+    liveMode?.restore();
     // Each switch is passed only when it is on, so the defaults still work with compilers that predate it.
     const config = vscode.workspace.getConfiguration("nanyx");
     const args = ["lsp"];
@@ -274,6 +340,12 @@ async function restartClient(context, executable) {
     if (!config.get("inlayHints.patternVariables", true)) {
         args.push("--no-pattern-variable-type-hints");
     }
+    if (config.get("inlayHints.defaults", false)) {
+        args.push("--default-hints");
+    }
+    if (config.get("inlayHints.parameterNames", false)) {
+        args.push("--parameter-name-hints");
+    }
     if (!config.get("formattingHints", true)) {
         args.push("--no-format-hints");
     }
@@ -296,6 +368,7 @@ async function restartClient(context, executable) {
         await client.start();
         infoView?.refresh();
         libraryView?.refresh();
+        void liveMode?.refresh();
     }
     catch (error) {
         void vscode.window.showErrorMessage(`Nanyx: the language server failed to start (${messageOf(error)}). See the Nanyx output channel.`);

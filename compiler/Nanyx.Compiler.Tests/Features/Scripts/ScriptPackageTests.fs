@@ -65,15 +65,13 @@ println(count())"""
 
 [<Fact>]
 let ``A script still imports files beside it by path when it has dependencies`` () =
-    let files = util @ [ "scripts/helper.nyx", withFinalNewline """module helper
-
-export def twice = { s: string -> s ++ s }""" ]
+    let files = util @ [ "scripts/helper.nyx", withFinalNewline """export def twice = { s: string -> s ++ s }""" ]
     let source = withFinalNewline """::install acme.util ../util
 
 import acme.util/strings
-import helper
+import "./helper" as helper
 
-println(shout(twice("hi")))"""
+println(shout(helper.twice("hi")))"""
     Assert.Empty(compileScriptWith files source)
 
 [<Theory>]
@@ -105,7 +103,7 @@ println("hi")"""
 [<InlineData("::install acme.util 1.2", "NYX0009", "A script names the exact version of 'acme.util' it uses, as in `1.2.0`, not the versions it accepts, '1.2'")>]
 [<InlineData("::install acme.util ../nowhere", "NYX0023", "The dependency 'acme.util' can't be read")>]
 [<InlineData("::install acme.other ../util", "NYX0023", "is named 'acme.util', not 'acme.other'")>]
-[<InlineData("::install acme.util", "NYX0009", "`::install acme.util` needs the version of 'acme.util' to use, as in `::install acme.util 1.2.0`, or the directory it is in, as in `../util`")>]
+[<InlineData("::install acme.util", "NYX0009", "`::install acme.util` needs the version of 'acme.util' to use after its name, or the directory it is in, as in `../util`")>]
 [<InlineData("::install nanyx.cli 0.0.1", "NYX0041", "'nanyx.cli' 0.0.1 isn't in the package cache")>]
 [<InlineData("::install", "NYX0009", "`::install` takes a package and where it is found")>]
 let ``A wrong ::host or ::install is the manifest's error, at the directive`` (directive: string, code: string, message: string) =

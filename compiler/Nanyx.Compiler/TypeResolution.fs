@@ -64,6 +64,7 @@ let internal isBuiltInTypeName (name: string) =
     || name = Maps.storeName
     || Arrays.isTypeName name
     || Boxes.isTypeName name
+    || LazyCells.isTypeName name
     || MutableArrays.isTypeName name
     || TypeValues.isTypeName name
     || TypeValues.isDescriptionType name
@@ -87,12 +88,14 @@ let internal ensureAttachedTypeExists (state: InferState) (currentModuleOpt: str
                 Ok ()
 
 /// The names definitions can be attached to a value of type `ty` under, nearest first: each alias it is written
-/// with, then the nominal type or the built-in type's name (`string`, `list`). Empty when the type has no name, such
-/// as a union, a record written out in full, or a type that is not known yet.
+/// with, then the nominal type, the dimension (`GBP` for a measured value of it, but no derived dimension's parts), or
+/// the built-in type's name (`string`, `list`). Empty when the type has no name, such as a union, a record written out
+/// in full, or a type that is not known yet.
 let rec attachedTypeNames (ty: Ty) : string list =
     match ty with
     | TyAlias(name, _, underlying) -> name :: attachedTypeNames underlying
     | TyNominal(id, _, _, _) -> [ id.Name ]
+    | TyMeasure([ id, 1 ], _) -> [ id.Name ]
     | TyPrimitive name -> [ name ]
     | Lists.ListType _ -> [ Lists.typeName ]
     | Maps.MapType _ -> [ Maps.typeName ]
@@ -138,7 +141,7 @@ let internal unknownMember (env: TypeEnv) (span: SourceSpan) (receiver: string o
         match receiver with
         | Some name when isRecord ty -> $"The record '{name}' has no member '{memberName}'"
         | None when isRecord ty -> $"The record has no member '{memberName}'"
-        | _ -> $"'{Unifier.tyToString ty}' has no property '{memberName}'"
+        | _ -> $"'{Unifier.typeText Map.empty ty}' has no property '{memberName}'"
     match tryResolveAttachedFunction env ty memberName with
     | Some attached ->
         let piped = receiver |> Option.defaultValue "x"
@@ -148,9 +151,25 @@ let internal unknownMember (env: TypeEnv) (span: SourceSpan) (receiver: string o
         let fields = recordFields ty |> Option.map (Map.keys >> List.ofSeq) |> Option.defaultValue []
         NameSuggestions.unknown DiagnosticCodes.UnknownMember span missing fields memberName
 
-/// The alias `name`, defined by `info`, written without arguments: a generic one is applied to its own parameters.
-let private aliasType (name: string) (info: TypeDefInfo) : Ty =
-    TyAlias(name, info.Parameters |> List.map TyVar, info.Underlying)
+/// `written`, the arguments a use of the type `info` writes, with a storage of its own for each parameter it doesn't
+/// write, a field's declared at a dimension alone (see `TypeDefInfo.WrittenParameters`), so that each use is at storages
+/// of its own (#3984). A use that gives every parameter, as a definition the compiler writes does, is as it is.
+let private withHiddenArguments (state: InferState) (info: TypeDefInfo) (written: Ty list) : Ty list * InferState =
+    if written.Length >= info.Parameters.Length then written, state
+    else
+        let fresh, next = freshVars (List.skip info.WrittenParameters info.Parameters) state
+        written @ fresh, next
+
+/// Whether `count` arguments are what a use of the type `info` can write: those its definition writes, or all of its
+/// parameters, as a definition the compiler writes does.
+let private takesArguments (info: TypeDefInfo) (count: int) =
+    count = info.WrittenParameters || count = info.Parameters.Length
+
+/// The alias `name`, defined by `info`, written without arguments: a generic one is applied to its own parameters, and
+/// to a storage of its own for each it doesn't write.
+let private aliasType (state: InferState) (name: string) (info: TypeDefInfo) : Ty * InferState =
+    let args, next = withHiddenArguments state info (info.Parameters |> List.truncate info.WrittenParameters |> List.map TyVar)
+    TyAlias(name, args, Unifier.applyToParameters info.Parameters args info.Underlying), next
 
 /// Whether `info` defines a nominal type: one declared `protected` or `private`.
 let internal isNominal (info: TypeDefInfo) =
@@ -183,7 +202,7 @@ let internal nominalType (info: TypeDefInfo) (argTys: Ty list) : Ty =
     let underlying =
         RecursiveNominals.instantiate info.Underlying argTys
         |> Option.defaultWith (fun () -> Unifier.applyToParameters parameters arguments info.Underlying)
-    TyNominal(TypeDefInfo.nominalId info, argTys, underlying, info.IsPrivate)
+    TyNominal(TypeDefInfo.nominalId info, argTys, underlying, TypeDefInfo.facts info)
 
 /// The contexts a type generic in contexts is written with, as its last argument (see `FunctionContexts.carried`):
 /// none for a type written without them, the pure one.
@@ -224,7 +243,7 @@ let internal freshNominalType (state: InferState) (info: TypeDefInfo) : Ty * Ty 
         RecursiveNominals.instantiate info.Underlying args
         |> Option.defaultWith (fun () ->
             Unifier.applyToParameters (info.Parameters @ Option.toList info.Scope @ Option.toList info.ContextVariable) (argTys @ scopeArgument @ contextArgument) info.Underlying)
-    let nominal = TyNominal(TypeDefInfo.nominalId info, args, underlying, info.IsPrivate)
+    let nominal = TyNominal(TypeDefInfo.nominalId info, args, underlying, TypeDefInfo.facts info)
     nominal, RecursiveNominals.underlying nominal, scoped, next
 
 /// The alias `name`, defined by `info`, applied to a new variable for each of its parameters: the type of a value its
@@ -238,9 +257,10 @@ let internal freshAliasType (state: InferState) (name: string) (info: TypeDefInf
 /// A generic one is applied to its own parameters.
 let internal namedType (state: InferState) (name: string) (info: TypeDefInfo) : Ty * InferState =
     if isNominal info then
-        let scope, next = writtenScope state info
-        nominalType info ((info.Parameters |> List.map TyVar) @ scope @ writtenContexts info []), next
-    else aliasType name info, state
+        let args, next = withHiddenArguments state info (info.Parameters |> List.truncate info.WrittenParameters |> List.map TyVar)
+        let scope, next = writtenScope next info
+        nominalType info (args @ scope @ writtenContexts info []), next
+    else aliasType state name info
 
 /// The type definition a type name written in the module means: none for a name only an aliased import brings in,
 /// which has to be written with the alias.
@@ -343,7 +363,7 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
         let argTys =
             args
             |> List.map (fun arg ->
-                let ty, next = typeExprToTy current arg
+                let ty, next = WrittenContexts.argument typeExprToTy current arg
                 current <- next
                 ty)
         if Lists.isTypeName name then
@@ -363,6 +383,8 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
             Arrays.ofType argTys.[0], current
         elif Boxes.isTypeName name && argTys.Length = 1 then
             Boxes.ofType argTys.[0], current
+        elif LazyCells.isTypeName name && argTys.Length = 1 then
+            LazyCells.ofType argTys.[0], current
         elif MutableArrays.isTypeName name && argTys.Length = 1 then
             MutableArrays.ofType argTys.[0], current
         elif TypeValues.isTypeName name && argTys.Length = 1 && (tryFindTypeDef name current).IsNone then
@@ -395,13 +417,15 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
                 Unifier.applyToParameters info.Parameters argTys info.Underlying, recordTypeReference typeExpr info current
             | Some info when not (isNominal info) ->
                 let current = recordTypeReference typeExpr info current
-                if info.Parameters.Length = argTys.Length then
+                if takesArguments info argTys.Length then
+                    let argTys, current = withHiddenArguments current info argTys
                     TyAlias(name, argTys, Unifier.applyToParameters info.Parameters argTys info.Underlying), current
                 else
                     TyApply(name, argTys), current
             // A context required with its arguments stays applied to them (see `FunctionContexts`).
-            | Some info when not info.IsContext && info.Parameters.Length = argTys.Length ->
-                let scope, current = writtenScope (recordTypeReference typeExpr info current) info
+            | Some info when not info.IsContext && takesArguments info argTys.Length ->
+                let argTys, current = withHiddenArguments (recordTypeReference typeExpr info current) info argTys
+                let scope, current = writtenScope current info
                 nominalType info (argTys @ scope @ writtenContexts info []), current
             | Some info -> TyApply(name, argTys), recordTypeReference typeExpr info current
             | None -> TyApply(name, argTys), current
@@ -484,6 +508,7 @@ let rec internal typeExprToTy (state: InferState) (typeExpr: TypeExpr) : Ty * In
         let standsFor, next = typeExprToTy state operand
         TypeValues.ofType standsFor, next
     | TypeKeyword
+    | TypeContextKeyword
     | TypeAssociated _ -> freshVar state
 
 /// The types of the fields of a record type, by name. A field written without a type is a fresh variable.
@@ -558,9 +583,12 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
                     $"'{typeName}' is not a type: a type's name starts with a capital letter, and a lowercase name longer than one letter is reserved for associated types"
                 |> Diagnostics.about typeName
             else
-                Diagnostics.at DiagnosticCodes.UnknownType span
-                    ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryExports.Value typeName)
-                |> Diagnostics.about typeName)
+                match Visibility.unexportedImport state span typeName with
+                | Some error -> error
+                | None ->
+                    Diagnostics.at DiagnosticCodes.UnknownType span
+                        ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
+                    |> Diagnostics.about typeName)
     let outside =
         named
         |> List.choose (fun (name, span) -> tryFindTypeDef name state |> Option.map (fun info -> name, info, span))
@@ -593,13 +621,13 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
                     | FunctionContexts.CarryingNominal _ -> None
                     | TyVar _ as ty ->
                         Some (Diagnostics.at DiagnosticCodes.ContextsOnValueType (SourceSpan.between first.Span (List.last written).Span)
-                                  $"'{Unifier.tyToString ty}' is a type variable, and a type variable doesn't carry contexts: write them on the function that requires them")
+                                  $"'{Unifier.typeText state.TypeDefs ty}' is a type variable, and a type variable doesn't carry contexts: write them on the function that requires them")
                     | TyNominal _ as ty ->
                         Some (Diagnostics.at DiagnosticCodes.ContextsOnValueType (SourceSpan.between first.Span (List.last written).Span)
-                                  $"'{Unifier.tyToString ty}' doesn't take contexts: only a function type does, or a type declared with a context variable, as in `type Stream(a) = [k] protected (...)`")
+                                  $"'{Unifier.typeText state.TypeDefs ty}' doesn't take contexts: only a function type does, or a type declared with a context variable, as in `type Stream(a) = [k] protected (...)`")
                     | ty ->
                         Some (Diagnostics.at DiagnosticCodes.ContextsOnValueType (SourceSpan.between first.Span (List.last written).Span)
-                                  $"Only a function type carries contexts, and '{Unifier.tyToString ty}' isn't one: write them on the function that requires them")
+                                  $"Only a function type carries contexts, and '{Unifier.typeText state.TypeDefs ty}' isn't one: write them on the function that requires them")
                 | _ -> None)
     // A union has one rest: each variable written after the first is one too many, not dropped.
     let extraRests =
@@ -673,19 +701,26 @@ let private readTypeDefBody (state: InferState) (name: Identifier) (modifiers: T
             { Name = name
               Home = state.Home
               Parameters = paramVars
+              WrittenParameters = paramVars.Length
               Underlying = RecursiveAliases.selfMarker paramVars
               IsNominal = false
               IsPrivate = false
+              Variances = paramVars |> List.map (fun _ -> Invariant)
               IsContext = false
               IsScoped = false
               ScopedBy = None
               Scope = None
               ContextVariable = None
               AssociatedTypes = []
+              AssociatedContexts = []
+              Bound = TypeDefModifier.bound modifiers
               Symbol = None
               Members = Map.empty
               Doc = ""
               FieldAttributes = Map.empty
+              FieldDefaults = Map.empty
+              DefaultTexts = Map.empty
+              OptionalFields = Set.empty
               IsDimension = false }
         let ty, next = typeExprToTy { state with TypeDefs = state.TypeDefs |> Map.add name self } body
         match RecursiveAliases.selfReferences ty with
@@ -806,6 +841,44 @@ let internal fieldAttributeArguments (argument: Expression option) : (string * s
     | Some { Kind = TupleExpr items } -> all (items |> List.mapi (fun index item -> string index, item))
     | Some value -> all [ "0", value ]
 
+/// The function that gives the default of each named field of `body`, the record type the type `name` defines, that
+/// has one, by the field's name (see `FieldDefaultSyntax`). A default on a positional field is an error, which gives none.
+let private fieldDefaultsOf (name: Identifier) (body: TypeExpr) : Map<string, string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, _, Some _) when not (Seq.forall System.Char.IsDigit fieldName) -> Some (fieldName, FieldDefaultSyntax.defName name fieldName)
+            | _ -> None)
+        |> Map.ofList
+    | _ -> Map.empty
+
+/// The source text of each default on a named field of `body`, a record type's definition, by the field's name, from
+/// `texts`, by the node of each default (see `InferState.DefaultTexts`).
+let private defaultTextsOf (body: TypeExpr) (texts: Map<NodeId, string>) : Map<string, string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, _, Some value) -> texts |> Map.tryFind value.Id |> Option.map (fun text -> fieldName, text)
+            | _ -> None)
+        |> Map.ofList
+    | _ -> Map.empty
+
+/// The named fields of `body`, a record type's definition, written `x?: T` (see `OptionalFieldSyntax`).
+let private optionalFieldsOf (body: TypeExpr) : Set<string> =
+    match body.Kind with
+    | TypeRecord fields ->
+        fields
+        |> List.choose (function
+            | TypeField(fieldName, _, Some fieldType, defaultValue) ->
+                match fieldType, defaultValue with
+                | OptionalFieldSyntax.Declared _ -> Some fieldName
+                | _ -> None
+            | _ -> None)
+        |> Set.ofList
+    | _ -> Set.empty
+
 /// The attributes written before the fields of `body`, a record type's definition, by each field's name.
 let private fieldAttributesOf (body: TypeExpr) : Map<string, FieldAttribute list> =
     match body.Kind with
@@ -824,8 +897,23 @@ let private fieldAttributesOf (body: TypeExpr) : Map<string, FieldAttribute list
         |> Map.ofList
     | _ -> Map.empty
 
-let internal registerTypeDef (state: InferState) (name: Identifier) (modifiers: TypeDefModifier list) (parameters: (Identifier * TypeExpr option) list) (body: TypeExpr) =
-    let originalTypeVars = state.TypeVars
+/// A type definition as `registerTypeDef` reads it before its body: the variables of its parameters, of the scope of
+/// the scoped context it belongs to and of its contexts, the state with them in scope, and the type as its own
+/// definition names it.
+type private TypeDefSetup =
+    { Name: Identifier
+      Modifiers: TypeDefModifier list
+      Body: TypeExpr
+      ParamVars: TyVar list
+      ScopedBy: string option
+      Scope: TyVar option
+      ContextVariable: TyVar option
+      StateWithParams: InferState
+      IsNominal: bool
+      IsPrivate: bool
+      Self: TypeDefInfo }
+
+let private setUpTypeDef (state: InferState) (name: Identifier) (modifiers: TypeDefModifier list) (parameters: (Identifier * TypeExpr option) list) (body: TypeExpr) : TypeDefSetup =
     let mutable current = state
     let paramEntries =
         parameters
@@ -864,22 +952,60 @@ let internal registerTypeDef (state: InferState) (name: Identifier) (modifiers: 
         { Name = name
           Home = stateWithParams.Home
           Parameters = paramVars
+          WrittenParameters = paramVars.Length
           Underlying = RecursiveNominals.selfMarker
           IsNominal = isNominal
           IsPrivate = isPrivate
+          Variances = paramVars |> List.map (fun _ -> Invariant)
           IsContext = false
           IsScoped = List.exists TypeDefModifier.isScoped modifiers
           ScopedBy = scopedBy
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = []
+          AssociatedContexts = []
+          Bound = TypeDefModifier.bound modifiers
           Symbol = None
           Members = Map.empty
           Doc = ""
           FieldAttributes = Map.empty
+          FieldDefaults = Map.empty
+          DefaultTexts = Map.empty
+          OptionalFields = Set.empty
           IsDimension = false }
-    let underlyingTy, next = readTypeDefBody stateWithParams name modifiers paramVars self body
-    let selfReferences = if canReferToItself stateWithParams name modifiers then RecursiveAliases.namesOfItself name body |> List.map fst else []
+    { Name = name
+      Modifiers = modifiers
+      Body = body
+      ParamVars = paramVars
+      ScopedBy = scopedBy
+      Scope = scope
+      ContextVariable = contextVariable
+      StateWithParams = stateWithParams
+      IsNominal = isNominal
+      IsPrivate = isPrivate
+      Self = self }
+
+/// The storages a type's definition, made from `underlyingTy`, leaves open where a field is declared at a dimension
+/// alone, `timeout: Time`, which is a measured value of a storage of its own (see `typeExprToTy`), in the order they are
+/// written: not `own`, the variables of its parameters, scope and contexts. The type is generic in each, as in a
+/// parameter it doesn't write (#3984).
+let private hiddenStorages (own: TyVar list) (underlyingTy: Ty) : TyVar list =
+    let own = own |> List.map _.Id |> Set.ofList
+    let found = ResizeArray<TyVar>()
+    let rec visit (ty: Ty) =
+        match ty with
+        | TyMeasure(_, TyVar v) when not (own.Contains v.Id) ->
+            if not (found.Exists(fun seen -> seen.Id = v.Id)) then found.Add v
+        | _ -> Ty.fold (fun () child -> visit child) () ty
+    visit underlyingTy
+    List.ofSeq found
+
+/// Registers the type definition `setup`, made from `underlyingTy`, in `next`, the state its body was read in, with
+/// `originalTypeVars` in scope again: its symbol, its members if it is a context, and each of `selfReferences`, the
+/// places its definition names it, as a reference to it.
+let private finishTypeDef (originalTypeVars: Map<TypeVarKey, TyVar>) (setup: TypeDefSetup) (underlyingTy: Ty) (next: InferState) (selfReferences: TypeExpr list) =
+    let { Name = name; Modifiers = modifiers; Body = body; ParamVars = paramVars; IsNominal = isNominal; IsPrivate = isPrivate } = setup
+    let { ScopedBy = scopedBy; Scope = scope; ContextVariable = contextVariable } = setup
     let nextNominals =
         if isNominal then next.LocalNominals |> Set.add name else next.LocalNominals
     let nextPrivate =
@@ -906,23 +1032,33 @@ let internal registerTypeDef (state: InferState) (name: Identifier) (modifiers: 
                 | TypeFieldAttribute _ -> None)
             |> Map.ofList
         | _ -> Map.empty
+    let hidden =
+        if isContextDef modifiers then []
+        else hiddenStorages (paramVars @ Option.toList scope @ Option.toList contextVariable) underlyingTy
     let info =
         { Name = name
           Home = next.Home
-          Parameters = paramVars
+          Parameters = paramVars @ hidden
+          WrittenParameters = paramVars.Length
           Underlying = underlyingTy
           IsNominal = isNominal
           IsPrivate = isPrivate
+          Variances = (paramVars @ hidden) |> List.map (fun _ -> Invariant)
           IsContext = isContextDef modifiers
           IsScoped = List.exists TypeDefModifier.isScoped modifiers
           ScopedBy = scopedBy
           Scope = scope
           ContextVariable = contextVariable
           AssociatedTypes = TypeDefModifier.associatedTypes modifiers
+          AssociatedContexts = TypeDefModifier.associatedContexts modifiers
+          Bound = TypeDefModifier.bound modifiers
           Symbol = symbol
           Members = members
           Doc = ""
-          FieldAttributes = if isContextDef modifiers then Map.empty else fieldAttributesOf body
+          FieldAttributes = fieldAttributesOf body
+          FieldDefaults = if isContextDef modifiers then Map.empty else fieldDefaultsOf name body
+          DefaultTexts = if isContextDef modifiers then Map.empty else defaultTextsOf body next.DefaultTexts
+          OptionalFields = if isContextDef modifiers then Set.empty else optionalFieldsOf body
           IsDimension = false }
     // A name of the type in its own definition refers to it, as any other does.
     let next = selfReferences |> List.fold (fun state typeExpr -> recordTypeReference typeExpr info state) next
@@ -934,12 +1070,135 @@ let internal registerTypeDef (state: InferState) (name: Identifier) (modifiers: 
         LocalNominals = nextNominals
         LocalPrivateNominals = nextPrivate }
 
-/// The type definitions `items` declares, ordered so that each comes after the types it names that are declared
-/// among them, and otherwise in the order they are written. Each is registered with `registerTypeDef` in this order,
-/// so a type's body reads the types it names as declared, wherever they are written: a type written above an alias it
-/// names, or in a fragment of a partial module whose file sorts first, sees the alias's union and not an unknown name.
-/// Types that name each other keep the order they are written in, as do two definitions of one name.
-let internal inDependencyOrder (items: TopLevelItem list) =
+/// `state` with the variances of the nominal types `names` define worked out from their definitions, which have just
+/// been read (see `Variances`), and kept on their definitions, in what a member of their group unfolds to as well. A type
+/// they are made from has its variances already, as types are registered in the order they name each other.
+let private settleVariances (names: Identifier list) (state: InferState) : InferState =
+    let defined =
+        names
+        |> List.choose (fun name -> state.TypeDefs |> Map.tryFind name)
+        |> List.filter (fun info -> info.IsNominal && not info.IsContext && info.Home = state.Home)
+    if defined.IsEmpty then state
+    else
+        let known =
+            state.TypeDefs
+            |> Map.values
+            |> Seq.filter _.IsNominal
+            |> Seq.map (fun info -> TypeDefInfo.nominalId info, info.Variances)
+            |> Map.ofSeq
+        let lookup (id: NominalId) (facts: NominalFacts) = known |> Map.tryFind id |> Option.defaultValue facts.Variances
+        let worked = defined |> List.map (fun info -> TypeDefInfo.nominalId info, Variances.ofDefinition lookup info) |> Map.ofList
+        let typeDefs =
+            state.TypeDefs
+            |> Map.map (fun _ info ->
+                match worked |> Map.tryFind (TypeDefInfo.nominalId info) with
+                | Some variances when info.IsNominal ->
+                    { info with Variances = variances; Underlying = Variances.withGroupVariances worked.TryFind info.Underlying }
+                | _ -> info)
+        { state with TypeDefs = typeDefs }
+
+let private registerOneTypeDef (state: InferState) (name: Identifier) (modifiers: TypeDefModifier list) (parameters: (Identifier * TypeExpr option) list) (body: TypeExpr) =
+    let setup = setUpTypeDef state name modifiers parameters body
+    let underlyingTy, next = readTypeDefBody setup.StateWithParams name modifiers setup.ParamVars setup.Self body
+    let selfReferences = if canReferToItself setup.StateWithParams name modifiers then RecursiveAliases.namesOfItself name body |> List.map fst else []
+    finishTypeDef state.TypeVars setup underlyingTy next selfReferences
+
+let internal registerTypeDef (state: InferState) (name: Identifier) (modifiers: TypeDefModifier list) (parameters: (Identifier * TypeExpr option) list) (body: TypeExpr) =
+    registerOneTypeDef state name modifiers parameters body |> settleVariances [ name ]
+
+/// A type definition as a module writes it: its name, modifiers, parameters and body.
+type internal WrittenTypeDef = Identifier * TypeDefModifier list * (Identifier * TypeExpr option) list * TypeExpr
+
+/// Whether the definitions `group`, which name each other, can be closed together as a group (see `TyGroup`): each is
+/// an alias or a nominal type, not a context, with a name no other definition of the group or type in scope has, and
+/// the aliases among them name each other through the payload of a tag (see `RecursiveAliases.unguardedCycles`).
+let private isClosableGroup (state: InferState) (group: WrittenTypeDef list) =
+    let names = group |> List.map (fun (name, _, _, _) -> name)
+    group.Length > 1
+    && List.distinct names = names
+    && group |> List.forall (fun (name, modifiers, _, _) -> canReferToItself state name modifiers)
+    && (let aliases =
+            group
+            |> List.filter (fun (_, modifiers, _, _) -> not (TypeDefModifier.isNominal modifiers))
+            |> List.map (fun (name, _, _, body) -> name, body)
+        aliases |> List.forall (fun (name, body) -> RecursiveAliases.namesOfItself name body |> List.forall snd)
+        && List.isEmpty (RecursiveAliases.unguardedCycles aliases))
+
+/// Registers the definitions `group`, which name each other, closed together (see `TyGroup`): each body is read with
+/// every member a marker (`RecursiveAliases.memberMarker`), then each member is made from its group, closed over.
+let private registerTypeGroup (state: InferState) (group: WrittenTypeDef list) =
+    let originalTypeVars = state.TypeVars
+    let setups, state =
+        group
+        |> List.mapFold (fun state (name, modifiers, parameters, body) ->
+            let setup = setUpTypeDef state name modifiers parameters body
+            setup, { setup.StateWithParams with TypeVars = originalTypeVars }) state
+    let markers =
+        setups
+        |> List.mapi (fun index setup ->
+            let marker = if setup.IsNominal then RecursiveAliases.memberMarker index [] else RecursiveAliases.memberMarker index setup.ParamVars
+            setup.Name, { setup.Self with Underlying = marker })
+    let bodies, state =
+        setups
+        |> List.mapFold (fun state setup ->
+            let reading = { state with TypeVars = setup.StateWithParams.TypeVars; TypeDefs = markers |> List.fold (fun defs (name, info) -> defs |> Map.add name info) state.TypeDefs }
+            typeExprToTy reading setup.Body) state
+    let state = { state with TypeVars = originalTypeVars; TypeDefs = markers |> List.fold (fun defs (name, _) -> defs |> Map.remove name) state.TypeDefs }
+    let variablesOf (setup: TypeDefSetup) =
+        if setup.IsNominal then setup.ParamVars @ Option.toList setup.Scope @ Option.toList setup.ContextVariable else setup.ParamVars
+    let members =
+        List.map2
+            (fun setup body ->
+                { Name = setup.Name
+                  Nominal = if setup.IsNominal then Some (TypeDefInfo.nominalId setup.Self, TypeDefInfo.facts setup.Self) else None
+                  Body = RecursiveAliases.closeMember (variablesOf setup) body })
+            setups bodies
+    let state =
+        setups
+        |> List.indexed
+        |> List.fold (fun state (index, setup) ->
+            finishTypeDef originalTypeVars setup (TyRecursive(TyGroup(index, members), variablesOf setup |> List.map TyVar)) state []) state
+    // A name of a member in the group's definitions refers to it, as any other does.
+    let names = setups |> List.map _.Name |> Set.ofList
+    setups
+    |> List.collect (fun setup -> RecursiveAliases.namesOf names setup.Body)
+    |> List.fold (fun state (name, typeExpr, _) -> recordTypeReference typeExpr state.TypeDefs.[name] state) state
+
+/// Registers `groups`, as `inDependencyGroups` gives them, in order: a definition on its own, a group that can be
+/// closed together (see `isClosableGroup`) as one, and the definitions of any other group one at a time. `afterGroup`
+/// is given each group's names once it is registered, before the groups after it, which may name it, are read.
+let internal registerTypeDefs (afterGroup: Identifier list -> InferState -> InferState) (state: InferState) (groups: WrittenTypeDef list list) =
+    groups
+    |> List.fold (fun state group ->
+        let names = group |> List.map (fun (name, _, _, _) -> name)
+        if isClosableGroup state group then
+            registerTypeGroup state group |> settleVariances names |> afterGroup names
+        else
+            group
+            |> List.fold (fun state (name, modifiers, parameters, body) -> registerTypeDef state name modifiers parameters body) state
+            |> afterGroup names) state
+
+/// The errors for the places the aliases of `groups` name each other with no tag in between (see
+/// `RecursiveAliases.unguardedCycleErrors`), by the name of the alias each is written in.
+let internal unguardedGroupReferences (groups: WrittenTypeDef list list) : Map<Identifier, Diagnostic list> =
+    groups
+    |> List.collect (fun group ->
+        group
+        |> List.filter (fun (_, modifiers, _, _) -> not (TypeDefModifier.isNominal modifiers || isContextDef modifiers))
+        |> List.map (fun (name, _, _, body) -> name, body)
+        |> List.sortBy (fun (_, body) -> body.Span.Start)
+        |> RecursiveAliases.unguardedCycleErrors)
+    |> List.groupBy fst
+    |> List.map (fun (name, errors) -> name, List.map snd errors)
+    |> Map.ofList
+
+/// The type definitions `items` declares, in groups that name each other, ordered so that each group comes after the
+/// types it names that are declared among them, and otherwise in the order they are written. Each group is registered
+/// in this order (see `registerTypeDefs`), so a type's body reads the types it names as declared, wherever they are
+/// written: a type written above an alias it names, or in a fragment of a partial module whose file sorts first, sees
+/// the alias's union and not an unknown name. A group's definitions are in the order a walk of the types each names
+/// finishes them, which is the order one at a time reads them in, as do two definitions of one name.
+let internal inDependencyGroups (items: TopLevelItem list) : WrittenTypeDef list list =
     let typeDefs =
         items
         |> List.choose (function
@@ -950,13 +1209,40 @@ let internal inDependencyOrder (items: TopLevelItem list) =
         typeDefs |> Array.indexed |> Array.groupBy (fun (_, (name, _, _, _)) -> name) |> Array.map (fun (name, defs) -> name, Array.map fst defs) |> Map.ofArray
     let named (_, _, parameters: (Identifier * TypeExpr option) list, body) =
         body :: (parameters |> List.choose snd) |> List.collect typeNamesIn |> List.map fst |> List.distinct
-    let visited = Array.create typeDefs.Length false
-    let mutable ordered = []
+    let next index = named typeDefs.[index] |> List.collect (fun name -> indicesByName |> Map.tryFind name |> Option.map List.ofArray |> Option.defaultValue [])
+    // Tarjan's strongly connected components, which come out each after those it names. A definition's place in the
+    // walk's finishing order orders the definitions of a component.
+    let order = Array.create typeDefs.Length -1
+    let lowest = Array.create typeDefs.Length 0
+    let onStack = Array.create typeDefs.Length false
+    let finished = Array.create typeDefs.Length 0
+    let mutable visits = 0
+    let mutable finishes = 0
+    let mutable stack = []
+    let mutable groups = []
     let rec visit index =
-        if not visited.[index] then
-            visited.[index] <- true
-            named typeDefs.[index] |> List.iter (fun name -> indicesByName |> Map.tryFind name |> Option.iter (Array.iter visit))
-            ordered <- typeDefs.[index] :: ordered
+        order.[index] <- visits
+        lowest.[index] <- visits
+        visits <- visits + 1
+        stack <- index :: stack
+        onStack.[index] <- true
+        for target in next index do
+            if order.[target] < 0 then
+                visit target
+                lowest.[index] <- min lowest.[index] lowest.[target]
+            elif onStack.[target] then
+                lowest.[index] <- min lowest.[index] order.[target]
+        finished.[index] <- finishes
+        finishes <- finishes + 1
+        if lowest.[index] = order.[index] then
+            let rec pop members =
+                match stack with
+                | top :: rest ->
+                    stack <- rest
+                    onStack.[top] <- false
+                    if top = index then top :: members else pop (top :: members)
+                | [] -> members
+            groups <- (pop [] |> List.sortBy (fun member' -> finished.[member'])) :: groups
     for index in 0 .. typeDefs.Length - 1 do
-        visit index
-    List.rev ordered
+        if order.[index] < 0 then visit index
+    groups |> List.rev |> List.map (List.map (fun index -> typeDefs.[index]))

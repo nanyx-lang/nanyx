@@ -160,13 +160,13 @@ def f{annotation} = {{
 
 [<Fact>]
 let ``A block's Memory is given to a function whose Memory is inferred, with the host's contexts in scope and a module imported`` () =
-    for import in [ ""; "import nanyx/text" ] do
+    for import in [ ""; "import nanyx/string" ] do
         let typed = compileClean (bumpInABlock import ": () -> int")
         Assert.Equal("() -> int", Unifier.tyToString typed.Types.["f"])
 
 [<Fact>]
 let ``A block's Memory does not leak into the type of a def that does not write its type`` () =
-    for import in [ ""; "import nanyx/text" ] do
+    for import in [ ""; "import nanyx/string" ] do
         let result = Compiler.compile (bumpInABlock import "")
         Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics with '{import}': %A{result.Diagnostics}")
         Assert.Equal<(string * string) list>(

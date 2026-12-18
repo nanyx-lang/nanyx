@@ -5,8 +5,8 @@ order: 20
 ---
 
 A function that can wait requires the [`Async`](../stdlib/async) context, which the console and HTTP hosts provide
-([Hosts](../advanced/hosts#the-console-host)), and tasks do several things at once
-([Async](../advanced/async)). This page says how they are built and why they have this shape. Async streams and crash
+([Hosts](../standard-tools/hosts#the-console-host)), and tasks do several things at once
+([Async](../language-guide/async)). This page says how they are built and why they have this shape. Async streams and crash
 boundaries are not built yet; they are on
 [Concurrency and crash boundaries](../work-in-progress/concurrency-and-crash-boundaries) in Work in progress.
 
@@ -31,6 +31,10 @@ boundaries are not built yet; they are on
   type requires (`CoreIrLowerTypes.toIrTypeIn`). A function generic in contexts is specialised on what its context
   variables stand for, so it is compiled apart for a function that can wait and for one that can't: `list.map` over
   `http.get` and `list.map` over a pure lambda are two functions, and only the first is a state machine (below).
+  A local function generic in a context variable of its own, `def through: [c] int, ([c] int -> int) -> int`, is
+  compiled apart too, at the variable holding `Async` where a use gives it a function that waits and at it holding
+  nothing otherwise; what else that function needs is captured where it is given, as an adapter does
+  (`CoreIrLowerLocals.isGeneric`, [#3966](https://github.com/nanyx-lang/nanyx/issues/3966)).
   A lambda's type requires what the functions it calls require, a function that writes no type included
   (`Contexts.contextsRequiredByCall`), so `{ x -> waitThen(x) }` waits whether or not `waitThen` writes `[Async]`. A
   def in a cycle with the one the lambda is in isn't inferred yet there: the lambda requires a context variable for it,
@@ -50,6 +54,20 @@ C# and Rust compile async functions. `TaskLowering` decides how; it is the one p
 such as WebAssembly's stack switching once it is widely supported
 ([#2164](https://github.com/nanyx-lang/nanyx/issues/2164)). A function that can wait stops only where something it waits
 for hasn't finished: a task, a scope's tasks, or the host (below); a call that could stop and doesn't costs a check.
+
+How a wait stops its task, and how the task carries on, which the points below say in full:
+
+```mermaid
+flowchart TD
+  wait(["A wait that can't finish yet<br/>(WasmScheduler.waits)"]) --> flag["Sets __nanyx_suspending,<br/>its frame in __nanyx_suspended"]
+  flag --> check["Each caller sees the flag after its split point<br/>(TaskLowering.stopAfter)"]
+  check --> keep["Keeps what it reads later in a frame, and returns"]
+  keep --> queue["The task keeps the outermost frame, and is queued<br/>(__nanyx_task_step, TaskLowering.blockOn)"]
+  queue --> others["The other tasks run<br/>(__nanyx_task_run_others)"]
+  others --> resume["Its turn: the frame's resume entry<br/>(f__resume)"]
+  resume --> restore["Restores the variables, goes to the split point<br/>(TaskLowering.prologue)"]
+  restore --> callee(["Resumes the callee's frame, down to the wait,<br/>which looks again (TaskLowering.resumable)"])
+```
 
 - **Split points.** A function is a state machine when it can stop: when it calls a function value whose type waits,
   waits for a task or for a scope's tasks (below), or calls a function that is a state machine itself (`CoreIrSplitPoints.stateMachines`, over the module once it is counted).
@@ -79,19 +97,25 @@ for hasn't finished: a task, a scope's tasks, or the host (below); a call that c
   the functions that stop somewhere new, not in each one it is in, but it still returns through each of them and
   calls back into each, which a wait at the top doesn't
   ([#2561](https://github.com/nanyx-lang/nanyx/issues/2561)).
-- **Dropping a frame.** A stopped frame can be freed without being resumed, as a handler that never resumes, or a
-  sequence abandoned partway, will need ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426)). With
+- **Dropping a frame.** A stopped frame can be freed without being resumed, as a handler that never resumes needs,
+  and a sequence abandoned partway will ([#2426](https://github.com/nanyx-lang/nanyx/issues/2426)). With
   `WasmOptions.FrameDrops`, each state machine has a drop entry, `<name>__drop`, beside its resume entry, and the module
   has `__nanyx_frame_drop`, which takes a frame, finds its drop entry by the resume entry's table slot in its header,
   and calls it. The drop entry drops the frame of the call it stopped in, then what the frame keeps at the state it
   stopped in, then frees it. It drops each variable on the heap by its type's drop function, frees the block a reuse
   token holds, and leaves alone what the function borrows (`CoreIrCounting.borrowedIn`), which the frame of the
   function that owns it drops. A frame of the runtime's own, a yield's or a wait's, keeps only numbers, and is freed.
-  Nothing in the language drops a frame yet, so the option is off, and a program compiles as before; the tests in
-  `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory checks.
+  A module that handles a capturing member turns the option on, since a continuation that is never resumed drops its
+  frames ([Resuming handlers](./resuming-handlers#how-its-compiled)); in any other it is off, and a program compiles
+  as before. The tests in `FrameDropTests.fs` stop a function and drop its frame instead of resuming it, with memory
+  checks. A frame stopped in a loop's body keeps, of what the body binds, only what the rest of the turn reads, and
+  what the next turn reads of what is bound outside the loop.
 - **Temporaries.** A value the emitter would compute where it is used, on the stack (see `CoreIrEmit`), can't be there
-  when the function stops: a temporary whose value holds a split point, and those waiting to be used while it is
-  computed, are kept in locals instead (`SplitPlan.StoredTemps`). Each is computed where it would have been used: after
+  when the function stops: a temporary whose value holds a split point, those waiting to be used while it is
+  computed, and any a split point keeps because the code after it reads them, such as the list a `for` loop over an
+  expression walks when its body waits, or the closure a fold is given, dropped after the call, are kept in locals
+  instead (`SplitPlan.StoredTemps`), with the temporaries bound before any of these that still wait to be used where
+  it is computed, such as the fold's starting value. Each is computed where it would have been used: after
   the counting between its definition and its use, which the lowering puts before it, as in `f(x, x.length)`, where the
   count `x` takes for the first argument comes before `x.length` gives up the reference the code held. A debug build's
   probe that comes among them waits with them, so that the counting after it still comes first: in
@@ -129,7 +153,7 @@ otherwise an ordinary function:
 
 ```nanyx fragment
 def greeting: [Async, Http] () -> string = {
-  def response = http.get("https://example.com/name") \orCrash("no name")
+  def response = client.get("https://example.com/name") \orCrash("no name")
   "Hello, {response.text}"
 }
 ```
@@ -155,7 +179,7 @@ A and B both put "this can wait" in the type; the difference is who pays for it.
   the second standard library C# and Rust live with. Every function between the entry and the network call is written
   in the workflow too.
 - **With B,** the prelude's higher-order functions are already generic in contexts (`[c] a -> b`), so
-  `urls \map { url -> http.get(url) }` works, and is `[Async]` because its lambda is.
+  `urls \map { url -> client.get(url) }` works, and is `[Async]` because its lambda is.
 - **A function stored in data, in both.** A record field typed `string -> int` can hold neither A's
   `string -> Task(int)` nor B's `[Async] string -> int`. What differs is the fix. In A the field is made generic in
   its result, `type Handler(r) = (run: string -> r)`, and whoever calls `run` gets a `Task(int)` from one handler and
@@ -185,7 +209,7 @@ Nothing starts it: like `Console`, the host provides it.
 # Tasks and scopes
 
 `start!` starts a task, `await` waits for one, and each module-level def is the scope of the tasks it starts
-([Async](../advanced/async)).
+([Async](../language-guide/async)).
 
 - **The library.** `nanyx/async` declares them on six intrinsics (`Intrinsics.taskStart` and the others, in
   `Builtins.fs`), and `nanyx/host.async` a host's waits on a seventh, `Intrinsics.hostWait` (below). `TaskScope` is a scoped context, as `Memory` is, and `Task(a)` is a type in its scope,
@@ -252,8 +276,21 @@ Nothing starts it: like `Console`, the host provides it.
   finished, with a frame of their own whose resume entry looks again. Each task has a scope for the tasks it starts
   directly, and finishes once they have. The main task, the program's own code, is made when something first needs
   it, and freed once it holds no scope.
+
+A task's life, from `taskStart` until its block is freed, with the state its block keeps (`WasmScheduler`):
+
+```mermaid
+flowchart TD
+  start(["Made and queued<br/>(taskStart, state made)"]) --> run["Its turn: step calls its function<br/>(state started)"]
+  run --> stop["It stops: its frame kept, queued again"]
+  stop --> resumed["Its turn: step resumes its frame"]
+  resumed --> ret["Its function returns<br/>(state finishing)"]
+  ret --> wait["Queued again while its own scope has tasks"]
+  wait --> retire(["Finished: its block freed, its cell kept<br/>(__nanyx_task_retire)"])
+```
+
 - **Waits on the host.** A host's code that waits starts what it waits for and polls it, calling `waitOnHost` between
-  polls ([Hosts](../advanced/hosts#waiting-on-the-host)). Its intrinsic, `hostWait`, is a split point that keeps the
+  polls ([Hosts](../standard-tools/hosts#waiting-on-the-host)). Its intrinsic, `hostWait`, is a split point that keeps the
   host's wait it is given, a function value of a timeout, and the shortest timeout given, and stops until the
   scheduler has made that wait once more (`__nanyx_host_round`). A task resumed while what it waits for hasn't
   happened has stalled (`__nanyx_task_stalled`); the scheduler counts the tasks that stall in a row, and when every
@@ -285,7 +322,7 @@ Nothing starts it: like `Console`, the host provides it.
 - **A task nobody awaits is waited for,** as in Kotlin, not cancelled, as in Swift: a `start!` whose result is never
   used is probably started for what it does, and its effect was wanted.
   One whose result isn't `()` is more likely a forgotten `await`, so the default linter warns about it
-  (`UnawaitedTasks`, in `LinterTaskRules.fs`, as `unawaitedTask`), and `unusedResults` leaves every task to it.
+  (`unawaitedTask`, in `nanyx.lint`'s `lint.results`), and `unusedResults` leaves every task to it.
 - **`concurrent` is a function,** `Async.concurrent`, the same one that makes each def a scope, so a scope smaller than
   a def needs nothing of its own in the compiler.
 - **`await` is a function, not a keyword.** A keyword exists to capture the rest of a block; waiting on a task is an
@@ -294,5 +331,5 @@ Nothing starts it: like `Console`, the host provides it.
   first read would be an implicit conversion, which Nanyx doesn't have.
 - **`Task`, not `Process`.** A task shares the instance and lives in a scope; a process, when there are processes, is
   isolated and runs on its own. The names keep the two levels apart.
-- **The scope is the def, not the nearest lambda,** so that `urls \map { url -> start! http.get(url) }` starts every
+- **The scope is the def, not the nearest lambda,** so that `urls \map { url -> start! client.get(url) }` starts every
   request at once: the def, not `map`'s lambda, waits for them.

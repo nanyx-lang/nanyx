@@ -1,7 +1,7 @@
 /// WebAssembly text from the core IR (`CoreIr.fs`).
 ///
 /// Each value is held in the WebAssembly type of its type (see `CoreIrLayout`): an int in an `i64`, a float in an `f64`,
-/// an `F32` in an `f32`, everything else in an `i32`. A local of a value not held in an `i32` is named with its value
+/// a `Float32` in an `f32`, everything else in an `i32`. A local of a value not held in an `i32` is named with its value
 /// type after the variable's name, `_i64`, `_f64` or `_f32` (see `localName`), since variables of the same kind and name
 /// share a local, and may be of different types. A temporary is not stored: its value is computed
 /// where it is used, as a nested expression would be. An operand that stores to a local on the way to its value (a
@@ -25,11 +25,15 @@ open Transpiler.Wasm.CoreIrEmitReads
 type EmitContext =
     { /// A tag's number, from which its code is made (see `Wat.tagCode`).
       TagId: string -> int
-      /// Where a string literal's bytes are in the data segment.
-      StringOffset: string -> int
-      /// Where the static closure over the function of this name and arity is in the data segment, giving the function
-      /// a table slot if it has none.
-      StaticClosure: string -> int -> int
+      /// Where a string literal's bytes are in the data segment, as a token the module's layout resolves (see
+      /// `DataAddresses`).
+      StringAddress: string -> string
+      /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`),
+      /// as a token.
+      ArrayDataAddress: IrType * Atom list -> string
+      /// Where the static closure over the function of this name and arity is in the data segment, as a token, giving
+      /// the function a table slot if it has none.
+      StaticClosure: string -> int -> string
       /// The number of the record layout with these fields, in the order they are stored, numbering it if it is new.
       RecordLayoutId: string list -> int
       /// The function table slot of the function of this name and arity, giving it one if it has none.
@@ -41,8 +45,9 @@ type EmitContext =
       /// that a value of no known type (see `IrError`) is passed as the parameter takes it and the result taken as the
       /// call's, or the other way round.
       Signature: string -> (IrType list * IrType) option
-      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`).
-      HostState: int
+      /// Where the block the module sets aside for its host is (see `WasmRuntime.hostStateSize`), as a token (see
+      /// `DataAddresses`).
+      HostState: string
       /// Whether the module is compiled with memory checks (see `WasmAllocator.MemoryChecks`), which count the records
       /// updated in place.
       CheckMemory: bool
@@ -55,8 +60,8 @@ type EmitContext =
       /// A new probe's number, unique in the module, which the runtime knows it by (see `WasmBinary.spanTableName`).
       ProbeId: unit -> int
       /// Whether a `dbg` gives what it prints to the runtime's `nanyx:debug` `dbg` first, which a module the runtime runs
-      /// has (see `WasmOptions.Probes`), and a page asks for (`WasmOptions.DbgToEmbedder`): the host decides where it
-      /// goes. Without it, or where the runtime leaves it to the program, the program writes it to its stderr through
+      /// and a page ask for (`WasmOptions.DbgToEmbedder`), and a module with probes has (see `WasmOptions.Probes`): the
+      /// host decides where it goes. Without it, or where the runtime leaves it to the program, the program writes it to its stderr through
       /// `$dbg_str`.
       DbgToRuntime: bool
       /// The functions that are state machines, which can stop at a call and carry on later (see `CoreIrSplitPoints`).
@@ -67,7 +72,10 @@ type EmitContext =
       /// `WasmOptions.FrameDrops`).
       FrameDrops: bool
       /// The variables a function borrows, by id, which hold no reference of their own (see `CoreIrCounting.borrowedIn`).
-      BorrowedIn: Function -> Set<int> }
+      BorrowedIn: Function -> Set<int>
+      /// Tidy each function's text (see `withoutRepeatedMarkers` and `WatPeephole`): off only for an emit whose text is
+      /// thrown away, which the lowering runs to find out whether a function can be emitted at all.
+      Tidy: bool }
 
 /// The marker that says the code after it, up to the next one, was made from source at `place`: a line comment,
 /// `;;@ main.nyx:12:5`, its file, line and column, that `WasmBinary` writes into the module's table of places (see
@@ -85,6 +93,10 @@ let placeMarker (shownFile: string -> string) (place: Place) =
 /// `WatSyntax.Library`), so that a crash's report names the program's code that called it: a line comment among the
 /// module's fields, `;;@lib prelude.nyx`.
 let libraryMarker (shown: string) = $"  ;;@lib {shown}"
+
+/// The marker that says the function the module names `functionName` is written `written` in the source, as a stack
+/// names it (see `WatSyntax.Named`): a line comment among the module's fields, `;;@name shapes_perimeter perimeter`.
+let nameMarker (functionName: string) (written: string) = $"  ;;@name {functionName} {written}"
 
 /// Whether `file`, a place's, is a file of the standard library's, which is named by its module (`nanyx/prelude.nyx`)
 /// rather than by a path.
@@ -163,6 +175,11 @@ type private FunctionEmitter(context: EmitContext) =
 
     // The local a probe holds a local's text in while the runtime reads it (see `Probe`).
     let probeText = lazy (freshLocal "__probe_text" "i32")
+
+    // The locals a probe holds the runtime's answer in, which says how much of each local to write, and the printers'
+    // budget as it was before the probe set it (see `Probe`).
+    let probeAnswer = lazy (freshLocal "__probe_answer" "i32")
+    let probeBudgetBefore = lazy (freshLocal "__probe_budget" "i32")
 
     // The split points of the function, when it is a state machine (see `CoreIrSplitPoints`), its name and its result,
     // and the locals it keeps its state in and the temporaries it keeps in locals (see `TaskLowering`).
@@ -293,7 +310,7 @@ type private FunctionEmitter(context: EmitContext) =
         match holeType with
         | HoleString -> Interpolation.StringHole
         | HoleInt -> intHole Interpolation.IntHole
-        | HoleSized SizedInteger.U64 -> intHole Interpolation.UnsignedHole
+        | HoleSized SizedInteger.UInt64 -> intHole Interpolation.UnsignedHole
         | HoleSized _ -> intHole Interpolation.IntHole
         | HoleBool -> Interpolation.BoolHole
         | HoleFloat -> Interpolation.FloatHole
@@ -328,8 +345,8 @@ type private FunctionEmitter(context: EmitContext) =
         let writeCode =
             parts
             |> List.map (function
-                | Text text -> Interpolation.textWrite context.StringOffset text
-                | Hole(var, holeType) -> Interpolation.holeWrite (this.HoleKind holeType) (holeValue var holeType))
+                | Text text -> Interpolation.textWrite context.StringAddress text
+                | Hole(var, holeType) -> Interpolation.holeWrite context.StringAddress (this.HoleKind holeType) (holeValue var holeType))
             |> String.concat "\n    "
         helper Helpers.stringAlloc |> ignore
         touching (Interpolation.measureAndWrite lengthCode writeCode)
@@ -452,10 +469,17 @@ type private FunctionEmitter(context: EmitContext) =
         pieces.Add(join "\n    " parts)
 
     /// The code of the probe `probe` (see `CoreIrProbes`): when the runtime is probing (see `ProbingCopy`), a call with the probe's number,
-    /// and, if the runtime asks, each of its locals `alive` has, written by its printer, passed with its name. Before it
+    /// and, if the runtime asks, each of its locals `alive` has, written by its printer, passed with its name, and then
+    /// that they are written (`CoreIrEmitImports.probeWritten`). Before it
     /// go the marker of its place and its own, `;;@probe 3 statement` (with the function's name after `entry`), from which `WasmBinary` tells the runtime where
     /// each probe is.
+    /// A coverage point is a store, and never calls the runtime (see `CoverageMarks`).
     member this.Probe (probe: Expr) (kind: ProbeKind) (locals: ProbeLocal list) (isAlive: Var -> bool) : string =
+        match kind with
+        | Covered point -> CoverageMarks.mark point
+        | _ -> this.RuntimeProbe probe kind locals isAlive
+
+    member private this.RuntimeProbe (probe: Expr) (kind: ProbeKind) (locals: ProbeLocal list) (isAlive: Var -> bool) : string =
         let id = context.ProbeId ()
         let place =
             match probe.Place, context.ShownFile with
@@ -466,13 +490,31 @@ type private FunctionEmitter(context: EmitContext) =
             | Entry functionName -> $"entry {functionName}"
             | ProbeKind.Statement -> "statement"
             | Return -> "return"
+            | Crashing -> "crashing"
+            | Covered _ -> internalError "a coverage point isn't a probe the runtime answers"
+        // A probe before a call that never returns reads its locals, so each is alive at it, though nothing after it
+        // reads them (see `ProbeKind.Crashing`).
+        let isAlive = match kind with Crashing -> (fun _ -> true) | _ -> isAlive
+        // The runtime answers 1 for the locals within a budget each, and 2 for them in full (see `Helpers.showBudget`).
+        let budget =
+            join "\n    " [
+                $"local.get ${probeAnswer.Value}"
+                "i32.const 1"
+                "i32.eq"
+                "if (result i32)"
+                $"i32.const {Helpers.showBudgetPerLocal}"
+                "else"
+                "i32.const -1"
+                "end"
+                $"global.set ${Helpers.showBudget}" ]
         let writes =
             locals
             |> List.filter (fun local -> isAlive local.Var && declared.Contains (localName local.Var))
             |> List.map (fun local ->
                 let text = probeText.Value
                 join "\n    " [
-                    $"i32.const {context.StringOffset local.Name}"
+                    budget
+                    $"i32.const {context.StringAddress local.Name}"
                     (if context.TakesOver local.Printer 0 then this.DupVars [ local.Var ] else "")
                     $"local.get ${localName local.Var}"
                     $"call ${local.Printer}"
@@ -487,8 +529,18 @@ type private FunctionEmitter(context: EmitContext) =
             "if"
             $"i32.const {id}"
             $"call ${probeCall}"
-            "if"
+            if writes.IsEmpty then "if"
+            else
+                $"local.tee ${probeAnswer.Value}"
+                "if"
+                // The budget is the printers' while the probe writes, and what it was again once it has.
+                $"global.get ${Helpers.showBudget}"
+                $"local.set ${probeBudgetBefore.Value}"
             yield! writes
+            if not writes.IsEmpty then
+                $"local.get ${probeBudgetBefore.Value}"
+                $"global.set ${Helpers.showBudget}"
+            $"call ${probeWritten}"
             "end"
             "end" ]
 
@@ -622,7 +674,7 @@ type private FunctionEmitter(context: EmitContext) =
             | None -> internalError $"no instruction for the operator `{op}`"
         | Prim(Not, operands) -> join "\n    " [ atoms operands; "i32.eqz" ]
         | Prim(FloatBinary op, [ left; right ]) ->
-            // The instruction on the values; a comparison's result is the i32 it leaves. An `F32` is an `f32`, whose `//`
+            // The instruction on the values; a comparison's result is the i32 it leaves. A `Float32` is an `f32`, whose `//`
             // and `%`, helpers (see `DivisionCode`), are taken as a float's, which are exact, and narrowed back.
             let isF32 = atomType left = IrF32
             let floored = DivisionCode.floatHelper op
@@ -639,13 +691,14 @@ type private FunctionEmitter(context: EmitContext) =
         | FloatConstant value when expr.Type = IrF32 -> $"f32.const {wasmFloatConst value}"
         | FloatConstant value -> $"f64.const {wasmFloatConst value}"
         | Probe(kind, locals) -> join "\n    " [ this.Probe expr kind locals (fun _ -> false); "i32.const 0" ]
-        | Crash messages ->
+        | Crash(messages, deferred) ->
             // Writes each message to stderr and traps in `Helpers.crashed`, given them all as one, so the runtime reports
             // them and the stack. `unreachable` after it, which is never reached, lets the code stand wherever a value is
-            // expected.
-            let writes = messages |> List.map (fun message -> $"i32.const {context.StringOffset message}\n    call ${helper Helpers.writeStderr}")
-            let all = context.StringOffset(String.concat "" messages)
-            writes @ [ $"i32.const {all}"; $"call ${helper Helpers.crashed}"; "unreachable" ] |> String.concat "\n    "
+            // expected. A deferred error says so first (see `Helpers.deferredCrash`).
+            let writes = messages |> List.map (fun message -> $"i32.const {context.StringAddress message}\n    call ${helper Helpers.writeStderr}")
+            let all = context.StringAddress(String.concat "" messages)
+            let deferral = if deferred then [ $"call ${helper Helpers.deferredCrash}" ] else []
+            writes @ deferral @ [ $"i32.const {all}"; $"call ${helper Helpers.crashed}"; "unreachable" ] |> String.concat "\n    "
         | CrashWith message ->
             // As `Crash`, with a message made at run time, which `Helpers.crashed` is given too.
             join "\n    " [ atoms [ message ]; $"call ${helper Helpers.writeStderr}"; atoms [ message ]; $"call ${helper Helpers.crashed}"; "unreachable" ]
@@ -745,7 +798,7 @@ type private FunctionEmitter(context: EmitContext) =
             // An integer as one of another integer type, which the prelude has checked it fits.
             join "\n    " [ atoms [ arg ]; yield! SizedIntegerCode.cast (integerType (atomType arg)) (integerType expr.Type) ]
         | CallRuntime(name, [ arg ], _) when name = Intrinsics.toFloat ->
-            // A number as the nearest float or `F32`.
+            // A number as the nearest float or `Float32`.
             let into = if expr.Type = IrF32 then "f32" else "f64"
             let converted =
                 match atomType arg with
@@ -754,7 +807,7 @@ type private FunctionEmitter(context: EmitContext) =
                 | integer -> SizedIntegerCode.toFloat (integerType integer) into
             join "\n    " [ atoms [ arg ]; converted ]
         | CallRuntime(name, [ arg ], _) when name = Intrinsics.fromInt ->
-            // An int as a sized integer, by the helper of the type it is taken as, or as the nearest `F32`.
+            // An int as a sized integer, by the helper of the type it is taken as, or as the nearest `Float32`.
             match expr.Type with
             | IrSized integer -> join "\n    " [ atoms [ arg ]; $"call ${helper (SizedIntegerCode.fromIntHelper integer)}" ]
             | IrF32 -> join "\n    " [ atoms [ arg ]; "f32.convert_i64_s" ]
@@ -776,6 +829,15 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [ atoms [ text ]; $"call ${helper Helpers.stringLength}" ]
         | CallRuntime(name, args, _) when arrayIntrinsics.Contains name -> this.ArrayIntrinsic atoms expr.Type name args
         | CopyArrayInto(target, at, source) -> this.CopyArrayInto atoms target at source
+        | WriteArrayData(target, at, values) ->
+            let element = arrayElement (atomType target)
+            let size = CoreIrLayout.size element
+            join "\n    " [
+                atoms [ target; at ]
+                $"i32.wrap_i64\n    i32.const {size}\n    i32.mul\n    i32.add\n    i32.const {CoreIrLayout.arrayElementOffset element 0}\n    i32.add"
+                $"i32.const {context.ArrayDataAddress(element, values)}\n    i32.const {size * values.Length}"
+                touching "memory.copy"
+                "i32.const 0" ]
         // A list cell's tail is given up and the list, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; tail ], _) when name = Intrinsics.listSetTail ->
             let listTy = atomType cell
@@ -921,6 +983,9 @@ type private FunctionEmitter(context: EmitContext) =
                 | Owning -> join "\n    " [ touching "i32.load"; "i32.const 1"; "i32.add" ]
             join "\n    " [ read; atomsAfter true args; read; slot; $"{call}_indirect (type ${indirectTypeName parameters result})" ]
         | Interpolate parts -> this.Interpolation parts
+        // Told to the runtime alone, which a module built without it never is (see `ShownValues`).
+        | Dbg({ Kind = EnteredFunction } as site, _) ->
+            if context.DbgToRuntime then enteredCall (this.Atom deferred onStack (AString site.File)) site.Line site.Column else "i32.const 0"
         | Dbg(site, text) ->
             let prefix = this.Atom deferred onStack (AString site.Prefix)
             if context.DbgToRuntime then
@@ -932,7 +997,7 @@ type private FunctionEmitter(context: EmitContext) =
                       $"i32.const {site.Column}"
                       atomsAfter true [ text ]
                       $"local.tee ${held}"
-                      $"call ${dbgImport}"
+                      $"call ${(if site.Kind = ShownValue then valueImport else dbgImport)}"
                       "i32.eqz"
                       "if"
                       prefix
@@ -1024,7 +1089,7 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.get ${slot}\n    local.get ${held}\n    {store element offset}"
                 "i32.const 0" ]
         // A new array: a block of its length, none for a length of 0 or less, then room for its elements, which the
-        // standard library writes before anything reads them.
+        // standard library writes before anything reads them, once `CoreIrArrays.lengthCheck` has checked its length.
         | [ count ] when name = Intrinsics.arrayNew ->
             let element = arrayElement ty
             let requested = freshLocal "__count" "i64"
@@ -1035,7 +1100,7 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.tee ${requested}"
                 "i64.const 0"
                 $"local.get ${requested}\n    i64.const 0\n    i64.gt_s"
-                "select"
+                $"select\n    local.tee ${requested}\n    {CoreIrArrays.lengthCheck element}\n    local.get ${requested}"
                 "i32.wrap_i64"
                 $"local.tee ${length}"
                 $"i32.const {CoreIrLayout.size element}\n    i32.mul"
@@ -1060,6 +1125,10 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [ atoms [ list ]; $"call ${CoreIrArrays.ofListName (arrayElement ty)}" ]
         | [ array ] when name = Intrinsics.arrayToList ->
             join "\n    " [ arrayAt array; $"call ${CoreIrArrays.toListName (arrayElement (arrayTy array))}" ]
+        | _ when CoreIrEmitArraysInPlace.intrinsics.Contains name ->
+            let tools: CoreIrEmitArraysInPlace.Tools =
+                { Touching = touching; FreshLocal = freshLocal; Helper = helper; DropValue = dropValue }
+            CoreIrEmitArraysInPlace.emit tools atoms name args
         | _ -> internalError $"the array intrinsic '{name}' with {args.Length} arguments"
 
     /// The code that copies a spread array's elements, in `source`, into a new one, in `target`, from the index `at`: a loop
@@ -1176,7 +1245,7 @@ type private FunctionEmitter(context: EmitContext) =
         | ASized(integer, value) -> $"{CoreIrLayout.valueType (IrSized integer)}.const {value}"
         | ABool value -> if value then "i32.const 1" else "i32.const 0"
         | AUnit -> "i32.const 0"
-        | AString value -> $"i32.const {context.StringOffset value}"
+        | AString value -> $"i32.const {context.StringAddress value}"
         | ATag name -> $"i32.const {tagCode (context.TagId name)}"
         | AStaticClosure(name, arity, _) -> $"i32.const {context.StaticClosure name arity}"
 
@@ -1188,28 +1257,61 @@ type private FunctionEmitter(context: EmitContext) =
         // What each stream does before the loop, at the top of each time round, and at the bottom.
         let start (stream: ForStream) =
             match stream.Source with
-            | OverRange(first, last) -> [ atomCode first; $"local.set ${localName stream.Element}"; atomCode last; $"local.set ${localName stream.End}" ]
+            | OverRange(first, last, _) -> [ atomCode first; $"local.set ${localName stream.Element}"; atomCode last; $"local.set ${localName stream.End}" ]
             | OverRangeFrom first -> [ atomCode first; $"local.set ${localName stream.Element}" ]
             | OverList list -> [ atomCode list; $"local.set ${localName stream.Cursor}" ]
+            // The array's length is the count left, and the cursor the address of its first element.
+            | OverArray array ->
+                let cursor = localName stream.Cursor
+                [ atomCode array
+                  $"local.tee ${cursor}"
+                  touching $"i32.load offset={CoreIrLayout.arrayLengthOffset}"
+                  "i64.extend_i32_u"
+                  $"local.set ${localName stream.End}"
+                  $"local.get ${cursor}"
+                  $"i32.const {CoreIrLayout.arrayElementOffset stream.Element.Type 0}"
+                  "i32.add"
+                  $"local.set ${cursor}" ]
             | OverStore(store, walk) -> atomCode store :: CoreIrEmitStoreWalk.start touching stream walk
-        // A range counts in ints; a list's cursor moves to each cell's tail, after its head.
+        // A range counts in ints; a list's cursor moves to each cell's tail, after its head; an array's moves to the next
+        // element, and its count left goes down.
         let next (stream: ForStream) =
             match stream.Source with
-            | OverRange _ -> [ $"local.get ${localName stream.Element}"; $"local.get ${localName stream.End}"; "i64.gt_s"; done' ]
+            | OverRange(_, _, includesLast) ->
+                let past = if includesLast then "i64.gt_s" else "i64.ge_s"
+                [ $"local.get ${localName stream.Element}"; $"local.get ${localName stream.End}"; past; done' ]
             | OverRangeFrom _ -> []
             | OverList _ ->
                 let cursor = localName stream.Cursor
                 [ $"local.get ${cursor}"; "i32.eqz"; done'; $"local.get ${cursor}"; load stream.Element.Type 0; $"local.set ${localName stream.Element}" ]
+            | OverArray _ ->
+                [ $"local.get ${localName stream.End}"; "i64.eqz"; done'; $"local.get ${localName stream.Cursor}"; load stream.Element.Type 0; $"local.set ${localName stream.Element}" ]
             | OverStore(_, walk) -> CoreIrEmitStoreWalk.next touching depth done' stream walk
+        // A range that reaches its last value ends there, before counting past it: that value could be `int.maxValue`.
         let advance (stream: ForStream) =
-            match stream.Source with
-            | OverRange _
-            | OverRangeFrom _ ->
+            // Made only for a range: naming the helper emits it.
+            let count () =
                 let element = localName stream.Element
                 [ $"local.get ${element}"; "i64.const 1"; $"call ${helper Helpers.intAdd}"; $"local.set ${element}" ]
+            let endsAt (lastCode: string) = [ $"local.get ${localName stream.Element}"; lastCode; "i64.eq"; done' ] @ count ()
+            match stream.Source with
+            | OverRange(_, _, true) -> endsAt $"local.get ${localName stream.End}"
+            | OverRange(_, _, false) -> count ()
+            | OverRangeFrom _ -> endsAt $"i64.const {System.Int64.MaxValue}"
             | OverList _ ->
                 let cursor = localName stream.Cursor
                 [ $"local.get ${cursor}"; touching $"i32.load offset={CoreIrLayout.tailOffset stream.Element.Type}"; $"local.set ${cursor}" ]
+            | OverArray _ ->
+                let cursor = localName stream.Cursor
+                let left = localName stream.End
+                [ $"local.get ${cursor}"
+                  $"i32.const {CoreIrLayout.size stream.Element.Type}"
+                  "i32.add"
+                  $"local.set ${cursor}"
+                  $"local.get ${left}"
+                  "i64.const 1"
+                  "i64.sub"
+                  $"local.set ${left}" ]
             | OverStore(_, walk) -> CoreIrEmitStoreWalk.advance touching stream walk
         let bodyCode = this.Sequence false loop.Body
         let bodyDrop = dropValue loop.Body.Type
@@ -1308,6 +1410,13 @@ type private FunctionEmitter(context: EmitContext) =
                 // An int, or a sized integer held as its type is.
                 let held = match ty with IrSized _ -> CoreIrLayout.valueType ty | _ -> "i64"
                 $"{valueCode}\n      {held}.const {value}\n      {held}.eq"
+            | PIntRange(low, high) ->
+                // Compared as the type's values are: an unsigned sized integer without its sign.
+                let held, sign =
+                    match ty with
+                    | IrSized integer -> CoreIrLayout.valueType ty, (if SizedInteger.isSigned integer then "s" else "u")
+                    | _ -> "i64", "s"
+                join "\n      " [ valueCode; $"{held}.const {low}"; $"{held}.ge_{sign}"; valueCode; $"{held}.const {high}"; $"{held}.le_{sign}"; "i32.and" ]
             | PFloat value ->
                 let held = CoreIrLayout.valueType ty
                 join "\n      " [ valueCode; $"{held}.const {wasmFloatConst value}"; $"{held}.eq" ]
@@ -1326,7 +1435,7 @@ type private FunctionEmitter(context: EmitContext) =
                     | payloadCheck -> guarded discriminant payloadCheck
             | PFields fields -> fields |> List.map (fun (slot, inner) -> fieldCode ty valueCode slot ||> condition inner) |> allOf
             | PString value ->
-                $"{valueCode}\n      i32.const {context.StringOffset value}\n      call ${helper Helpers.stringEquals}"
+                $"{valueCode}\n      i32.const {context.StringAddress value}\n      call ${helper Helpers.stringEquals}"
             | PGuard(var, guard) -> $"{valueCode}\n      local.set ${localName var}\n      {this.Sequence false guard}"
             // Left to right, each part tested only once those before it match: `#some(_) & { ... }`'s predicate runs
             // only on a `#some`.
@@ -1372,16 +1481,25 @@ type private FunctionEmitter(context: EmitContext) =
                    |> Option.map (fun restPattern -> binds restPattern (listTailCode ty valueCode elements.Length) ty)
                    |> Option.defaultValue [])
             | _ -> []
+        // A state machine resuming in an arm takes it, and what it binds is restored already, so each arm is tested alone.
+        let machine = arms |> List.exists (fun arm -> holds arm.Body)
+        let conditionsOf (arm: Arm) =
+            List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
+        // An arm and the alternatives of it after it are tested together (see `CoreIrEmitArms`).
         let rec emit (remaining: Arm list) =
             match remaining with
             | [] -> "unreachable"
-            | arm :: rest ->
-                let conditions =
-                    List.map2 (fun pattern (scrutinee: Var) -> condition pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
-                // A state machine resuming in an arm takes it, and what it binds is restored already.
+            | arm :: _ ->
+                let group, rest = if machine then [ arm ], remaining.Tail else CoreIrEmitArms.alternatives remaining
                 let allConditions =
-                    if arms |> List.exists (fun arm -> holds arm.Body) then choosing (conjunction conditions) (rangeOf arm.Body)
-                    else conjunction conditions
+                    if machine then choosing (conjunction (conditionsOf arm)) (rangeOf arm.Body)
+                    else
+                        match CoreIrEmitArms.literalSet group with
+                        | Some(index, values) when group.Length > 1 ->
+                            let scrutinee = scrutinees.[index]
+                            CoreIrEmitArms.setTest $"local.get ${localName scrutinee}" scrutinee.Type values
+                        | _ -> None
+                        |> Option.defaultWith (fun () -> group |> List.map (conditionsOf >> allOf) |> CoreIrEmitArms.anyOf)
                 let bindCode =
                     List.map2 (fun pattern (scrutinee: Var) -> binds pattern $"local.get ${localName scrutinee}" scrutinee.Type) arm.Patterns scrutinees
                     |> List.concat
@@ -1389,7 +1507,9 @@ type private FunctionEmitter(context: EmitContext) =
                     |> this.Resumed arm.Body
                 let armCode = join "\n    " [ bindCode; this.SequenceAs tail resultTy arm.Body ]
                 let result = CoreIrLayout.valueType resultTy
-                $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
+                // An arm that always matches is taken without a test, and the arms after it are never reached.
+                if allConditions = CoreIrEmitArms.always then armCode
+                else $"{allConditions}\n    (if (result {result})\n      (then\n        {armCode}\n      )\n      (else\n        {pieces.Add(emit rest)}\n      )\n    )"
         join "\n    " [ yield! readCodes; emit arms ]
 
 /// `code` without each place marker that says what the one before it said (see `placeMarker`).
@@ -1418,7 +1538,10 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
         match func.Place, context.ShownFile with
         | Some place, Some shownFile -> [ definitionMarker shownFile place ]
         | _ -> []
-    let bodyCode = defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ] |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode =
+        defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
+        |> String.concat "\n    "
+        |> fun code -> if context.Tidy then code |> withoutRepeatedMarkers |> WatPeephole.tidy else code
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "
           $"(result {CoreIrLayout.valueType func.Result})"
@@ -1451,7 +1574,10 @@ let emitStart (context: EmitContext) (func: Function) (before: string list) (aft
     let emitter = FunctionEmitter(context)
     emitter.Declared <- declaredLocals func.Body |> List.map fst |> Set.ofList
     let body = emitter.Expand $"{emitter.Sequence false func.Body}\n    {dropValue func.Body.Type}"
-    let bodyCode = before @ emitter.ProbingCopy @ body :: after |> String.concat "\n    " |> withoutRepeatedMarkers
+    let bodyCode =
+        before @ emitter.ProbingCopy @ body :: after
+        |> String.concat "\n    "
+        |> fun code -> if context.Tidy then code |> withoutRepeatedMarkers |> WatPeephole.tidy else code
     let header =
         match localDeclarations (declaredLocals func.Body @ emitter.ExtraLocals) with
         | "" -> ""

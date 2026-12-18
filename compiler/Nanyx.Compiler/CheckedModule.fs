@@ -54,6 +54,10 @@ type internal CheckedModule =
       Own: Module
       /// Items inlined from the modules it imports, already renamed and ready for the backend.
       Inlined: TopLevelItem list
+      /// The module's own top-level definitions named like a definition of the library inlined into it, each with the
+      /// name the backend knows it by in `Typed` (`main.ignore`), so that the library's code keeps calling the library's
+      /// (#3221). `Own`, `Exports` and the module's requirements keep the names it writes, which its importers read.
+      OwnRenames: Map<string, string>
       /// The declared module name, if any.
       Name: string option
       /// The module as parsed, before desugaring.
@@ -66,6 +70,10 @@ type internal CheckedModule =
       Subst: Subst
       /// The types inference recorded by node, unresolved: only the root module's are resolved (see `compileChecked`).
       RawExprTypes: Map<NodeId, Ty>
+      /// The pipes whose type name says nothing (see `InferState.RedundantTypeNames`), for the linters.
+      RedundantTypeNames: Set<NodeId>
+      /// The statements a block collects through a `#collect` member (see `InferState.Collected`), for the linters.
+      Collected: Set<NodeId>
       RawCalleeTypes: Map<NodeId, Ty>
       RawSymbolTypes: Map<SymbolId, Ty>
       /// The symbols of the module's own exported definitions, by name: not those of what it imports.
@@ -77,6 +85,15 @@ type internal CheckedModule =
       /// The rests of the unions each of the module's own top-level functions compares values of, which a call to it
       /// checks a well-known context of, by its symbol (see `InferState.CheckedRests`).
       CheckedRests: Map<SymbolId, Map<Identifier, int list>>
+      /// Where each of the module's defs writes the types of its parameters, by the def's symbol (see
+      /// `InferState.ParameterTypes`): a call from a module that imports it points back at them (#3109).
+      ParameterTypes: Map<SymbolId, SourceSpan option list>
+      /// The defaults of the parameters of each of the module's defs and contexts' members that has some, by its symbol
+      /// (see `InferState.ParameterDefaults`): a direct call from a module that imports it fills them in.
+      ParameterDefaults: Map<SymbolId, NamedDefaults>
+      /// The defs marked `@keepsDimension`, the module's own and those it imports, by symbol (see
+      /// `InferState.KeepsDimension`): a call from a module that imports one with a measured value keeps its dimension.
+      KeepsDimension: Set<SymbolId>
       /// The ambient contexts (the runtime's, as `Console`) by the names the module knows them by, with their
       /// definitions: an importer that cannot name one still needs it where it calls a function that requires it.
       AmbientContexts: Map<string, TypeDefInfo>

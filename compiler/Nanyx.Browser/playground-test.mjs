@@ -35,6 +35,12 @@ const tourHelloWorld = () => {
   return page.match(/```nanyx\n(module main\n\n@entry\n[^`]*?)```/)[1];
 };
 
+/** The files of the package `examples/greeter`, each `{ path, text }`. */
+const greeter = () => {
+  const root = join(here, "..", "..", "examples", "greeter");
+  return ["greeter.nyxp", "src/greetings.nyx", "src/main.nyx"].map((path) => ({ path, text: readFileSync(join(root, path), "utf8").replaceAll("\r\n", "\n") }));
+};
+
 /** A program that echoes each line it reads, until its input ends. */
 const echo = `def echo: [Console] () -> () = { _ ->
   match readLine()
@@ -139,6 +145,78 @@ match readToEnd()
     assert.match(wat, /^\(module/);
     assert.match(wat, /__nanyx_start/);
     assert.equal(await page.evaluate(() => window.playground.wat('println(1 + "a")\n')), null);
+  }],
+  ["a program that turns on nanyx.lint is linted by the lint build the compiler ships, run by the browser", async (playground, page) => {
+    const source = '::linter nanyx.lint\n\ndef unused = 1\n\nprintln("linted")\n';
+    const result = await playground(source);
+    assert.equal(result.diagnostics.length, 1);
+    assert.match(result.diagnostics[0], /^default\/unusedPrivateDefinitions: /);
+    assert.equal(result.stdout, "linted\n");
+    const [diagnostic] = await page.evaluate((source) => window.playground.check(source), source);
+    assert.equal(diagnostic.code, "default/unusedPrivateDefinitions");
+    assert.equal(diagnostic.error, false);
+    assert.equal(source.slice(diagnostic.from, diagnostic.to), "unused");
+    // Each compile lints in an instance of its own, with the build compiled once.
+    assert.equal((await playground(source)).diagnostics.length, 1);
+  }],
+  ["a package of several files, examples/greeter, builds from its files under the playground host and runs", async (playground) => {
+    const result = await playground(greeter());
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "Hello, Ada!\nHello, Grace!\nHello, Barbara!\nGoodbye, everyone.\n");
+    assert.deepEqual(result.exit, { code: 0 });
+  }],
+  ["a package's diagnostics name their file, and Check places them in it", async (playground, page) => {
+    const files = greeter().map((file) => {
+      if (file.path !== "src/greetings.nyx") return file;
+      const text = file.text.replace('"Hello, {p.name}!"', '"Hello, " ++ 1');
+      assert.notEqual(text, file.text, 'src/greetings.nyx has no "Hello, {p.name}!" for this test to make a type error of');
+      return { ...file, text };
+    });
+    const result = await playground(files);
+    assert.equal(result.exit, null);
+    assert.match(result.diagnostics[0], /^src\/greetings\.nyx: NYX\d{4}: /);
+    const diagnostics = await page.evaluate((files) => window.playground.checkFiles(files), files);
+    const inGreetings = diagnostics.find((diagnostic) => diagnostic.file === "src/greetings.nyx");
+    assert.ok(inGreetings, JSON.stringify(diagnostics));
+    const text = files.find((file) => file.path === "src/greetings.nyx").text;
+    assert.match(text.slice(inGreetings.from, inGreetings.to), /1/);
+  }],
+  ["a package built after another, at the same paths, is built from its own files", async (playground) => {
+    assert.match((await playground(greeter())).stdout, /Hello, Ada!/);
+    const manifest = 'package = (name = "playground", version = "0.1.0", sources = ["src/**/*.nyx"])\nhost = (package = "nanyx.playground.host")\n';
+    const result = await playground([
+      { path: "playground.nyxp", text: manifest },
+      { path: "src/main.nyx", text: 'module main\n\n@entry\ndef main = {\n  println("still runs")\n}\n' },
+      { path: "src/shapes.nyx", text: "module shapes\n\n" },
+    ]);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "still runs\n");
+  }],
+  ["checks of a script and of a package between compiles of the package leave each compile its own files", async (playground, page) => {
+    const manifest = 'package = (name = "playground", version = "0.1.0", sources = ["src/**/*.nyx"])\n';
+    for (let time = 1; time <= 5; time++) {
+      const script = [{ path: "main.nyx", text: `println("script ${time}")\n` }];
+      const files = [
+        { path: "playground.nyxp", text: manifest },
+        { path: "src/main.nyx", text: `module main\n\n@entry\ndef main = {\n  println("package ${time}")\n}\n` },
+        { path: `src/shapes${time}.nyx`, text: `module shapes${time}\n\n` },
+      ];
+      assert.deepEqual(await page.evaluate((files) => window.playground.checkFiles(files), script), []);
+      assert.deepEqual(await page.evaluate((files) => window.playground.checkFiles(files), files), []);
+      const result = await playground(files);
+      assert.deepEqual(result.diagnostics, [], `time ${time}`);
+      assert.equal(result.stdout, `package ${time}\n`, `time ${time}`);
+    }
+  }],
+  ["one file, given as files, runs as a script", async (playground) => {
+    const result = await playground([{ path: "main.nyx", text: 'println("one file")\n' }]);
+    assert.deepEqual(result.diagnostics, []);
+    assert.equal(result.stdout, "one file\n");
+  }],
+  ["several files with no manifest don't compile, saying a package needs one", async (playground) => {
+    const result = await playground([{ path: "a.nyx", text: 'println("a")\n' }, { path: "b.nyx", text: 'println("b")\n' }]);
+    assert.equal(result.exit, null);
+    assert.match(result.diagnostics[0], /needs a manifest/);
   }],
   ["Stop ends a program that never does", async (_, page) => {
     const result = await page.evaluate(() => window.playground.runAndStopAfter("def spin: int -> int = { n -> spin(n + 1) }\n\nprintln(spin(0))\n", 500));

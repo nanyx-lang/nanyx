@@ -38,3 +38,25 @@ let ``A function generic in contexts used only with functions that don't wait is
 def both: (() -> int), (() -> int) -> list(int) = { first, second -> twice(first) ++ twice(second) }
 """
     Assert.Equal<string list>([ "twice__int" ], functionsNamed "twice" wat)
+
+/// A def with a local function generic in a context variable of its own, which it calls with a function that waits
+/// when `waits`, and with one that doesn't otherwise.
+let private throughLocal (waits: bool) =
+    let continuation = if waits then "{ x ->\n    sleep(1ms)\n    x * 2\n  }" else "{ x -> x * 2 }"
+    normalized $$"""def doubled: [Async, Clock] int -> int = { n ->
+  def through: [c] int, ([c] int -> int) -> int = { m, k -> k(m) }
+  through(n, {{continuation}})
+}
+"""
+
+[<Fact>]
+let ``Run - a local function generic in a context variable of its own waits for a function it is given that waits`` () =
+    let source = throughLocal true + "\nprintln(doubled(3))\n"
+    let inlined, notInlined = runSourceBothWays source
+    assertRan "6\n" inlined
+    assertRan "6\n" notInlined
+
+[<Fact>]
+let ``A local function generic in a context variable of its own given a function that doesn't wait makes no state machine`` () =
+    let wat = transpileWatNotInlined (throughLocal false)
+    Assert.Empty(Regex.Matches(wat, @"\(func \$\S+__resume"))

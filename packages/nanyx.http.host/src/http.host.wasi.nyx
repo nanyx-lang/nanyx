@@ -16,7 +16,7 @@ export module http.host.wasi
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock, wholeMilliseconds)
-  nanyx/host.runtime
+  nanyx/host
   nanyx/random as (Random)
   nanyx.http/client as (Http)
   nanyx.http/request as (Request)

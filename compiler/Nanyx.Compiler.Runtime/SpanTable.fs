@@ -19,25 +19,28 @@ type Frame =
 /// The names a stack shows for the functions the backend names.
 module FunctionNames =
     /// The name a function has in the source, from the name the backend gave it: `count`; `list_fold` for a library
-    /// module's `fold`; `go` for a local `rec go` (`__rec_go_16`, see `LambdaLifting`); without the type arguments of a
+    /// module's `fold`; `go` for a local `rec go` (`__rec_go_0__count`, numbered within `count`, see `LambdaLifting`); without the type arguments of a
     /// specialisation (`map__int`) or the suffix of a closure's owning entry (`__owning`, see `CoreIrClosureEntries`).
-    /// None for a lambda (`__lambda_3`), a runtime helper (`__nanyx_alloc`) and the other functions the backend makes,
-    /// whose names all start with `__`.
-    let source (name: string) =
+    /// A def a test build's root imports is named as its module names it (`__test0_perimeter` is `perimeter`, see
+    /// `TestRootSyntax`). None for a lambda (`__lambda_count_0`), a runtime helper (`__nanyx_alloc`) and the other functions the
+    /// backend makes, whose names all start with `__`.
+    let rec source (name: string) =
         // The name without what follows its first `__`, the type arguments of a specialisation or `__owning`.
         let own (name: string) =
             match name.IndexOf "__" with
             | -1 -> name
             | index -> name.Substring(0, index)
-        if String.IsNullOrEmpty name then None
-        elif name.StartsWith "__rec_" then
+        match name with
+        | _ when String.IsNullOrEmpty name -> None
+        | _ when name.StartsWith "__rec_" ->
             let numbered = own (name.Substring "__rec_".Length)
             match numbered.LastIndexOf '_' with
             | index when index > 0 -> Some(numbered.Substring(0, index))
             | _ -> None
-        elif name.StartsWith "__fn_" then Some(own (name.Substring "__fn_".Length))
-        elif name.StartsWith "__" then None
-        else Some(own name)
+        | _ when name.StartsWith "__fn_" -> Some(own (name.Substring "__fn_".Length))
+        | Parser.Program.TestRootSyntax.Aliased name -> source name
+        | _ when name.StartsWith "__" -> None
+        | _ -> Some(own name)
 
     /// The name a stack shows for the function the backend named `name`: its name in the source (see `source`),
     /// `<lambda>` for a lambda and `<top level>` for a script's top-level code, which the compiler makes a def named
@@ -64,6 +67,8 @@ type ProbeKind =
     | Statement
     /// A function's end.
     | Return
+    /// Just before a call that never returns, such as `crash`'s, where the runtime always asks for the locals.
+    | Crashing
 
 /// A debug build's probe: the number the program calls the runtime with, where it is, and its place.
 type Probe =
@@ -82,7 +87,10 @@ type SpanTable =
           Probes: Collections.Generic.Dictionary<int, Probe>
           Definitions: Collections.Generic.Dictionary<string, string * int>
           /// The files of the standard library's, as the frames name them.
-          Library: Set<string> }
+          Library: Set<string>
+          /// The name each function is written by in the source, by its name in the module's name section, where they
+          /// differ: `perimeter` for `shapes_perimeter`, `list.fold` for `list_fold__int`.
+          Written: Map<string, string> }
 
 module SpanTable =
     /// The name of the custom section that holds the table.
@@ -166,7 +174,9 @@ module SpanTable =
                             match kind with
                             | 1 -> Entry strings.[functionName - 1]
                             | 2 -> Statement
-                            | _ -> Return
+                            | 3 -> Return
+                            | 4 -> Crashing
+                            | other -> failwith $"The table of places has a probe of an unknown kind, {other}"
                         probes.[id] <- { Id = id; Kind = kind; Place = (if place = 0 then [] else frames.[place - 1]) }
                 let definitions = Collections.Generic.Dictionary<string, string * int>()
                 if at < finish then
@@ -177,11 +187,58 @@ module SpanTable =
                         | [] -> ()
                 let library =
                     if at < finish then Set.ofList [ for _ in 1 .. number () -> strings.[number () - 1] ] else Set.empty
-                { Starts = entries |> Array.map fst; Places = entries |> Array.map snd; Probes = probes; Definitions = definitions; Library = library })
+                let written =
+                    if at < finish then Map.ofList [ for _ in 1 .. number () -> let functionName = strings.[number () - 1] in functionName, strings.[number () - 1] ]
+                    else Map.empty
+                // A probe's entry names its function as it is written, as a stack does.
+                let entryNamed (probe: Probe) =
+                    match probe.Kind with
+                    | Entry functionName when written.ContainsKey functionName -> { probe with Kind = Entry written.[functionName] }
+                    | _ -> probe
+                for id in List.ofSeq probes.Keys do
+                    probes.[id] <- entryNamed probes.[id]
+                { Starts = entries |> Array.map fst; Places = entries |> Array.map snd; Probes = probes; Definitions = definitions; Library = library; Written = written })
         with :? IndexOutOfRangeException -> None
+
+    /// The name the function the module's name section calls `functionName` is written by in the source, if the table
+    /// has it: it has none for one whose name is its name in the source, or one the compiler made up.
+    let writtenName (table: SpanTable) (functionName: string) = table.Written |> Map.tryFind functionName
+
+    /// `named`, the name a function's name gives (see `FunctionNames`), of the function the module's name section calls
+    /// `functionName`, as the source writes it, where `table` says: by the function's name, or by `named`, which a
+    /// function made from a definition, as a closure's entry (`__fn_main_ignore`), shares with it.
+    let private written (table: SpanTable option) (functionName: string) (named: string option) =
+        match table with
+        | None -> named
+        | Some table ->
+            match table.Written |> Map.tryFind functionName with
+            | Some found -> Some found
+            | None -> named |> Option.map (fun name -> table.Written |> Map.tryFind name |> Option.defaultValue name)
+
+    /// The name a stack shows for the function the module's name section calls `functionName`: as it is written in the
+    /// source, if the table says (see `Written`), else as `FunctionNames.shown` gives it; none for one a stack leaves out.
+    let shownName (table: SpanTable option) (functionName: string) =
+        written table functionName (FunctionNames.shown functionName)
+
+    /// The name the source gives the function the module's name section calls `functionName`, as `FunctionNames.source`
+    /// does, but as it is written where the table says.
+    let sourceName (table: SpanTable option) (functionName: string) =
+        written table functionName (FunctionNames.source functionName)
 
     /// Whether `file`, as a frame names it, is a file of the standard library's.
     let isLibrary (table: SpanTable) (file: string) = table.Library.Contains file
+
+    /// The lines of each file, as the frames name it, that a statement probe is on, by its innermost place: the lines a
+    /// debugger can stop at.
+    let statementLines (table: SpanTable) : Map<string, Set<int>> =
+        table.Probes.Values
+        |> Seq.choose (fun probe ->
+            match probe.Kind, probe.Place with
+            | Statement, (_, file, line, _) :: _ -> Some(file, line)
+            | _ -> None)
+        |> Seq.groupBy fst
+        |> Seq.map (fun (file, lines) -> file, lines |> Seq.map snd |> Set.ofSeq)
+        |> Map.ofSeq
 
     /// The probe of the number `id`, if the module has one.
     let probe (table: SpanTable) (id: int) =

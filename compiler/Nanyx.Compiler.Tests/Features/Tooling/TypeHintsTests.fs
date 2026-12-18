@@ -104,6 +104,19 @@ def twice: [Log] = { s ->
           "line", "string", None ],
         hints)
 
+[<Fact>]
+let ``A local def that writes no type has its type shown after the contexts it was inferred to require`` () =
+    let source =
+        normalized """def area = { (w: int), (h: int) ->
+  def plus = { a, b -> a + b }
+  plus(w, h)
+}
+"""
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    let hints = TypeHints.inlayHintsWithTopLevel Source "" result |> List.map (fun hint -> hint.Name, hint.Type, hint.Annotation)
+    Assert.Contains(("plus", "[Add(a)] a, a -> a", Some "[Add(a)] a, a -> a"), hints)
+
 /// A context that takes a type and a def that requires it, for a def that calls the one to be inferred to require it.
 let private showSource = """
 context Show(a) = (show: a -> string)
@@ -222,7 +235,7 @@ def getCustomer = { name -> match name
   | _ -> #some(Customer(name = name)) }
 type Box(a) = (value: a)
 def unbox: Box(int) -> int = { b -> b.value }
-def rename: Customer -> Customer = { c -> c with name = "x" }
+def rename: Customer -> Customer = { c -> c with (name = "x") }
 def firstName = { c -> rename(c).name }
 """
     Assert.Equal<(string * string * int) list>(
@@ -307,3 +320,17 @@ println("{work()}")"""
     Assert.Equal<(string * string) list>(
         [ "work", "() -> int"; "starter", "[Async] () -> int" ],
         TypeHints.topLevelTypes Ascii "" result |> List.map (fun hint -> hint.Name, hint.Type))
+
+[<Fact>]
+let ``A type nested 3,000 deep is written by check's types, lenses and hover on a thread of the main thread's stack (#3119)`` () =
+    let depth = 3000
+    let written = String.replicate depth "list(" + "int" + String.replicate depth ")"
+    let source = $"def f: {written} -> int = {{ x -> 1 }}\n"
+    let result = Compiler.compile source
+    Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
+    // Windows gives its main thread 1 MB, which `nanyx check` and the language server run on.
+    let onMainStack (action: unit -> 'T) = Nanyx.LargeStack.runWithStack (1024 * 1024) action
+    let expected = $"{written} -> int"
+    Assert.Equal<(string * string) list>([ "f", expected ], onMainStack (fun () -> TypeHints.topLevelTypes Ascii "" result |> List.map (fun hint -> hint.Name, hint.Type)))
+    Assert.Equal(Some $"def f: {expected}", onMainStack (fun () -> Hover.typeAt Ascii result (source.IndexOf "f:") |> Option.map _.Type))
+    Assert.Empty(onMainStack (fun () -> TypeHints.typeLenses Ascii "" result))

@@ -5,7 +5,7 @@ order: 10
 ---
 
 Foreign functions (`@extern`) and host memory (`nanyx/host.memory`) are described for users in
-[Hosts](../advanced/hosts#foreign-functions). This page says how the compiler builds them, and why they are gated by
+[Hosts](../standard-tools/hosts#foreign-functions). This page says how the compiler builds them, and why they are gated by
 `HostRuntime`. They are what [hosts](./hosts) are built on. The browser host's imports, and how a host package carries
 the JavaScript that implements them, are on [Hosts](../work-in-progress/hosts) in Work in progress; whether a pure
 extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-lang/nanyx/issues/2743).
@@ -16,14 +16,14 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   built-in `__extern` (`ExternSyntax`, `parseDefOrDeclarationWith`), and the formatter prints it as it is written, with
   no `=`. `Attributes.applyAttributes` reads the `@extern` before it (`Externs.declared`) and makes the value
   `__extern("module", "name")`, so the import travels with the def into every module that inlines it. A def with no
-  value and no `@extern` is `NYX0030`. A value, a missing type, a part of the type other than `I32`, `I64`, `F32`,
-  `F64` or `()`, a context other than `HostRuntime`, or an argument other than two strings is `NYX0241`; a type
+  value and no `@extern` is `NYX0030`. A value, a missing type, a part of the type other than `Int32`, `Int64`, `Float32`,
+  `Float64` or `()`, a context other than `HostRuntime`, or an argument other than two strings is `NYX0241`; a type
   without `HostRuntime` is `NYX0242`. Two externs in a module that name one import with different types are
   `NYX0243`.
 - **Checking it.** The type checker takes an extern's value to have the def's written type. `Hosts.runtimeErrors`
   doesn't report `NYX0238` at an extern, so any module may declare one, but a def that calls one requires
   `HostRuntime` and is reported as any other def that does.
-- **Compiling it.** `CodeGen` takes the externs out of the module before anything else is compiled from it, with each
+- **Compiling it.** `CodeGenLowering` takes the externs out of the module before anything else is compiled from it, with each
   one's value types read from its type (`Externs.signatureOfType`), and reports two that name one import with
   different types, wherever they came from, as `NYX0243`. A call to one is a `CallImport` in the core IR: its
   arguments, which are the value types the import takes, then a direct `call` of the import, whose result is the value
@@ -37,7 +37,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
 - **The runtime's own imports.** What WASI preview 1 lacks, the `nanyx` runtime supplies under a module name of its
   own, `nanyx:<area>`. A component, which `nanyx build` writes, uses the standard WASI 0.3 interface instead
   ([Components](./components)). A core module that imports one runs under `nanyx run`, and fails to load under another
-  WASI runtime, which is accurate: it needs what only this runtime gives it. There are three. One is `nanyx:http`
+  WASI runtime, which is accurate: it needs what only this runtime gives it. There are four. One is `nanyx:http`
   (`Nanyx.Runtime.HttpImport`), which the console host implements `Http` on in a core module; in a component,
   `Http` is on `wasi:http/client`, with no change to programs, since they see only `Http`:
   - `start(request: i32, length: i32) -> i32` starts the request written in the `length` bytes at `request` with
@@ -70,6 +70,29 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   give the instance the request it was started for, written as above with a timeout of 0, and
   `respond(response: i32, length: i32)` gives the runtime the response. `nanyx run` serves a program whose module
   imports it, rather than running it once (see [Hosts](./hosts#how-its-built)).
+
+  The fourth is `nanyx:keyvalue` (`Nanyx.Runtime.KeyValueImport`), the store the HTTP host writes `KeyValue` on
+  ([#3399](https://github.com/nanyx-lang/nanyx/issues/3399)), which every request's instance shares. Keys and values
+  are UTF-8. `get(key: i32, length: i32) -> i32` keeps the value under the key and gives its length, or -1 when there
+  is none; `keys() -> i32` keeps the keys, in order, each written as its length, an `i32`, then its bytes, and gives
+  the length of them all; `receive(destination: i32)` copies what either kept to `destination`, as `nanyx:http`'s
+  does; `set(key: i32, keyLength: i32, value: i32, valueLength: i32)` keeps a value, and `delete(key: i32, length: i32)`
+  removes one. `nanyx run` keeps the store in `.nanyx/keyvalue/store.json` under the project's root, written after each
+  change, so it outlives the server.
+
+  The fifth is `nanyx:tcp` (`Nanyx.Runtime.TcpImport`), the connections the console host and the HTTP host write `Tcp`
+  on ([#3428](https://github.com/nanyx-lang/nanyx/issues/3428)), backed by .NET's `TcpClient`. Connecting, writing and
+  reading are operations, as a request is: `connect(host: i32, length: i32, port: i32)`, `write(connection: i32,
+  bytes: i32, length: i32)` and `read(connection: i32, max: i32)` each start one and give a handle to it at once,
+  signalling the store's waits once it is done; `poll(handle: i32, kind: i32) -> i32` gives -1 while it is pending, and
+  once it is done keeps its answer, writes its kind at `kind` (0 done, 1 the connection couldn't be made, 2 another
+  failure) and gives its length; `forget(handle: i32)` is done with one a cancelled task waited on; `receive` copies
+  the answer, as `nanyx:http`'s does; and `close(connection: i32)` closes a connection. A connection's answer is its
+  number, an `i32`; a write's is empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
+  up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
+  why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
+  ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a
+  time.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a
   write is the one instruction that does it (`CoreIrEmit`'s `memoryAccesses`), a block comes from the allocator every
@@ -99,7 +122,7 @@ A program reaches outside itself in two ways:
 
 - **Intrinsics** are operations the compiler implements itself, such as `__nanyx_string_length` or
   `__nanyx_memory_allocate`. They are private to the standard library and change whenever the compiler does. The standard
-  library exposes stable functions over them, such as `nanyx/text`'s `string.length`.
+  library exposes stable functions over them, such as `nanyx/string`'s `string.length`.
 - **Foreign functions** are imports the embedder provides: WASI's `args_get` and `fd_write` under the CLI, or a page's
   JavaScript. This is the boundary a host lives on.
 

@@ -1,5 +1,5 @@
 /// The console host (`nanyx.cli.host/cli.host`) provides `FileSystem`, from the shipped package `nanyx.fs`, on WASI's
-/// file functions: `nanyx run` gives the program the current directory, and the one `--allow-dir` names (#1783, see
+/// file functions: `nanyx run` gives the program the current directory, and each one an `--allow-dir` names (#1783, see
 /// docs/src/content/deep-dives/hosts.md).
 module TranspilerWasmTests.Features.Hosts.FileSystem
 
@@ -151,6 +151,34 @@ println(file.read(path.of("here.txt")))
     Assert.Equal("x", File.ReadAllText(Path.Combine(other.Path, "new.txt")))
 
 [<Fact>]
+let ``--allow-dir may be given more than once, and the program reaches each directory it names and no other (#2758)`` () =
+    use directory = new TempDirectory()
+    use first = new TempDirectory()
+    use second = new TempDirectory()
+    use neither = new TempDirectory()
+    File.WriteAllText(Path.Combine(first.Path, "one.txt"), "one")
+    File.WriteAllText(Path.Combine(second.Path, "two.txt"), "two")
+    File.WriteAllText(Path.Combine(neither.Path, "three.txt"), "three")
+    let source =
+        $"""println(file.read(path.join(path.of("{written first.Path}"), "one.txt")))
+println(file.read(path.join(path.of("{written second.Path}"), "two.txt")))
+println(file.read(path.join(path.of("{written neither.Path}"), "three.txt")))
+"""
+    File.WriteAllText(Path.Combine(directory.Path, "main.nyx"), header + source)
+    // In a process of its own, so that the command line is read as `nanyx` reads it.
+    let outcome = nanyxProcessIn directory.Path [ "run"; "--allow-dir"; first.Path; "--allow-dir"; second.Path; "main.nyx" ]
+    Assert.True((outcome.ExitCode = 0), outcome.StandardError)
+    Assert.Equal("#some(one)\n#some(two)\n#permissionDenied\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``--allow-dir naming no directory is a usage error, though another names one`` () =
+    use directory = new TempDirectory()
+    use other = new TempDirectory()
+    let outcome = runIn directory.Path [ "--allow-dir"; other.Path; "--allow-dir"; "nowhere" ] "println(1)\n"
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Equal("error: --allow-dir names nowhere, which is not a directory.\n", outcome.StandardError)
+
+[<Fact>]
 let ``--allow-dir naming no directory is a usage error`` () =
     use directory = new TempDirectory()
     let outcome = runIn directory.Path [ "--allow-dir"; "nowhere" ] "println(1)\n"
@@ -163,7 +191,7 @@ let ``A library that requires FileSystem runs under the console host`` () =
     let library = Path.Combine(directory.Path, "config")
     Directory.CreateDirectory library |> ignore
     let manifest =
-        $"""(package = (name = "acme.config", version = "0.1.0"), dependencies = [(package = "nanyx.fs", version = "{NyxCompiler.Toolchain.version}")])"""
+        $"""(package = (name = "acme.config", version = "0.1.0"), dependencies = [(package = "nanyx.fs", from = #version("{NyxCompiler.Toolchain.version}"))])"""
     File.WriteAllText(Path.Combine(library, "acme.config.nyxp"), manifest)
     let config =
         """export module config

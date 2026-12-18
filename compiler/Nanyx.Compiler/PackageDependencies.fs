@@ -38,7 +38,7 @@ type LockFailure =
 module PackageDependencies =
     /// The manifest at `manifestPath`, read as data, with its text, line breaks `\n`; or why it can't be.
     let private readData (manifestPath: string) : Result<string * DataField list, string> =
-        let text = Manifest.normalized (File.ReadAllText manifestPath)
+        let text = Manifest.normalized (SharedFiles.readText manifestPath)
         match DataValue.read manifestPath text with
         | Result.Ok { Data = DataRecord fields } -> Result.Ok(text, fields)
         | _ -> Result.Error $"'{manifestPath}' is not a manifest: run `nanyx check` on it to see why"
@@ -124,11 +124,15 @@ module PackageDependencies =
     /// the lockfile: when the manifest asks for something the lockfile doesn't satisfy (a new dependency, a changed
     /// requirement), chooses versions again from the index of `store`, keeping those still allowed, writes the lockfile and
     /// downloads what it locks. Gives a line for each package it locks anew, none when it changes nothing, and a warning
-    /// for each version it keeps that the index has unlisted. With `frozen`, as `--locked` asks, a lockfile that doesn't
-    /// satisfy the manifest is an error. A manifest or lockfile that doesn't read is left for the build to report.
+    /// for each version it keeps that the index has unlisted. Then fetches each package and file on GitHub the build reads
+    /// that the cache doesn't hold yet, when `store` fetches from GitHub (see `GitHubDependencies.fetch`). With `frozen`,
+    /// as `--locked` asks, a lockfile that doesn't satisfy the manifest is an error. A manifest or lockfile that doesn't
+    /// read is left for the build to report.
     let update (store: PackageStore) (manifestPath: string) (frozen: bool) : Result<Pulled, LockFailure> =
         let unchanged = { Lines = []; Warnings = [] }
         match Manifest.read manifestPath, Lockfile.read (Lockfile.pathIn (Path.GetDirectoryName(Path.GetFullPath manifestPath))) with
+        // A package the compiler ships has no lockfile: its dependencies are the compiler's own (see `Package.lookupFor`).
+        | Result.Ok manifest, _ when ShippedPackages.isThisCompilers manifest.Name manifest.Version -> Result.Ok unchanged
         | Result.Ok manifest, Result.Ok lockfile ->
             relock store manifest (defaultArg lockfile Lockfile.empty) frozen
             |> Result.bind (function
@@ -139,6 +143,8 @@ module PackageDependencies =
                     |> Result.map (fun warnings ->
                         { Lines = relocked.Lines
                           Warnings = List.distinct (relocked.Warnings @ warnings) }))
+            // What it reads from GitHub is fetched whether or not the lockfile changed: it is pinned by the manifest.
+            |> Result.bind (fun updated -> GitHubDependencies.fetchFor store manifest |> Result.map (fun _ -> updated) |> Result.mapError LockErrors)
         | _ -> Result.Ok unchanged
 
     /// Pulls the dependencies of the package whose manifest is at `manifestPath`, from `store`: brings its lockfile up to

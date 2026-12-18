@@ -9,7 +9,7 @@ let private code = "default/unusedResults"
 /// The diagnostics of `source`, compiled with every linter on, which must have no compiler errors, or no linter would
 /// run. The linters' own errors do not count.
 let private compiled (source: string) =
-    let result = Compiler.compileWith Linters.everyLinter source
+    let result = Compiler.compileWith (everyLinter ()) source
     let compilerErrors = result.Diagnostics |> List.filter (fun diagnostic -> Diagnostics.isError diagnostic && not (diagnostic.Code.StartsWith "default/"))
     Assert.True(result.TypeChecked && compilerErrors.IsEmpty, sprintf "%A" result.Diagnostics)
     result.Diagnostics
@@ -192,3 +192,23 @@ let ``A call that never returns is left to unreachableCode`` () =
     let diagnostics = compiled (source.ReplaceLineEndings "\n")
     Assert.DoesNotContain(diagnostics, fun diagnostic -> diagnostic.Code = code)
     Assert.Contains(diagnostics, fun diagnostic -> diagnostic.Code = "default/unreachableCode")
+
+[<Fact>]
+let ``A statement a builder's block collects is not thrown away, but one in a lambda in the block is`` () =
+    let source =
+        """def lines = { () ->
+  list.build {
+    def f = { () ->
+      readLine()
+      readLine()
+    }
+    readLine()
+    f()
+  }
+}
+"""
+    match reported source with
+    | [ diagnostic, text ] ->
+        Assert.Equal("readLine()", text)
+        Assert.Equal(source.IndexOf "readLine()", diagnostic.Span.Value.Start)
+    | other -> failwith $"Expected one report, got %A{other}"

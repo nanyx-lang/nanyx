@@ -45,7 +45,7 @@ let rebuiltPattern (bindings: Def list) =
         let maxIndex = entries |> List.map (fst >> List.head) |> List.fold max 0
         let element k =
             match entries |> List.tryFind (fun (p, _) -> p = [ k ]) with
-            | Some(_, n) -> n
+            | Some(_, n) -> Names.written n
             | None ->
                 let nested = entries |> List.filter (fun (p, _) -> List.head p = k && p.Length > 1) |> List.map (fun (p, n) -> List.tail p, n)
                 if nested.IsEmpty then "_" else render nested

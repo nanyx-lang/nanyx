@@ -9,6 +9,7 @@ using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
 using OmniSharp.Extensions.LanguageServer.Protocol.Document;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server.Capabilities;
+using OmniSharp.Extensions.LanguageServer.Protocol.Window;
 using Xunit;
 using Range = OmniSharp.Extensions.LanguageServer.Protocol.Models.Range;
 using Linter = NyxCompiler.Linter;
@@ -35,7 +36,12 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     /// </summary>
     public const string SerialCollection = "Language server timing";
 
-    protected static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// How long a test waits for the server. These tests check what the server answers, not how fast: the timing tests
+    /// are in <see cref="SerialCollection"/>. On the Windows runner the project's tests take over twice as long while the
+    /// compiler's tests run beside them, and 30 seconds ran out in a different test each time (#3300).
+    /// </summary>
+    protected static readonly TimeSpan Timeout = TimeSpan.FromSeconds(90);
 
     /// <summary>
     /// Gives the test's requests <see cref="Timeout"/> from now and <paramref name="work"/> besides: for a request that
@@ -49,13 +55,24 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     /// test's timeout, so whichever test compiled first timed out. The process keeps what it checked, so it is done
     /// once, before any test's timeout starts.
     /// </summary>
+    /// <summary>
+    /// The standard library checked, and the official linter's lint build built, once, before any test's timeout starts:
+    /// a cold lint build takes minutes (#3260).
+    /// </summary>
     private static readonly Lazy<Task> StandardLibraryChecked =
-        new(() => Task.Run(() => NyxCompiler.Compiler.compile("def warmUp = 1")));
+        new(() => Task.Run(() =>
+        {
+            NyxCompiler.Compiler.compile("def warmUp = 1");
+            TestSettings.LinterOptionsFor(null, NyxCompiler.Script.readFrom(TestSettings.PackageStore(), "", "::linter nanyx.lint\n"));
+        }));
 
     /// <summary>Cancels the test's requests; its timeout starts when the server does (see <see cref="StartAsync"/>).</summary>
     protected readonly CancellationTokenSource _cancellation = new();
     protected readonly List<PublishDiagnosticsParams> _published = [];
     protected readonly SemaphoreSlim _publishedSignal = new(0);
+
+    /// <summary>What the server has logged to the client, for a request it fails to say why (see <see cref="WithServerLog"/>).</summary>
+    private readonly List<string> _serverLog = [];
 
     protected Task _serverTask = Task.CompletedTask;
     protected LanguageClient _client = null!;
@@ -68,11 +85,26 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
 
     /// <summary>
     /// The settings the tests start the server with: the defaults, without formatting hints, so that a test's diagnostics
-    /// are the compiler's alone however its code is laid out. <c>FormattingHintTests</c> turns them on.
+    /// are the compiler's alone however its code is laid out (<c>FormattingHintTests</c> turns them on), and with the
+    /// way <c>nanyx lsp</c> runs linter packages, so the official linter runs as its package, <c>nanyx.lint</c>.
     /// </summary>
-    protected static readonly ServerSettings TestSettings = ServerSettings.Default with { FormattingHints = false };
+    protected static readonly ServerSettings TestSettings = ServerSettings.Default with
+    {
+        FormattingHints = false,
+        LintRunner = Transpiler.Wasm.LintBuild.runner(Microsoft.FSharp.Core.FuncConvert.FromFunc((string start, byte[] wasm) => Nanyx.Runtime.WasmLinter.load(start, wasm)))
+    };
 
     public Task InitializeAsync() => StartAsync(TestSettings);
+
+    /// <summary>
+    /// Writes a manifest that makes <paramref name="directory"/>, or else the test's folder, the package <c>app</c>, whose
+    /// source files are every <c>.nyx</c> file in it, so that its files import each other's modules by the names they
+    /// declare: a module import never finds a file by its name, so loose files beside each other import only by path.
+    /// </summary>
+    protected void WritePackageManifest(string? directory = null) =>
+        File.WriteAllText(
+            directory is null ? TempPath("app.nyxp") : Path.Combine(directory, "app.nyxp"),
+            "(package = (name = \"app\", version = \"0.1.0\", sources = [\"**/*.nyx\"]))\n");
 
     /// <summary>
     /// A path in a folder of the test's own, so tests in overlapping runs never share a file. The folders the
@@ -148,6 +180,13 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
                     }
 
                     _publishedSignal.Release();
+                })
+                .OnLogMessage(message =>
+                {
+                    lock (_serverLog)
+                    {
+                        _serverLog.Add($"{message.Type}: {message.Message}");
+                    }
                 });
             configureClient?.Invoke(options);
         });
@@ -204,6 +243,12 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
         await StopAsync();
         if (_tempDirectory is not null && Directory.Exists(_tempDirectory))
         {
+            // The standard library's copy of its source, which a test may keep here, is read-only.
+            foreach (var file in new DirectoryInfo(_tempDirectory).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                file.Attributes = FileAttributes.Normal;
+            }
+
             Directory.Delete(_tempDirectory, true);
         }
     }
@@ -338,9 +383,31 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
     }
 
 
+    /// <summary>
+    /// What <paramref name="request"/> gives, or, where the server fails it with an internal error, which is all the
+    /// client is told, that error with what the server logged meanwhile, which says what threw (#3416).
+    /// </summary>
+    protected async Task<T> WithServerLog<T>(Task<T> request)
+    {
+        try
+        {
+            return await request;
+        }
+        catch (OmniSharp.Extensions.JsonRpc.Server.InternalErrorException ex)
+        {
+            string log;
+            lock (_serverLog)
+            {
+                log = string.Join("\n", _serverLog);
+            }
+
+            throw new InvalidOperationException($"The server failed the request with an internal error. Its log:\n{log}", ex);
+        }
+    }
+
     protected async Task<InfoViewResult> InfoViewAt(DocumentUri uri, int line, int character, int? width = null, Range? selection = null)
     {
-        var result = await _client
+        var result = await WithServerLog(_client
             .SendRequest(InfoViewHandler.Method, new InfoViewParams
             {
                 TextDocument = new TextDocumentIdentifier(uri),
@@ -348,7 +415,7 @@ public abstract class LanguageServerTestBase : IAsyncLifetime
                 Selection = selection,
                 Width = width
             })
-            .Returning<InfoViewResult?>(_cancellation.Token);
+            .Returning<InfoViewResult?>(_cancellation.Token));
         Assert.NotNull(result);
         // The line's messages, if it has any, come first, and nowhere else.
         Assert.DoesNotContain(result.Scopes.Skip(1), scope => scope.Kind == "messages");

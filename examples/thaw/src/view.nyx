@@ -1,0 +1,183 @@
+--| How Thaw looks: the frozen wall, its blocks, the brazier and the ember, each an element that
+  `thaw.css` styles, placed on the field by `translate`; and the keys and pads that play it.
+module view
+
+import (
+  game
+  levels
+  units
+)
+
+--| What the player and the clock do: hold a control down or let it go, serve the ember, pause or
+  go on, a tick of a run of ticks, or a key the game doesn't use.
+export type Msg = #press(Control) | #release(Control) | #serve | #pause | #tick(int) | #ignored
+
+--| The control a key holds down, if it holds one: the left arrow and A slide left, the right arrow
+  and D right.
+def controlOf: Key -> #some(Control) | #none = { key ->
+  match key
+    | #arrowLeft | #character("a") | #character("A") -> #some(#left)
+    | #arrowRight | #character("d") | #character("D") -> #some(#right)
+    | _ -> #none
+}
+
+--| The message of a key pressed: the arrows and A and D slide the brazier, space, the up arrow, W
+  and Enter serve, and P and Escape pause.
+export def pressed: Key -> Msg = { key ->
+  match controlOf(key)
+    | #some(control) -> #press(control)
+    | #none ->
+      match key
+        | #space | #enter | #arrowUp | #character("w") | #character("W") -> #serve
+        | #character("p") | #character("P") | #escape -> #pause
+        | _ -> #ignored
+}
+
+--| The message of a key let go: letting go of a slide stops it.
+export def released: Key -> Msg = { key ->
+  match controlOf(key)
+    | #some(control) -> #release(control)
+    | #none -> #ignored
+}
+
+--| `d` as a CSS length, to a tenth of a pixel: `"12.5px"`. The one place a distance becomes text.
+def pixels: Distance -> string = { d ->
+  "{d:.1f px}"
+}
+
+--| The `translate` that puts an element's top left corner at `x` and `y` on the field.
+def at: Distance, Distance -> Attribute(Msg) = { x, y ->
+  style("translate", "{pixels(x)} {pixels(y)}")
+}
+
+--| A number as the score shows it, five digits wide.
+def digits: int -> string = { n ->
+  "{n:05}"
+}
+
+--| A block of ice, styled by how many hits it has left, and keyed by its number, so that a block
+  that melts takes only its own element away.
+def blockView: Block -> Html(Msg) = { block ->
+  def box = blockBox(block)
+  div([key("b{block.id}"), class("block ice-{block.ice}"), at(box.left, box.top)]) { }
+}
+
+--| The blocks of the wall.
+def blocksView: list(Block) -> Html(Msg) = { blocks ->
+  div([class("wall")]) {
+    for blocks | block -> blockView(block)
+  }
+}
+
+--| The wall: drawn again only when a block is hit, which is when the score changes, so its key
+  names the run, the level and the score, and between hits the page leaves it as it is.
+def wallView: Game -> Html(Msg) = { game ->
+  lazy(key = "wall-{game.run}-{game.level}-{game.score}", render = { blocksView(game.blocks) })
+}
+
+--| The brazier, glowing while the game is played, and the ember, on it or in flight, while there
+  is one.
+def hearthView: Game -> list(Html(Msg)) = { game ->
+  def lit = if game.phase == #lost then " out" else ""
+  def flying = if game.flying then " flying" else ""
+
+  def brazier = div([class("brazier{lit}"), at(game.brazier - brazierWidth / 2.0, brazierTop)]) {
+    div([class("coals")]) { }
+  }
+
+  def ember = div(
+    [class("ember{flying}"), at(game.ember.x - emberRadius, game.ember.y - emberRadius)]
+  ) { }
+
+  if game.phase == #lost then [brazier] else [brazier, ember]
+}
+
+--| The embers left, as the HUD shows them: one lit for each, the one in play among them.
+def embersView: int -> Html(Msg) = { embers ->
+  span([class("embers")]) {
+    for [1..startingEmbers] | i -> span([class(if i <= embers then "spark lit" else "spark")]) { }
+  }
+}
+
+--| The words over the field: how to play, that the game is paused, how it ended, or, while the
+  ember rests on the brazier, which wall this is.
+def banner: Game -> list(Html(Msg)) = { game ->
+  def shown = { kind, title, lines ->
+    [
+      div([class("banner {kind}")]) {
+        h1([]) { text(title) }
+        for lines | line -> p([]) { text(line) }
+      }
+    ]
+  }
+
+  match game.phase
+    | #ready -> shown(
+      "full"
+      "Thaw"
+      [
+        "Winter has frozen the wall shut. Bounce the ember off your brazier and melt it, block by block."
+        "← → or A D to slide · Space to serve · P to pause"
+      ]
+    )
+    | #paused -> shown("full", "Paused", ["P to go on"])
+    | #lost -> shown(
+      "full"
+      "The fire is out"
+      ["You scored {game.score}.", "Space or tap to light it again"]
+    )
+    | #won -> shown(
+      "full"
+      "Spring"
+      ["Every wall has melted. You scored {game.score}.", "Space or tap to play again"]
+    )
+    | #playing ->
+      if game.flying then [] else
+        shown("hint", "{game.level}. {levelAt(game.level).name}", ["Space or tap to serve"])
+}
+
+--| A button of the on-screen pad, which holds `control` for as long as it is pressed.
+def padButton: Control, string, string -> Html(Msg) = { control, name, label ->
+  def held: Msg = #press(control)
+  def letGo: Msg = #release(control)
+  button([class("pad-{name}"), onPointerDown(held), onPointerUp(letGo)]) { text(label) }
+}
+
+--| A serve and a pause, the messages of the field and the pad's middle buttons, named at their
+  type: written in place, `onClick(serve)` on an element whose children are drawn by a function of
+  this module can't be compiled (#4112).
+def serve: Msg = #serve
+def pause: Msg = #pause
+
+--| The on-screen pad, for a phone, which never changes: hold an arrow to slide, and tap the middle
+  to serve.
+def padView: () -> Html(Msg) = { _ ->
+  div([class("pad")]) {
+    padButton(#left, "left", "◀")
+    button([class("pad-serve"), onClick(serve)]) { text("▲") }
+    button([class("pad-pause"), onClick(pause)]) { text("❚❚") }
+    padButton(#right, "right", "▶")
+  }
+}
+
+--| The game, drawn: the scores, the level and the embers left; the field, with the wall, the
+  brazier, the ember and any banner; and the pad. Keys play it wherever the focus is, and a tap on
+  the field serves.
+export def view: Game -> Html(Msg) = { game ->
+  div([class("thaw"), onKeyDown(pressed), onKeyUp(released)]) {
+    div([class("hud")]) {
+      span([class("title")]) { text("THAW") }
+      embersView(game.embers)
+      span([class("scores")]) { text("HI {digits(game.best)}  {digits(game.score)}") }
+    }
+
+    div([class("field"), onClick(serve)]) {
+      div([class("frost")]) { }
+      wallView(game)
+      children(hearthView(game))
+      children(banner(game))
+    }
+
+    lazy(key = "pad", render = { padView() })
+  }
+}

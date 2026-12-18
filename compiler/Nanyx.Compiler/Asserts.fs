@@ -4,10 +4,11 @@ open Parser.Program
 
 /// `assert(condition)`, once the module is typed: each call of the built-in `assert` is written as a call to
 /// `AssertSyntax.rewritten`, with what its message needs, which only the front end has: where it is, its source text, and
-/// the values the message shows, each with its label. For a comparison, those are each side that is not a constant;
-/// then each name the condition reads, but one bound inside it (a lambda's parameter, a match's binding). Each value is
-/// the node the condition holds, so the backend evaluates it once, for the condition and the message alike, and prints
-/// it as `dbg` does (see the backend's `CoreIrLower`).
+/// the values the message shows, each with its label. For `==`, those are its two sides, as `AssertSyntax.rewrittenEqual`
+/// carries them, the left what came back and the right what was expected, which is shown though it is a constant; for
+/// another comparison, each side that is not a constant; then each name the condition reads, but one bound inside it (a
+/// lambda's parameter, a match's binding). Each value is the node the condition holds, so the backend evaluates it once,
+/// for the condition and the message alike, and prints it as `dbg` does (see the backend's `CoreIrLower`).
 module internal Asserts =
     let private comparisons = set [ "=="; "!="; "<"; "<="; ">"; ">=" ]
 
@@ -39,11 +40,13 @@ module internal Asserts =
         if span.Start >= 0 && span.End <= source.Length && span.Start < span.End then Some (source.Substring(span.Start, span.End - span.Start))
         else None
 
-    /// The values the message of `assert(condition)` shows, each with its label. `isFunction` says whether a name's
-    /// node is of a function type, which has nothing to show.
-    let private shown (source: string) (isFunction: NodeId -> bool) (condition: Expression) : (string * Expression) list =
+    /// The values the message of `assert(condition)` shows, each with its label, but for the sides of an `==`, which
+    /// it shows as what came back and what was expected. `hasNoValue` says whether a name's node has nothing to show: it
+    /// is of a function type, or names no value, as a module or a type before a dot does.
+    let private shown (source: string) (hasNoValue: NodeId -> bool) (condition: Expression) : (string * Expression) list =
         let sides =
             match condition.Kind with
+            | BinaryOp("==", _, left, right) -> [ left; right ] |> List.choose (fun side -> textOf source side.Span |> Option.map (fun text -> text, side))
             | BinaryOp(op, _, left, right) when comparisons.Contains op ->
                 [ left; right ]
                 |> List.filter (isConstant >> not)
@@ -55,13 +58,15 @@ module internal Asserts =
             | IdentifierExpr _ -> []
             | _ ->
                 namesIn condition
-                |> List.filter (fun (name, node) -> not (sideNames.Contains name) && not (isFunction node.Id))
+                |> List.filter (fun (name, node) -> not (sideNames.Contains name) && not (hasNoValue node.Id))
                 |> List.distinctBy fst
-        sides @ names
+        match condition.Kind with
+        | BinaryOp("==", _, _, _) -> names
+        | _ -> sides @ names
 
     /// `expr` with each call of the built-in `assert` in `asserts` written out (see the module's comment), its place's
     /// file named from `root` as a crash's is (see `PackageModules.placeOf`).
-    let private writeOutIn (source: string) (root: string option) (asserts: Set<NodeId>) (isFunction: NodeId -> bool) (expr: Expression) : Expression =
+    let private writeOutIn (source: string) (root: string option) (asserts: Set<NodeId>) (hasNoValue: NodeId -> bool) (expr: Expression) : Expression =
         expr
         |> ExpressionRewrites.mapExpressionKinds (fun node kind ->
             match kind with
@@ -69,17 +74,20 @@ module internal Asserts =
                 let written = textOf source node.Span |> Option.defaultValue $"{AssertSyntax.builtIn}(...)"
                 let literal text = Expression.from node (LiteralExpr(StringLit text))
                 let header = $"{PackageModules.placeOf root node.Span}{written}\n"
-                let values = shown source isFunction condition |> List.collect (fun (label, value) -> [ literal label; value ])
-                FunctionCall(AssertSyntax.rewritten, None, condition :: literal header :: values)
+                let values = shown source hasNoValue condition |> List.collect (fun (label, value) -> [ literal label; value ])
+                match condition.Kind with
+                | BinaryOp("==", _, actual, expected) -> FunctionCall(AssertSyntax.rewrittenEqual, None, condition :: literal header :: actual :: expected :: values)
+                | _ -> FunctionCall(AssertSyntax.rewritten, None, condition :: literal header :: values)
             | _ -> kind)
 
     /// `module'`, typed in `state` from `source`, with each call of the built-in `assert` written out (see the module's
-    /// comment), in a program that names its files from `root`. `isFunction` says whether a node is of a function type.
-    let writeOut (source: string) (root: string option) (state: InferState.InferState) (isFunction: NodeId -> bool) (module': Module) : Module =
+    /// comment), in a program that names its files from `root`. `hasNoValue` says whether a name's node has nothing to
+    /// show (see `shown`).
+    let writeOut (source: string) (root: string option) (state: InferState.InferState) (hasNoValue: NodeId -> bool) (module': Module) : Module =
         if state.Asserts.IsEmpty then
             module'
         else
-            let rewrite = writeOutIn source root state.Asserts isFunction
+            let rewrite = writeOutIn source root state.Asserts hasNoValue
             module'
             |> List.map (fun item ->
                 match item.Kind with

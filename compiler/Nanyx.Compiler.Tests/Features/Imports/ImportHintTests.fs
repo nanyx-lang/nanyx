@@ -41,18 +41,18 @@ let ``An unknown identifier says which import brings it in, instead of asking ab
 let ``An unknown context in a signature says which import brings it in, at the context's name`` () =
     Assert.Equal(
         (DiagnosticCodes.UnknownContext.Code,
-         """The signature of 'g' names it, but it is not in scope, and 'HostRuntime' is defined in 'nanyx/host.runtime': add `import nanyx/host.runtime`""",
+         """The signature of 'g' names it, but it is not in scope, and 'HostRuntime' is defined in 'nanyx/host': add `import nanyx/host`""",
          "HostRuntime",
-         [ "Add `import nanyx/host.runtime`" ]),
+         [ "Add `import nanyx/host`" ]),
         reported "def g: [HostRuntime] () -> () = { }\n")
 
 [<Fact>]
 let ``An unknown type says which import brings it in`` () =
     Assert.Equal(
         (DiagnosticCodes.UnknownType.Code,
-         """'HostRuntime' is not in scope, and 'HostRuntime' is defined in 'nanyx/host.runtime': add `import nanyx/host.runtime`""",
+         """'HostRuntime' is not in scope, and 'HostRuntime' is defined in 'nanyx/host': add `import nanyx/host`""",
          "HostRuntime",
-         [ "Add `import nanyx/host.runtime`" ]),
+         [ "Add `import nanyx/host`" ]),
         reported "def r: list(HostRuntime) = []\n")
 
 [<Fact>]

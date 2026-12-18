@@ -69,7 +69,7 @@ let ``Run - the same context member written at int runs`` () =
 [<Fact>]
 let ``Run - a context member is called at a string payload and then an int one`` () =
     // #1304: each call has the member's own type variables at its own types.
-    let source = "import nanyx/text\n\n" + genericProc + """
+    let source = "import nanyx/string\n\n" + genericProc + """
 def name: int -> #some(string) | #missing = { i -> if i < 0 then #missing else #some("item {i}") }
 def size: string -> #some(int) | #missing = { s -> #some(string.length(s)) }
 

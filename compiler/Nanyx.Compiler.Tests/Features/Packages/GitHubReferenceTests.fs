@@ -10,12 +10,11 @@ open Nanyx.Compiler.Tests.TestSupport
 // acme/web at that commit.
 
 let private commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
-let private other = "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
 
 /// The repositories: a file of snippets, and a package, each at `commit`. Their tag `v1.0` points at `commit`.
 let private repositories =
     [ $"github/acme/snippets/{commit}/retry.nyx", withFinalNewline """export def twice = { n: int -> n * 2 }"""
-      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """module named
+      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """export module named
 
 export def three = 3"""
       $"github/acme/snippets/{commit}/importing.nyx",
@@ -37,13 +36,17 @@ let private storeWith (package: TempPackage) (fetcher: GitHubFetcher) =
 
 let private storeFor (package: TempPackage) = storeWith package (fetcherFor package)
 
-/// The app's manifest, depending on `dependencies`, each an entry as the manifest writes it, run by the console host.
-let private app (dependencies: string list) =
-    let entries = String.concat ", " dependencies
+/// `entries` as a manifest lists them: a module's, `(name = ...)`, in `modules`, and a package's in `dependencies`.
+let private listed (entries: string list) =
+    let modules, packages = entries |> List.partition (fun entry -> entry.StartsWith "(name =")
+    $"""dependencies = [{String.concat ", " packages}], modules = [{String.concat ", " modules}]"""
+
+/// The app's manifest, depending on `entries`, each as the manifest writes it, run by the console host.
+let private app (entries: string list) =
     "app/app.nyxp",
     withFinalNewline $"""(
   package = (name = "app", version = "0.1.0")
-  dependencies = [{entries}]
+  {listed entries}
   {consoleHostEntry}
 )"""
 
@@ -56,21 +59,21 @@ import {import}
 @entry
 def run = {{ () -> {body} }}"""
 
-let private retry = $"""(module = "retry", github = "acme/snippets/retry.nyx", rev = "{commit}")"""
-let private web = $"""(package = "acme.web", github = "acme/web", rev = "{commit}")"""
+let private retry = $"""(name = "retry", from = #github(repo = "acme/snippets/retry.nyx", commit = "{commit}"))"""
+let private web = $"""(package = "acme.web", from = #github(repo = "acme/web", commit = "{commit}"))"""
 
-let private manifestWith (entry: string) =
-    $"""(package = (name = "app", version = "0.1.0"), dependencies = [{entry}])"""
+let private manifestWith (entries: string list) =
+    $"""(package = (name = "app", version = "0.1.0"), {listed entries})"""
 
-/// The one error checking the manifest whose `dependencies` hold `entry` reports.
+/// The one error checking the manifest that lists `entry` reports.
 let private manifestError (entry: string) =
-    match errorsOf (Manifest.check "app.nyxp" (manifestWith entry)) with
+    match errorsOf (Manifest.check "app.nyxp" (manifestWith [ entry ])) with
     | [ error ] -> error
     | errors -> failwith $"Expected one error, got {errors}"
 
 [<Fact>]
 let ``A file and a package on GitHub are read with the commit they are pinned to`` () =
-    let manifest = okOf (Manifest.check "app.nyxp" (manifestWith (retry + ", " + web)))
+    let manifest = okOf (Manifest.check "app.nyxp" (manifestWith [ retry; web ]))
     let file = manifest.Files |> List.exactlyOne
     Assert.Equal("retry", file.Module)
     Assert.Equal($"acme/snippets/retry.nyx", string file.Reference)
@@ -80,71 +83,51 @@ let ``A file and a package on GitHub are read with the commit they are pinned to
     Assert.Equal(OnGitHub { Repository = { Owner = "acme"; Name = "web" }; File = None; Commit = commit }, dependency.Source)
 
 [<Fact>]
-let ``A tag is pinned by the commit beside it`` () =
-    let manifest = okOf (Manifest.check "app.nyxp" (manifestWith $"""(package = "acme.web", github = "acme/web", rev = "v1.0", commit = "{commit}")"""))
-    Assert.Equal(Some commit, (match manifest.Dependencies.Head.Source with OnGitHub reference -> Some reference.Commit | _ -> None))
-
-[<Fact>]
-let ``A reference with no rev is not pinned`` () =
-    let error = manifestError """(module = "retry", github = "acme/snippets/retry.nyx")"""
+let ``A reference with no commit is not pinned`` () =
+    let error = manifestError """(name = "retry", from = #github(repo = "acme/snippets/retry.nyx"))"""
     Assert.Equal(DiagnosticCodes.GitHubReferenceNotPinned.Code, error.Code)
-    Assert.Contains("'acme/snippets/retry.nyx' has no `rev`", error.Message)
+    Assert.Contains("'acme/snippets/retry.nyx' has no `commit`", error.Message)
 
-[<Fact>]
-let ``A tag or a branch alone is not pinned, since it can move`` () =
-    let entry = """(package = "acme.web", github = "acme/web", rev = "main")"""
+[<Theory>]
+[<InlineData("main")>]
+[<InlineData("v1.0")>]
+[<InlineData("1f8ae8b")>]
+let ``A commit that is a tag, a branch or a short SHA is not pinned, since what it names can move`` (named: string) =
+    let entry = $"""(package = "acme.web", from = #github(repo = "acme/web", commit = "{named}"))"""
     let error = manifestError entry
     Assert.Equal(DiagnosticCodes.GitHubReferenceNotPinned.Code, error.Code)
-    Assert.Equal("\"main\"", textAt (manifestWith entry) (spanOf error))
+    Assert.Equal($"\"{named}\"", textAt (manifestWith [ entry ]) (spanOf error))
     Assert.Contains("not a full commit SHA, so what it names can move", error.Message)
 
 [<Fact>]
-let ``A commit must be a full SHA`` () =
-    let error = manifestError """(package = "acme.web", github = "acme/web", rev = "v1.0", commit = "1f8ae8b")"""
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
-    Assert.Contains("must be a full commit SHA", error.Message)
-
-[<Fact>]
-let ``A rev and a commit that are different commits are refused`` () =
-    let error = manifestError $"""(package = "acme.web", github = "acme/web", rev = "{other}", commit = "{commit}")"""
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
-    Assert.Contains("different commits", error.Message)
-
-[<Fact>]
 let ``A module name must be a valid one`` () =
-    let error = manifestError $"""(module = "Retry-Helpers", github = "acme/snippets/retry.nyx", rev = "{commit}")"""
+    let error = manifestError $"""(name = "Retry-Helpers", from = #github(repo = "acme/snippets/retry.nyx", commit = "{commit}"))"""
     Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
     Assert.Contains("must be a module name", error.Message)
 
 [<Fact>]
-let ``An entry gives a package or a module, not both`` () =
-    let error = manifestError $"""(package = "acme.web", module = "web", github = "acme/web", rev = "{commit}")"""
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, error.Code)
-    Assert.Contains("a package or a module, not both", error.Message)
-
-[<Fact>]
 let ``A package on GitHub is a repository, and a module a file of one`` () =
-    let package = manifestError $"""(package = "acme.web", github = "acme/web/http.nyx", rev = "{commit}")"""
+    let package = manifestError $"""(package = "acme.web", from = #github(repo = "acme/web/http.nyx", commit = "{commit}"))"""
     Assert.Contains("a whole repository", package.Message)
-    let file = manifestError $"""(module = "retry", github = "acme/snippets", rev = "{commit}")"""
+    let file = manifestError $"""(name = "retry", from = #github(repo = "acme/snippets", commit = "{commit}"))"""
     Assert.Contains("one file of a repository", file.Message)
 
 [<Fact>]
-let ``A module without github is refused`` () =
-    let error = manifestError """(module = "retry", path = "../retry.nyx")"""
-    Assert.Equal(DiagnosticCodes.MissingManifestField.Code, error.Code)
-    Assert.Contains("has no `github`", error.Message)
+let ``A module without a from is refused`` () =
+    let error = manifestError """(name = "retry")"""
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, error.Code)
+    Assert.EndsWith("has no 'from: #github(GitHubReference)'", error.Message)
 
 [<Fact>]
 let ``A package with a GitHub reference can't be packed or published`` () =
-    let manifest = okOf (Manifest.check "app.nyxp" (manifestWith (retry + ", " + web)))
+    let manifest = okOf (Manifest.check "app.nyxp" (manifestWith [ retry; web ]))
     let errors = Manifest.publishErrors manifest
     Assert.Equal<string list>(
         [ DiagnosticCodes.GitHubReferenceNotPublishable.Code; DiagnosticCodes.GitHubReferenceNotPublishable.Code ],
         errors |> List.map _.Code
     )
-    Assert.Equal("\"acme/web\"", textAt (manifestWith (retry + ", " + web)) (spanOf errors.Head))
-    Assert.Empty(Manifest.publishErrors (okOf (Manifest.check "app.nyxp" (manifestWith ""))))
+    Assert.Equal($"""#github(repo = "acme/web", commit = "{commit}")""", textAt (manifestWith [ retry; web ]) (spanOf errors.Head))
+    Assert.Empty(Manifest.publishErrors (okOf (Manifest.check "app.nyxp" (manifestWith []))))
 
 [<Fact>]
 let ``A file from GitHub is a module of the package`` () =
@@ -163,17 +146,37 @@ let ``A package from GitHub is imported as a path dependency is`` () =
     Assert.Empty((Package.build found).Diagnostics)
 
 [<Fact>]
-let ``A file from GitHub must declare no module name`` () =
-    let entry = $"""(module = "named", github = "acme/snippets/named.nyx", rev = "{commit}")"""
-    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "named" "ignore(three)" ])
-    let errors = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
-    let error = errors |> List.exactlyOne
+let ``A file from GitHub that declares a module name is a package of one file, which its entry names`` () =
+    let entry = $"""(name = "snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "snippets/named" "ignore(three)" ])
+    let found = okOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
+    Assert.Empty((Package.build found).Diagnostics)
+
+[<Fact>]
+let ``A file from GitHub that declares a module name is named as a package is`` () =
+    let entry = $"""(name = "Snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "Snippets/named" "ignore(three)" ])
+    let error = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp")) |> List.exactlyOne
     Assert.Contains(DiagnosticCodes.InvalidReferencedFile.Code, error)
-    Assert.Contains("declares the module name 'named', but a file from GitHub declares none", error)
+    Assert.Contains("so it is a package of one file, named 'Snippets', but a package's name must be lower case", error)
+
+[<Fact>]
+let ``A script imports a file from GitHub that declares a module name from the package its install names`` () =
+    let source = withFinalNewline $"""::install snippets github:acme/snippets/named.nyx@{commit}
+
+import snippets/named
+
+println(three)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let directives = Script.readFrom (storeFor package) (package.Path "script.nyx") source
+    Assert.Empty(directives.Diagnostics)
+    let result =
+        Script.compileSourceReading (SeededPackages.user ()) CompileListener.none System.IO.File.ReadAllText directives Linters.none (package.Path "script.nyx") source
+    Assert.Empty(result.Diagnostics)
 
 [<Fact>]
 let ``A file from GitHub imports only the standard library`` () =
-    let entry = $"""(module = "importing", github = "acme/snippets/importing.nyx", rev = "{commit}")"""
+    let entry = $"""(name = "importing", from = #github(repo = "acme/snippets/importing.nyx", commit = "{commit}"))"""
     let helpers = "app/helpers.nyx", withFinalNewline "module helpers\n\nexport def one = 1"
     use package = new TempPackage(repositories @ [ app [ entry ]; helpers; mainImporting "importing" "ignore(four)" ])
     let found = okOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
@@ -243,7 +246,7 @@ let ``A tag is resolved through GitHub's API, once`` () =
 
 [<Fact>]
 let ``The editor offers to pin a tag to the commit it points at`` () =
-    let text = manifestWith """(package = "acme.web", github = "acme/web", rev = "v1.0")"""
+    let text = manifestWith [ """(package = "acme.web", from = #github(repo = "acme/web", commit = "v1.0"))""" ]
     use package = new TempPackage(repositories @ [ "app/app.nyxp", text; mainImporting "acme.web/http" "ignore(status)" ])
     let diagnostic =
         (Package.compileManifestFrom (storeFor package) (package.Path "app/app.nyxp") text).Diagnostics
@@ -251,20 +254,20 @@ let ``The editor offers to pin a tag to the commit it points at`` () =
     let fix = diagnostic.Fixes |> List.exactlyOne
     Assert.Equal($"Pin to {commit}", fix.Title)
     let pinned = applyFix text fix
-    Assert.Contains($"""rev = "v1.0", commit = "{commit}")""", pinned)
+    Assert.Contains($"""repo = "acme/web", commit = "{commit}"))""", pinned)
     Assert.True((Manifest.check "app.nyxp" pinned).IsOk)
 
 [<Fact>]
-let ``The editor offers to pin a reference with no rev to its default branch's commit`` () =
-    let text = manifestWith """(package = "acme.web", github = "acme/web")"""
+let ``The editor offers to pin a reference with no commit to its default branch's commit`` () =
+    let text = manifestWith [ """(package = "acme.web", from = #github(repo = "acme/web"))""" ]
     use package = new TempPackage([])
     let store = storeWith package (GitHub.inDirectory "unused" (Map.ofList [ "acme/web@HEAD", commit ]))
     let diagnostic = (Package.compileManifestFrom store (package.Path "app.nyxp") text).Diagnostics |> List.exactlyOne
-    Assert.Contains($"""github = "acme/web", rev = "{commit}")""", applyFix text diagnostic.Fixes.Head)
+    Assert.Contains($"""repo = "acme/web", commit = "{commit}"))""", applyFix text diagnostic.Fixes.Head)
 
 [<Fact>]
 let ``No pin is offered when the commit can't be found`` () =
-    let text = manifestWith """(package = "acme.web", github = "acme/web", rev = "v1.0")"""
+    let text = manifestWith [ """(package = "acme.web", from = #github(repo = "acme/web", commit = "v1.0"))""" ]
     use package = new TempPackage([])
     let store = storeWith package GitHub.unsupported
     let diagnostic = (Package.compileManifestFrom store (package.Path "app.nyxp") text).Diagnostics |> List.exactlyOne
@@ -304,3 +307,70 @@ println(twice(2))"""
     let directives = Script.readFrom (SeededPackages.user ()) "script.nyx" source
     let error = directives.Diagnostics |> List.exactlyOne
     Assert.Equal(DiagnosticCodes.GitHubReferenceNotPinned.Code, error.Code)
+
+/// A script that installs `retry` and `acme.web` from GitHub, pinned to `commit`.
+let private scriptOnGitHub =
+    withFinalNewline $"""::install retry github:acme/snippets/retry.nyx@{commit}
+::install acme.web github:acme/web@{commit}
+
+import retry
+
+println(twice(2))"""
+
+[<Fact>]
+let ``Pulling a script fetches the file and the package it installs from GitHub, and lists them`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    let pull () =
+        okOf (Script.pull (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (downloaded)"; "acme.web github:acme/web@1f8ae8b (downloaded)" ],
+        (pull ()).Lines
+    )
+    Assert.True(System.IO.File.Exists(GitHub.fileIn cache { Owner = "acme"; Name = "snippets" } commit "retry.nyx"))
+    Assert.True(System.IO.Directory.Exists(GitHub.treeIn cache { Owner = "acme"; Name = "web" } commit))
+    let fetched = asked.Count
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (in the cache)"; "acme.web github:acme/web@1f8ae8b (in the cache)" ],
+        (pull ()).Lines
+    )
+    Assert.Equal(fetched, asked.Count)
+
+[<Fact>]
+let ``Running a script fetches what it installs from GitHub first, so its build finds it`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    okOf (Script.pullForRun (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    |> ignore
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Script.readFrom store (package.Path "script.nyx") scriptOnGitHub).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script says which file from GitHub can't be fetched`` () =
+    let source = withFinalNewline $"""::install gone github:acme/snippets/gone.nyx@{commit}
+
+println(1)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let store = storeWith package (GitHub.downloadingWith (fakeGitHub package (Collections.Generic.List<string>())) (package.Path "cache"))
+    let errors = errorsOf (Script.pull store (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ $"'gone', 'acme/snippets/gone.nyx', can't be fetched from GitHub: 'acme/snippets' has no file 'gone.nyx' at {commit}" ], errors)
+
+[<Fact>]
+let ``Bringing a package's lockfile up to date fetches what it reads from GitHub, as a run of it does`` () =
+    use package = new TempPackage(repositories @ [ app [ retry; web ]; mainImporting "retry" "ignore(twice(2))" ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    match PackageDependencies.update (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "app/app.nyxp") false with
+    | Result.Ok _ -> ()
+    | Result.Error failure -> failwith $"{failure}"
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Package.build (okOf (Package.ofManifestFrom store (package.Path "app/app.nyxp")))).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script with nothing to pull says so`` () =
+    let source = withFinalNewline "println(1)"
+    use package = new TempPackage([ "script.nyx", source ])
+    let pulled = okOf (Script.pull (storeWith package GitHub.unsupported) (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ "script.nyx has no dependencies to pull" ], pulled.Lines)

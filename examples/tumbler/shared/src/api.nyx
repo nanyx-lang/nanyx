@@ -1,0 +1,37 @@
+--| What the client and the server say to each other, as JSON with `nanyx.json`:
+
+  - `POST /api/vaults`, with a [`NewVault`] such as `{"kind": "daily"}`, opens a vault and answers
+    201 with a [`Vault`]: its id, its name and how many picks it allows.
+  - `POST /api/vaults/<id>/picks`, with a [`PickAsked`] such as `{"word": "crane"}`, makes a pick
+    and answers 200 with a [`Scored`]: the pick's marks, where the game is, the picks left, and the
+    word itself only when the pick jammed the lock.
+
+  An error is answered with a [`Problem`]: 400 for a body that isn't what the route reads or a word
+  that isn't five letters, 404 for a vault there is no game of, 409 for a pick after the end, and
+  422 for a word that isn't one, which uses no pick.
+export module api
+
+import marks as (Mark)
+
+--| Which vault to open: the vault of the day, or one at random.
+export type VaultKind = #daily | #random
+
+--| What the client sends to open a vault.
+export type NewVault = (kind: VaultKind)
+
+--| A vault opened: the id its picks are sent to, which names the game, not the word; its name, as
+  the plate on the door shows it; and how many picks it allows.
+export type Vault = (vault: string, name: string, picks: int)
+
+--| What the client sends to make a pick: its word, in lower case.
+export type PickAsked = (word: string)
+
+--| Where a game is: picking, the vault opened, or the lock jammed after the last pick.
+export type Phase = #picking | #opened | #jammed
+
+--| What the server answers a pick with: its marks, where the game is now, how many picks are left,
+  and the word the vault was locked with, only once the lock has jammed.
+export type Scored = (marks: list(Mark), phase: Phase, left: int, answer: #some(string) | #none)
+
+--| What an error is answered with.
+export type Problem = (error: string)

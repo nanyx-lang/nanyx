@@ -1,0 +1,10 @@
+-- A package under the console host: `nanyx run` with no arguments tidies a sample folder kept in memory, and
+-- `nanyx run . -- <folder>` tidies a real one, `--dry-run` without touching it. `nanyx test` runs its tests, each over
+-- files in memory.
+package = (name = "tidy", version = "0.1.0", sources = ["src/**/*.nyx"])
+host = (package = "nanyx.cli.host")
+formatter = (lineWidth = 100)
+
+-- nanyx.fs, which the compiler ships, at the compiler's version: the console host provides its FileSystem, and Tidy
+-- calls its file, dir and path modules and its in-memory and overlay handlers.
+dependencies = [(package = "nanyx.fs", from = #version("0.85.0"))]

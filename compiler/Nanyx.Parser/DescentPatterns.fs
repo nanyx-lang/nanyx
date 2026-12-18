@@ -9,7 +9,7 @@ open Parser.Program.DescentLiterals
 
 /// A name a pattern binds, noted as declared by the construct being read (see `Cursor.NoteName`).
 let private boundName (c: Cursor) : Identifier * SourceSpan =
-    let name, span = identifierWithSpan c
+    let name, span = name c
     // A qualified name, `m.x`, isn't a pattern.
     if c.Adjacent && (c.Is Dot || c.Is DotDot || c.Is Ellipsis) then c.GiveUp "a pattern's name with a `.` straight after it"
     c.NoteName name span
@@ -21,9 +21,41 @@ let private first (c: Cursor) (alternatives: (unit -> 'a) list) : 'a =
     |> List.tryPick (fun read -> c.Attempt read)
     |> Option.defaultWith (fun () -> raise NoMatch)
 
+/// The first of `alternatives` that matches, each a reading and whether the token at the cursor lets it match, asked
+/// just before it would be tried (see `Cursor.AttemptIf`).
+let private firstThat (c: Cursor) (alternatives: ((unit -> bool) * (unit -> 'a)) list) : 'a =
+    alternatives
+    |> List.tryPick (fun (fits, read) -> c.AttemptIf(fits (), read))
+    |> Option.defaultWith (fun () -> raise NoMatch)
+
 /// `items` separated by `,`, as `sepBy1 (ws >>. pattern) (pstring "," .>> ws)` reads them.
 let private commaSeparated (c: Cursor) (item: unit -> 'a) : 'a list =
-    sepBy1 c item (fun () -> c.Expect Comma |> ignore)
+    sepBy1If c item (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
+
+/// The operators a bare guard starts with, `> 5`.
+let private isGuardOperator (text: string) = List.contains text [ ">="; "<="; "=="; "!="; ">"; "<" ]
+
+/// Whether a name is at the cursor, as `identifierWithSpan` reads one: a name or a keyword.
+let private nameNext (c: Cursor) = c.Is Name || c.Is Keyword
+
+/// Whether a name a pattern can bind is at the cursor, as `name` reads one: an identifier or a name in backticks.
+let private boundNameNext (c: Cursor) = nameNext c || c.Is BacktickedName
+
+/// Whether `recordPatternByPosition` can read past the type's name at the cursor: a name with `(` straight after it.
+/// Where there is a name without one, it would fail having taken the name, and this notes what it would have noted (see
+/// `Cursor.AttemptIf`). A `$` is left to it, which reports one.
+let private nominalNext (c: Cursor) =
+    if c.Is Dollar then true
+    elif not (nameNext c) then false
+    elif not (c.AdjacentAt 1) then
+        c.NoteAt 1
+        false
+    // What is straight after the name is read as a record member pattern, then as patterns by position, each of which
+    // expects `(` first.
+    elif c.IsAt(1, LeftParen) then true
+    else
+        c.NoteAt(1, "`(`")
+        false
 
 /// `else`, a match's last arm.
 let private elsePattern (c: Cursor) =
@@ -43,20 +75,64 @@ let private identifierPattern (c: Cursor) =
         let name, span = boundName c
         Pattern.at span (IdentifierPattern name)
 
+/// What a hole of a string pattern binds: a name, `_`, or a name with the type it reads, `(id: TodoId)`.
+let private templateBinder (c: Cursor) : Pattern * TypeExpr option =
+    if c.Is LeftParen then
+        c.Take() |> ignore
+        let name, span = boundName c
+        c.Expect Colon |> ignore
+        let typeExpr = DescentTypes.typeExpr c
+        c.Expect RightParen |> ignore
+        Pattern.at span (IdentifierPattern name), Some typeExpr
+    elif c.Is(Name, "_") then wildcardPattern c, None
+    elif boundNameNext c then identifierPattern c, None
+    else c.GiveUp "a hole in a string pattern that isn't a name, `_` or `(name: type)`"
+
+/// `"{name}: {age:d}"`, a string with holes in a pattern (see `StringTemplatePattern`): its text decoded, and what each
+/// hole binds, with its type and spec where they are written.
+let stringTemplatePattern (c: Cursor) =
+    let start = c.Start
+    let pieces = ResizeArray [ c.Expect StringStart ]
+    let holes = ResizeArray<TemplatePart>()
+    let mutable going = true
+    while going do
+        let binder, typeExpr = templateBinder c
+        let spec =
+            if c.Is FormatSpec then
+                // The spec is written after its `:`, on the same line.
+                let written = c.SpanOf(c.Take())
+                let span = { written with Start = written.Start + 1; StartColumn = written.StartColumn + 1 }
+                Some (SourceSpan.textIn c.Source span, span)
+            else None
+        holes.Add(TemplateHole(binder, typeExpr, spec))
+        if c.Is StringMiddle then pieces.Add(c.Take())
+        else
+            pieces.Add(c.Expect StringEnd)
+            going <- false
+    // Each text that isn't empty, as an expression's are, with the hole after it.
+    let parts =
+        [ for index, text in List.indexed (stringTexts c (List.ofSeq pieces)) do
+              if text <> "" then TemplateText text
+              if index < holes.Count then holes[index] ]
+    Pattern.at (c.SpanFrom start) (StringTemplatePattern parts)
+
 /// An integer and `..` and another, a range, or a literal alone. Only integers make ranges, so that `1.` is a float.
+/// `..<`, the `<` written straight after the dots, leaves the end out, as it does in an expression.
 let private literalOrRangePattern (c: Cursor) =
     let start = c.Start
     let integerOrRange () =
         let low, lowSpan = intLiteral c
         if c.Adjacent && c.Is DotDot then
             c.Take() |> ignore
+            let before = c.Adjacent && c.Is(Operator, "<")
+            if before then c.Take() |> ignore
             let high, highSpan = intLiteral c
-            Pattern.at (c.SpanFrom start) (RangePattern(Expression.at lowSpan (LiteralExpr low), Expression.at highSpan (LiteralExpr high)))
+            Pattern.at (c.SpanFrom start) (RangePattern(Expression.at lowSpan (LiteralExpr low), Expression.at highSpan (LiteralExpr high), not before))
         else Pattern.at (c.SpanFrom start) (LiteralPattern low)
     match c.Attempt integerOrRange with
     | Some pattern -> pattern
     | None ->
-        if c.Is StringStart then c.GiveUp "a string with holes in a pattern"
+        if c.Is StringStart then stringTemplatePattern c else
         let literal, _ = literal c
         match literal with
         | UnitLit _ -> c.Report start "A number with a unit is not a pattern yet: compare the value in a guard instead, as in `| == 0ms ->`"
@@ -65,7 +141,7 @@ let private literalOrRangePattern (c: Cursor) =
 
 /// `, ...` after the elements of a tuple pattern, which leaves the value's other fields out: whether it is there.
 let private rest (c: Cursor) =
-    c.Attempt(fun () -> c.Expect Comma |> ignore; c.Expect Ellipsis |> ignore).IsSome
+    c.AttemptIf(c.Expects Comma, fun () -> c.Expect Comma |> ignore; c.Expect Ellipsis |> ignore).IsSome
 
 /// `(p1, p2)`: a tuple, or one pattern in brackets, which is that pattern. `(p1, ...)` ends in `...` to leave the other
 /// fields out, even after one pattern.
@@ -105,8 +181,16 @@ and private recordPatternByPosition (c: Cursor) =
 and private recordMemberPattern (c: Cursor) =
     let start = c.Start
     c.Expect LeftParen |> ignore
+    // A name and `=` after it, as the reading of a renamed member takes them, which would fail without them having
+    // taken the name, noting what `Expect Equals` would (see `Cursor.AttemptIf`).
+    let renamedNext () =
+        if not (nameNext c) then false
+        elif c.IsAt(1, Equals) then true
+        else
+            c.NoteAt(1, "`=`")
+            false
     let memberPattern () =
-        match c.Attempt(fun () -> let named = identifierWithSpan c in c.Expect Equals |> ignore; named) with
+        match c.AttemptIf(renamedNext (), fun () -> let named = identifierWithSpan c in c.Expect Equals |> ignore; named) with
         | Some (name, nameSpan) ->
             let value = pattern c
             c.Declare NamedFieldValue value.Id [ name, nameSpan ]
@@ -116,7 +200,7 @@ and private recordMemberPattern (c: Cursor) =
             if name = "_" then raise NoMatch
             name, Pattern.at nameSpan (IdentifierPattern name), false
     let firstMember = memberPattern ()
-    let others = many c (fun () -> c.Expect Comma |> ignore; memberPattern ())
+    let others = manyIf c (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore; memberPattern ())
     let members = firstMember :: others
     if members |> List.forall (fun (_, _, renamed) -> not renamed) then raise NoMatch
     let hasRest = rest c
@@ -133,7 +217,7 @@ and private listPattern (c: Cursor) =
         | Some(name, span) -> Splat(Pattern.at span (IdentifierPattern name))
         | None -> Splat(Pattern.at (c.SpanOf dots) WildcardPattern)
     let element () =
-        match c.Attempt splat with
+        match c.AttemptIf(c.Expects Ellipsis, splat) with
         | Some element -> element
         | None -> RegularPattern(pattern c)
     let elements = if c.Is RightBracket then [] else commaSeparated c element
@@ -154,7 +238,6 @@ and private guardPattern (c: Cursor) =
         let lambda = Forward.lambda.Value c
         Pattern.at lambda.Span (GuardPattern lambda)
     else
-    let isGuardOperator text = List.contains text [ ">="; "<="; "=="; "!="; ">"; "<" ]
     match c.Token with
     | Some token when token.Kind = Operator && isGuardOperator (c.Text token) ->
         c.Take() |> ignore
@@ -194,7 +277,36 @@ and private tagPattern (c: Cursor) =
         let gap = c.Source.Substring(c.LastEnd, c.Start - c.LastEnd)
         if gap = "" || gap |> Seq.exists (fun ch -> ch <> ' ' && ch <> '\t') || c.Is Keyword then raise NoMatch
         singlePattern c
-    let bracketedPayload () = first c [ (fun () -> unitPattern c); (fun () -> recordMemberPattern c); parenPayload ]
+    // `()`, which `unitPattern` would fail at having taken the `(`, noting what `Expect RightParen` would.
+    let unitNext () =
+        if c.IsAt(1, RightParen) then true
+        else
+            c.NoteAt(1, "`)`")
+            false
+    // A record member pattern has a member written `name = p`, and starts with a name. Brackets that don't start with
+    // one, or hold only names separated by `,`, `(x)` and `(a, b)`, would fail once it had read them: at the first `_`,
+    // which no member is named, or else at the `)`. This notes what it would have noted there: a `=`, and after a name
+    // other than `_`, a `,` (#3329). Brackets that may hold more are left to it.
+    let recordMemberNext () =
+        let isWord (offset: int) = c.IsAt(offset, Name) || c.IsAt(offset, Keyword)
+        let isUnderscore (offset: int) = c.IsAt(offset, Name, "_")
+        let rec failsAt (name: int) =
+            if isUnderscore name && (c.IsAt(name + 1, Comma) || c.IsAt(name + 1, RightParen)) then Some(name + 1, false)
+            elif c.IsAt(name + 1, RightParen) then Some(name + 1, true)
+            elif c.IsAt(name + 1, Comma) && isWord (name + 2) then failsAt (name + 2)
+            else None
+        if not (isWord 1) then
+            c.NoteAt 1
+            false
+        else
+            match failsAt 1 with
+            | Some(at, commaNoted) ->
+                c.NoteAt(at, "`=`")
+                if commaNoted then c.NoteAt(at, "`,`")
+                false
+            | None -> true
+    let bracketedPayload () =
+        firstThat c [ unitNext, (fun () -> unitPattern c); recordMemberNext, (fun () -> recordMemberPattern c); (fun () -> true), parenPayload ]
     let payload () =
         if c.Adjacent && c.Is LeftParen then c.Attempt bracketedPayload
         else c.Attempt inlinePayload
@@ -203,7 +315,7 @@ and private tagPattern (c: Cursor) =
     let arguments () =
         if not (c.Adjacent && c.Is LeftParen) then raise NoMatch
         let open' = c.Take()
-        let values = sepBy1 c (fun () -> Forward.expression.Value c) (fun () -> c.Expect Comma |> ignore)
+        let values = sepBy1If c (fun () -> Forward.expression.Value c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
         c.Expect RightParen |> ignore
         match values with
         | [ single ] -> single
@@ -222,26 +334,57 @@ and private tagPattern (c: Cursor) =
         else TagPattern(tagName, payload ())
     Pattern.at (c.SpanFrom start) kind
 
+/// Whether the pattern `offset` from the cursor is a name alone, which `pattern` reads as an `IdentifierPattern`. A
+/// reading that wants another pattern there, a destructuring def's or a pattern parameter's, would fail once it had
+/// read it, and is not tried: where the pattern is a name alone, this notes what reading it would have noted, then each
+/// of `after`, what the reading expects after it (see `Cursor.AttemptIf`). With `commaJoins`, a `,` after the name
+/// joins it to more patterns, a tuple. A name that `pattern` reads otherwise, or gives up at, is left to the reading.
+and loneNameAt (c: Cursor) (offset: int) (commaJoins: bool) (after: string list) =
+    let text = match c.At offset with Code token -> c.Text token | _ -> ""
+    let next = offset + 1
+    let mutable across = next
+    while (match c.At across with Newline _ | Indent _ -> true | _ -> false) do
+        across <- across + 1
+    let lone =
+        (c.IsAt(offset, Name) || c.IsAt(offset, Keyword) || c.IsAt(offset, BacktickedName))
+        && not (List.contains text [ "true"; "false"; "_" ] || text.StartsWith "else")
+        && not (c.AdjacentAt next && (c.IsAt(next, LeftParen) || c.IsAt(next, Dot) || c.IsAt(next, DotDot) || c.IsAt(next, Ellipsis)))
+        && not (c.IsAt(across, Ampersand))
+        && not (commaJoins && c.IsAt(next, Comma))
+    if lone then
+        if c.AdjacentAt next then c.NoteAt(next, "`(`") else c.NoteAt next
+        for description in after do
+            c.NoteAt(next, description)
+    lone
+
 /// One pattern, not an and-pattern.
 and singlePattern (c: Cursor) : Pattern =
-    first
+    let guardNext () =
+        c.Is LeftBrace || (match c.Token with Some token -> token.Kind = Operator && isGuardOperator (c.Text token) | None -> false)
+    // A literal is an integer, which `numberNext` asks for, or else one of `literal`'s: a number, `true` or `false`, or
+    // a string, which ends in `Expect StringLiteral`.
+    let literalNext () =
+        c.Token.IsSome && (numberNext c || c.Is(Name, "true") || c.Is(Name, "false") || c.Is StringStart || c.Expects StringLiteral)
+    firstThat
         c
-        [ fun () -> elsePattern c
-          fun () -> tagPattern c
-          fun () -> guardPattern c
-          fun () -> literalOrRangePattern c
-          fun () -> recordPatternByPosition c
-          fun () -> recordMemberPattern c
-          fun () -> listPattern c
-          fun () -> unitPattern c
-          fun () -> tuplePattern c
-          fun () -> wildcardPattern c
-          fun () -> identifierPattern c
-          fun () -> c.Fail "a pattern" ]
+        [ (fun () -> c.Expects(Keyword, "else")), (fun () -> elsePattern c)
+          (fun () -> c.StartsWith Hash), (fun () -> tagPattern c)
+          guardNext, (fun () -> guardPattern c)
+          literalNext, (fun () -> literalOrRangePattern c)
+          (fun () -> nominalNext c), (fun () -> recordPatternByPosition c)
+          (fun () -> c.StartsWith LeftParen), (fun () -> recordMemberPattern c)
+          (fun () -> c.StartsWith LeftBracket), (fun () -> listPattern c)
+          (fun () -> c.StartsWith LeftParen), (fun () -> unitPattern c)
+          (fun () -> c.StartsWith LeftParen), (fun () -> tuplePattern c)
+          (fun () -> c.Expects(Name, "_")), (fun () -> wildcardPattern c)
+          // A name is read as `name` reads one, which fails noting nothing where there is none.
+          (fun () -> boundNameNext c), (fun () -> identifierPattern c)
+          // Nothing else is a pattern: what `Fail` notes, without the exception (#3329).
+          (fun () -> c.Expecting "a pattern"; false), (fun () -> c.Fail "a pattern") ]
 
 /// A pattern: single patterns joined by `&`, an and-pattern.
 and pattern (c: Cursor) : Pattern =
     let ampersand () = if c.Across(fun c -> c.Is Ampersand) then c.Take() |> ignore else raise NoMatch
-    match sepBy1 c (fun () -> singlePattern c) ampersand with
+    match sepBy1If c (fun () -> singlePattern c) (fun () -> c.AcrossFits(fun c -> c.Is Ampersand)) ampersand with
     | [ single ] -> single
     | parts -> Pattern.at (SourceSpan.between (List.head parts).Span (List.last parts).Span) (AndPattern parts)

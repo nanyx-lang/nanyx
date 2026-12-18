@@ -37,10 +37,12 @@ let ofDefs (state: InferState) (subst: Subst) (topLevel: Symbol list) : Map<Symb
                 |> Map.toList
                 |> List.map (fun (name, var) -> WrittenVar name, var)
             let named = outer @ byName (Unifier.apply subst defTy) @ byName defTy |> Map.ofList
+            // Read together, so that a variable two of them name is one: the `effect` of `[Walk(c, effect), effect]`.
             let written =
                 contexts
                 |> List.skip (min inferred.Length contexts.Length)
-                |> List.map (fun context -> fst (Infer.typeExprToTy { state with TypeVars = named } context))
+                |> List.mapFold (fun current context -> Infer.typeExprToTy current context) { state with TypeVars = named }
+                |> fst
             Some (symbol.Id, inferred @ written)
         | _ -> None)
     |> Map.ofList

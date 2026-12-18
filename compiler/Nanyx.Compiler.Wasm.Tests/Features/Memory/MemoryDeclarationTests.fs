@@ -27,13 +27,13 @@ def unwrap: #some(int) | #none -> int = {
 """)>]
 let ``Memory - a module of definitions that only read memory declares it`` (source: string) =
     Assert.Contains("(memory ", transpileWat source)
-    runUnchecked source |> assertRan ""
-    runSource source |> assertRan ""
+    runUnchecked source |> assertRanNothing
+    runSource source |> assertRanNothing
 
 [<Fact>]
 let ``Memory - a module of a generic definition that reads a record field runs`` () =
     let source = """
 def getX = { p -> p.x + 1 }
 """
-    runUnchecked source |> assertRan ""
-    runSource source |> assertRan ""
+    runUnchecked source |> assertRanNothing
+    runSource source |> assertRanNothing

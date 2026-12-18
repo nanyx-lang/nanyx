@@ -1,0 +1,6 @@
+--| Tumbler: a word-guessing game's server, which keeps the words, its browser client, and the rules and API they
+  share. `nanyx test` here tests the three, `nanyx build` builds them, and `nanyx run --watch` serves the server and
+  the client's page.
+project = (name = "tumbler")
+packages = ["shared", "server", "client"]
+run = "server"

@@ -1,0 +1,165 @@
+--| What the lock tells of a pick: for each of its letters, whether it is set, in its place, loose,
+  in the word but somewhere else, or dead, not in the word. The server scores each pick with
+  [`score`], as the authority, and the client shows the marks and what they tell of each letter of
+  the keyboard; both have this module, so they agree on the rules by construction.
+export module marks
+
+--| How many letters a word has.
+export def wordLength: int = 5
+
+--| How many picks a vault allows.
+export def pickLimit: int = 6
+
+--| What a pick tells of one of its letters: it is set, in its place in the word; it is loose, in
+  the word but somewhere else; or it is dead, not in the word, or not as many times as the pick
+  has it.
+export type Mark = #dead | #loose | #set
+
+--| What the keyboard shows of a letter: what the best of the picks told of it, or nothing yet.
+export type Known = #untried | #tried(Mark)
+
+--| A pick made: its word, and the mark of each of its letters, in order.
+export type Pick = (word: string, marks: list(Mark))
+
+--| `letters` without the first `letter` in them, or `#absent` when there isn't one.
+def without: list(char), char -> #some(list(char)) | #absent = { letters, letter ->
+  match letters \indexOf(letter)
+    | #some(at) -> #some([...letters \take(at), ...letters \skip(at + 1)])
+    | #notFound -> #absent
+}
+
+--| The marks of `pick` against `answer`. A letter in its place is set. Of the rest, from the left,
+  a letter is loose while the answer has one of it not set and not yet taken by a loose letter
+  before it, and dead after that, so a letter is marked loose only as many times as the answer
+  has it unmatched.
+export def score: string, string -> list(Mark) = { answer, pick ->
+  def pairs = pick \chars \zip(answer \chars)
+  def unmatched = pairs \filter { (picked, answered) -> picked != answered }
+
+  -- The marks so far, the last first, and the answer's letters not set and not yet taken.
+  def step
+    : (list(Mark), list(char)), (char, char) -> (list(Mark), list(char))
+    = { (marks, left), (picked, answered) ->
+      if picked == answered then ([#set, ...marks], left) else
+        match without(left, picked)
+          | #some(others) -> ([#loose, ...marks], others)
+          | #absent -> ([#dead, ...marks], left)
+    }
+
+  def start: list(Mark), list(char) = [], unmatched \map { (_, answered) -> answered }
+
+  def (marks, _) = pairs \fold(start, step)
+  marks \reverse
+}
+
+--| Whether `marks` are a pick's that found the word: every letter set.
+export def opens: list(Mark) -> bool = { marks ->
+  marks.length == wordLength and marks \all { mark -> mark == #set }
+}
+
+--| The lower-case letter of a key's text, if it is one letter from A to Z.
+export def letterOf: string -> #some(char) | #notALetter = { name ->
+  match string.chars(string.lowercase(name))
+    | [c] -> (if c >= "a" and c <= "z" then #some(c) else #notALetter)
+    | _ -> #notALetter
+}
+
+--| How much a letter's state tells: nothing, dead, loose, then set.
+export def rank: Known -> int = { known ->
+  match known
+    | #untried -> 0
+    | #tried(#dead) -> 1
+    | #tried(#loose) -> 2
+    | #tried(#set) -> 3
+}
+
+--| The better of `a` and `b`: the one that tells more.
+def better: Known, Known -> Known = { a, b ->
+  if rank(b) > rank(a) then b else a
+}
+
+--| What `picks` have told of `letter`: the most any of its marks told, so a letter once set stays
+  set, though a later pick has it elsewhere.
+export def known: list(Pick), char -> Known = { picks, letter ->
+  def marksOf = { pick ->
+    pick.word
+      \string.chars
+      \zip(pick.marks)
+      \filter { (c, _) -> c == letter }
+      \map { (_, mark) -> #tried(mark) }
+  }
+
+  picks \flatMap(marksOf) \fold(#untried, better)
+}
+
+-- Tests ------------------------------------------------------------------------------------------
+
+--| The marks of `pick` against `answer`, written as the letters S, L and D.
+def marked: string, string -> string = { answer, pick ->
+  def letter = { mark ->
+    match mark
+      | #set -> "S"
+      | #loose -> "L"
+      | #dead -> "D"
+  }
+
+  score(answer, pick) \map(letter) \string.join("")
+}
+
+@test
+def `a letter in its place is set, one elsewhere loose, one not in the word dead` = {
+  assert(marked("crane", "crane") == "SSSSS")
+  assert(marked("crane", "nacre") == "LLLLS")
+  assert(marked("crane", "ghost") == "DDDDD")
+  assert(marked("crane", "trace") == "DSSLS")
+  assert(opens(score("crane", "crane")))
+  assert(not opens(score("crane", "nacre")))
+}
+
+@test
+def `a repeated letter is loose only as many times as the answer has it unmatched` = {
+  -- ABBEY has one A, two Bs, an E and a Y.
+  assert(marked("abbey", "babes") == "LLSSD")
+  assert(marked("abbey", "kebab") == "DLSLL")
+  assert(marked("abbey", "abyss") == "SSLDD")
+  -- A set letter takes its copy first, though a loose one comes before it.
+  assert(marked("abbey", "bobby") == "LDSDS")
+  -- The answer has one E, and the pick's last E is set in it, so the Es before it are dead.
+  assert(marked("crane", "eerie") == "DDLDS")
+  assert(marked("crane", "geese") == "DDDDS")
+  -- The answer repeats a letter the pick has once.
+  assert(marked("geese", "eerie") == "LSDDS")
+  assert(marked("sassy", "assay") == "LLSDS")
+}
+
+@test
+def `only one letter from A to Z is a letter, in lower case` = {
+  def q: char = "q"
+
+  assert(letterOf("q") == #some(q))
+  assert(letterOf("Q") == #some(q))
+  assert(letterOf("1") == #notALetter)
+  assert(letterOf("é") == #notALetter)
+  assert(letterOf("Shift") == #notALetter)
+}
+
+@test
+def `a letter's state on the keyboard only ever gets better` = {
+  -- The B is loose in BLOCK, set in ABBOT, and in REHAB in neither place, but stays set.
+  def words = ["block", "abbot", "rehab", "tabby", "abbey"]
+  def picks = words \map { word -> Pick(word = word, marks = score("abbey", word)) }
+  def boards = list.init(picks.length + 1) { n -> picks \take(n) }
+  def alphabet = "abcdefghijklmnopqrstuvwxyz" \chars
+
+  def improves = { (before, after) ->
+    alphabet \all { c -> rank(known(after, c)) >= rank(known(before, c)) }
+  }
+
+  assert(boards \zip(boards \skip(1)) \all(improves))
+
+  def afterRehab = picks \take(3)
+  assert(known(afterRehab, "b") == #tried(#set))
+  assert(known(afterRehab, "e") == #tried(#loose))
+  assert(known(afterRehab, "r") == #tried(#dead))
+  assert(known(afterRehab, "z") == #untried)
+}

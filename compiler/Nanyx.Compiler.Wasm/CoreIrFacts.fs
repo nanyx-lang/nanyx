@@ -18,16 +18,27 @@ type ModuleFacts =
       Imports: NyxCompiler.Extern list
       /// Whether some `dbg` prints, through `$dbg_str` or the runtime's `nanyx:debug` `dbg`.
       UsesDbgHelpers: bool
+      /// Whether some value `--show-values` shows is given to the runtime's `nanyx:debug` `value` (see `ShownValues`).
+      UsesShownValues: bool
+      /// Whether some function `--show-values` reports entering tells the runtime's `nanyx:debug` `entered` (see
+      /// `ShownValues`).
+      UsesEnteredFunctions: bool
       /// Whether some function reads the address of the block the module sets aside for its host.
       UsesHostState: bool
-      /// Whether some function writes a float or an `F32` as text, which needs the scratch block the module sets aside
+      /// Whether some function writes a float or a `Float32` as text, which needs the scratch block the module sets aside
       /// for it (see `FloatText.scratchBytes`).
       UsesFloatText: bool
       /// Whether a function reads the table of powers of five, so that the module needs it in its data (see
       /// `PowersOfFive`).
       UsesPowersOfFive: bool
       /// Whether some function has a debug probe (see `Probe`), which imports `nanyx:debug`.
-      UsesProbes: bool }
+      UsesProbes: bool
+      /// One more than the highest number of a coverage point some function records (see `ProbeKind.Covered`), the
+      /// size of the module's coverage block; 0 for none.
+      CoveragePoints: int
+      /// The constant items of array literals the module lays out as data (see `ArrayData`), by the array's element
+      /// type, in the order the functions' IR first names them.
+      ArrayData: (IrType * Atom list) list }
 
 /// The facts of a module made of `functions`.
 let collect (functions: Function list) : ModuleFacts =
@@ -36,22 +47,32 @@ let collect (functions: Function list) : ModuleFacts =
     let staticClosures = ResizeArray<string * int>()
     let imports = ResizeArray<NyxCompiler.Extern>()
     let usesDbgHelpers = ref false
+    let usesShownValues = ref false
+    let usesEnteredFunctions = ref false
+    let coveragePoints = ref 0
     let usesHostState = ref false
     let usesFloatText = ref false
     let usesPowersOfFive = ref false
     let usesProbes = ref false
+    let arrayData = ResizeArray<IrType * Atom list>()
 
     // A temporary's value is emitted where the temporary is used, not where it is bound, so it is looked at there too:
     // the strings are then in the order the code uses them.
     let deferred = Dictionary<int, Expr>()
 
+    // A hole's tags, and the texts its write pass copies from their literals (see `Interpolation.holeWrite`).
     let holeType (ty: HoleType) =
+        let copied texts = texts |> List.filter Interpolation.copiesText |> List.iter (strings.Add)
         match ty with
-        | HoleTag cases -> cases |> List.iter (fst >> tags.Add >> ignore)
+        | HoleTag cases ->
+            for name, payload in cases do
+                tags.Add name |> ignore
+                copied (if payload.IsSome then [ Interpolation.tagOpening name; Interpolation.tagClosing ] else [ Interpolation.tagText name ])
+                if payload = Some IrBool then copied Interpolation.boolTexts
+        | HoleBool -> copied Interpolation.boolTexts
         | HoleString
         | HoleInt
         | HoleSized _
-        | HoleBool
         | HoleFloat -> ()
 
     let rec atom (a: Atom) =
@@ -98,6 +119,11 @@ let collect (functions: Function list) : ModuleFacts =
         | MakeClosure(_, _, atoms)
         | CallClosure(_, atoms, _) -> atoms |> List.iter atom
         | CopyArrayInto(target, at, source) -> [ target; at; source ] |> List.iter atom
+        | WriteArrayData(target, at, values) ->
+            [ target; at ] |> List.iter atom
+            match atomType target with
+            | IrArray element -> arrayData.Add((element, values))
+            | other -> internalError $"data written into '{IrType.show other}', which is not an array"
         | CallImport(declared, atoms) ->
             imports.Add declared
             atoms |> List.iter atom
@@ -122,15 +148,22 @@ let collect (functions: Function list) : ModuleFacts =
         // leaves it to the program (see `CoreIrEmit`).
         | Dbg(site, text) ->
             strings.Add site.File
-            strings.Add site.Prefix
+            // The program never writes an entry itself, so it needs neither the prefix nor `$dbg_str`.
+            if site.Kind <> EnteredFunction then strings.Add site.Prefix
             atom text
-            usesDbgHelpers.Value <- true
-        | Crash messages ->
+            match site.Kind with
+            | EnteredFunction -> usesEnteredFunctions.Value <- true
+            | WrittenDbg -> usesDbgHelpers.Value <- true
+            | ShownValue ->
+                usesDbgHelpers.Value <- true
+                usesShownValues.Value <- true
+        | Crash(messages, _) ->
             strings.AddRange messages
             // What `Helpers.crashed` is given: the messages as one.
             strings.Add(String.concat "" messages)
         | CrashWith message -> atom message
         // A local's name is written beside its text, from the data segment.
+        | Probe(Covered point, _) -> coveragePoints.Value <- max coveragePoints.Value (point + 1)
         | Probe(_, locals) ->
             usesProbes.Value <- true
             locals |> List.iter (fun local -> strings.Add local.Name)
@@ -167,7 +200,11 @@ let collect (functions: Function list) : ModuleFacts =
       StaticClosures = staticClosures |> Seq.distinct |> List.ofSeq
       Imports = imports |> Seq.distinct |> List.ofSeq
       UsesDbgHelpers = usesDbgHelpers.Value
+      UsesShownValues = usesShownValues.Value
+      UsesEnteredFunctions = usesEnteredFunctions.Value
       UsesHostState = usesHostState.Value
       UsesFloatText = usesFloatText.Value
       UsesPowersOfFive = usesPowersOfFive.Value
-      UsesProbes = usesProbes.Value }
+      UsesProbes = usesProbes.Value
+      CoveragePoints = coveragePoints.Value
+      ArrayData = arrayData |> Seq.distinct |> List.ofSeq }

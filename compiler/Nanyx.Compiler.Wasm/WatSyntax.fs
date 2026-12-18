@@ -30,6 +30,9 @@ type SExpr =
     /// A file of the standard library's, `;;@lib prelude.nyx`, among the module's fields: the places in it are the
     /// library's, not the program's (see `CoreIrEmit.libraryMarker`). To WebAssembly it is a comment.
     | Library of file: string
+    /// The name a function is written by, `;;@name shapes_perimeter perimeter`, among the module's fields: a stack names
+    /// the function the module names so by it (see `CoreIrEmit.nameMarker`). To WebAssembly it is a comment.
+    | Named of functionName: string * written: string
 
 /// WebAssembly text that is not well formed: what is wrong, and the offset into the text where it was found.
 exception WatSyntaxError of message: string * offset: int
@@ -127,6 +130,11 @@ let read (text: string) : SExpr list =
                 // A function's name, after `entry`, may hold spaces, as one in backticks does.
                 match written.Split(' ', 4) with
                 | _ when written.StartsWith "lib " -> items.Add(Library(written.Substring("lib ".Length).Trim()))
+                // The name as written may hold spaces, as one in backticks does.
+                | _ when written.StartsWith "name " ->
+                    match written.Substring("name ".Length).Split(' ', 2) with
+                    | [| functionName; name |] -> items.Add(Named(functionName, name.Trim()))
+                    | _ -> raise (WatSyntaxError("a name marker that is not ;;@name function written", start))
                 | _ when written.StartsWith "def " ->
                     let file, line, _ = place (written.Substring "def ".Length)
                     items.Add(Defined(file, line))
@@ -167,3 +175,117 @@ let read (text: string) : SExpr list =
                     i <- i + 1
                 items.Add(Atom(text.Substring(start, i - start)))
     List.ofSeq items
+
+/// Where the list that opens at `start` of `text` ends, just past its `)`; or -1 if it is never closed. Strings and
+/// comments are stepped over as `read` steps over them, and nothing is built.
+let private listEnd (text: string) (start: int) : int =
+    let mutable i = start
+    let mutable depth = 0
+    let mutable ended = -1
+    while ended < 0 && i < text.Length do
+        match text.[i] with
+        | '(' when i + 1 < text.Length && text.[i + 1] = ';' ->
+            let mutable comments = 1
+            i <- i + 2
+            while comments > 0 && i + 1 < text.Length do
+                if text.[i] = '(' && text.[i + 1] = ';' then comments <- comments + 1; i <- i + 2
+                elif text.[i] = ';' && text.[i + 1] = ')' then comments <- comments - 1; i <- i + 2
+                else i <- i + 1
+            if comments > 0 then i <- text.Length
+        | '(' ->
+            depth <- depth + 1
+            i <- i + 1
+        | ')' ->
+            depth <- depth - 1
+            i <- i + 1
+            if depth = 0 then ended <- i
+        | '"' ->
+            i <- i + 1
+            while i < text.Length && text.[i] <> '"' do
+                i <- i + (if text.[i] = '\\' then 2 else 1)
+            i <- i + 1
+        | ';' ->
+            while i < text.Length && text.[i] <> '\n' do
+                i <- i + 1
+        | _ -> i <- i + 1
+    ended
+
+/// The fields of the module the last text `readKeeping` read, each by its text.
+let mutable private keptFields = System.Collections.Generic.Dictionary<string, SExpr>()
+
+/// How many fields `readKeeping` gave from those it kept, for the tests.
+let mutable FieldsKept = 0
+
+/// What `read` gives for `text`, a module's: but a field of the module that is written just as one of the module read
+/// before was is that field again, the same object, not read again. A process that builds a program again after an
+/// edit writes most of its functions as it did (see `EmitCache`), and `WasmBinary.assemble` knows by the object a
+/// function it has assembled before. Text that is not one module, or is not well formed, is left to `read`.
+let readKeeping (text: string) : SExpr list =
+    let opening = "(module"
+    let afterOpening = text.Length > opening.Length && (Char.IsWhiteSpace text.[opening.Length] || text.[opening.Length] = '(')
+    if not (text.StartsWith(opening, StringComparison.Ordinal) && afterOpening) then read text
+    else
+        let earlier = keptFields
+        let kept = System.Collections.Generic.Dictionary<string, SExpr>(earlier.Count)
+        let items = ResizeArray<SExpr>()
+        items.Add(Atom "module")
+        let mutable i = opening.Length
+        // Where what is between two fields starts: a module's name, and the markers among its fields.
+        let mutable between = i
+        let mutable closed = -1
+        let mutable wellFormed = true
+        let readBetween (until: int) =
+            if until > between then items.AddRange(read (text.Substring(between, until - between)))
+        try
+            while wellFormed && closed < 0 do
+                if i >= text.Length then wellFormed <- false
+                else
+                    match text.[i] with
+                    | '(' when not (i + 1 < text.Length && text.[i + 1] = ';') ->
+                        readBetween i
+                        match listEnd text i with
+                        | -1 -> wellFormed <- false
+                        | ending ->
+                            let written = text.Substring(i, ending - i)
+                            let field =
+                                match earlier.TryGetValue written with
+                                | true, field ->
+                                    System.Threading.Interlocked.Increment &FieldsKept |> ignore
+                                    field
+                                | false, _ ->
+                                    match read written with
+                                    | [ field ] -> field
+                                    | _ -> raise (WatSyntaxError("a field that is not one list", i))
+                            kept.[written] <- field
+                            items.Add field
+                            i <- ending
+                            between <- i
+                    | '(' ->
+                        // A block comment: `listEnd` steps over it, as it is closed where it started.
+                        let mutable comments = 1
+                        i <- i + 2
+                        while comments > 0 && i + 1 < text.Length do
+                            if text.[i] = '(' && text.[i + 1] = ';' then comments <- comments + 1; i <- i + 2
+                            elif text.[i] = ';' && text.[i + 1] = ')' then comments <- comments - 1; i <- i + 2
+                            else i <- i + 1
+                        if comments > 0 then wellFormed <- false
+                    | ')' ->
+                        readBetween i
+                        closed <- i + 1
+                    | '"' ->
+                        i <- i + 1
+                        while i < text.Length && text.[i] <> '"' do
+                            i <- i + (if text.[i] = '\\' then 2 else 1)
+                        i <- i + 1
+                    | ';' ->
+                        while i < text.Length && text.[i] <> '\n' do
+                            i <- i + 1
+                    | _ -> i <- i + 1
+            // Nothing but space and comments may follow the module.
+            if wellFormed && not (read (text.Substring closed)).IsEmpty then wellFormed <- false
+        with WatSyntaxError _ -> wellFormed <- false
+        if wellFormed then
+            keptFields <- kept
+            [ List(List.ofSeq items) ]
+        else
+            read text

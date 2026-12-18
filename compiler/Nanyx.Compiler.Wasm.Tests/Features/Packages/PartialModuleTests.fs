@@ -16,7 +16,7 @@ export def validate: string -> bool = { s -> s \isNonEmpty }
         """
 @partial module utils
 
-import nanyx/text
+import nanyx/string
 
 def isNonEmpty: string -> bool = { s -> s.length > 0 }
 

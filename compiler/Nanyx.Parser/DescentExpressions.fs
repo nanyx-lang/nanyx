@@ -117,50 +117,71 @@ let private fieldsToExpr (fields: RecordField list) (span: SourceSpan) =
         Expression.at span (TupleExpr(fields |> List.choose (function PositionalField e -> Some e | NamedField _ -> None)))
     | _ -> Expression.at span (RecordExpr fields)
 
-/// A double-quoted string: its text decoded, with each hole's expression, or a literal when it has none.
+/// A double-quoted or `"""` string: its text, with each hole's expression, or a literal when it has none.
 let rec private doubleQuoted (c: Cursor) : Expression =
     let start = c.Start
-    let decoded (offset: int) (text: string) =
-        match StringEscapes.decode text with
-        | Some value -> value
-        | None -> reportBadEscape c offset text
-    let parts = ResizeArray<StringPart>()
-    // Each run of text that isn't empty is noted.
-    let addText (token: Token) =
-        let written = c.Text token
-        let text = written.Substring(1, written.Length - 2)
-        if text <> "" then
-            c.NoteStringText (token.Start + 1) (token.End - 1)
-            parts.Add(StringText(decoded (token.Start + 1) text))
     // A string with no holes is read the same way.
     if c.Is StringLiteral then
-        addText (c.Take())
-        let text = parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat ""
-        Expression.at (c.SpanFrom start) (LiteralExpr(StringLit text))
+        let token = c.Take()
+        Expression.at (c.SpanFrom start) (LiteralExpr(StringLit (stringTexts c [ token ]).Head))
     else
-    addText (c.Expect StringStart)
+    let pieces = ResizeArray [ c.Expect StringStart ]
+    let holes = ResizeArray<StringPart>()
     let mutable going = true
     while going do
         let hole = try expression Crossing c with NoMatch -> c.GiveUp "a hole that doesn't read, which is a mistake"
-        parts.Add(StringExpr hole)
+        if c.Is FormatSpec then
+            let token = c.Take()
+            // The spec is written after its `:`, on the same line.
+            let written = c.SpanOf token
+            let span = { written with Start = written.Start + 1; StartColumn = written.StartColumn + 1 }
+            let spec = Expression.at span (LiteralExpr(StringLit(SourceSpan.textIn c.Source span)))
+            holes.Add(StringExpr(Expression.at (c.SpanFrom hole.Span.Start) (FunctionCall(FormatSyntax.builtIn, None, [ hole; spec ]))))
+        else holes.Add(StringExpr hole)
         if not (c.Is StringMiddle || c.Is StringEnd) then c.GiveUp "a hole that doesn't read, which is a mistake"
-        if c.Is StringMiddle then addText (c.Take())
+        if c.Is StringMiddle then pieces.Add(c.Take())
         else
-            addText (c.Expect StringEnd)
+            pieces.Add(c.Expect StringEnd)
             going <- false
-    let span = c.SpanFrom start
-    if parts |> Seq.exists (function StringExpr _ -> true | StringText _ -> false) then Expression.at span (InterpolatedString(List.ofSeq parts))
-    else Expression.at span (LiteralExpr(StringLit(parts |> Seq.choose (function StringText text -> Some text | StringExpr _ -> None) |> String.concat "")))
+    // Each text that isn't empty, with the hole after it.
+    let texts = stringTexts c (List.ofSeq pieces)
+    let parts =
+        [ for index, text in List.indexed texts do
+              if text <> "" then StringText text
+              if index < holes.Count then holes[index] ]
+    Expression.at (c.SpanFrom start) (InterpolatedString parts)
 
-/// `name = value` or `value`, a field of a record or tuple, or an argument.
+/// `name = value` or `value`, a field of a record or tuple, or an argument. `name? = value` gives an optional field an
+/// option as it is (see `OptionalFieldSyntax`).
 and private recordField (c: Cursor) : RecordField =
     let named () =
         let fieldName, nameSpan = name c
+        let isOptional = c.Adjacent && c.Is(Operator, "?")
+        if isOptional then c.Take() |> ignore
         c.Expect Equals |> ignore
-        let value = expression Crossing c
+        // A value on the lines after the `=`, indented further, is a block the layout pass opens, as a def's is (rule 2):
+        // its single expression, or its statements.
+        let value =
+            match c.At 0 with
+            | Indent _ ->
+                c.Index <- c.Index + 1
+                match Forward.indentedBlock.Value c with
+                | { Kind = Block [ { Kind = ExprStatement single } ] } -> single
+                | block -> block
+            | _ -> expression Crossing c
+        let value = if isOptional then OptionalFieldSyntax.given value else value
         c.Declare NamedFieldValue value.Id [ fieldName, nameSpan ]
         NamedField(fieldName, value)
-    match c.Attempt named with
+    // `named` takes a name and then expects `=`: where a name has no `=` after it, it would fail there, and is not tried.
+    let namedNext =
+        if c.Is BacktickedName then true
+        elif not (c.Is Name || c.Is Keyword) then false
+        elif c.IsAt(1, Equals) then true
+        elif c.AdjacentAt 1 && c.IsAt(1, Operator, "?") && c.IsAt(2, Equals) then true
+        else
+            c.NoteAt(1, "`=`")
+            false
+    match c.AttemptIf(namedNext, named) with
     | Some field -> field
     | None -> PositionalField(expression Crossing c)
 
@@ -173,9 +194,18 @@ and internal parenFields (c: Cursor) : RecordField list * SourceSpan =
     c.Expect RightParen |> ignore
     fields, span
 
+/// A record's fields written without its brackets, one to a line at the top of a file, as a manifest's are, and the
+/// span from the first to the last.
+and internal unbracketedFields (c: Cursor) : RecordField list * SourceSpan =
+    let start = c.Start
+    let fields = byCommaOrLine c (fun () -> recordField c)
+    fields, c.SpanFrom start
+
 /// `(args)`, as a call's arguments: none, one, a tuple of them, or a record, and the lambda after them on the line,
-/// a trailing one, if there is one.
+/// a trailing one, if there is one. Arguments that start with a spread, `T(...t, x = 1)`, are a record with spreads
+/// (see `SpreadSyntax`), as they are in brackets alone.
 and private callArguments (c: Cursor) : Expression list =
+    if c.Is LeftParen && c.IsAt(1, Ellipsis) then [ bracketed c ] else
     let fields =
         if c.Is LeftParen && (match c.At 1 with Code next -> next.Kind = RightParen | _ -> false) then
             c.Take() |> ignore
@@ -200,6 +230,9 @@ and private call (c: Cursor) : Expression =
         Expression.at (c.SpanFrom start) (FunctionCall(callee, Some calleeSpan, [ lambda ]))
     else
     if not (c.Adjacent && c.Is LeftParen) then raise NoMatch
+    match (if callee = ScanSyntax.name then c.Attempt(fun () -> scanArguments c) else None) with
+    | Some (subject, template) -> ScanSyntax.at (c.SpanFrom start) subject template
+    | None ->
     let args = callArguments c
     let mutable result = Expression.at (c.SpanFrom start) (FunctionCall(callee, Some calleeSpan, args))
     while c.Adjacent && c.Is LeftParen do
@@ -210,6 +243,70 @@ and private call (c: Cursor) : Expression =
         let calling = Statement.at span (ExprStatement(Expression.at span (FunctionCall(CallResultSyntax.name, None, args))))
         result <- Expression.at span (Block [ definition; calling ])
     result
+
+/// `(text, "{name}: {age:d}")` after `scan`: the text, and the template, a string with holes read as a string pattern,
+/// with nothing after them (see `ScanSyntax`). Anything else is an ordinary call's arguments.
+and private scanArguments (c: Cursor) : Expression * Pattern =
+    c.Expect LeftParen |> ignore
+    let subject = expression Crossing c
+    if not (c.Is Comma) then raise NoMatch
+    c.Take() |> ignore
+    let template = scanTemplate c
+    if not (c.Is RightParen) then raise NoMatch
+    c.Take() |> ignore
+    if lambdaFollows c then raise NoMatch
+    subject, template
+
+/// A string with holes, the template of a `scan`, read as a string pattern (see `ScanSyntax`).
+and private scanTemplate (c: Cursor) : Pattern =
+    if not (c.Is StringStart) then raise NoMatch
+    DescentPatterns.stringTemplatePattern c
+
+/// Whether `contextMember` can read past the name at the cursor: a capitalised name with `(` straight after it. Where a
+/// name is there without them, it would fail having taken the name, and this notes that (see `Cursor.AttemptIf`).
+and private contextMemberNext (c: Cursor) =
+    match c.Token with
+    | Some token when token.Kind = Name || token.Kind = Keyword ->
+        if Char.IsUpper((c.Text token)[0]) && c.AdjacentAt 1 && c.IsAt(1, LeftParen) then
+            // A call of a capitalised name has no `.` straight after its `)`, which `contextMember` looks for before it
+            // takes the `(` (#3329).
+            match closingParen c 1 with
+            | Some close ->
+                match c.At(close + 1), c.At close with
+                | Code dot, Code paren when dot.Kind = Dot && dot.Start = paren.End -> true
+                | _ ->
+                    c.NoteAt 1
+                    false
+            | None -> true
+        else
+            c.NoteAt 1
+            false
+    | _ -> false
+
+/// Whether `call` can read past the name at the cursor, qualified with dots as `qualifiedName` reads it: a name with `[`,
+/// `(` or a lambda after it. Where the name is there without one, or its dots don't read as a qualified name's, `call`
+/// would fail having taken what it read, and this notes that (#3329). A name with a part in backticks, and a `$`, are
+/// left to `call`.
+and private callNext (c: Cursor) =
+    let isWord (offset: int) = c.IsAt(offset, Name) || c.IsAt(offset, Keyword)
+    // Where `call` would be once it had read the qualified name whose last part is at `last`, or where it would fail.
+    let rec past (last: int) =
+        if c.AdjacentAt(last + 1) && c.IsAt(last + 1, Dot) then
+            if not (c.AdjacentAt(last + 2)) then Error(last + 2)
+            elif isWord (last + 2) then past (last + 2)
+            elif c.IsAt(last + 2, BacktickedName) then Ok None
+            else Error(last + 2)
+        else Ok(Some(last + 1))
+    if not (isWord 0) then true
+    else
+        match past 0 with
+        | Ok None -> true
+        | Ok(Some after) when c.AdjacentAt after && (c.IsAt(after, LeftBracket) || c.IsAt(after, LeftParen)) -> true
+        | Ok(Some after) when c.IsAt(after, LeftBrace) && c.OnSameLineAt after -> true
+        | Ok(Some failsAt)
+        | Error failsAt ->
+            c.NoteAt failsAt
+            false
 
 /// `C(T).member` or `C(T).member(args)`: a member of a context's instance for a type, named by a capitalised context.
 and private contextMember (c: Cursor) : Expression =
@@ -224,7 +321,7 @@ and private contextMember (c: Cursor) : Expression =
         | _ -> raise NoMatch
     | None -> ()
     c.Take() |> ignore
-    let types = sepBy1 c (fun () -> DescentTypes.typeExpr c) (fun () -> c.Expect Comma |> ignore)
+    let types = sepBy1If c (fun () -> DescentTypes.typeExpr c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
     c.Expect RightParen |> ignore
     let contextType = TypeExpr.at (c.SpanFrom start) (TypeApply(contextName, types))
     if not (c.Adjacent && c.Is Dot) then raise NoMatch
@@ -234,7 +331,7 @@ and private contextMember (c: Cursor) : Expression =
     let kind =
         if c.Adjacent && c.Is LeftParen then
             c.Take() |> ignore
-            let args = if c.Is RightParen then [] else sepBy1 c (fun () -> expression Crossing c) (fun () -> c.Expect Comma |> ignore)
+            let args = if c.Is RightParen then [] else sepBy1If c (fun () -> expression Crossing c) (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
             c.Expect RightParen |> ignore
             ContextMemberCall(contextType, memberName, args)
         else ContextMemberAccess(contextType, memberName)
@@ -279,21 +376,27 @@ and private bracketItems (c: Cursor) : Choice<Choice<Expression list, Expression
     let span = c.SpanFrom start
     let entries = items |> List.choose (function Choice1Of2(key, Some value) -> Some(key, value) | _ -> None)
     if entries.IsEmpty then
+        // Each run of elements is built backwards, by consing, and turned round once, so a literal of n elements is
+        // built in time that grows with n (#2220).
         let segments =
             items
             |> List.fold (fun segments item ->
                 match item, segments with
-                | Choice1Of2(element, _), Choice1Of2 elements :: rest -> Choice1Of2(elements @ [ element ]) :: rest
+                | Choice1Of2(element, _), Choice1Of2 elements :: rest -> Choice1Of2(element :: elements) :: rest
                 | Choice1Of2(element, _), _ -> Choice1Of2 [ element ] :: segments
                 | Choice2Of2 spread, _ -> Choice2Of2 spread :: segments) []
             |> List.rev
+            |> List.map (function Choice1Of2 elements -> Choice1Of2(List.rev elements) | spread -> spread)
         Choice1Of2 segments, span
     elif entries.Length = items.Length then
         Choice2Of2(entries |> List.map (fun (key, value) -> Expression.from key (TupleExpr [ key; value ]))), span
     else c.Report start "A map literal has an item that is not an entry: write each item as `key => value`"
 
-/// `[| a | b |` and then rows of cells, a table: the list of a record for each row, with the header's fields
-///. Each row is on a line of its own, and spans its `|`s.
+/// A table (see `TableSyntax`): a header row of field names, `| a | b |`, and then rows of cells, each on a line of its
+/// own and spanning its `|`s, in `[` and `]`: the list of a record for each row, with the header's fields. The header
+/// row starts on the line after the `[` and the `]` goes on a line of its own, or the header follows the `[` straight
+/// away, `[| a | b |`, and the `]` the last row's `|`. A blank cell, `|  |`, leaves its field out of its row's record,
+/// so that the field takes its default, or none for an optional one.
 and private table (c: Cursor) : Expression =
     let start = c.Start
     c.Expect LeftBracket |> ignore
@@ -309,16 +412,20 @@ and private table (c: Cursor) : Expression =
         c.Take() |> ignore
         let cells = ResizeArray()
         while c.OnSameLine && not (c.Is RightBracket) do
-            cells.Add(expression Crossing c)
-            if not c.OnSameLine then raise NoMatch
+            if c.Is Bar then cells.Add None
+            else
+                cells.Add(Some(expression Crossing c))
+                if not c.OnSameLine then raise NoMatch
             c.Expect Bar |> ignore
         if cells.Count <> header.Count then
-            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a value for each field"
+            c.Report rowStart $"This row has {cells.Count} cells, but the table's header names {header.Count} fields: each row has a cell for each field, left blank to leave the field out"
         let fields =
             Seq.zip header cells
-            |> Seq.map (fun ((field, fieldSpan), value) ->
-                c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
-                NamedField(field, value))
+            |> Seq.choose (fun ((field, fieldSpan), cell) ->
+                cell
+                |> Option.map (fun value ->
+                    c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
+                    NamedField(field, value)))
             |> List.ofSeq
         rows.Add(Expression.at (c.SpanFrom rowStart) (RecordExpr fields))
     if rows.Count = 0 then c.Report c.LastEnd "A table literal has a row of values under its header"
@@ -328,7 +435,7 @@ and private table (c: Cursor) : Expression =
 /// `[a, b]`, `[a, ...xs]` or `[k => v]`: a list, a concatenation of its runs and spreads, or a map. A literal that is
 /// one spread, `[...xs]`, is `[] ++ xs`, so that it is still a literal, whose spread is checked as any other is.
 and private list (c: Cursor) : Expression =
-    if (match c.At 1 with Code next -> next.Kind = Bar && next.Start = c.Start + 1 | _ -> false) then table c else
+    if TableSyntax.startsAt c.Source c.Start then table c else
     match bracketItems c with
     | Choice1Of2 segments, span ->
         let segments =
@@ -394,10 +501,10 @@ and private primary (c: Cursor) : Expression =
     | Keyword
     | BacktickedName
     | Dollar ->
-        match c.Attempt(fun () -> contextMember c) with
+        match c.AttemptIf(contextMemberNext c, fun () -> contextMember c) with
         | Some expr -> expr
         | None ->
-            match c.Attempt(fun () -> call c) with
+            match c.AttemptIf(callNext c, fun () -> call c) with
             | Some expr -> expr
             | None when token.Kind = Name && (c.Text token = "true" || c.Text token = "false") ->
                 let literal, span = literal c
@@ -461,36 +568,29 @@ and private accessed (c: Cursor) : Operand =
             digits, c.SpanOf token
         | _ -> name c
     let mutable going = true
+    // Not `c.AttemptIf(..., field)`: in the browser, .NET's WebAssembly runtime read the primary again after that
+    // `AttemptIf` that didn't run `field`, taking the name on the next line, where every other runtime didn't (#3152).
     while going do
-        match c.Attempt field with
-        | Some(fieldName, fieldSpan) ->
-            text <- SourceSpan.between text fieldSpan
-            expr <- Expression.at text (MemberAccess(expr, fieldName, Some fieldSpan))
-        | None -> going <- false
+        if (c.Adjacent || first) && c.Is Dot then
+            match c.Attempt field with
+            | Some(fieldName, fieldSpan) ->
+                text <- SourceSpan.between text fieldSpan
+                expr <- Expression.at text (MemberAccess(expr, fieldName, Some fieldSpan))
+            | None -> going <- false
+        else going <- false
     if c.IsKeyword "with" && c.OnSameLine then withUpdates c (expr, text) else expr, text
 
-/// `record with x = 1, y = 2`, or with the updates in brackets, `record with (x = 1)`: a call to the built-in "__with"
-/// with the record and a record of the updates (see `WithSyntax`).
+/// `record with (x = 1, y = 2)`: a call to the built-in "__with" with the record and a record of the updates (see
+/// `WithSyntax`). The updates are always in brackets, so a `with` in a call's arguments or a list ends where they do.
 and private withUpdates (c: Cursor) ((expr: Expression), (text: SourceSpan)) : Operand =
-    c.Take() |> ignore
+    let withToken = c.Take()
     across c (fun c -> c.Token.IsSome) |> ignore
     let updatesStart = c.Start
-    let updates =
-        if c.Is LeftParen then
-            c.Take() |> ignore
-            let fields = byCommaOrLine c (fun () -> recordField c)
-            c.Expect RightParen |> ignore
-            fields
-        else
-            let update () =
-                let field, fieldSpan = name c
-                if not c.OnSameLine then raise NoMatch
-                c.Expect Equals |> ignore
-                across c (fun c -> c.Token.IsSome) |> ignore
-                let value = expression Crossing c
-                c.Declare NamedFieldValue value.Id [ field, fieldSpan ]
-                NamedField(field, value)
-            sepBy1 c update (fun () -> (if not c.OnSameLine then raise NoMatch); c.Expect Comma |> ignore; across c (fun c -> c.Token.IsSome) |> ignore)
+    if not (c.Is LeftParen) then
+        c.ReportBetween withToken.Start withToken.End "A `with` takes the fields it updates in brackets: write `record with (x = 1, y = 2)`"
+    c.Take() |> ignore
+    let updates = byCommaOrLine c (fun () -> recordField c)
+    c.Expect RightParen |> ignore
     let updatesSpan = c.SpanFrom updatesStart
     let updated = Expression.at updatesSpan (RecordExpr updates)
     let span = SourceSpan.between text updatesSpan
@@ -528,9 +628,26 @@ and private withPipes (lines: Lines) (c: Cursor) (value: Operand) : Operand =
         | Crossing -> across c (fun c -> c.Is Backslash)
         | Inline -> c.Is Backslash
     let mutable result = value
+    // `\scan("{name}: {age:d}")`, with nothing after the template (see `ScanSyntax`).
+    let scanStep () =
+        let start = c.Start
+        c.Expect(Name, ScanSyntax.name) |> ignore
+        if not (c.Adjacent && c.Is LeftParen) then raise NoMatch
+        c.Take() |> ignore
+        let template = scanTemplate c
+        if not (c.Is RightParen) then raise NoMatch
+        c.Take() |> ignore
+        if lambdaFollows c then raise NoMatch
+        template, c.SpanFrom start
     while pipeNext () do
         c.Take() |> ignore
         if not c.OnSameLine then raise NoMatch
+        match (if c.Is(Name, ScanSyntax.name) then c.Attempt scanStep else None) with
+        | Some (template, targetSpan) ->
+            let acc, accText = result
+            let span = SourceSpan.between accText targetSpan
+            result <- ScanSyntax.at span acc template, span
+        | None ->
         let step, targetSpan = pipeTarget c
         let acc, accText = result
         let span = SourceSpan.between accText targetSpan
@@ -643,11 +760,21 @@ and private climb (lines: Lines) (c: Cursor) (minimum: int) (parent: BinaryOpera
             sideBySide op
             let token = c.Take()
             let opSpan = c.SpanOf token
+            // `a..<b` leaves its end out: a `<` written straight after the `..`.
+            let before =
+                match c.Token with
+                | Some next when op.Text = ".." && next.Kind = Operator && c.Text next = "<" && next.Start = token.End ->
+                    c.Take() |> ignore
+                    true
+                | _ -> false
             if op.Text <> ".." then
                 let isSpace (ch: char) = ch = ' ' || ch = '\t' || ch = '\r' || ch = '\n'
                 let before = if token.Start > 0 then c.Source[token.Start - 1] else ' '
+                // A closing bracket straight after the operator ends the expression with no right operand, which is
+                // the error to report, not the spacing (#4022).
                 let after = if token.End < c.Source.Length then c.Source[token.End] else ' '
-                if not ((isSpace before || before = '{') && isSpace after) then
+                let isClosing (ch: char) = ch = ')' || ch = ']' || ch = '}'
+                if not ((isSpace before || before = '{') && (isSpace after || isClosing after)) then
                     c.Report token.Start $"`{op.Text}` is not spaced: write an operator with a space on each side, as `x {op.Text} y`, not `x{op.Text}y`"
             match lines with
             | Crossing -> across c (fun c -> c.Token.IsSome) |> ignore
@@ -657,7 +784,9 @@ and private climb (lines: Lines) (c: Cursor) (minimum: int) (parent: BinaryOpera
             let leftExpr, leftText = left
             let span = SourceSpan.between leftText rightText
             let combined =
-                if op.Text = ".." then Expression.at span (FunctionCall(RangeSyntax.builtIn, None, [ leftExpr; right ]))
+                if op.Text = ".." then
+                    let builtIn = if before then RangeSyntax.beforeBuiltIn else RangeSyntax.builtIn
+                    Expression.at span (FunctionCall(builtIn, None, [ leftExpr; right ]))
                 // The names an `is` test in `leftExpr` binds are in scope in `right` (see `IsSyntax.andThen`).
                 elif op.Text = "and" then IsSyntax.andThen (fun body names -> c.Declare ArmBody body.Id names) span opSpan leftExpr right
                 else Expression.at span (BinaryOp(op.Text, Some opSpan, leftExpr, right))
@@ -708,7 +837,7 @@ and expression (lines: Lines) (c: Cursor) : Expression =
 /// (`ParseState.singleOrTuple`).
 let defValue (c: Cursor) : Expression =
     let start = c.Start
-    let items = sepBy1 c (fun () -> expression Crossing c) (fun () -> (if not c.OnSameLine then raise NoMatch); c.Expect Comma |> ignore)
+    let items = sepBy1If c (fun () -> expression Crossing c) (fun () -> c.OnSameLine && c.Expects Comma) (fun () -> (if not c.OnSameLine then raise NoMatch); c.Expect Comma |> ignore)
     match items with
     | [ single ] -> single
     | several -> Expression.at (c.SpanFrom start) (TupleExpr several)
@@ -728,7 +857,7 @@ let attributeArgument (c: Cursor) : Expression =
             let ruleName, ruleSpan = identifierWithSpan c
             Expression.at (c.SpanFrom ruleStart)
                 (BinaryOp(LinterRuleSyntax.separator, Some(c.SpanOf slash), Expression.at linterSpan (IdentifierExpr linter), Expression.at ruleSpan (IdentifierExpr ruleName)))
-        let rules = sepBy1 c rule (fun () -> c.Expect Comma |> ignore)
+        let rules = sepBy1If c rule (fun () -> c.Expects Comma) (fun () -> c.Expect Comma |> ignore)
         c.Expect RightParen |> ignore
         match rules with
         | [ single ] -> single

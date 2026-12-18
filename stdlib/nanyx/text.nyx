@@ -1,678 +1,461 @@
---| Functions on strings.
+--| `Text`, an immutable sequence of graphemes: what a reader takes for each character. Where a
+  `string`'s length and offsets count bytes, a text's count graphemes, so code that lays text out,
+  truncates it or moves a cursor through it can change to graphemes once and stay there.
 
-  Each is attached to `string`, so it is in scope wherever strings are, without an import, and is called as `string.trim(s)`, or as
-  `s \trim` when `s` is known to be a string. A dot on a value never reaches an attached definition:
-  `s.trim` is an error.
+  A text keeps the bytes of the string it was made from as they are, so [`Text.toString`] gives
+  them back without a copy, and an index of where each of its graphemes starts. The index is built
+  the first time something asks for a grapheme by number, its length or a slice, and kept: a text
+  that is only walked, or only shown, never builds it. With it, a grapheme is found in the same
+  time wherever it is.
 
-  Strings are UTF-8. Most of these functions work byte by byte: `length` counts bytes (not
-  characters or grapheme clusters), indices and widths are byte offsets, `uppercase` and `lowercase`
-  only change ASCII letters, and the trimming and `words` functions only treat ASCII whitespace as
-  whitespace. Multi-byte characters pass through unchanged, except that `padStart` and `padEnd` cut
-  their fill at a byte count, so a multi-byte `fill` can be cut mid-character. `chars`, `reverse` and
-  `codePoints` work by character, where a character is one Unicode scalar value, a `char`: they read
-  each UTF-8 sequence's lead byte, so they never cut a character in half. `fromChars` and
-  `fromCodePoint` turn characters back into a string. `toUtf8` gives a string's bytes as an array, and `fromUtf8` turns bytes
-  back into a string, checking that they are well-formed UTF-8.
+  This module also re-exports [`nanyx/string`], whose old name it was, so that packages that import
+  `nanyx/text` for the functions on strings still build. That goes once they have moved.
+export module text
 
-  Every function here is stack-safe: each one that walks a string calls itself only in tail
-  position, so it works on a string of any length.
-module text
+export nanyx/string
 
--- Everything here is written over nine compiler intrinsics: `__nanyx_string_length`,
--- `__nanyx_string_byte_at`, `__nanyx_string_slice`, `__nanyx_string_from_byte`,
--- `__nanyx_string_from_bytes`, which copies an `Array(U8)`'s bytes into a string at once,
--- `__nanyx_string_join`, which copies each piece of its result once,
--- `__nanyx_string_index_between`, which finds a string in another, and `__nanyx_string_new` and
--- `__nanyx_string_write`, which make a string whose length is known first and copy each stretch of
--- it in once, as `repeat`, `padStart`, `padEnd`, `replace` and `reverse` do. `split` and `words`
--- also build their results with `__nanyx_list_cons`, last first, and reverse them with the
--- prelude's `list.reverse`. `toUtf8` and `fromUtf8` also use the array intrinsics
--- `__nanyx_array_new`, `__nanyx_array_write`, `__nanyx_array_get` and `__nanyx_array_length`, so
--- that this module needs no import. `++` (concatenation) and `==` on strings are language
--- operators. A string built from many pieces whose length isn't known first is built with
--- `string.build`, which copies each piece once into a growing buffer, since `++` copies both its
--- operands.
+import nanyx/collections
 
---| The number of bytes in `s`.
-export def string.length: string -> int = { s ->
-  __nanyx_string_length(s)
+-- The index -------------------------------------------------------------------------------------
+--
+-- A text's graphemes are indexed in chunks of `chunkSize`, so grapheme `i` is in chunk `i / 64`. A
+-- chunk is stored as whichever of these takes fewest bytes:
+--
+-- - `#uniform(start, width)`: every grapheme is `width` bytes, the first at byte `start`.
+-- - `#exceptions(start, width, positions, extra)`: most are `width` bytes. `positions` are the
+--   others, in order, and `extra[e]` is how many bytes longer than `width` the graphemes up to and
+--   including `positions[e]` are in all, less where they are shorter, so grapheme `k` starts at
+--   `start + k * width` plus the `extra` of the last position before it, found by halves.
+-- - `#mixed(start, offsets)`: the offset of each grapheme from `start`, then of the chunk's end.
+-- - `#wide(offsets)`: the byte of each grapheme, then of the chunk's end, for a chunk too long for
+--   the others' 16-bit offsets.
+--
+-- The arithmetic is on offsets that can't overflow, so it uses the wrapping and bitwise
+-- intrinsics, single instructions, where `+`, `*` and `/` call helpers that check.
+
+--| How many graphemes a chunk holds.
+def chunkSize: int = 64
+
+--| A chunk of a text's index (see above).
+type Chunk =
+  | #uniform(int, int)
+  | #exceptions(int, int, Array(UInt8), Array(Int16))
+  | #mixed(int, Array(UInt16))
+  | #wide(Array(int))
+
+--| A text's index: its chunks, and how many graphemes it has.
+type Index = (chunks: Array(Chunk), length: int)
+
+--| Text: the bytes of a string, and the index of its graphemes, built when it is first needed.
+export type Text = private (bytes: string, index: Lazy(Index))
+
+--| The element at `i` of `xs`, which has one.
+def elementAt: Array(a), int -> a = { xs, i ->
+  __nanyx_array_get(xs, i)
 }
 
---| The `length` bytes of `s` starting at byte `start`. Out-of-range values are clamped, so the result
-  is never longer than what `s` actually holds.
-export def string.substring: (string, start: int, length: int) -> string = { s, start, length ->
-  __nanyx_string_slice(s, start, length)
+--| The UInt16 at `i` of `xs`, which has one, as an int.
+def u16At: Array(UInt16), int -> int = { xs, i ->
+  UInt16.toInt(__nanyx_array_get(xs, i))
 }
 
---| The first `n` bytes of `s`, or all of `s` when it is shorter. A negative `n` takes none. Bytes are
-  counted as `substring` and `indexOf` count them, so `s \take(i)` cuts at an index `indexOf` gave.
-export def string.take: string, int -> string = { s, n ->
-  if n <= 0 then "" else string.substring(s, start = 0, length = n)
+--| How many of `positions` from `low` up to `high` are before `k`, plus `low`: the index of the first
+  that is `k` or after, found by halves.
+def positionsBefore: Array(UInt8), int, int, int -> int = { positions, k, low, high ->
+  if low >= high then low else
+    def middle = __nanyx_shift_right(__nanyx_wrapping_add(low, high), 1)
+
+    if UInt8.toInt(__nanyx_array_get(positions, middle)) < k
+      then positionsBefore(positions, k, __nanyx_wrapping_add(middle, 1), high)
+      else positionsBefore(positions, k, low, middle)
 }
 
---| All but the first `n` bytes of `s`, or `""` when it is shorter. A negative `n` skips none.
-export def string.skip: string, int -> string = { s, n ->
-  if n <= 0
-    then s
-    else if n >= string.length(s)
-      then ""
-      else string.substring(s, start = n, length = string.length(s) - n)
+--| The byte at which grapheme `k` of `chunk` starts, or, for `k` one past its last, at which it ends.
+def startIn: Chunk, int -> int = { chunk, k ->
+  match chunk
+    | #uniform(start, width) -> __nanyx_wrapping_add(start, __nanyx_wrapping_mul(k, width))
+    | #exceptions(start, width, positions, extra) ->
+      def before = positionsBefore(positions, k, 0, __nanyx_array_length(positions))
+
+      def more = if before == 0
+        then 0
+        else Int16.toInt(__nanyx_array_get(extra, __nanyx_wrapping_sub(before, 1)))
+
+      __nanyx_wrapping_add(__nanyx_wrapping_add(start, __nanyx_wrapping_mul(k, width)), more)
+    | #mixed(start, offsets) -> __nanyx_wrapping_add(start, u16At(offsets, k))
+    | #wide(offsets) -> elementAt(offsets, k)
 }
 
--- Whether the bytes of `needle` from `index` up to `length`, its length, are those of `s` from
--- `at + index` on, compared in place, without copying either. `s` holds at least `at + length` bytes.
-def matchesAt: string, string, int, int, int -> bool = { s, needle, length, at, index ->
-  if index >= length
-    then true
-    else if __nanyx_string_byte_at(s, at + index) == __nanyx_string_byte_at(needle, index)
-      then matchesAt(s, needle, length, at, index + 1)
-      else false
+--| The byte at which grapheme `i` of the text indexed by `index` starts, or, for `i` its length, the
+  byte after its last.
+def startOf: Index, int -> int = { index, i ->
+  def chunk = __nanyx_shift_right(i, 6)
+
+  if chunk >= __nanyx_array_length(index.chunks)
+    then startIn(elementAt(index.chunks, __nanyx_wrapping_sub(chunk, 1)), chunkSize)
+    else startIn(elementAt(index.chunks, chunk), __nanyx_bit_and(i, 63))
 }
 
---| Whether `s` begins with `prefix`.
-export def string.startsWith: string, string -> bool = { s, prefix ->
-  def length = string.length(prefix)
-  length <= string.length(s) and matchesAt(s, prefix, length, 0, 0)
+--| How many bytes a chunk takes, as the index stores it: what a chunk is chosen to make small.
+def chunkBytes: Chunk -> int = { chunk ->
+  match chunk
+    | #uniform(_, _) -> 16
+    | #exceptions(_, _, positions, _) -> 24 + 3 * __nanyx_array_length(positions)
+    | #mixed(_, offsets) -> 16 + 2 * __nanyx_array_length(offsets)
+    | #wide(offsets) -> 8 + 8 * __nanyx_array_length(offsets)
 }
 
---| Whether `s` ends with `suffix`.
-export def string.endsWith: string, string -> bool = { s, suffix ->
-  def length = string.length(suffix)
-  def start = string.length(s) - length
-  start >= 0 and matchesAt(s, suffix, length, start, 0)
+-- Building the index ----------------------------------------------------------------------------
+
+--| The width of each grapheme of `bounds`, each starting at one and ending where the next starts,
+  last first, in front of `found`.
+def widthsFrom: list(int), list(int) -> list(int) = { bounds, found ->
+  match bounds
+    | [first, second, ...rest] -> widthsFrom([second, ...rest], [second - first, ...found])
+    | _ -> found
 }
 
---| The byte index of the first occurrence of `needle` in `s` at or after `from`, or -1.
-def indexFrom: string, string, int -> int = { s, needle, from ->
-  __nanyx_string_index_between(s, needle, from, string.length(s))
+--| The width of each grapheme of `bounds`, each starting at one and ending where the next starts.
+def widthsOf: list(int) -> list(int) = { bounds ->
+  list.reverse(widthsFrom(bounds, []))
 }
 
---| The byte index of the last occurrence of `needle` in `s` starting at or before `from`, or -1.
-  `from + string.length(needle)` is at most `string.length(s)`.
-def lastIndexFrom: string, string, int -> int = { s, needle, from ->
-  lastIndexBefore(s, needle, string.length(needle), from)
-}
-
-def lastIndexBefore: string, string, int, int -> int = { s, needle, length, from ->
-  if from < 0
-    then -1
-    else if matchesAt(s, needle, length, from, 0)
-      then from
-      else lastIndexBefore(s, needle, length, from - 1)
-}
-
---| The byte index of the first occurrence of `needle` in `s`. An empty `needle` is found at 0.
-export def string.indexOf: string, string -> #some(int) | #notFound = { s, needle ->
-  def index = indexFrom(s, needle, 0)
-  if index >= 0 then #some(index) else #notFound
-}
-
---| The byte index of the last occurrence of `needle` in `s`. An empty `needle` is found at the end.
-export def string.lastIndexOf: string, string -> #some(int) | #notFound = { s, needle ->
-  def index = lastIndexFrom(s, needle, string.length(s) - string.length(needle))
-  if index >= 0 then #some(index) else #notFound
-}
-
---| Whether `needle` occurs anywhere in `s`.
-export def string.contains: string, string -> bool = { s, needle ->
-  indexFrom(s, needle, 0) >= 0
-}
-
-def countFrom: string, string, int, int -> int = { s, needle, from, found ->
-  def index = indexFrom(s, needle, from)
-  if index < 0 then found else countFrom(s, needle, index + string.length(needle), found + 1)
-}
-
---| The number of non-overlapping occurrences of `needle` in `s`. An empty `needle` is counted 0 times.
-export def string.count: string, string -> int = { s, needle ->
-  if string.length(needle) == 0 then 0 else countFrom(s, needle, 0, 0)
-}
-
---| `s` without `prefix`, or `s` unchanged when it doesn't start with `prefix`.
-export def string.removePrefix: string, string -> string = { s, prefix ->
-  if string.startsWith(s, prefix)
-    then string.substring(
-      s
-      start = string.length(prefix)
-      length = string.length(s) - string.length(prefix)
-    )
-    else s
-}
-
---| `s` without `suffix`, or `s` unchanged when it doesn't end with `suffix`.
-export def string.removeSuffix: string, string -> string = { s, suffix ->
-  if string.endsWith(s, suffix)
-    then string.substring(s, start = 0, length = string.length(s) - string.length(suffix))
-    else s
-}
-
---| `s` with every ASCII letter upper-cased, made in one allocation.
-export def string.uppercase: string -> string = { s ->
-  __nanyx_string_shift_bytes(s, 97, 122, -32)
-}
-
---| `s` with every ASCII letter lower-cased, made in one allocation.
-export def string.lowercase: string -> string = { s ->
-  __nanyx_string_shift_bytes(s, 65, 90, 32)
-}
-
---| Whether byte `b` is a space, tab, line feed or carriage return.
-def isWhitespace: int -> bool = { b ->
-  b == 32 or b == 9 or b == 10 or b == 13
-}
-
---| The index of the first non-whitespace byte at or after `i` (or the length of `s`).
-def skipWhitespace: string, int -> int = { s, i ->
-  if i < string.length(s)
-    then (if isWhitespace(__nanyx_string_byte_at(s, i)) then skipWhitespace(s, i + 1) else i)
-    else i
-}
-
---| The index of the first whitespace byte at or after `i` (or the length of `s`).
-def skipToWhitespace: string, int -> int = { s, i ->
-  if i < string.length(s)
-    then (if isWhitespace(__nanyx_string_byte_at(s, i)) then i else skipToWhitespace(s, i + 1))
-    else i
-}
-
---| The index just past the last non-whitespace byte before `stop` (or 0).
-def skipWhitespaceBack: string, int -> int = { s, stop ->
-  if stop > 0
-    then (if isWhitespace(__nanyx_string_byte_at(s, stop - 1))
-      then skipWhitespaceBack(s, stop - 1)
-      else stop)
-    else stop
-}
-
---| `s` without leading and trailing whitespace.
-export def string.trim: string -> string = { s ->
-  def start = skipWhitespace(s, 0)
-  def stop = skipWhitespaceBack(s, string.length(s))
-  if stop > start then string.substring(s, start = start, length = stop - start) else ""
-}
-
---| `s` without leading whitespace.
-export def string.trimStart: string -> string = { s ->
-  def start = skipWhitespace(s, 0)
-  string.substring(s, start = start, length = string.length(s) - start)
-}
-
---| `s` without trailing whitespace.
-export def string.trimEnd: string -> string = { s ->
-  string.substring(s, start = 0, length = skipWhitespaceBack(s, string.length(s)))
-}
-
---| Whether `s` has no bytes at all.
-export def string.isEmpty: string -> bool = { s ->
-  string.length(s) == 0
-}
-
---| Whether `s` is empty or only whitespace.
-export def string.isBlank: string -> bool = { s ->
-  skipWhitespace(s, 0) == string.length(s)
-}
-
---| `made`, a new string, once the `filled` bytes written into it from `start` are copied after
-  themselves until `total` bytes from `start` are written: each copy doubles what is written, so
-  this takes as many steps as the result has bits.
-def doubleFrom: string, int, int, int -> string = { made, start, filled, total ->
-  if filled < total then
-    def count = if filled < total - filled then filled else total - filled
-    __nanyx_string_write(made, start + filled, made, start, count)
-    doubleFrom(made, start, filled + count, total)
-  else made
-}
-
---| `made`, a new string, once `count` bytes of repeats of `fill`, which isn't empty, are written
-  into it from `at`.
-def fillFrom: string, int, string, int -> string = { made, at, fill, count ->
-  def first = if string.length(fill) < count then string.length(fill) else count
-  __nanyx_string_write(made, at, fill, 0, first)
-  doubleFrom(made, at, first, count)
-}
-
---| `s` repeated `times` times (the empty string when `times` is zero or negative). Stack-safe: it works
-  for any `times`.
-export def string.repeat: string, int -> string = { s, times ->
-  def length = string.length(s)
-
-  if times <= 0 or length == 0
-    then ""
-    else if times == 1
-      then s
-      else fillFrom(__nanyx_string_new(length * times), 0, s, length * times)
-}
-
---| `s` with `fill` repeated in front of it until it is `width` bytes long. Longer strings are unchanged.
-export def string.padStart: (string, width: int, fill: string) -> string = { s, width, fill ->
-  def missing = width - string.length(s)
-
-  if missing <= 0 or string.length(fill) == 0 then s else
-    def made = fillFrom(__nanyx_string_new(width), 0, fill, missing)
-    __nanyx_string_write(made, missing, s, 0, string.length(s))
-    made
-}
-
---| `s` with `fill` repeated after it until it is `width` bytes long. Longer strings are unchanged.
-export def string.padEnd: (string, width: int, fill: string) -> string = { s, width, fill ->
-  def missing = width - string.length(s)
-
-  if missing <= 0 or string.length(fill) == 0 then s else
-    def made = __nanyx_string_new(width)
-    __nanyx_string_write(made, 0, s, 0, string.length(s))
-    fillFrom(made, string.length(s), fill, missing)
-}
-
---| The pieces of `s` from byte `from` on between occurrences of `separator`, last first, in front of
-  `acc`.
-def splitFrom: string, string, int, list(string) -> list(string) = { s, separator, from, acc ->
-  def index = indexFrom(s, separator, from)
-
-  if index < 0
-    then __nanyx_list_cons(string.substring(s, start = from, length = string.length(s) - from), acc)
-    else splitFrom(
-      s
-      separator
-      index + string.length(separator)
-      __nanyx_list_cons(string.substring(s, start = from, length = index - from), acc)
-    )
-}
-
---| The pieces of `s` between occurrences of `on`. An empty `on` yields `[s]`. Stack-safe:
-  it works however many pieces there are.
-export def string.split: (string, on: string) -> list(string) = { s, on ->
-  if string.length(on) == 0 then [s] else list.reverse(splitFrom(s, on, 0, []))
-}
-
---| The part of `s` before the first `on`, and the part after it, or `#notFound` when `s` does not
-  contain `on`. An empty `on` is found at the start, so it gives `("", s)`.
-export def string.splitOnce: (string, on: string) -> #some(string, string) | #notFound = { s, on ->
-  def index = indexFrom(s, on, 0)
-  def after = index + string.length(on)
-
-  if index < 0
-    then #notFound
-    else #some(
-      string.substring(s, start = 0, length = index)
-      string.substring(s, start = after, length = string.length(s) - after)
-    )
-}
-
---| The `pieces` concatenated with `separator` between each pair. Each piece is copied once, so it
-  takes time in proportion to the length of the result.
-export def string.join: list(string), string -> string = { pieces, separator ->
-  __nanyx_string_join(pieces, separator)
-}
-
---| The `pieces` concatenated end to end.
-export def string.concat: list(string) -> string = { pieces ->
-  string.join(pieces, "")
-}
-
---| `capacity` doubled until it holds `needed` bytes.
-def grownCapacity: int, int -> int = { capacity, needed ->
-  if capacity >= needed then capacity else grownCapacity(capacity * 2, needed)
-}
-
---| A new string of `capacity` bytes that starts with the first `used` bytes of `buffer`.
-def copiedInto: string, int, int -> string = { buffer, used, capacity ->
-  def made = __nanyx_string_new(capacity)
-  __nanyx_string_write(made, 0, buffer, 0, used)
-  made
-}
-
---| The string of the pieces `block` emits, through [`Emit`], in the order it emits them:
-  `string.build { for rows | row -> emit(row.name); emit(",") }`. `block` runs once, now, under a
-  handler that copies each piece into one buffer, of 64 bytes at first, and into one twice its size
-  when it is full, and then into a string of the length written. So it takes time in proportion to
-  the length of the result, and allocates a number of blocks that grows with the log of that length,
-  where joining the pieces one at a time with `++` copies the string so far for each of them.
-export def string.build: [c] ([c, Emit(string)] () -> ()) -> string = { block ->
-  memory {
-    mut buffer = __nanyx_string_new(64)
-    mut used = 0
-
-    use Emit(string)(
-      emit = { piece ->
-        def size = string.length(piece)
-
-        if used + size > string.length(buffer) then
-          buffer := copiedInto(buffer, used, grownCapacity(string.length(buffer) * 2, used + size))
-
-        __nanyx_string_write(buffer, used, piece, 0, size)
-        used := used + size
-      }
-    ) in block()
-
-    if used == 0
-      then ""
-      else if used == string.length(buffer) then buffer else copiedInto(buffer, used, used)
+--| `counts`, each a width and how many graphemes have it, with one more of `width`, after `before`,
+  the counts already passed, last first.
+def countedFrom
+  : list((int, int)), int, list((int, int)) -> list((int, int))
+  = { counts, width, before ->
+    match counts
+      | [] -> list.reverse([(width, 1), ...before])
+      | [(w, n), ...rest] -> if w == width
+        then list.reverse(before) ++ [(w, n + 1), ...rest]
+        else countedFrom(rest, width, [(w, n), ...before])
   }
+
+--| `counts`, each a width and how many graphemes have it, with one more of `width`.
+def countedWith: list((int, int)), int -> list((int, int)) = { counts, width ->
+  countedFrom(counts, width, [])
 }
 
---| `made`, a new string, once the bytes of `s` from `from` on are written into it from `at`, with
-  `replacement` written in place of each occurrence of `pattern`.
-def replaceFrom
-  : string, string, string, string, int, int -> string
-  = { s, pattern, replacement, made, from, at ->
-    def index = indexFrom(s, pattern, from)
-    def before = index - from
+--| The width most of `widths` have. A chunk has few different widths, so this takes time in
+  proportion to its length.
+def commonest: list(int) -> int = { widths ->
+  list.fold(
+    list.fold(widths, [], countedWith)
+    (width = 0, count = 0)
+    { best, (width, count) -> if count > best.count then (width = width, count = count) else best }
+  ).width
+}
 
-    if index < 0 then
-      __nanyx_string_write(made, at, s, from, string.length(s) - from)
-      made
-    else
-      __nanyx_string_write(made, at, s, from, before)
-      __nanyx_string_write(made, at + before, replacement, 0, string.length(replacement))
+--| The UInt16 of `n`, which fits one.
+def u16: int -> UInt16 = { n ->
+  __nanyx_int_cast(n)
+}
 
-      replaceFrom(
-        s
-        pattern
-        replacement
-        made
-        index + string.length(pattern)
-        at + before + string.length(replacement)
+--| The chunk of the graphemes whose starts are `bounds`, but the last, which is where the chunk ends.
+def chunkOf: list(int) -> Chunk = { bounds ->
+  def widths = widthsOf(bounds)
+  def first = list.head(bounds) \someOr(0)
+  def end = list.last(bounds) \someOr(0)
+
+  match widths
+    | [] -> #uniform(first, 0)
+    | [width, ...rest] ->
+      if list.all(rest, { w -> w == width })
+        then #uniform(first, width)
+        else if end - first > 65_535 then #wide(array.fromList(bounds)) else
+          def common = commonest(widths)
+          def numbered = list.zip(list.init(list.length(widths), { k -> k }), widths)
+          def differing = list.filter(numbered, { (_, w) -> w != common })
+          def extra = list.skip(list.scan(differing, 0, { total, (_, w) -> total + w - common }), 1)
+          def mixed = #mixed(first, array.fromList(list.map(bounds, { b -> u16(b - first) })))
+
+          -- An exceptions chunk's sums of extra bytes are signed 16-bit, so one whose sums don't fit is mixed.
+          if list.any(extra, { e -> e < -32_768 or e > 32_767 }) then mixed else
+            def exceptions = #exceptions(
+              first
+              common
+              array.fromList(list.map(differing, { (k, _) -> __nanyx_int_cast(k) }))
+              array.fromList(list.map(extra, { e -> __nanyx_int_cast(e) }))
+            )
+
+            if chunkBytes(exceptions) < chunkBytes(mixed) then exceptions else mixed
+}
+
+--| The chunks of the graphemes that start at each of `starts`, the last ending at byte `end`, in front
+  of `chunks`, last first.
+def chunksFrom: list(int), int, list(Chunk) -> list(Chunk) = { starts, end, chunks ->
+  if list.isEmpty(starts) then chunks else
+    def rest = list.skip(starts, chunkSize)
+
+    def stop =
+      match rest
+        | [next, ..._] -> next
+        | [] -> end
+
+    chunksFrom(rest, end, [chunkOf(list.take(starts, chunkSize) ++ [stop]), ...chunks])
+}
+
+--| The index of graphemes that start at each of `starts`, the last ending at byte `end`, after the
+  chunks `before`, which are whole.
+def indexOf: Array(Chunk), list(int), int -> Index = { before, starts, end ->
+  def chunks = list.reverse(chunksFrom(starts, end, []))
+
+  Index(
+    chunks = (if __nanyx_array_length(before) == 0
+      then array.fromList(chunks)
+      else array.fromList(array.toList(before) ++ chunks))
+    length = __nanyx_wrapping_add(
+      __nanyx_wrapping_mul(__nanyx_array_length(before), chunkSize)
+      list.length(starts)
+    )
+  )
+}
+
+--| The index of `s`, from one walk over its graphemes.
+def indexOfString: string -> Index = { s ->
+  def starts = __graphemeFold(s, 0, [], { found, start, _ -> [start, ...found] })
+  indexOf(Array[], list.reverse(starts), string.length(s))
+}
+
+--| `t`'s index, built now if it hasn't been.
+def indexOfText: Text -> Index = { t ->
+  Lazy.value(t.index)
+}
+
+--| The byte at which grapheme `i` of the text indexed by `index` starts, each of those from `from` up
+  to `until`, shifted by `by`, last first, in front of `found`.
+def startsBetween: Index, int, int, int, list(int) -> list(int) = { index, from, until, by, found ->
+  if from >= until
+    then found
+    else startsBetween(
+      index
+      __nanyx_wrapping_add(from, 1)
+      until
+      by
+      [startOf(index, from) + by, ...found]
+    )
+}
+
+--| The byte at which each grapheme of the text indexed by `index` from `from` up to `until` starts,
+  shifted by `by`, in order.
+def startsOf: Index, int, int, int -> list(int) = { index, from, until, by ->
+  list.reverse(startsBetween(index, from, until, by, []))
+}
+
+--| The first `count` chunks of `index`, which are whole.
+def wholeChunks: Index, int -> Array(Chunk) = { index, count ->
+  array.fromList(list.take(array.toList(index.chunks), count))
+}
+
+-- Texts -----------------------------------------------------------------------------------------
+
+--| The text of `s`. Nothing is segmented until a grapheme is asked for by number, or the text's
+  length or a slice of it, or an append to it.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("e\u{301}👍🏽!")
+
+  assert(t \Text.length == 3)
+  assert(t \Text.toString == "e\u{301}👍🏽!")
+  ```
+export def Text.fromString: string -> Text = { s ->
+  Text(bytes = s, index = lazy { indexOfString(s) })
+}
+
+--| The text of `s`, with its index built now: for a text that will be looked up by number straight
+  away, where a lazy index would build a function only to call it at once.
+export def Text.indexedNow: string -> Text = { s ->
+  Text(bytes = s, index = Lazy.ready(indexOfString(s)))
+}
+
+--| The bytes `t` was made from, as a string, without a copy.
+export def Text.toString: Text -> string = { t ->
+  t.bytes
+}
+
+--| How many graphemes `t` has: what a reader would count as its characters.
+
+  ```nanyx test
+  import nanyx/text
+
+  assert(Text.fromString("🇬🇧🇫🇷") \Text.length == 2)
+  assert(Text.fromString("") \Text.length == 0)
+  ```
+export def Text.length: Text -> int = { t ->
+  indexOfText(t).length
+}
+
+--| Whether `t` has no graphemes.
+export def Text.isEmpty: Text -> bool = { t ->
+  string.length(t.bytes) == 0
+}
+
+--| Grapheme `i` of `t`, counting from 0, or `#notFound` when `t` has none at `i`. It takes the same
+  time wherever the grapheme is.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("a👍🏽b")
+
+  match t \Text.at(1)
+    | #some(g) -> assert(g \Grapheme.toString == "👍🏽")
+    | #notFound -> assert(false)
+
+  assert(t \Text.at(3) == #notFound)
+  ```
+export def Text.at: Text, int -> #some(Grapheme) | #notFound = { t, i ->
+  def index = indexOfText(t)
+
+  if i < 0 or i >= index.length then #notFound else
+    def start = startOf(index, i)
+    def stop = startOf(index, __nanyx_wrapping_add(i, 1))
+    #some(__graphemeOf(__nanyx_string_slice(t.bytes, start, __nanyx_wrapping_sub(stop, start))))
+}
+
+--| Each grapheme of `t`, in order. It segments `t` as it goes, so it builds no index.
+export def Text.graphemes: Text -> list(Grapheme) = { t ->
+  string.graphemes(t.bytes)
+}
+
+--| The graphemes of `t` from `from` up to, not including, `until`, each held to `0` and `t`'s length.
+  The slice's index is worked out from `t`'s, which this builds, without segmenting anything again;
+  where the slice starts on a chunk of `t`'s, it shares `t`'s chunks.
+
+  ```nanyx test
+  import nanyx/text
+
+  def t = Text.fromString("a👍🏽é🇬🇧z")
+
+  assert(Text.slice(t, 1, 4) \Text.toString == "👍🏽é🇬🇧")
+  assert(Text.slice(t, 1, 4) \Text.length == 3)
+  assert(Text.slice(t, -5, 2) \Text.toString == "a👍🏽")
+  ```
+export def Text.slice: Text, int, int -> Text = { t, from, until ->
+  def index = indexOfText(t)
+  def first = if from < 0 then 0 else if from > index.length then index.length else from
+  def last = if until < first then first else if until > index.length then index.length else until
+  def start = startOf(index, first)
+  def end = startOf(index, last)
+  def bytes = __nanyx_string_slice(t.bytes, start, __nanyx_wrapping_sub(end, start))
+
+  Text(bytes = bytes, index = lazy { slicedIndex(index, first, last, start, end) })
+}
+
+--| The index of the graphemes from `first` up to `last` of the text indexed by `index`, which run from
+  byte `start` to byte `end`: its whole chunks shared, rebased, where `first` starts one, and the
+  rest worked out from where each grapheme starts.
+def slicedIndex: Index, int, int, int, int -> Index = { index, first, last, start, end ->
+  def shared = if __nanyx_bit_and(first, 63) == 0
+    then __nanyx_wrapping_sub(__nanyx_shift_right(last, 6), __nanyx_shift_right(first, 6))
+    else 0
+
+  def chunks = list.map(
+    list.take(list.skip(array.toList(index.chunks), __nanyx_shift_right(first, 6)), shared)
+    { chunk -> rebased(chunk, 0 - start) }
+  )
+
+  def from = __nanyx_wrapping_add(first, __nanyx_wrapping_mul(shared, chunkSize))
+  indexOf(array.fromList(chunks), startsOf(index, from, last, 0 - start), end - start)
+}
+
+--| `chunk`, its graphemes moved `by` bytes. Its offsets are from its start, but for a wide one's, so
+  only that one is copied.
+def rebased: Chunk, int -> Chunk = { chunk, by ->
+  match chunk
+    | #uniform(start, width) -> #uniform(start + by, width)
+    | #exceptions(start, width, positions, extra) -> #exceptions(
+      start + by
+      width
+      positions
+      extra
+    )
+    | #mixed(start, offsets) -> #mixed(start + by, offsets)
+    | #wide(offsets) -> #wide(array.map(offsets, { o -> o + by }))
+}
+
+--| `a` and then `b`. Graphemes can join where they meet: "e" and then a combining accent is one
+  grapheme, "é", and so are two regional indicators, so the text can have fewer graphemes than the
+  two. Only the seam is segmented again: from the start of `a`'s last grapheme to the first grapheme
+  of `b`'s that the walk ends at too. `a`'s whole chunks before it are shared.
+
+  ```nanyx test
+  import nanyx/text
+
+  def joined = Text.append(Text.fromString("cafe"), Text.fromString("\u{301}!"))
+
+  assert(joined \Text.toString == "cafe\u{301}!")
+  assert(joined \Text.length == 5)
+  ```
+export def Text.append: Text, Text -> Text = { a, b ->
+  def bytes = a.bytes ++ b.bytes
+
+  Text(
+    bytes = bytes
+    index = lazy { appendedIndex(bytes, indexOfText(a), indexOfText(b), string.length(a.bytes)) }
+  )
+}
+
+--| The starts of the graphemes of `joined` from byte `at` on, last first, in front of `found`, up to
+  the first that is a grapheme of the text after byte `seam`, indexed by `after`, too: its `j`th
+  grapheme, or one after it. Gives that start's place in `after` and the starts found. Every
+  grapheme of `after` from there on is one of `joined`, since the rules start afresh at each.
+def seamFrom
+  : string, int, int, Index, int, list(int) -> (next: int, starts: list(int))
+  = { joined, at, seam, after, j, found ->
+    if at >= string.length(joined) then (next = after.length, starts = found) else
+      def stop = __graphemeEnd(joined, at)
+      def bound = __nanyx_wrapping_sub(stop, seam)
+
+      if bound <= 0 then seamFrom(joined, stop, seam, after, j, [at, ...found]) else
+        def k = firstAtOrAfter(after, bound, j)
+
+        if k < after.length and startOf(after, k) == bound
+          then (next = k, starts = [at, ...found])
+          else seamFrom(joined, stop, seam, after, k, [at, ...found])
+  }
+
+--| The first grapheme of the text indexed by `index`, from `j` on, that starts at or after byte
+  `bound`, or its length.
+def firstAtOrAfter: Index, int, int -> int = { index, bound, j ->
+  if j >= index.length or startOf(index, j) >= bound
+    then j
+    else firstAtOrAfter(index, bound, __nanyx_wrapping_add(j, 1))
+}
+
+--| The index of `joined`, which is the text indexed by `before`, `seam` bytes long, and then the one
+  indexed by `after`.
+def appendedIndex: string, Index, Index, int -> Index = { joined, before, after, seam ->
+  if before.length == 0
+    then Index(chunks = array.map(after.chunks, { c -> rebased(c, seam) }), length = after.length)
+    else if after.length == 0 then before else
+      def last = __nanyx_wrapping_sub(before.length, 1)
+      def shared = __nanyx_shift_right(last, 6)
+      def kept = startsOf(before, __nanyx_wrapping_mul(shared, chunkSize), last, 0)
+      def found = seamFrom(joined, startOf(before, last), seam, after, 0, [])
+      def rest = startsOf(after, found.next, after.length, seam)
+
+      indexOf(
+        wholeChunks(before, shared)
+        kept ++ list.reverse(found.starts) ++ rest
+        string.length(joined)
       )
-  }
-
---| `s` with every occurrence of `pattern` replaced by `replacement`. An empty `pattern` leaves `s` unchanged.
-export def string.replace
-  : (string, pattern: string, replacement: string) -> string
-  = { s, pattern, replacement ->
-    def found = if string.length(pattern) == 0 then 0 else countFrom(s, pattern, 0, 0)
-    def length = string.length(s) + found * (string.length(replacement) - string.length(pattern))
-
-    if found == 0 then s else replaceFrom(s, pattern, replacement, __nanyx_string_new(length), 0, 0)
-  }
-
-def withoutCarriageReturn: string -> string = { line ->
-  string.removeSuffix(line, __nanyx_string_from_byte(13))
 }
 
---| The lines of `s`, split on line feeds, with any carriage return before a line feed dropped. A final
-  line break doesn't start another line, so "a\nb\n" has two lines and "" has none. Stack-safe: it
-  works however many lines there are.
-export def string.lines: string -> list(string) = { s ->
-  def lineFeed = __nanyx_string_from_byte(10)
-
-  if string.length(s) == 0
-    then []
-    else list.map(
-      string.split(string.removeSuffix(s, lineFeed), on = lineFeed)
-      withoutCarriageReturn
-    )
+--| Whether `t` and `u` are the same text: the same bytes.
+export def Text.`==`: Text, Text -> bool = { t, u ->
+  t.bytes == u.bytes
 }
 
---| The runs of non-whitespace in `s` from byte `from` on, last first, in front of `acc`.
-def wordsFrom: string, int, list(string) -> list(string) = { s, from, acc ->
-  def start = skipWhitespace(s, from)
-  def stop = skipToWhitespace(s, start)
-
-  if start >= string.length(s)
-    then acc
-    else wordsFrom(
-      s
-      stop
-      __nanyx_list_cons(string.substring(s, start = start, length = stop - start), acc)
-    )
+--| The hash of `t`'s bytes, which agrees with [`Text.==`].
+export def Text.hash: Text -> int = { t ->
+  string.hash(t.bytes)
 }
 
---| The runs of non-whitespace in `s`, in order. Stack-safe: it works however many words there are.
-export def string.words: string -> list(string) = { s ->
-  list.reverse(wordsFrom(s, 0, []))
-}
-
---| Whether byte `b` continues a UTF-8 sequence rather than starting one.
-def isContinuationByte: int -> bool = { b ->
-  b >= 128 and b < 192
-}
-
---| The index of the first byte of the character that byte `i` of `s` belongs to.
-def charStart: string, int -> int = { s, i ->
-  if i > 0 and isContinuationByte(__nanyx_string_byte_at(s, i)) then charStart(s, i - 1) else i
-}
-
---| The index of the first byte at or after `i` that starts a character (or the length of `s`).
-def nextCharStart: string, int -> int = { s, i ->
-  if isContinuationByte(__nanyx_string_byte_at(s, i)) then nextCharStart(s, i + 1) else i
-}
-
---| The chars of `s` before byte `stop`, in order, in front of `acc`.
-def charsBefore: string, int, list(char) -> list(char) = { s, stop, acc ->
-  def start = charStart(s, stop - 1)
-
-  if stop <= 0
-    then acc
-    else charsBefore(
-      s
-      start
-      __nanyx_list_cons(__nanyx_from_int(codePointAt(s, start, stop)), acc)
-    )
-}
-
---| Each character of `s`, in order. A character is one Unicode scalar value, a [`char`], so "héllo"
-  has five though it is six bytes long. Stack-safe: it works on a string of any length.
-export def string.chars: string -> list(char) = { s ->
-  charsBefore(s, string.length(s), [])
-}
-
---| The string of `chars`, in order: `string.fromChars(["h", "é"])` is `"hé"`.
-export def string.fromChars: list(char) -> string = { chars ->
-  string.join(list.map(chars, char.toString), "")
-}
-
---| `made`, a new string as long as `s`, once each character of `s` from byte `start` on is written
-  into it where it ends as far from the end of `made` as it starts from the start of `s`.
-def reverseFrom: string, string, int -> string = { s, made, start ->
-  def stop = nextCharStart(s, start + 1)
-
-  if start < string.length(s) then
-    __nanyx_string_write(made, string.length(s) - stop, s, start, stop - start)
-    reverseFrom(s, made, stop)
-  else made
-}
-
---| `s` with its characters (code points, not bytes) in reverse order, so it never cuts a character in
-  half. Stack-safe: it works on a string of any length.
-export def string.reverse: string -> string = { s ->
-  if string.length(s) <= 1 then s else reverseFrom(s, __nanyx_string_new(string.length(s)), 0)
-}
-
---| The bits a character's lead byte `b` holds, for a character `length` bytes long.
-def leadBits: int, int -> int = { b, length ->
-  if length == 1 then b else if length == 2 then b % 32 else if length == 3 then b % 16 else b % 8
-}
-
---| `value` with the six bits of each continuation byte of `s` from `i` up to `stop` added to it.
-def continueCodePoint: string, int, int, int -> int = { s, i, stop, value ->
-  if i >= stop
-    then value
-    else continueCodePoint(s, i + 1, stop, value * 64 + __nanyx_string_byte_at(s, i) % 64)
-}
-
---| The code point of the character of `s` that runs from byte `start` up to byte `stop`.
-def codePointAt: string, int, int -> int = { s, start, stop ->
-  continueCodePoint(s, start + 1, stop, leadBits(__nanyx_string_byte_at(s, start), stop - start))
-}
-
---| The code points of the characters of `s` before byte `stop`, in order, in front of `acc`.
-def codePointsBefore: string, int, list(int) -> list(int) = { s, stop, acc ->
-  def start = charStart(s, stop - 1)
-
-  if stop <= 0
-    then acc
-    else codePointsBefore(s, start, __nanyx_list_cons(codePointAt(s, start, stop), acc))
-}
-
---| The Unicode code point of each character of `s`, in order: `"aé€" \codePoints` is
-  `[97, 233, 8364]`. It has one number for each of [`string.chars`], which gives the chars
-  themselves, each of whose code point [`char.toInt`] gives: prefer those. Stack-safe: it works on a
-  string of any length.
-export def string.codePoints: string -> list(int) = { s ->
-  codePointsBefore(s, string.length(s), [])
-}
-
---| The character whose Unicode code point is `codePoint`, as a string: `string.fromCodePoint(233)` is
-  `#some("é")`. A negative number, a surrogate (55296 to 57343, `0xD800` to `0xDFFF`) or a number past
-  the last code point (1114111, `0x10FFFF`) gives `#invalidCodePoint`. [`char.fromInt`] gives the
-  char itself, which [`char.toString`] makes a string: prefer those.
-export def string.fromCodePoint: int -> #some(string) | #invalidCodePoint = { codePoint ->
-  match char.fromInt(codePoint)
-    | #some(c) -> #some(char.toString(c))
-    | #invalidCodePoint -> #invalidCodePoint
-}
-
--- UTF-8 bytes ----------------------------------------------------------------------------------
-
---| The bytes of `s`, its UTF-8 encoding, in order: `"aé" \toUtf8` is `[97, 195, 169]`. Stack-safe:
-  it works on a string of any length.
-export def string.toUtf8: string -> Array(U8) = { s ->
-  bytesFrom(s, __nanyx_array_new(string.length(s)), 0)
-}
-
---| `bytes`, a new array as long as `s`, once each byte of `s` from `i` on is written into it.
-def bytesFrom: string, Array(U8), int -> Array(U8) = { s, bytes, i ->
-  if i < string.length(s) then
-    __nanyx_array_write(bytes, i, U8.fromInt(__nanyx_string_byte_at(s, i)))
-    bytesFrom(s, bytes, i + 1)
-  else bytes
-}
-
---| Byte `i` of `bytes`, as an int.
-def byteOf: Array(U8), int -> int = { bytes, i ->
-  U8.toInt(__nanyx_array_get(bytes, i))
-}
-
---| Whether `bytes`, which holds `count` bytes, has a byte at `i` and it is from `low` to `high`.
-def byteBetween: Array(U8), int, int, int, int -> bool = { bytes, count, i, low, high ->
-  i < count and byteOf(bytes, i) >= low and byteOf(bytes, i) <= high
-}
-
---| Whether `bytes`, which holds `count` bytes, has `n` continuation bytes from `i` on.
-def continuationsFrom: Array(U8), int, int, int -> bool = { bytes, count, i, n ->
-  if n <= 0
-    then true
-    else if byteBetween(bytes, count, i, 128, 191)
-      then continuationsFrom(bytes, count, i + 1, n - 1)
-      else false
-}
-
---| The length of the well-formed UTF-8 sequence at byte `i` of `bytes`, which holds `count` bytes,
-  or 0 when there isn't one there. The range each lead byte allows its second byte rules out
-  overlong encodings, surrogates and code points past 0x10FFFF.
-def sequenceLength: Array(U8), int, int -> int = { bytes, count, i ->
-  def lead = byteOf(bytes, i)
-
-  def sequence = { low, high, length ->
-    def secondFits = byteBetween(bytes, count, i + 1, low, high)
-    if secondFits and continuationsFrom(bytes, count, i + 2, length - 2) then length else 0
-  }
-
-  if lead < 128
-    then 1
-    else if lead < 194
-      then 0
-      else if lead < 224
-        then sequence(128, 191, 2)
-        else if lead == 224
-          then sequence(160, 191, 3)
-          else if lead == 237
-            then sequence(128, 159, 3)
-            else if lead < 240
-              then sequence(128, 191, 3)
-              else if lead == 240
-                then sequence(144, 191, 4)
-                else if lead < 244
-                  then sequence(128, 191, 4)
-                  else if lead == 244 then sequence(128, 143, 4) else 0
-}
-
---| Whether the bytes of `bytes` from `i` on, up to `count`, are well-formed UTF-8.
-def wellFormedFrom: Array(U8), int, int -> bool = { bytes, count, i ->
-  def length = if i < count then sequenceLength(bytes, count, i) else 0
-
-  if i >= count
-    then true
-    else if length > 0 then wellFormedFrom(bytes, count, i + length) else false
-}
-
---| The string whose UTF-8 encoding is `bytes`: `string.fromUtf8([97, 195, 169])` is `#some("aé")`.
-  Bytes that aren't well-formed UTF-8 give `#invalidUtf8`: a continuation byte with no lead byte, a
-  sequence cut short, an overlong encoding, a surrogate (`0xD800` to `0xDFFF`) or a code point past
-  `0x10FFFF`. Stack-safe: it works on any number of bytes.
-export def string.fromUtf8: Array(U8) -> #some(string) | #invalidUtf8 = { bytes ->
-  def count = __nanyx_array_length(bytes)
-
-  if wellFormedFrom(bytes, count, 0) then #some(__nanyx_string_from_bytes(bytes)) else #invalidUtf8
-}
-
--- String slices --------------------------------------------------------------------------------
-
---| A view of a run of a string's bytes, which shares the string instead of copying it: the string,
-  the byte the run starts at and how many bytes it is. [`string.slice`] makes one, and a slice of a
-  slice is one too, each without copying, so a parser or a lexer can walk a text and look at its
-  tokens without making a substring of each. [`StringSlice.toString`] copies the run into a string
-  of its own, which lets go of the larger one. Bytes are counted as [`string.substring`] counts them.
-export type StringSlice = private (text: string, start: int, length: int)
-
---| `value` moved into the range from `low` to `high`.
-def clampBetween: int, int, int -> int = { value, low, high ->
-  if value < low then low else if value > high then high else value
-}
-
---| The run of `length` bytes of `text` from `start`, bounds from `from` up to `to` clamped into it.
-def sliceWithin: string, int, int, int, int -> StringSlice = { text, start, length, from, to ->
-  def first = clampBetween(from, 0, length)
-  def last = clampBetween(to, first, length)
-  StringSlice(text = text, start = start + first, length = last - first)
-}
-
---| The bytes of `s` from `from` up to but not including `to`, as a slice that shares `s`: each bound
-  is moved into `0` to the length of `s`, and the slice is empty when `to` is before `from`.
-export def string.slice: string, int, int -> StringSlice = { s, from, to ->
-  sliceWithin(s, 0, string.length(s), from, to)
-}
-
---| The number of bytes `s` views.
-export def StringSlice.length: StringSlice -> int = { s ->
-  s.length
-}
-
---| Whether `s` views no bytes.
-export def StringSlice.isEmpty: StringSlice -> bool = { s ->
-  s.length == 0
-}
-
---| The byte of `s` at `index`, counting from 0 at the start of `s`, or `#none` when `index` is
-  negative or past its end.
-export def StringSlice.byteAt: StringSlice, int -> #some(int) | #none = { s, index ->
-  if index >= 0 and index < s.length
-    then #some(__nanyx_string_byte_at(s.text, s.start + index))
-    else #none
-}
-
---| The bytes of `s` from `from` up to but not including `to`, counting from the start of `s`,
-  sharing the same string. The bounds clamp into `s`, as [`string.slice`]'s do.
-export def StringSlice.slice: StringSlice, int, int -> StringSlice = { s, from, to ->
-  sliceWithin(s.text, s.start, s.length, from, to)
-}
-
---| Whether the bytes `s` views begin with `prefix`, compared without copying them.
-export def StringSlice.startsWith: StringSlice, string -> bool = { s, prefix ->
-  def length = string.length(prefix)
-  length <= s.length and matchesAt(s.text, prefix, length, s.start, 0)
-}
-
---| The byte index, counting from 0 at the start of `s`, of the first occurrence of `needle` in the
-  bytes `s` views, found without copying them. An empty `needle` is found at 0.
-export def StringSlice.indexOf: StringSlice, string -> #some(int) | #notFound = { s, needle ->
-  def length = string.length(needle)
-  def index = __nanyx_string_index_between(s.text, needle, s.start, s.start + s.length - length)
-  if index >= 0 then #some(index - s.start) else #notFound
-}
-
---| A copy of the bytes `s` views, as a string of its own, which doesn't keep the string `s` views
-  alive.
-export def StringSlice.toString: StringSlice -> string = { s ->
-  __nanyx_string_slice(s.text, s.start, s.length)
+--| `t` and `u` in the order of their strings, by code point.
+export def Text.compare: Text, Text -> #less | #equal | #greater = { t, u ->
+  string.compare(t.bytes, u.bytes)
 }

@@ -43,7 +43,7 @@ let ``Unifier rejects closed records with different fields, either way round`` (
         for given, expected in [ narrow, wide; wide, narrow ] do
             match Solving.unify [ (given, expected, kind, SourceSpan.none) ] with
             | Ok _ -> Assert.Fail($"{kind}: {given} should not unify with {expected}")
-            | Error (message, _) -> Assert.StartsWith("Record field mismatch:", message)
+            | Error (message, _) -> Assert.Contains("has no", message)
 
 [<Fact>]
 let ``Unifier gives an open record's row the other fields of a closed one`` () =
@@ -183,3 +183,12 @@ let ``A union's member that fits is not blamed for a failure in a later constrai
     match Solving.unify [ (TyTag("other", None), union, Assignable, atTag) ] with
     | Ok _ -> Assert.Fail "Expected the tag not to fit"
     | Error (_, span) -> Assert.Equal(atTag, span)
+
+[<Fact>]
+let ``The members of a union are each kept once, the first of those that are equal, whatever its size`` () =
+    // A substitution asks this of every union it is applied to. A short list is compared member by member, and a long
+    // one hashed, as `List.distinct` hashes any: both give what it gives.
+    let members = [ for n in 0..40 -> if n % 3 = 0 then TyTag("some", Some (TyPrimitive "int")) else TyTag($"t{n % 7}", None) ]
+    for size in 0..members.Length do
+        let types = members |> List.truncate size
+        Assert.Equal<Ty list>(List.distinct types, Ty.distinct types)

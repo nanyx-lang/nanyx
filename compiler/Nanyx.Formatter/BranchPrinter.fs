@@ -26,6 +26,21 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
     let block = parts.Block
     let pattern = parts.Pattern
 
+    /// Where the code of `body` starts: its first statement, for a block, whose span may start before the comments
+    /// above that statement.
+    let bodyStartOf (body: Expression) =
+        match body.Kind with
+        | Block (first :: _) when sourceText.Valid first.Span -> first.Span.Start
+        | _ -> body.Span.Start
+
+    /// The comments not yet placed between `after`, where what comes before `body` ends, and `body`'s code, placed as
+    /// `CommentPlacement.PlaceAfter` places them: one on the line `after` is on stays at its end, and any other goes on
+    /// a line of its own.
+    let commentsBefore (after: int) (body: Expression) : Doc list =
+        let bodyStart = bodyStartOf body
+        if sourceText.Valid body.Span && after < bodyStart && placement.HasCommentsIn(after, bodyStart) then placement.PlaceAfter after bodyStart
+        else []
+
     /// Match arms one per line. Arms that share one body are the alternatives of an or-pattern, `| a | b -> body`.
     let rec armsInSequence (start: int) (finish: int) (arms: MatchArm list) : Doc =
         let groups =
@@ -44,10 +59,23 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                 match alternatives with
                 | (first :: _) :: _ when sourceText.Valid first.Span -> first.Span.Start
                 | _ -> body.Span.Start
+            // Where the last pattern ends, before the arm's `->`.
+            let patternsEnd =
+                alternatives |> List.concat |> List.filter (fun p -> sourceText.Valid p.Span) |> List.tryLast |> Option.map _.Span.End
             armStart, body.Span.End, fun () ->
                 let patterns = alternatives |> List.map (fun ps -> commaJoin (List.map pattern ps)) |> Doc.join (text " | ")
-                cat [ text "| "; patterns; armBody (index = count - 1) body ])
+                cat [ text "| "; patterns; armBodyAfter patternsEnd (index = count - 1) body ])
         |> sequence false start finish
+
+    /// `-> body` after patterns that end at `patternsEnd`, as `armBody` writes it, but for a comment between the `->` and
+    /// the body, which stays there, as a lambda's does (`LambdaPrinter`): one at the end of the `->`'s line stays at its
+    /// end, and one on a line of its own stays on it, at the body's indent; the body goes on the line after them (#3247).
+    and armBodyAfter (patternsEnd: int option) (isLast: bool) (body: Expression) : Doc =
+        match patternsEnd |> Option.map (fun after -> commentsBefore after body) with
+        | Some (_ :: _ as comments) ->
+            let bodyDoc = if isWrittenBlock body then block body else expr { statementPosition with Tail = isLast } body
+            cat [ text " ->"; nest (cat (comments @ [ hard; bodyDoc ])) ]
+        | _ -> armBody isLast body
 
     /// `-> body`: an indented block on the lines after it, or an expression on the same line. Statements separated by
     /// `;` stay on the same line if they fit there, and are otherwise a block.
@@ -100,6 +128,25 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         | Condition condition -> expr { full with Tail = false } condition
         | Binding(value, p) -> cat [ expr { full with Tail = false } value; text " is "; pattern p ]
 
+    /// The comments around an `if`'s `else`, placed, those before it and those after it. Before it, one on the `then`
+    /// branch's last line stays at the end of it, and one on a line of its own goes on a line of its own before the
+    /// `else`, at its indent. After it, one on the `else`'s line stays at the end of that line, and any other goes on a
+    /// line of its own before the branch.
+    let commentsAroundElse (thenBranch: Expression) (elseBranch: Expression) : Doc list * Doc list =
+        if not (sourceText.Valid thenBranch.Span && sourceText.Valid elseBranch.Span) then [], []
+        else
+            let start, finish = thenBranch.Span.End, elseBranch.Span.Start
+            let inComment offset =
+                placement.UnplacedIn(start, finish)
+                |> List.exists (fun i ->
+                    let _, span = placement.Comment i
+                    span.Start <= offset && offset < span.End)
+            match sourceText.WordOffsets "else" start finish |> List.filter (inComment >> not) |> List.tryLast with
+            | Some elseKeyword ->
+                let before = placement.PlaceAfter start elseKeyword
+                before, placement.PlaceAfter (elseKeyword + 4) finish
+            | None -> [], []
+
     let ifDoc (e: Expression) : Doc =
         let head, thenBranch, elseBranch = (ifArm e).Value
         // `if | a -> x | b -> y | else -> z` is parsed as nested ifs, each after the first spanning from its `|`.
@@ -150,16 +197,26 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                     | None -> Doc.empty
                 Doc.group (cat [ text "if "; ifHead head; text " then"; branchDoc thenBranch elseBranch.IsNone; elsePart ])
             else
+                // A comment between the head and the `then` branch's first statement stays at the start of the branch,
+                // or at the end of the `then`'s line, as a match arm's does (#3474).
+                let headEnd =
+                    match head with
+                    | Condition condition -> condition.Span.End
+                    | Binding(_, p) -> p.Span.End
                 let thenDoc =
-                    if isBlock thenBranch then cat [ text " then"; nest (cat [ hard; block thenBranch ]) ]
+                    if isBlock thenBranch then cat [ text " then"; nest (cat (commentsBefore headEnd thenBranch @ [ hard; block thenBranch ])) ]
                     else cat [ text " then "; expr { full with Tail = elseBranch.IsNone } thenBranch ]
                 let elseDoc =
                     match elseBranch with
                     | None -> Doc.empty
                     | Some elseBranch ->
-                        let keyword = if isBlock thenBranch then cat [ hard; text "else" ] else text " else"
-                        if isBlock elseBranch then cat [ keyword; nest (cat [ hard; block elseBranch ]) ]
-                        else cat [ keyword; text " "; expr full elseBranch ]
+                        let beforeElse, afterElse = commentsAroundElse thenBranch elseBranch
+                        let keyword =
+                            if not beforeElse.IsEmpty then cat [ cat beforeElse; hard; text "else" ]
+                            elif isBlock thenBranch then cat [ hard; text "else" ]
+                            else text " else"
+                        if isBlock elseBranch then cat [ keyword; nest (cat [ cat afterElse; hard; block elseBranch ]) ]
+                        else cat [ keyword; text " "; expr full elseBranch; cat afterElse ]
                 cat [ text "if "; ifHead head; thenDoc; elseDoc ]
 
     /// `for xs, ys | arms` and `for xs -> body`, parsed as a call to `__for` with a lambda of the elements. One arm

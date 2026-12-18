@@ -7,6 +7,7 @@ module TranspilerWasmTests.Features.Async.FrameDrop
 
 open Xunit
 open Transpiler.Wasm.CodeGen
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// The functions the programs wait through: `call` calls the function it is given, which can wait.
@@ -105,6 +106,29 @@ def outer: [Async] int -> int = { n ->
     use program = instantiate dropping [] source
     let liveBefore = program.LiveBlocks
     stopAndDrop program "outer" 3
+    Assert.Equal(liveBefore, program.LiveBlocks)
+
+[<Fact>]
+let ``Dropping a frame stopped in a loop leaves what the loop's body gave to the call it stopped in`` () =
+    // The text is made in the loop's body and given to `show`, whose frame holds it: the loop's own frame doesn't, though
+    // the body reads it.
+    let source =
+        waiting
+        + normalized
+            """
+def show: [Async] string -> int = { text ->
+  call({ string.length(text) })
+}
+
+def each: [Async] int -> int = { n ->
+  def items = [n, n + 1]
+  for items | item -> show("number {item}")
+  list.length(items)
+}
+"""
+    use program = instantiate dropping [] source
+    let liveBefore = program.LiveBlocks
+    stopAndDrop program "each" 4
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]

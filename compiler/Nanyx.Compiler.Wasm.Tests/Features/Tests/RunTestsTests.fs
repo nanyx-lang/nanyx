@@ -46,8 +46,20 @@ let ``The runner runs only the tests it is asked to, in the order of their index
     use directory = testedPackage "" [ "src/checks.nyx", "export module checks\n\nexport def answer: int = 42\n\n@test\ndef `one` = {\n  print(\"1\")\n}\n\n@test\ndef `two` = {\n  print(\"2\")\n}\n\n@test\ndef `three` = {\n  print(\"3\")\n}\n" ]
     let wasm, _ = testBuildOf directory
     let reported = ResizeArray<string>()
-    match WasmTester.run wasm directory.Path [] (fun test -> test.Name <> "two") 0L WasmTester.defaultTimeout (fun run -> reported.Add run.Output) with
+    match WasmTester.run wasm directory.Path [] (fun test -> test.Name <> "two") 0L WasmTester.defaultTimeout None Unrecorded System.Threading.CancellationToken.None (fun run -> reported.Add run.Output) with
     | Ok runs ->
         Assert.Equal<int list>([ 0; 2 ], runs |> List.map _.Index)
         Assert.Equal<string list>([ "1"; "3" ], List.ofSeq reported)
     | Error error -> Assert.Fail $"%A{error}"
+
+[<Fact>]
+let ``A deferred error in a def of the test's own module keeps the def's frame, at the error`` () =
+    // The root imports the module as `__test0`, which the def's name starts with in the build (#3081).
+    let runs, _ =
+        runsOf WasmTester.defaultTimeout "export def perimeter: int -> int = { n -> n * \"4\" }\n\n@test\ndef `perimeters` = {\n  assert(perimeter(3) == 12)\n}\n"
+    match runs.["perimeters"].Outcome with
+    | Failed(Crashed(Some message, place, stack)) ->
+        Assert.StartsWith("src/checks.nyx:5:43: error NYX0201", message)
+        Assert.Equal(Some("src/checks.nyx", 5, 43), place)
+        Assert.Equal<string list>([ "perimeter (src/checks.nyx:5)"; "perimeters (src/checks.nyx:9)" ], stack |> List.map string)
+    | other -> Assert.Fail $"%A{other}"

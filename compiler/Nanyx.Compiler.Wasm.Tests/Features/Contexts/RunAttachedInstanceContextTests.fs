@@ -62,7 +62,7 @@ let ``Run - an attached == and hash that require a context make the type a map k
 def main = {
   def m = [a => "a", c => "c"]
   println("{m(b)} {m(c)}")
-  println("{set.length(set.fromList([a, b, c]))}")
+  println("{Set.length(Set.fromList([a, b, c]))}")
 }
 """
     |> runSource
@@ -93,7 +93,7 @@ def main = {
 [<Fact>]
 let ``Run - a queue is written, compared and used as a map key by its own toString, == and hash`` () =
     let source = """
-import nanyx/queue
+import nanyx/collections
 
 @entry
 def main = {

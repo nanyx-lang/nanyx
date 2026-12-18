@@ -13,6 +13,17 @@ open NyxCompiler.Contexts
 open NyxCompiler.ContextInstances
 open NyxCompiler.Infer
 
+/// Where the module's constraints make the annotation's variable `var` some other type, and the code written there,
+/// if it is on one line of `file`, the module's own file (#2835): the constraint that fails once `var` is held to a type
+/// of its own, which nothing else is. `None` where none does, or the code there can't be read, as in another file.
+let private forcedAt (state: InferState) (file: string) (var: TyVar) : (SourceSpan * string) option =
+    let rigid = TyPrimitive $"'{var.Id}"
+    match Solving.unifyFresh ((TyVar var, rigid, Equal, SourceSpan.none) :: Solving.agreeing state.Constraints) with
+    | Error (_, at) when not (SourceSpan.isNone at) && at.File = file && at.End <= state.SourceText.Length ->
+        let written = state.SourceText.Substring(at.Start, at.End - at.Start)
+        if written = "" || written.Contains '\n' then None else Some (at, written)
+    | _ -> None
+
 /// The type variables of a def's annotation are rigid: the body has to work for every type they stand for.
 /// Once the constraints gathered so far are solved, each must still be a variable of its own. One bound to
 /// a concrete type, or to the same type as another of the annotation's variables, means the annotation is
@@ -49,16 +60,28 @@ let private checkAnnotationIsRigid (state: InferState) (name: Identifier) (span:
                         resolved
                         |> List.take index
                         |> List.tryFind (fun (_, otherTy) -> otherTy = ty)
-                        |> Option.map (fun (otherName, _) -> $"'{varName}' would have to be '{otherName}'")
+                        |> Option.map (fun (otherName, _) -> $"'{varName}' would have to be '{otherName}'", None)
                     // What failed to check was reported where it failed: it is not another error here.
                     | concrete when Unifier.holdsError concrete -> None
-                    | concrete -> Some $"'{varName}' would have to be '{Unifier.tyToStringIn state.TypeDefs (Unifier.apply displayNames concrete)}'")
+                    | concrete ->
+                        let typeText = Unifier.typeText state.TypeDefs (Unifier.apply displayNames concrete)
+                        match forcedAt state span.File (snd (List.item index vars)) with
+                        | Some (at, written) -> Some ($"'{varName}' would have to be '{typeText}', which '{written}' makes it", Some (at, written, varName, typeText))
+                        | None -> Some ($"'{varName}' would have to be '{typeText}'", None))
                 |> List.choose id
             if problems.IsEmpty then
                 Ok ()
             else
-                let details = Diagnostics.listed problems
-                Error [ Diagnostics.at DiagnosticCodes.AnnotationTooGeneral span $"The annotation of '{name}' is more general than its inferred type, where {details}" |> Diagnostics.about name ]
+                let details = Diagnostics.listed (List.map fst problems)
+                let diagnostic =
+                    Diagnostics.at DiagnosticCodes.AnnotationTooGeneral span $"The annotation of '{name}' is more general than its inferred type, where {details}"
+                    |> Diagnostics.about name
+                let diagnostic =
+                    problems
+                    |> List.choose snd
+                    |> List.fold (fun diagnostic (at, written, varName, typeText) ->
+                        diagnostic |> Diagnostics.withRelated at $"'{written}' makes '{varName}' {MeasuredHelp.withArticle typeText} here") diagnostic
+                Error [ diagnostic ]
 
 /// `item` with the ambient contexts it was inferred to require (`required`, by the def's name) in its annotation, where
 /// it is a def that does not write its type: after the parameterised contexts it was given, or on their own
@@ -138,6 +161,10 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
     let beginDef () = state <- { state with TypeVars = initialState.TypeVars }
     let mutable currentModule: string option = None
     let mutable types = Map.empty
+    // The top-level values whose types other defs read with their made-up variables `undefined`, each with its type
+    // and that closing, which is applied to its type as hover and `nanyx check` write it once the module is inferred
+    // (see `EmptyLists.closeValue`).
+    let mutable closedValues: (Identifier * SymbolId option * SourceSpan * Ty * Subst) list = []
     // Each typed item with the index of the item it was checked from, which may be out of order (see `DefinitionOrder`),
     // the last emitted first.
     let mutable items: (int * TypedTopLevelItem) list = []
@@ -174,7 +201,7 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
     // declared later in the module (forward references, mutual recursion). An annotated def is bound
     // at its declared type; an unannotated one at a fresh variable that its inferred type is unified
     // with once its body has been checked. Type definitions are registered first, each after the types it names (see
-    // `inDependencyOrder`), so an annotation or another type can name a type declared further down.
+    // `inDependencyGroups`), so an annotation or another type can name a type declared further down.
     // A block the file imports (`import money`) brings its exports in under other names: each is bound wherever the
     // definition it stands for is, so it has the same type and refers to the same symbol.
     // A block can re-export another file's module, whose names are bound here already, by its imports.
@@ -266,16 +293,17 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                 preboundFreshVars <- preboundFreshVars |> Map.add name ty
                 env <- declareTopLevel name symbol (TypeEnv.mono ty) env
         | _ -> ()
-    // A dimension is registered as the private nominal type it is (see `Units`), and its units after every type.
-    for name, modifiers, parameters, body in inDependencyOrder (Units.withDimensionsAsTypes module') do
-        state <- registerTypeDef state name modifiers parameters body
+    // A dimension is registered as the private nominal type it is (see `Units`), and marked as one before the types
+    // registered after it, which may name it, and its units after every type.
+    let typeGroups = inDependencyGroups (Units.withDimensionsAsTypes module')
+    state <- registerTypeDefs (Units.markRegistered module') state typeGroups
+    let groupCycleErrors = unguardedGroupReferences typeGroups
     state <- Units.markDimensions module' state
     // A derived dimension, `dimension Speed = Length / Time`, is registered again once the dimensions are marked as such,
     // so that what it names is read as dimensions (see `Units.withDimensionsAsTypes`).
     let derived = module' |> List.filter (fun item -> match item.Kind with DimensionDecl(_, _, _, Some _) -> true | _ -> false)
     if not derived.IsEmpty then
-        for name, modifiers, parameters, body in inDependencyOrder (Units.withDimensionsAsTypes derived) do
-            state <- registerTypeDef state name modifiers parameters body
+        state <- registerTypeDefs (Units.markRegistered module') state (inDependencyGroups (Units.withDimensionsAsTypes derived))
         state <- Units.markDimensions module' state
     let withUnits, unitErrors = Units.declare (hasInstance env state "Num") state module'
     state <- withUnits
@@ -363,7 +391,7 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                         TypeEnv.declare name symbol { general with Quantified = Set.difference general.Quantified kept } envWithCtx
                     | None -> envWithCtx
                 let nextStateWithReq =
-                    let written = recordWrittenType name typeOpt nextState2
+                    let written = recordWrittenType name typeOpt nextState2 |> ParameterTypes.record symbol declaredTypeExprOpt expr
                     match contextOpt with
                     | Some contexts -> registerContextRequirement written name contexts declaredTypeExprOpt
                     | None -> written
@@ -377,9 +405,11 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                         { nextStateWithReq with ContextScope = ValueScope name }
                     | _ when state.ScriptValues.ContainsKey name -> { nextStateWithReq with ContextScope = ScriptValueScope name }
                     | _ -> nextStateWithReq
+                // An entry point that is a record is checked against its host's `run` from the outside in.
+                let bodyState = if typeOpt.IsNone then EntryRecords.expect envWithRec name expr bodyState else bodyState
                 let inferResult =
                     inferDefValue envWithRec bodyState expr annotation
-                    |> Result.map (fun (typedExpr, next) -> typedExpr, { next with ContextScope = AmbientScope })
+                    |> Result.map (fun (typedExpr, next) -> typedExpr, { EntryRecords.checkFields name expr next with ContextScope = AmbientScope })
                 match inferResult with
                 | Ok (typedExpr, next) ->
                     // An unannotated def names the context variables it was found to use (see `ContextInference`).
@@ -401,7 +431,10 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                         | _ -> finalState
                     // The def's number literals that nothing has settled are of their default types before its
                     // annotation is checked against its value (see `NumericLiterals`).
-                    let finalState = NumericLiterals.settle (fun _ -> true) finalState
+                    let finalState =
+                        OperatorResults.settleLiterals (fun _ -> true) finalState
+                        |> (match expectedDeclaredOpt with Some declared -> LowerBounds.dropWritten declared | None -> id)
+                        |> LowerBounds.settle (fun _ -> true)
                     state <-
                         finalState
                         |> recordSymbolType symbol declaredTy
@@ -448,7 +481,10 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                             if expectedDeclaredOpt.IsSome then withAssociatedQuantified generalized contextOpt scheme, generalized
                             else scheme, generalized
                         let scheme, generalizedState =
-                            ArithmeticInference.generalize generalize (ArithmeticInference.TopLevelDef name) state
+                            ArithmeticInference.generalize generalize (ArithmeticInference.TopLevelDef(name, expr.Span)) state
+                        let generalizedState =
+                            if Solving.failsWithin expr.Span generalizedState.Constraints then ContextInference.withoutOwnRequirements generalizedState name scheme
+                            else generalizedState
                         // The parameterised contexts an unannotated def requires are part of its type, as if written.
                         match resolvePendingInstances env generalizedState name symbol scheme with
                         | Error err ->
@@ -473,7 +509,19 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                                 match contextVariables with
                                 | [] -> resolvedState
                                 | names -> { resolvedState with ContextRequirements = resolvedState.ContextRequirements |> Map.add name (written @ (names |> List.map (TypeVar >> TypeExpr.synthetic))) }
+                            let scheme, valueClosing =
+                                if expectedDeclaredOpt.IsSome then scheme, Map.empty
+                                else
+                                    let scheme, closed = NeverReturns.close state name expr.Span scheme
+                                    let requiresParameterised =
+                                        closed.ContextRequirements
+                                        |> Map.tryFind name
+                                        |> Option.exists (List.exists (fun context -> match context.Kind with TypeApply(_, _ :: _) -> true | _ -> false))
+                                    let scheme, closed = EmptyLists.close closed scheme
+                                    state <- closed
+                                    EmptyLists.closeValue requiresParameterised closed scheme
                             env <- declareTopLevel name symbol scheme env
+                            if not valueClosing.IsEmpty then closedValues <- (name, symbol, expr.Span, declaredTy, valueClosing) :: closedValues
                             types <- types |> Map.add name declaredTy
                             state <- { state with AssociatedVariables = state.AssociatedVariables @ associatedVariables state contextOpt }
                             emit (TypedDef (TypedValueDef(isExport, name, annotation, typedExpr)))
@@ -510,6 +558,7 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
         | Def (TypeDef(name, modifiers, parameters, body)) ->
             // Registered in the pre-binding pass above.
             errors <- errors @ DefAnnotations.typeDefErrors state name modifiers parameters body
+            errors <- errors @ (groupCycleErrors |> Map.tryFind name |> Option.defaultValue [])
             emit (TypedDef (TypedTypeDef(name, modifiers, parameters, body)))
 
     // A def is checked after the defs it uses that are not in a cycle with it, so that it sees their types. Each item
@@ -544,7 +593,13 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
     while settling do
         match resolvePendingInstances env state InterpolationHoles.moduleEnd None (TypeEnv.mono (TyPrimitive "unit")) with
         | Ok (_, resolved) -> state <- resolved
-        | Error err -> errors <- errors @ err
+        | Error err ->
+            // A call whose types a failure around it left open, as a lambda that can't be given where it is (NYX0227)
+            // leaves its calls', is that failure, not one of its own.
+            let failures = snd (Solving.solve state.Constraints) |> List.map snd
+            let ownError (diagnostic: Diagnostic) =
+                diagnostic.Span |> Option.forall (fun span -> not (failures |> List.exists (fun failed -> SourceSpan.contains failed span)))
+            errors <- errors @ List.filter ownError err
         let derived, next = StructuralInstances.takeDefinitions state
         state <- next
         for item in derived do
@@ -553,6 +608,8 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
             check item
         settling <- not derived.IsEmpty
     state <- { StructuralInstances.callInstances state with HoleScopes = Map.empty }
+    // Bounded types written, or made, with arguments outside their bounds, now that every instance is known.
+    errors <- errors @ TypeBounds.writtenErrors env state module' @ TypeBounds.constructorErrors env state
 
     do
         // The ambient contexts each unannotated function needs: those its body uses, and those the unannotated
@@ -608,6 +665,15 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                 for ctxName in neededAt required used do
                     errors <- errors @ [ contextInValue caller ctxName $"'{used.Callee}' requires" used.Span ]
             | _ -> ()
+        // A local def's body needs what it needs where the def around it does, so a call to one says nothing more.
+        let isTopLevel name =
+            state.UnannotatedDefs |> Map.tryFind name |> Option.exists (fun symbol -> state.Symbols.[symbol].Kind = TopLevelValue)
+        for used in uses do
+            match used.Caller with
+            | DefScope(caller, true) when required.ContainsKey caller && isTopLevel used.Callee ->
+                for ctxName in neededAt required used do
+                    state <- recordContextNeed caller ctxName $"'{used.Callee}' requires" used.Span state
+            | _ -> ()
         state <- recordDeferredProviders required uses state |> recordInstanceProviders
         // A lambda that calls a def in a cycle with its own requires the plain ambient contexts that def does: its
         // variable for them takes them, or, where it was given since for a function type, fits them in there, as a
@@ -646,14 +712,30 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
         items <- items |> List.map (fun (index, item) -> index, withInferredAmbientContexts required item)
 
     // Each number literal is checked against its type, now that every type is known (see `NumericLiterals`), and each
-    // `/` on a type that settles gives its fraction (see `Fractions`).
-    state <- Fractions.settle (NumericLiterals.settle (fun _ -> true) state)
+    // `/` on a type that settles gives its fraction (see `OperatorResults`).
+    state <- OperatorResults.settle (OperatorResults.settleLiterals (fun _ -> true) state |> LowerBounds.settle (fun _ -> true))
     let checkedLiterals, literalErrors = NumericLiterals.check state
     state <- checkedLiterals
     errors <- errors @ literalErrors
 
     // Each call that leaves out a type argument, now that the types say which one to pass (see `TypeArguments`).
     state <- TypeArguments.report state
+
+    // A top-level lazy value that reaches itself is that error, not an initialisation cycle (see `LazyCycles`).
+    let lazyErrors, lazyCycles = LazyCycles.checkTopLevel (fun name -> types |> Map.tryFind name |> Option.map (resolveSoFar state)) module'
+    let isLazyCycle (diagnostic: Diagnostic) =
+        diagnostic.Code = DiagnosticCodes.InitialisationCycle.Code && diagnostic.Subject |> Option.exists lazyCycles.Contains
+    errors <- (errors |> List.filter (isLazyCycle >> not)) @ lazyErrors
+
+    // A closed value's type is written closed once every error is known, but for a value with an error in it, whose
+    // type says nothing of what it gives: a call's argument is checked after the def is generalised.
+    let failures = lazy (snd (Solving.solve state.Constraints) |> List.map snd)
+    let failedSpans = lazy (failures.Value @ (errors @ (state.FailedExprs |> List.collect snd) |> List.choose _.Span))
+    for name, symbol, span, declaredTy, closing in closedValues do
+        if not (failedSpans.Value |> List.exists (SourceSpan.contains span)) then
+            let valueTy = Unifier.apply closing (resolveSoFar state declaredTy)
+            state <- recordSymbolType symbol valueTy state
+            types <- types |> Map.add name valueTy
 
     // The defs that failed and the expressions that failed inside the others, in the order they are in the source. An
     // expression inferred more than once (a lambda checked again against its expected type) is reported once.

@@ -46,6 +46,13 @@ let private reportBadGroups (c: Cursor) (start: int) (text: string) =
 /// Whether `token`, a number, has a unit written straight after it, as `500ms` has.
 let private hasUnit (c: Cursor) (token: Token) = Lexer.numberEnd c.Source token.Start < token.End
 
+/// Whether a number, or a sign written straight before one, is at the cursor, as `intLiteral`, `floatLiteral` and
+/// `unitLiteral` each read first: where neither is, each would fail, noting that a number was expected, and this notes
+/// that (see `Cursor.AttemptIf`).
+let numberNext (c: Cursor) =
+    let signed = (c.Is(Operator, "-") || c.Is(Operator, "+")) && c.IsAt(1, Number) && c.AdjacentAt 1
+    c.Token.IsSome && (signed || c.Expects Number)
+
 /// An integer, with its sign if one is written straight before it.
 let intLiteral (c: Cursor) : Literal * SourceSpan =
     let start = c.Start
@@ -136,29 +143,34 @@ let private unitLiteral (c: Cursor) : Literal * SourceSpan =
           Decimal = text.IndexOfAny [| '.'; 'e'; 'E' |] >= 0 }
     UnitLit(number, c.Source.Substring(numberEnd, token.End - numberEnd)), c.SpanFrom start
 
-/// A string with no holes, double-quoted with its escapes decoded, or single-quoted and raw.
+/// A string with no holes: double-quoted with its escapes decoded, single-quoted and raw, or triple-quoted with its
+/// indentation trimmed (see `stringTexts`).
 let stringLiteral (c: Cursor) : Literal * SourceSpan =
     let token = c.Expect StringLiteral
-    let text = c.Text token
-    let inner = text.Substring(1, text.Length - 2)
-    c.NoteStringText (token.Start + 1) (token.End - 1)
-    let value =
-        if text.StartsWith "'" then inner
-        else
-            match StringEscapes.decode inner with
-            | Some decoded -> decoded
-            | None -> reportBadEscape c (token.Start + 1) inner
-    StringLit value, c.SpanOf token
+    StringLit (stringTexts c [ token ]).Head, c.SpanOf token
 
 /// A literal: an integer, a float, a number with a unit, `true` or `false`, or a string with no holes.
 let literal (c: Cursor) : Literal * SourceSpan =
-    match c.Attempt(fun () -> intLiteral c) with
+    // Whether the number at the cursor, as `numberNext` finds one, is one `reads` says a reading takes, given where it is
+    // and its token. Where it isn't, the reading would fail having taken it and its sign, and this notes that (#3329).
+    let numberReads (reads: int -> Token -> bool) =
+        numberNext c
+        && (let offset = if c.Is(Operator, "-") || c.Is(Operator, "+") then 1 else 0
+            match c.At offset with
+            | Code token when reads offset token -> true
+            | _ ->
+                c.NoteAt(offset + 1)
+                false)
+    // `intLiteral` puts the cursor back from a float, and from a number with a unit.
+    let integer (offset: int) (token: Token) =
+        isInteger (c.Text token) && not (hasUnit c token) && not (c.AdjacentAt(offset + 1) && c.IsAt(offset + 1, Dot))
+    match c.AttemptIf(numberReads integer, fun () -> intLiteral c) with
     | Some literal -> literal
     | None ->
-    match c.Attempt(fun () -> unitLiteral c) with
+    match c.AttemptIf(numberReads (fun _ token -> hasUnit c token), fun () -> unitLiteral c) with
     | Some literal -> literal
     | None ->
-        match c.Attempt(fun () -> floatLiteral c) with
+        match c.AttemptIf(numberNext c, fun () -> floatLiteral c) with
         | Some literal -> literal
         | None ->
             if c.Is(Name, "true") || c.Is(Name, "false") then

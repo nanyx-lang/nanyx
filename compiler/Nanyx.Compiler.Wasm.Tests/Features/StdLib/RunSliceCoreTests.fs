@@ -8,10 +8,10 @@ open TranspilerWasmTestHelpers
 // array has elements either side of it. A function that makes new elements gives an `Array`; `take` and `skip` give
 // a slice of the same array.
 
-let private slices = """import nanyx/slice
+let private slices = """import nanyx/collections
 
-def part = Array[9, 4, 7, 2, 8, 3] \slice(1, 5)
-def none = Array[9, 4, 7] \slice(2, 2)
+def part = Array[9, 4, 7, 2, 8, 3] \slice(1..<5)
+def none = Array[9, 4, 7] \slice(2..<2)
 """
 
 let private runWithSlices (body: string) = runSource (slices + body.ReplaceLineEndings "\n")
@@ -45,9 +45,9 @@ let ``Run - Slice.select gives what the function emits and Slice.selectOne the f
     runWithSlices
         """
 println("{Slice.select(part, { x -> if x > 3 then emit(x) })} {Slice.select(none, { x -> emit(x) })}")
-println(Slice.selectOne(part, { x -> if x < 4 then yield x }))
-println(Slice.selectOne(part, { x -> if x > 100 then yield x }))
-println(Slice.selectOne(none, { x -> yield x }))
+println(Slice.selectOne(part, { x -> seq { if x < 4 then yield x } }))
+println(Slice.selectOne(part, { x -> seq { if x > 100 then yield x } }))
+println(Slice.selectOne(none, { x -> seq { yield x } }))
 """
     |> assertRan "[4, 7, 8] []\n#some(2)\n#notFound\n#notFound\n"
 
@@ -90,7 +90,7 @@ println("{Slice.toArray(part)}")
 let ``Run - Slice.sortBy is stable`` () =
     runWithSlices
         """
-def words = Array["xx", "bb", "a", "cc", "d"] \slice(1, 5)
+def words = Array["xx", "bb", "a", "cc", "d"] \slice(1..<5)
 
 println("{Slice.sortBy(words, string.length)}")
 """
@@ -119,13 +119,13 @@ println("{Slice.scan(part, 0, { total, x -> total + x })} {Slice.scan(none, 0, {
     |> assertRan "[(4, 7), (7, 2), (2, 8)]\n[]\n[0, 4, 11, 13, 21] [0]\n"
 
 let private allocations =
-    normalized """import nanyx/slice
+    normalized """import nanyx/collections
 
 def source: int -> Array(int) = { n -> array.init(n, { i -> i }) }
 
 def sliced: int -> int = { n ->
   def s = Slice.fromArray(source(n))
-  Slice.length(Slice.slice(Slice.slice(s, 10, n), 0, 500))
+  Slice.length(Slice.slice(Slice.slice(s, 10..), 0..<500))
 }
 
 def takenAndSkipped: int -> int = { n ->

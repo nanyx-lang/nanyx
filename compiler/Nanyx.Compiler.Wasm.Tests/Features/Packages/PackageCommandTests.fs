@@ -32,18 +32,16 @@ let ``New - makes a package that runs its greeting and builds cleanly`` () =
     Assert.Contains("No diagnostics.", built.StandardOutput)
 
 [<Fact>]
-let ``New - writes a formatted manifest naming the compiler's version for its linter and host, and its minor version as the oldest it builds with`` () =
+let ``New - writes a formatted manifest whose linter and host name no version, and the compiler's minor version as the oldest it builds with`` () =
     use directory = new TempDirectory()
     assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo" ])
     let manifest = Path.Combine(directory.Path, "demo", "acme.demo.nyxp")
     let version = (nanyxIn directory.Path [ "--version" ]).StandardOutput.Trim()
     let minor = version.Substring(0, version.LastIndexOf '.')
     Assert.Equal(
-        $"""(
-  package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{minor}")
-  linters = [(package = "nanyx.lint", version = "{version}")]
-  host = (package = "nanyx.cli.host", version = "{version}")
-)
+        $"""package = (name = "acme.demo", version = "0.1.0", sources = ["src/**/*.nyx"], nanyx = "{minor}")
+linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.cli.host")
 """
             .ReplaceLineEndings "\n",
         File.ReadAllText manifest
@@ -77,6 +75,50 @@ let ``New - refuses a directory that is already a package, or is not empty`` () 
     Assert.Contains("is not empty", notEmpty.StandardError)
 
 [<Fact>]
+let ``New - with --host nanyx.http.host makes a server whose manifest names the HTTP host and a port`` () =
+    use directory = new TempDirectory()
+    assertSucceeded (nanyxIn directory.Path [ "new"; "my_server"; "--host"; "nanyx.http.host" ])
+    let package = Path.Combine(directory.Path, "my_server")
+    let manifest = Path.Combine(package, "my_server.nyxp")
+    let text = File.ReadAllText manifest
+    Assert.EndsWith(
+        """linters = [(package = "nanyx.lint")]
+host = (package = "nanyx.http.host", settings = (port = 3000))
+"""
+            .ReplaceLineEndings "\n",
+        text
+    )
+    Assert.Equal(Nanyx.Formatter.FormatCommand.Formatted text, Nanyx.Formatter.FormatCommand.formatText Nanyx.Formatter.Formatter.Options.defaults manifest text)
+    let built = nanyxIn package [ "build" ]
+    assertSucceeded built
+    Assert.Contains("No diagnostics.", built.StandardOutput)
+    let port = freePort ()
+    File.WriteAllText(manifest, text.Replace("port = 3000", $"port = {port}"))
+    let mutable answer = ""
+    let served = serving package port (fun client -> answer <- client.GetStringAsync("/hello/Ada").GetAwaiter().GetResult())
+    Assert.Equal("Hello, Ada!", answer)
+    Assert.DoesNotContain("error", served.StandardError)
+
+[<Fact>]
+let ``New - with --host nanyx.cli.host makes the console program it makes without one`` () =
+    use directory = new TempDirectory()
+    assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo"; "--host"; "nanyx.cli.host"; "here" ])
+    assertSucceeded (nanyxIn directory.Path [ "new"; "acme.demo"; "there" ])
+    for file in [ "acme.demo.nyxp"; Path.Combine("src", "main.nyx") ] do
+        Assert.Equal(File.ReadAllText(Path.Combine(directory.Path, "there", file)), File.ReadAllText(Path.Combine(directory.Path, "here", file)))
+
+[<Fact>]
+let ``New - refuses a host it has no starter for, and writes nothing`` () =
+    use directory = new TempDirectory()
+    let outcome = nanyxIn directory.Path [ "new"; "acme.demo"; "--host"; "acme.server" ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains(
+        "`nanyx new` starts a package on 'nanyx.cli.host', 'nanyx.http.host' or 'nanyx.browser.host', not 'acme.server': make it on one of those, then name 'acme.server' in its manifest's `host`",
+        outcome.StandardError
+    )
+    Assert.Empty(Directory.GetFileSystemEntries directory.Path)
+
+[<Fact>]
 let ``Check - a package, however it is named, reports what build does and writes nothing`` () =
     use directory = new TempDirectory()
     copyGreeter directory.Path
@@ -97,8 +139,9 @@ let ``Check - a package, however it is named, reports what build does and writes
 let ``Build --timings - writes each module's check and the program's emit to stderr, and nothing else changes`` () =
     use directory = new TempDirectory()
     copyGreeter directory.Path
-    let plain = nanyxIn directory.Path [ "build" ]
+    // Timed first: a second build in the process reuses the checks of files that haven't changed.
     let timed = nanyxIn directory.Path [ "build"; "--timings" ]
+    let plain = nanyxIn directory.Path [ "build" ]
     assertSucceeded timed
     Assert.Equal(normalizeOutput plain.StandardOutput, normalizeOutput timed.StandardOutput)
     Assert.Empty(plain.StandardError)
@@ -123,7 +166,7 @@ let ``Check --timings - writes the modules' checks as a tree, with a module chec
     assertSucceeded outcome
     // The package's own modules, without their times or where the package is; the standard library's lines and those
     // of the console host and its interface package are left out, since which of them a check reports depends on what
-    // the process checked before. Each module checks last the library's modules that attach definitions to built-in types, `nanyx/text` and `nanyx/array`, as their definitions are in scope.
+    // the process checked before. Each module checks last the library's modules that attach definitions to built-in types, `nanyx/string` and `nanyx/array`, as their definitions are in scope.
     let shipped (line: string) = line.Contains(Hosts.consolePackage + "/") || line.Contains(Hosts.consolePackage + ".core/")
     let shape =
         (normalizeOutput outcome.StandardError).Split('\n')
@@ -140,6 +183,61 @@ src/b.nyx
 src/c.nyx (cached)
 src/main.nyx
 ├── src/a.nyx (cached)
+├── src/b.nyx (cached)"""
+    Assert.Equal(expected.ReplaceLineEndings "\n", shape)
+
+[<Fact>]
+let ``Check --timings - a module checked as a file of the package is cached where an import beneath another imports it`` () =
+    // `a` is checked first, as a file of its own; `b` then imports `c`, which imports `a`, two imports down (#3326).
+    let a =
+        """module a
+
+export def zero = 0
+"""
+    let b =
+        """module b
+
+import c
+
+export def two = one + 1
+"""
+    let c =
+        """module c
+
+import a
+
+export def one = zero + 1
+"""
+    let main =
+        """module main
+
+import b
+
+@entry
+def main = {
+  println("{two}")
+}
+"""
+    let outcome, _ =
+        nanyxOnPackage
+            ([ "a.nyx", a; "b.nyx", b; "c.nyx", c; "main.nyx", main ] |> List.map (fun (file, text) -> file, text.ReplaceLineEndings "\n"))
+            [ "check"; "--timings"; "{package}" ]
+    assertSucceeded outcome
+    let shipped (line: string) = line.Contains(Hosts.consolePackage + "/") || line.Contains(Hosts.consolePackage + ".core/")
+    let shape =
+        (normalizeOutput outcome.StandardError).Split('\n')
+        |> Array.filter (fun line -> line.Contains ".nyx" && not (shipped line))
+        |> Array.map (fun line ->
+            let line = Regex.Replace(line, @"\S*src[\\/](\w+\.nyx)", "src/$1")
+            Regex.Replace(line, @" \((\d+\.\d\ds of )?\d+\.\d\ds\)", ""))
+        |> String.concat "\n"
+    let expected =
+        """src/a.nyx
+src/b.nyx
+├── src/c.nyx
+│   ├── src/a.nyx (cached)
+src/c.nyx (cached)
+src/main.nyx
 ├── src/b.nyx (cached)"""
     Assert.Equal(expected.ReplaceLineEndings "\n", shape)
 

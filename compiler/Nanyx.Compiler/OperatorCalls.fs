@@ -31,7 +31,7 @@ module internal OperatorCalls =
             let funcTy, next = instantiate state scheme
             let resultTy, next = freshVar next
             // An error earlier in the module is set aside (see `Solving.agreeing`).
-            Solving.unify ((funcTy, TyFunc(input, resultTy, []), Equal, SourceSpan.none) :: Solving.agreeing next.Constraints) |> Result.isOk
+            Solving.unifyFresh ((funcTy, TyFunc(input, resultTy, []), Equal, SourceSpan.none) :: Solving.agreeing next.Constraints) |> Result.isOk
 
     /// The definition the operator `expr` calls with its operands (`input`, as a call's arguments are typed), if it
     /// calls one, and the name it calls it by. On a built-in type, that of its left operand (`leftTy`) as far as it is
@@ -182,7 +182,7 @@ module internal OperatorCalls =
             | IdentifierExpr name when op = addInPlaceOperator && isCell name ->
                 $"`+=` doesn't change a cell, and means only what a type attaches to it, as `MList` does to add to the list: write `{name} := {name} + ...`"
             | _ ->
-                $"`{op}` has no built-in meaning, and '{Unifier.tyToString leftTy}' has no `{op}` attached: attach one to the type, as in ``def Money.`{op}` = ...``"
+                $"`{op}` has no built-in meaning, and '{Unifier.typeText Map.empty leftTy}' has no `{op}` attached: attach one to the type, as in ``def Money.`{op}` = ...``"
         Diagnostics.at DiagnosticCodes.UnknownFunction span message |> Diagnostics.about op
 
     /// `expr`, `-x` on an operand of the type `operandTy`: a call to the `negate` of that type or of the function's

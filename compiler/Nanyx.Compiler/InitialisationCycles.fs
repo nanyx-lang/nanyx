@@ -14,7 +14,8 @@ let private isFunction (value: Expression) =
     | _ -> false
 
 /// An error at each top-level value of `module'` that needs its own value to be built, naming the definitions it
-/// needs it through.
+/// needs it through. The temporary a destructuring def binds its whole value to (see `DestructuringSyntax`) is not
+/// written in the source, so it is neither reported nor named: the names the def binds are (#4021).
 let check (declared: DeclaredNames) (module': TopLevelItem list) : Diagnostic list =
     let items = Array.ofList module'
     let uses = DefinitionOrder.usesBy SyntaxTree.freeNames module'
@@ -30,9 +31,9 @@ let check (declared: DeclaredNames) (module': TopLevelItem list) : Diagnostic li
         let others = uses |> Map.filter (fun other _ -> other <> index && componentOf.[other] = componentOf.[index]) |> Map.keys |> List.ofSeq
         let span = declared |> Map.tryFind (value.Id, DefValue) |> Option.bind List.tryHead |> Option.map snd
         match span with
-        | Some span when not (isFunction value) && (List.contains index used || not others.IsEmpty) ->
+        | Some span when not (isFunction value) && not (DestructuringSyntax.isTemp name) && (List.contains index used || not others.IsEmpty) ->
             let through =
-                match others |> List.map (fun other -> $"'{fst (definition other)}'") with
+                match others |> List.map (definition >> fst) |> List.filter (DestructuringSyntax.isTemp >> not) |> List.map (fun other -> $"'{other}'") with
                 | [] -> ""
                 | names -> $", through {Diagnostics.listed names}"
             Some (Diagnostics.at DiagnosticCodes.InitialisationCycle span $"'{name}' needs its own value to be built{through}" |> Diagnostics.about name)

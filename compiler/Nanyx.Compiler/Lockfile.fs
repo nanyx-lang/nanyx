@@ -43,17 +43,17 @@ module Lockfile =
 
     let private quoted (text: string) = "\"" + text + "\""
 
-    /// `lockfile` as it is written: a Nanyx record, one package to a line, sorted by name, so that two branches that
-    /// lock different packages rarely conflict.
+    /// `lockfile` as it is written: a Nanyx record without its brackets, as a manifest is, one package to a line, sorted
+    /// by name, so that two branches that lock different packages rarely conflict.
     let write (lockfile: Lockfile) : string =
         let entry (locked: LockedPackage) =
             let dependencies = locked.Dependencies |> List.sort |> List.map quoted |> String.concat ", "
-            $"    (package = {quoted locked.Name}, version = {quoted (string locked.Version)}, sha256 = {quoted locked.Sha256}, dependencies = [{dependencies}])"
+            $"  (package = {quoted locked.Name}, version = {quoted (string locked.Version)}, sha256 = {quoted locked.Sha256}, dependencies = [{dependencies}])"
         let packages =
             match lockfile.Packages |> List.sortBy _.Name with
-            | [] -> "  packages = []"
-            | packages -> "  packages = [\n" + (packages |> List.map entry |> String.concat "\n") + "\n  ]"
-        $"-- Written by nanyx, which keeps it up to date: don't edit it by hand.\n(\n  version = {formatVersion}\n{packages}\n)\n"
+            | [] -> "packages = []"
+            | packages -> "packages = [\n" + (packages |> List.map entry |> String.concat "\n") + "\n]"
+        $"-- Written by nanyx, which keeps it up to date: don't edit it by hand.\nversion = {formatVersion}\n{packages}\n"
 
     let private sha256Pattern = Regex "^[0-9a-f]{64}$"
 
@@ -115,4 +115,4 @@ module Lockfile =
 
     /// The lockfile at `path`, if there is one, or what is wrong with it.
     let read (path: string) : Result<Lockfile option, string list> =
-        if File.Exists path then check path (File.ReadAllText path) |> Result.map Some else Result.Ok None
+        if File.Exists path then check path (SharedFiles.readText path) |> Result.map Some else Result.Ok None

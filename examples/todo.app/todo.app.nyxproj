@@ -1,0 +1,5 @@
+--| The todo app: a server under the HTTP host, its browser client, and the library of types they share. `nanyx test`
+  here tests the three, `nanyx build` builds them, and `nanyx run --watch` serves the server and the client's page.
+project = (name = "todo.app")
+packages = ["shared", "server", "client"]
+run = "server"

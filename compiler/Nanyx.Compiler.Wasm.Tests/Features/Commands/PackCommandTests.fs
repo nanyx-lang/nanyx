@@ -26,7 +26,7 @@ let ``A package with a path dependency can't be packed`` () =
     use directory = new TempDirectory()
     directory.Write "util/util.nyxp" "(package = (name = \"acme.util\", version = \"0.3.0\"))\n"
     directory.Write "util/strings.nyx" "export module strings\n\nexport def shout = { s: string -> s ++ \"!\" }\n"
-    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"1.0.0\"), dependencies = [(package = \"acme.util\", path = \"../util\")])\n"
+    directory.Write "web/web.nyxp" "(package = (name = \"acme.web\", version = \"1.0.0\"), dependencies = [(package = \"acme.util\", from = #path(\"../util\"))])\n"
     directory.Write "web/loud.nyx" "export module loud\n\nimport acme.util/strings\n\nexport def loud = { s: string -> shout(s) }\n"
     let outcome = nanyxIn (Path.Combine(directory.Path, "web")) [ "pack" ]
     assertDiagnostic "NYX0023" "Invalid manifest value" "" "The dependency 'acme.util' is found by its path, so 'acme.web' can't be packed" outcome.StandardError

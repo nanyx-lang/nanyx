@@ -43,14 +43,16 @@ module internal Units =
     /// of it, in any module, as the storage of its argument.
     let storageIntrinsic = "__nanyx_measured_storage"
 
+    /// The intrinsic that is the measured value whose number is its argument, as it is: what a derived `tryScan` of
+    /// one gives (see `StructuralInstances`). As no type can name every dimension, `Infer` types a call of it as the
+    /// measured type expected of it, whose storage its argument is.
+    let ofStorageIntrinsic = "__nanyx_measured_of"
+
     /// The units of the dimension `dimension`, plain or derived, that `state`'s module can write, its own and those it
     /// imports by a name no other unit it imports has, the largest first.
     let seenOf (state: InferState) (dimension: Dimension) : UnitInfo list =
-        state.Units
-        |> Map.toList
-        |> List.filter (fun (name, info) -> info.Dimension = dimension && not (state.AmbiguousUnits.ContainsKey name))
-        |> List.map snd
-        |> List.sortWith (fun a b -> compare (b.Scale.Numerator * a.Scale.Denominator) (a.Scale.Numerator * b.Scale.Denominator))
+        let unambiguous = state.Units |> Map.filter (fun name _ -> not (state.AmbiguousUnits.ContainsKey name))
+        MeasuredText.largestFirst unambiguous.Values dimension
 
     /// The storage the dimension `dimension` is constrained to, as `dimension Bytes(int)` is to `int`, if it is. A derived
     /// dimension is constrained by its parts' types, which a number with one of its units is checked against as a value
@@ -67,17 +69,21 @@ module internal Units =
 
     /// The prelude's contexts every dimension has an instance of: its storage's, since a measured value is its storage
     /// at run time. It has no `Num`: `Num`'s `*` takes two values of one type, and a `Time` times a `Time` is no `Time`.
-    let contexts = set [ "Add"; "Sub" ]
+    let contexts = set [ "Add"; "Sub"; "Negate"; "Offset" ]
 
     /// `argTys`, the arguments of the context `ctxName` that a call finds an instance of, with a measured value read as
-    /// its storage where the context is one every dimension has (see `contexts`).
-    let storageArguments (state: InferState) (ctxName: Identifier) (argTys: Ty list) : Ty list =
+    /// its storage where the context is one every dimension has (see `contexts`), and `state` with each of the
+    /// context's associated types the measured type itself: `Sub`'s `delta` of a `Time` is a `Time`, as a `Time` less a
+    /// `Time` is, though its storage's is its storage.
+    let storageArguments (state: InferState) (ctxName: Identifier) (argTys: Ty list) : Ty list * InferState =
         match argTys with
-        | [ ty ] when contexts.Contains ctxName ->
+        | ty :: associated when contexts.Contains ctxName ->
             match Unifier.unalias (resolveSoFar state ty) with
-            | TyMeasure(_, storage) -> [ storage ]
-            | _ -> argTys
-        | _ -> argTys
+            | TyMeasure(_, storage) ->
+                storage :: List.map (fun _ -> storage) associated,
+                associated |> List.fold (fun current associatedTy -> addConstraint associatedTy ty current) state
+            | _ -> argTys, state
+        | _ -> argTys, state
 
     /// The parameter a dimension that is not constrained is generic in: the number that stores it.
     let private storageParameter = "a"
@@ -134,6 +140,14 @@ module internal Units =
                     { state with TypeDefs = state.TypeDefs |> Map.add name { info with IsDimension = true; Symbol = info.Symbol |> Option.orElse symbol } }
                 | _ -> state)
             state
+
+    /// `state` with the dimensions among `names`, type definitions just registered, that `items` declare marked as
+    /// `markDimensions` marks them, so that a type registered after them reads a name of one as the dimension
+    /// (`registerTypeDefs`' `afterGroup`): `type Item = (price: GBP)` in the module that declares `GBP`.
+    let markRegistered (items: TopLevelItem list) (names: Identifier list) (state: InferState) : InferState =
+        match items |> List.filter (fun item -> match item.Kind with DimensionDecl(_, name, _, _) -> List.contains name names | _ -> false) with
+        | [] -> state
+        | registered -> markDimensions registered state
 
     /// A unit's declaration as the module writes it: its item, name and dimension, the attributes that mark it,
     /// `@storageUnit` and `@baseUnit`, and what it is defined as: a number of another unit, `1_000us`, or numbers of
@@ -195,7 +209,7 @@ module internal Units =
             | Some storage, Some info when info.IsDimension && not (Unifier.isError info.Underlying) && not (hasNum info.Underlying) ->
                 Some (
                     Diagnostics.at DiagnosticCodes.DimensionStorageNotNumber storage.Span
-                        $"A dimension is stored as a number, but '{Unifier.tyToString info.Underlying}' has no `Num` instance: store '{name}' as a number type, such as `int` or `float`"
+                        $"A dimension is stored as a number, but '{Unifier.typeText state.TypeDefs info.Underlying}' has no `Num` instance: store '{name}' as a number type, such as `int` or `float`"
                     |> Diagnostics.about name)
             | _ -> None)
 
@@ -369,10 +383,12 @@ module internal Units =
             scaleOf [] name |> ignore
         found, List.ofSeq errors
 
-    /// The default storage unit of each of the module's own dimensions, by the dimension's identity, as its name and
-    /// its scale in `found`, with the errors in them. It is the unit `@storageUnit` marks, or else the largest unit
-    /// that every unit declared with the dimension is a whole number of, which must be one of them. A dimension with a
-    /// unit whose scale isn't found has none, as the unit's definition is reported.
+    /// The default storage unit of each of the module's own dimensions, by the dimension's identity, as the name of the
+    /// unit its values are displayed in if `@baseUnit` marks none and its scale in `found`, with the errors in them. It
+    /// is the unit `@storageUnit` marks, or else the largest unit that every unit declared with the dimension is a whole
+    /// number of. If no declared unit is that one it is made up, and its values are displayed in the smallest unit it is
+    /// an exact decimal of: with `mm` and `inch = 25.4mm`, it is 0.2mm, displayed in `mm`. A dimension with a unit whose
+    /// scale isn't found has none, as the unit's definition is reported.
     let private storageUnits (state: InferState) (items: TopLevelItem list) (declared: (Declared * Dimension) list) (found: Map<string, Rational>) =
         let chosen =
             ownDimensions state items
@@ -391,24 +407,21 @@ module internal Units =
                                 Diagnostics.at DiagnosticCodes.UnitNotWholeStorageUnits unit.Item.Span
                                     $"'{unit.Name}' is {Rational.text (Rational.divide scale storageScale)} of '{storage.Name}', the default storage unit of '{name}' that `@{UnitSyntax.storageUnitAttribute}` marks, but every unit of '{name}' declared with it is a whole number of its default storage unit: mark a unit that '{unit.Name}' is a whole number of `@{UnitSyntax.storageUnitAttribute}`, or mark none to have one worked out"
                                 |> Diagnostics.about unit.Name)
-                        Some (dimensionId, Ok (storage.Name, storageScale), errors)
+                        Some (dimensionId, (storage.Name, storageScale), errors)
                     | None ->
                         let divisor = scales |> List.map snd |> List.reduce Rational.greatestCommonDivisor
                         match scales |> List.tryFind (fun (_, scale) -> scale = divisor) with
-                        | Some (storage, _) -> Some (dimensionId, Ok (storage.Name, divisor), [])
+                        | Some (storage, _) -> Some (dimensionId, (storage.Name, divisor), [])
                         | None ->
-                            // The unit it would need, as a decimal of the smallest unit it is one of.
-                            let needed =
-                                scales
-                                |> List.sortWith (fun (_, a) (_, b) -> compare (a.Numerator * b.Denominator) (b.Numerator * a.Denominator))
-                                |> List.tryPick (fun (unit, scale) -> Rational.decimalText (Rational.divide divisor scale) |> Option.map (fun number -> number + unit.Name))
-                                |> Option.defaultWith (fun () -> $"{Rational.text divisor} of a {(fst scales.Head).Name}")
-                            let error =
-                                Diagnostics.at DiagnosticCodes.NoStorageUnit item.Span
-                                    $"No unit of '{name}' is one that every other is a whole number of, so there is none to store its values in: add a unit of {needed}, which every unit of '{name}' is a whole number of"
-                                |> Diagnostics.about name
-                            Some (dimensionId, Error (), [ error ]))
-        let storage = chosen |> List.choose (fun (id, storage, _) -> storage |> Result.toOption |> Option.map (fun storage -> id, storage)) |> Map.ofList
+                            // No unit is one, so the storage unit is made up, with no name. Each unit's scale is a
+                            // decimal times another's, so it is a decimal of one of them, and its values are displayed
+                            // in the smallest of those.
+                            let display =
+                                Rational.smallestDecimalOf divisor scales
+                                |> Option.map fst
+                                |> Option.defaultValue (fst scales.Head)
+                            Some (dimensionId, (display.Name, divisor), []))
+        let storage = chosen |> List.map (fun (id, storage, _) -> id, storage) |> Map.ofList
         storage, chosen |> List.collect (fun (_, _, errors) -> errors)
 
     /// The errors in the units `declared` of dimensions declared in other modules, scaled to their default storage
@@ -419,17 +432,67 @@ module internal Units =
         |> List.choose (fun (unit, dimension) ->
             match dimension, found |> Map.tryFind unit.Name with
             | [ id, 1 ], Some scale when id.Home <> state.Home && not (Rational.isWhole scale) ->
+                // A declared unit is named in quotes, and one made up is written as the decimal it is, 0.2mm.
+                let units = state.Units |> Map.values |> Seq.filter (fun info -> info.Dimension = dimension) |> List.ofSeq
                 let storage =
-                    state.Units
-                    |> Map.tryPick (fun name info -> if info.Dimension = dimension && UnitInfo.isStorage info then Some name else None)
+                    match units |> List.tryFind UnitInfo.isStorage with
+                    | Some storage -> Some $"'{storage.Name}'"
+                    | None -> UnitInfo.storageText units
                 let what =
                     match storage with
-                    | Some storage -> $"'{unit.Name}' is {Rational.text scale} of '{storage}', the default storage unit of '{unit.DimensionName}'"
+                    | Some storage -> $"'{unit.Name}' is {Rational.text scale} of {storage}, the default storage unit of '{unit.DimensionName}'"
                     | None -> $"'{unit.Name}' is no whole number of the default storage unit of '{unit.DimensionName}'"
                 Some (
                     Diagnostics.at DiagnosticCodes.UnitNotWholeStorageUnits unit.Item.Span
                         $"{what}, which is declared in another module: a unit of it declared here is a whole number of its default storage unit, so that it doesn't change what a '{unit.DimensionName}' holds"
                     |> Diagnostics.about unit.Name)
+            | _ -> None)
+
+    /// The largest number a value of the storage type `ty` holds, and the type as a message names it. A dimension stored
+    /// as any number (`dimension Length`) is held to a `float`'s, the widest: a literal of it that is past an `int` is a
+    /// `float`.
+    let private largestHeld (ty: Ty) : (bigint * string) option =
+        match Unifier.unalias ty with
+        | TyPrimitive "int" -> Some (bigint System.Int64.MaxValue, "int")
+        | SizedIntegerType integer -> Some (SizedInteger.maxValue integer, SizedInteger.name integer)
+        | Float32Type -> Some (bigint System.Single.MaxValue, Float32.name)
+        | TyPrimitive "float" | TyVar _ | TyParam _ -> Some (bigint System.Double.MaxValue, "float")
+        | _ -> None
+
+    /// A number of default storage units as a message writes it: exactly, or, past 20 digits, roughly, `about 1.0e320`.
+    let private countText (count: bigint) =
+        let digits = count.ToString()
+        if digits.Length <= 20 then digits else $"about {digits[0]}.{digits[1]}e{digits.Length - 1}"
+
+    /// The units of the module's own dimensions, each with the error for it, that are more default storage units than
+    /// the dimension's storage holds: no `float` holds one, which is `Infinity`, and no `int` one past
+    /// 9223372036854775807. A unit much smaller than the others makes them so, since it is then the default storage
+    /// unit (#3114).
+    let private pastStorage (state: InferState) (items: TopLevelItem list) (declared: (Declared * Dimension) list) (storage: Map<NominalId, string * Rational>) (found: Map<string, Rational>) =
+        let storageOf =
+            ownDimensions state items
+            |> List.choose (fun (id, name, _) ->
+                state.TypeDefs |> Map.tryFind name |> Option.bind (fun info -> largestHeld info.Underlying) |> Option.map (fun held -> id, (name, held)))
+            |> Map.ofList
+        declared
+        |> List.choose (fun (unit, dimension) ->
+            match dimension, found |> Map.tryFind unit.Name with
+            | [ id, 1 ], Some scale ->
+                match storageOf |> Map.tryFind id, storage |> Map.tryFind id with
+                | Some (dimensionName, (largest, tyName)), Some (storageName, storageScale) ->
+                    let count = Rational.divide scale storageScale
+                    if count.Numerator / count.Denominator <= largest then None
+                    else
+                        let storageText = if storageName = unit.Name then "" else $" of '{storageName}', the default storage unit of '{dimensionName}'"
+                        let fix =
+                            if tyName = "float" then $"define the units of '{dimensionName}' closer in size"
+                            else $"define the units of '{dimensionName}' closer in size, or store it as a `float`"
+                        Some (
+                            unit.Name,
+                            Diagnostics.at DiagnosticCodes.UnitPastStorage unit.Item.Span
+                                $"'{unit.Name}' is {countText (count.Numerator / count.Denominator)}{storageText}, more than its storage, '{tyName}', holds, so no value of it could be stored: {fix}"
+                            |> Diagnostics.about unit.Name)
+                | _ -> None
             | _ -> None)
 
     /// `scale`, a unit of `dimension`'s scale as `scales` finds it, scaled to the default storage units `storage` of
@@ -472,6 +535,8 @@ module internal Units =
                     |> Diagnostics.about name))
         let found, scaleErrors = scales state resolved
         let storage, storageUnitErrors = storageUnits state items resolved found
+        let past = pastStorage state items resolved storage found
+        let pastNames = past |> List.map fst |> Set.ofList
         // A dimension's default display unit is the unit `@baseUnit` marks, or else its default storage unit.
         let isDisplay (unit: Declared) (dimension: Dimension) =
             match dimension with
@@ -482,7 +547,8 @@ module internal Units =
                 | None, Some (storageName, _) -> unit.Name = storageName
                 | None, None -> false
             | _ -> false
-        // A unit whose scale is not found is at the scale 1, so its literals are not also reported.
+        // A unit whose scale is not found, or is more than its storage holds, is at the scale 1, so its literals, and the
+        // display of a value in it, are not also reported.
         let own, state =
             resolved
             |> List.mapFold
@@ -491,7 +557,12 @@ module internal Units =
                     (unit.Name,
                      { Name = unit.Name
                        Dimension = dimension
-                       Scale = found |> Map.tryFind unit.Name |> Option.map (inStorageUnits storage dimension) |> Option.defaultValue Rational.one
+                       Scale =
+                           found
+                           |> Map.tryFind unit.Name
+                           |> Option.filter (fun _ -> not (pastNames.Contains unit.Name))
+                           |> Option.map (inStorageUnits storage dimension)
+                           |> Option.defaultValue Rational.one
                        Home = state.Home
                        IsExport = unit.IsExport
                        Multiple = unit.Multiple
@@ -503,7 +574,7 @@ module internal Units =
         let units = own |> List.fold (fun acc (name, info) -> acc |> Map.add name info) state.Units
         let errors =
             storageErrors hasNum state items @ dimensionErrors @ duplicates @ unitErrors state items resolved @ scaleErrors
-            @ storageUnitErrors @ importedDimensionErrors state resolved found
+            @ storageUnitErrors @ importedDimensionErrors state resolved found @ List.map snd past
         // A unit of the module's own is the one its name means, though two imports bring in others of the name.
         let ambiguous = own |> List.fold (fun acc (name, _) -> acc |> Map.remove name) state.AmbiguousUnits
         let state = { state with Units = units; AmbiguousUnits = ambiguous }

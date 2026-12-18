@@ -18,7 +18,11 @@ type ApiExport =
     { Kind: ApiKind
       Name: string
       /// A def's type, `[Eq(a)] list(a), a -> bool`, or a type's definition, `type Point = (x: int, y: int)`.
-      Signature: string }
+      Signature: string
+      /// A nominal type's parameters' variances, as its definition decides them (see `Variances`): what may be given
+      /// for what, which can change with no change to how the definition is written, when a type it is made from
+      /// changes. None for any other export, and in an `api.json` written before they were recorded.
+      Variances: Variance list option }
 
 /// A package's public API, as `api.json` records it: what each module it exports with `export module` exports.
 type PackageApi =
@@ -66,7 +70,7 @@ module PackageApi =
             |> List.choose (fun moduleName -> modules.Modules |> Map.tryFind moduleName |> Option.map (fun files -> moduleName, files))
             |> List.map (fun (moduleName, files) ->
                 let file = List.head files
-                moduleName, files, Compiler.compileSourceIn modules Linters.none file (File.ReadAllText file))
+                moduleName, files, Compiler.compileSourceIn modules Linters.none file (SharedFiles.readText file))
         match compiled |> List.collect (fun (_, _, result) -> result.Diagnostics |> List.filter Diagnostics.isError) with
         | _ :: _ as errors -> Result.Error(List.distinct errors)
         | [] ->
@@ -78,18 +82,37 @@ module PackageApi =
                     let symbol = export.Symbol
                     match Definition.typeDefinitionOf typed symbol with
                     | Some info when symbol.Kind = TypeDefinition ->
-                        { Kind = (if info.IsContext then ApiContext else ApiType); Name = symbol.Name; Signature = export.Written }
+                        { Kind = (if info.IsContext then ApiContext else ApiType)
+                          Name = symbol.Name
+                          Signature = export.Written
+                          Variances = if info.IsNominal && not info.IsContext then Some info.Variances else None }
                     | _ ->
                         // `def name: type`, of which the type is what matters.
                         let written = export.Written
                         let signature = match written.IndexOf ": " with -1 -> "" | at -> written.Substring(at + 2)
-                        { Kind = ApiDef; Name = symbol.Name; Signature = signature })
+                        { Kind = ApiDef; Name = symbol.Name; Signature = signature; Variances = None })
                 |> Seq.sortBy (fun export -> export.Name, kindName export.Kind)
                 |> List.ofSeq
             Result.Ok
                 { Package = package.Manifest.Name
                   Version = package.Manifest.Version
                   Modules = compiled |> List.map (fun (moduleName, files, result) -> moduleName, exportsOf files result.Typed.Value) }
+
+    /// How `variance` is written in an `api.json`.
+    let private varianceName (variance: Variance) =
+        match variance with
+        | Unused -> "unused"
+        | Covariant -> "covariant"
+        | Contravariant -> "contravariant"
+        | Invariant -> "invariant"
+
+    /// The variance `name` writes in an `api.json`.
+    let private varianceOf (name: string) =
+        match name with
+        | "unused" -> Unused
+        | "covariant" -> Covariant
+        | "contravariant" -> Contravariant
+        | _ -> Invariant
 
     /// `api` as `api.json` holds it.
     let toJson (api: PackageApi) : string =
@@ -110,6 +133,13 @@ module PackageApi =
                     writer.WriteString("kind", kindName export.Kind)
                     writer.WriteString("name", export.Name)
                     writer.WriteString((if export.Kind = ApiDef then "type" else "definition"), export.Signature)
+                    match export.Variances with
+                    | Some variances ->
+                        writer.WriteStartArray "variances"
+                        for variance in variances do
+                            writer.WriteStringValue(varianceName variance)
+                        writer.WriteEndArray()
+                    | None -> ()
                     writer.WriteEndObject()
                 writer.WriteEndArray()
                 writer.WriteEndObject()
@@ -137,7 +167,14 @@ module PackageApi =
                           text moduleElement "name",
                           [ for export in moduleElement.GetProperty("exports").EnumerateArray() ->
                                 let kind = kindOf (text export "kind")
-                                { Kind = kind; Name = text export "name"; Signature = text export (if kind = ApiDef then "type" else "definition") } ] ] }
+                                let variances =
+                                    match export.TryGetProperty "variances" with
+                                    | true, written -> Some [ for variance in written.EnumerateArray() -> varianceOf (variance.GetString()) ]
+                                    | false, _ -> None
+                                { Kind = kind
+                                  Name = text export "name"
+                                  Signature = text export (if kind = ApiDef then "type" else "definition")
+                                  Variances = variances } ] ] }
         with
         | :? JsonException
         | :? Collections.Generic.KeyNotFoundException
@@ -229,36 +266,86 @@ module PackageApi =
         | TypeWithContext(contexts, body) -> contexts, body
         | _ -> [], typeExpr
 
+    /// The defaults and `?` of `fields`, a record type's, by field: whether it is marked optional, and its default.
+    let private defaultsOf (fields: TypeRecordField list) : Map<string, bool * Expression option> =
+        fields
+        |> List.choose (function
+            | TypeField(name, _, Some fieldType, defaultValue) ->
+                match fieldType, defaultValue with
+                | OptionalFieldSyntax.Declared _ -> Some (name, (true, None))
+                | _ -> Some (name, (false, defaultValue))
+            | _ -> None)
+        |> Map.ofList
+
+    /// How the defaults and `?` of the fields both `oldFields` and `newFields` have changed, those of `what` (`the type
+    /// Options`, say), each written in `oldText` and `newText`: marking a field optional with `?`, or no longer, and
+    /// taking a default away, need a major bump, since a literal or a call that gave the field may no longer be one; adding a
+    /// default a minor one; and changing one, which changes what is filled in and nothing a build sees, a patch.
+    let private defaultChanges (what: string) (oldText: string) (newText: string) (oldFields: TypeRecordField list) (newFields: TypeRecordField list) : ApiChange list =
+        let written (text: string) (value: Expression) = if SourceSpan.isNone value.Span then "#none" else SourceSpan.textIn text value.Span
+        let olds, news = defaultsOf oldFields, defaultsOf newFields
+        olds
+        |> Map.toList
+        |> List.choose (fun (field, (wasOptional, oldDefault)) ->
+            match news |> Map.tryFind field with
+            | None -> None
+            | Some (isOptional, newDefault) ->
+                match wasOptional, isOptional, oldDefault, newDefault with
+                | false, true, _, _ -> Some { Bump = MajorBump; Description = $"the {field} of {what} was marked optional with `?`, so `{field} = #some(...)` gives an option where its type is wanted" }
+                | true, false, _, _ -> Some { Bump = MajorBump; Description = $"the {field} of {what} is no longer marked optional with `?`" }
+                | _, _, None, Some value -> Some { Bump = MinorBump; Description = $"the {field} of {what} was given the default {written newText value}" }
+                | _, _, Some value, None -> Some { Bump = MajorBump; Description = $"the default of the {field} of {what}, {written oldText value}, was taken away, so a literal or a call that leaves it out no longer is one" }
+                | _, _, Some oldValue, Some newValue when oldValue <> newValue ->
+                    Some { Bump = PatchBump; Description = $"the default of the {field} of {what} changed from {written oldText oldValue} to {written newText newValue}" }
+                | _ -> None)
+
+    /// `fields` without their defaults, and each marked optional with `?` written as the union it is: what a record of
+    /// them is, as a type.
+    let private withoutDefaults (fields: TypeRecordField list) =
+        fields |> List.map (function TypeField(name, mutability, fieldType, _) -> TypeField(name, mutability, fieldType, None) | other -> other)
+
+    /// The fields of the record the def's type `typeExpr`'s function takes, after any contexts.
+    let private parameterFields (typeExpr: TypeExpr) =
+        match (splitContexts typeExpr |> snd).Kind with
+        | TypeFunc({ Kind = TypeRecord fields }, _) -> fields
+        | _ -> []
     /// How the def `name`'s type changed from `oldSignature` to `newSignature`: no change another package can see, a
     /// requirement dropped or a type made more general, which needs a minor bump, or anything else, which needs a major
     /// one.
-    let private defChanges (name: string) (oldSignature: string) (newSignature: string) : ApiChange list =
+    let rec private defChanges (name: string) (oldSignature: string) (newSignature: string) : ApiChange list =
         let changed = { Bump = MajorBump; Description = $"the type of {name} changed from {oldSignature} to {newSignature}" }
+        // The text each signature is parsed from, as `parseType` writes it, where its defaults are.
+        let parsedText (signature: string) = $"def api: {signature}"
         match parseType oldSignature, parseType newSignature with
         | Some oldType, Some newType ->
-            let oldContexts, oldBody = splitContexts oldType
-            let newContexts, newBody = splitContexts newType
-            match matching Map.empty newBody oldBody with
-            | None -> [ changed ]
-            | Some bound ->
-                let written (contexts: TypeExpr list) = contexts |> List.map (fun context -> context.Kind)
-                let newContexts = newContexts |> List.map (substitute bound) |> written
-                let oldContexts = written oldContexts
-                let required = newContexts |> List.filter (fun context -> not (List.contains context oldContexts))
-                let dropped = oldContexts |> List.filter (fun context -> not (List.contains context newContexts))
-                let isRenaming =
-                    let targets = bound |> Map.values |> List.ofSeq
-                    targets |> List.forall (function TypeVar _ -> true | _ -> false) && (List.distinct targets).Length = targets.Length
-                if not required.IsEmpty then
-                    [ { Bump = MajorBump; Description = $"{name} requires a context it didn't: its type changed from {oldSignature} to {newSignature}" } ]
-                elif not dropped.IsEmpty then
-                    [ { Bump = MinorBump; Description = $"{name} no longer requires a context: its type changed from {oldSignature} to {newSignature}" } ]
-                elif not isRenaming then
-                    [ { Bump = MinorBump; Description = $"the type of {name} was made more general, from {oldSignature} to {newSignature}" } ]
-                else
-                    []
+            defaultChanges name (parsedText oldSignature) (parsedText newSignature) (parameterFields oldType) (parameterFields newType)
+            @ typeChangesOf name oldSignature newSignature oldType newType changed
         | _ when oldSignature = newSignature -> []
         | _ -> [ changed ]
+
+    /// How the def `name`'s type, parsed as `oldType` and `newType`, changed, but for its parameters' defaults and `?`.
+    and private typeChangesOf (name: string) (oldSignature: string) (newSignature: string) (oldType: TypeExpr) (newType: TypeExpr) (changed: ApiChange) : ApiChange list =
+        let oldContexts, oldBody = splitContexts oldType
+        let newContexts, newBody = splitContexts newType
+        match matching Map.empty newBody oldBody with
+        | None -> [ changed ]
+        | Some bound ->
+            let written (contexts: TypeExpr list) = contexts |> List.map (fun context -> context.Kind)
+            let newContexts = newContexts |> List.map (substitute bound) |> written
+            let oldContexts = written oldContexts
+            let required = newContexts |> List.filter (fun context -> not (List.contains context oldContexts))
+            let dropped = oldContexts |> List.filter (fun context -> not (List.contains context newContexts))
+            let isRenaming =
+                let targets = bound |> Map.values |> List.ofSeq
+                targets |> List.forall (function TypeVar _ -> true | _ -> false) && (List.distinct targets).Length = targets.Length
+            if not required.IsEmpty then
+                [ { Bump = MajorBump; Description = $"{name} requires a context it didn't: its type changed from {oldSignature} to {newSignature}" } ]
+            elif not dropped.IsEmpty then
+                [ { Bump = MinorBump; Description = $"{name} no longer requires a context: its type changed from {oldSignature} to {newSignature}" } ]
+            elif not isRenaming then
+                [ { Bump = MinorBump; Description = $"the type of {name} was made more general, from {oldSignature} to {newSignature}" } ]
+            else
+                []
 
     /// The names of the fields of `fields`.
     let private fieldNames (fields: TypeRecordField list) =
@@ -291,9 +378,17 @@ module PackageApi =
                 // A parameter renamed is the same type.
                 let renamed = List.zip newParameters (oldParameters |> List.map TypeVar) |> Map.ofList
                 let newShape = substitute renamed newShape
+                // A field's default and `?` are compared apart from what the type is (see `defaultChanges`).
+                let defaults, oldShape, newShape =
+                    match oldShape.Kind, newShape.Kind with
+                    | TypeRecord oldFields, TypeRecord newFields ->
+                        defaultChanges name oldDefinition newDefinition oldFields newFields,
+                        { oldShape with Kind = TypeRecord(withoutDefaults oldFields) },
+                        { newShape with Kind = TypeRecord(withoutDefaults newFields) }
+                    | _ -> [], oldShape, newShape
                 let shapes =
                     match oldShape.Kind, newShape.Kind with
-                    | _ when oldShape = newShape -> []
+                    | _ when oldShape = newShape -> defaults
                     | (TypeRecord oldFields | TypeOpenRecord(oldFields, _)), (TypeRecord newFields | TypeOpenRecord(newFields, _)) ->
                         let oldNames, newNames = fieldNames oldFields, fieldNames newFields
                         let removed = oldNames |> List.filter (fun field -> not (List.contains field newNames))
@@ -318,8 +413,36 @@ module PackageApi =
         | _ when oldDefinition = newDefinition -> []
         | _ -> [ changed ]
 
+    /// Whether a parameter that was of variance `before` and is of `after` takes everything it took: one that is unused
+    /// takes any argument, an invariant one takes only the same, and a covariant and a contravariant one each take what
+    /// the other doesn't.
+    let private takesAll (before: Variance) (after: Variance) =
+        before = after || after = Unused || before = Invariant
+
+    /// How the variances of the type `name`'s parameters changed from `before` to `after`, as both `api.json`s record
+    /// them, its parameters named as its new definition, `definition`, writes them: a parameter that takes less than it
+    /// did needs a major bump, since a value given for one at another argument may no longer be, and one that takes more
+    /// a minor bump. Nothing when either doesn't record them.
+    let private varianceChanges (name: string) (definition: string) (before: Variance list option) (after: Variance list option) : ApiChange list =
+        match before, after with
+        | Some before, Some after when before.Length = after.Length && before <> after ->
+            let parameters =
+                match parseTypeDefinition definition with
+                | Some (_, parameters, _) when parameters.Length = after.Length -> parameters
+                | _ -> List.init after.Length (fun index -> $"#{index + 1}")
+            List.zip3 parameters before after
+            |> List.filter (fun (_, old, current) -> old <> current)
+            |> List.map (fun (parameter, old, current) ->
+                let was = $"the parameter {parameter} of {name} was {varianceName old} and is {varianceName current}"
+                if takesAll old current then
+                    { Bump = MinorBump; Description = $"{was}, so a value of it is given where it wasn't" }
+                else
+                    { Bump = MajorBump; Description = $"{was}, so a value of it at one argument may no longer be given where one at another is expected" })
+        | _ -> []
+
     /// The changes from the API `before` to the API `after`, each with the bump it needs: a module or an export removed
-    /// needs a major bump, one added a minor bump, and a changed one what `defChanges` or `typeChanges` says.
+    /// needs a major bump, one added a minor bump, and a changed one what `defChanges` or `typeChanges` says, and for a
+    /// nominal type what `varianceChanges` says of its parameters.
     let compare (before: PackageApi) (after: PackageApi) : ApiChange list =
         let oldModules, newModules = Map.ofList before.Modules, Map.ofList after.Modules
         let removedModules =
@@ -348,10 +471,13 @@ module PackageApi =
                     oldExports
                     |> List.collect (fun oldExport ->
                         match newExports |> List.tryFind (fun other -> key other = key oldExport) with
-                        | Some newExport when newExport.Signature <> oldExport.Signature || newExport.Kind <> oldExport.Kind ->
-                            if oldExport.Kind = ApiDef then defChanges (shown oldExport) oldExport.Signature newExport.Signature
-                            else typeChanges (shown oldExport) oldExport.Signature newExport.Signature
-                        | _ -> [])
+                        | Some newExport ->
+                            let written =
+                                if newExport.Signature = oldExport.Signature && newExport.Kind = oldExport.Kind then []
+                                elif oldExport.Kind = ApiDef then defChanges (shown oldExport) oldExport.Signature newExport.Signature
+                                else typeChanges (shown oldExport) oldExport.Signature newExport.Signature
+                            written @ varianceChanges (shown oldExport) newExport.Signature oldExport.Variances newExport.Variances
+                        | None -> [])
                 removed @ changed @ added)
         removedModules @ inBoth @ addedModules
 
@@ -439,7 +565,7 @@ module PackageApi =
                 |> Result.bind (fun directory ->
                     let file = Path.Combine(directory, fileName)
                     if File.Exists file then
-                        ofJson (File.ReadAllText file)
+                        ofJson (SharedFiles.readText file)
                         |> Result.map (fun api -> Some(newest.Version, api))
                         |> Result.mapError (fun message -> $"the {fileName} of {name} {newest.Version} can't be read: {message}")
                     else
@@ -463,7 +589,7 @@ module PackageApi =
     /// published, the version stays.
     let bump (store: PackageStore) (package: Package) : Result<Bumped, string list> =
         let manifest = package.Manifest
-        let text = (File.ReadAllText manifest.Path).ReplaceLineEndings "\n"
+        let text = (SharedFiles.readText manifest.Path).ReplaceLineEndings "\n"
         match SemanticVersion.tryParse manifest.Version with
         | None -> Result.Error [ $"{manifest.Name}'s version {manifest.Version} is not a semantic version" ]
         | Some current ->

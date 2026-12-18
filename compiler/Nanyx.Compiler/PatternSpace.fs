@@ -4,7 +4,7 @@ open System
 open Parser.Program
 
 /// Which values patterns match, as far as the compiler reasons about it: what the exhaustiveness check
-/// (`Infer`) and the `unreachableArms` rule (`Linters`) both ask. Both are questions of usefulness, as in Maranget's
+/// (`Infer`) and the `unreachableArms` rule (`MatchCoverage`, which `nanyx.lint` asks through `coveringArms`) both ask. Both are questions of usefulness, as in Maranget's
 /// "Warnings for pattern matching": whether a row of patterns matches a value that no row before it does. A pattern
 /// it cannot reason about (a guard, a list with a splat in the middle) is taken to match no value for sure when it is
 /// in one of the rows before, and any value when it is the row asked about, so neither ever reports something on its
@@ -65,7 +65,8 @@ module PatternSpace =
         | RangePattern _
         | GuardPattern _
         | TagPattern _
-        | ArgumentTagPattern _ -> false
+        | ArgumentTagPattern _
+        | StringTemplatePattern _ -> false
 
     /// The tag an arm whose patterns are `patterns` handles in full at `index`: its pattern there is that tag with a
     /// catch-all payload, or none, and its pattern at every other position is a catch-all. Every value with that tag
@@ -146,7 +147,7 @@ module PatternSpace =
         | NamedValue
         | ListValue
 
-    /// Whether `value` is a value an `int` can be, which the ranges of `Ints` are of. A literal past them, of a `U64`,
+    /// Whether `value` is a value an `int` can be, which the ranges of `Ints` are of. A literal past them, of a `UInt64`,
     /// is matched as a literal of its own.
     let private fitsInt (value: bigint) = value >= bigint Int64.MinValue && value <= bigint Int64.MaxValue
 
@@ -167,9 +168,10 @@ module PatternSpace =
         | LiteralPattern (IntLit value) when fitsInt value -> Ints(int64 value, int64 value)
         | LiteralPattern (BoolLit value) -> Bool value
         | LiteralPattern literal -> Lit literal
-        | RangePattern(low, high) ->
+        | RangePattern(low, high, includesEnd) ->
+            // Compared before `..<` takes one off its end, which would wrap at `int.minValue`.
             match intOf low, intOf high with
-            | Some low, Some high when low <= high -> Ints(low, high)
+            | Some low, Some high when low < high || includesEnd && low = high -> Ints(low, if includesEnd then high else high - 1L)
             | _ -> uncertain
         | TagPattern(name, payload) -> Tag(name, payload |> Option.map (spaceOf certain) |> Option.defaultValue Any)
         | TuplePattern(elements, _) -> elements |> List.mapi (fun index element -> string index, spaceOf certain element) |> Map.ofList |> Fields
@@ -182,7 +184,8 @@ module PatternSpace =
         | AndPattern parts -> parts |> List.map (spaceOf certain) |> List.reduce (intersect uncertain)
         | ListSplatMiddle _
         | GuardPattern _
-        | ArgumentTagPattern _ -> uncertain
+        | ArgumentTagPattern _
+        | StringTemplatePattern _ -> uncertain
 
     /// What both `left` and `right` match. `uncertain` stands for what the check cannot tell, as in `spaceOf`: two
     /// spaces with no value in common are that, so an arm asked about is never said to match nothing on their account.

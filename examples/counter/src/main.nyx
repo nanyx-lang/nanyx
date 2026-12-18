@@ -1,0 +1,16 @@
+module main
+
+import (
+  state
+  view
+)
+
+def update: State, Msg -> State = { state, msg ->
+  match msg
+    | #increment -> handleIncrement(state)
+    | #decrement -> handleDecrement(state)
+    | #messageDismissed -> handleMessageDismissed(state)
+}
+
+@entry
+def main = (init = State.default, update = update, view = view)

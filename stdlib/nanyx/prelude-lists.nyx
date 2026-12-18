@@ -26,10 +26,10 @@ export def list.fold: [c] list(a), b, ([c] b, a -> b) -> b = {
 }
 
 --| The elements of `xs` combined with `f`, in order, starting from the first: `[1, 2, 3, 4, 5]
-  \list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#none`.
+  \list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#empty`.
   To start from another value, use [`list.fold`]; for a total, [`list.sum`] or [`list.product`].
-export def list.reduce: [c] list(a), ([c] a, a -> a) -> #some(a) | #none = {
-  | [], _ -> #none
+export def list.reduce: [c] list(a), ([c] a, a -> a) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], f -> #some(list.fold(rest, x, f))
 }
 
@@ -43,7 +43,14 @@ export def list.length: list(a) -> int = { xs ->
   list.fold(xs, 0, { count, _ -> count + 1 })
 }
 
---| The elements added together: `[1, 2, 3] \list.sum` is 6, and the sum of no elements is `zero`.
+--| The elements added together, and the sum of no elements is `zero`.
+
+  ```nanyx test
+  def none: list(int) = []
+
+  assert([1, 2, 3] \list.sum == 6)
+  assert(list.sum(none) == 0)
+  ```
 export def list.sum: [Add(a)] list(a) -> a = { xs ->
   list.fold(xs, zero, { total, x -> total + x })
 }
@@ -65,15 +72,15 @@ export def list.count: [c] list(a), ([c] a -> bool) -> int = { xs, test ->
   list.fold(xs, 0, { count, x -> if test(x) then count + 1 else count })
 }
 
---| The first element, or `#emptyList`.
-export def list.head: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The first element, or `#empty`.
+export def list.head: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ..._] -> #some(x)
 }
 
---| The last element, or `#emptyList`.
-export def list.last: list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The last element, or `#empty`.
+export def list.last: list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x] -> #some(x)
   | [_, ...rest] -> list.last(rest)
 }
@@ -237,9 +244,9 @@ export def list.select: [c] list(a), ([c, Emit(b)] a -> ()) -> list(b) = { xs, f
 }
 
 --| The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-  none. A lambda with `yield` in it is a lazy sequence (see [`Yield`]), so this stops at the first
-  yield: `f` runs on no element after the one it yields for, and the code after that `yield` doesn't
-  run.
+  none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see [`Yield`]), so this stops at
+  the first yield: `f` runs on no element after the one it yields for, and the code after that
+  `yield` doesn't run.
 export def list.selectOne
   : [c, d] list(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
   = { xs, f ->
@@ -460,21 +467,21 @@ def distinctOnto: [Eq(a)] list(a), list(a) -> list(a) = {
 
 --| The elements of `xs` whose key is not in `seen`, each the first with its key, last first, in front
   of `acc`.
-def distinctByReversed: [Eq(b), Hash(b), c] list(a), ([c] a -> b), set(b), list(a) -> list(a) = {
+def distinctByReversed: [Eq(b), Hash(b), c] list(a), ([c] a -> b), Set(b), list(a) -> list(a) = {
   | [], _, _, acc -> acc
   | [x, ...rest], key, seen, acc ->
     def k = key(x)
 
-    if set.contains(seen, k)
+    if Set.contains(seen, k)
       then distinctByReversed(rest, key, seen, acc)
-      else distinctByReversed(rest, key, set.insert(seen, k), [x, ...acc])
+      else distinctByReversed(rest, key, Set.insert(seen, k), [x, ...acc])
 }
 
 --| The elements without two of the same `key`, each kept where the first with its key appears:
   `list.distinctBy(people, { p -> p.name })` keeps one person of each name. Stack-safe: it works on a
   list of any length.
 export def list.distinctBy: [Eq(b), Hash(b), c] list(a), ([c] a -> b) -> list(a) = { xs, key ->
-  reverseOnto(distinctByReversed(xs, key, set.empty, []), [])
+  reverseOnto(distinctByReversed(xs, key, Set.empty, []), [])
 }
 
 --| `xs` and `ys`, each already in the order `order` gives, merged into one list in that order, after
@@ -560,16 +567,16 @@ def greatestOf: [Ord(a)] list(a), a -> a = {
   | [x, ...rest], greatest -> greatestOf(rest, if x > greatest then x else greatest)
 }
 
---| The least element, or `#emptyList`. Of several least elements, the first.
-export def list.min: [Ord(a)] list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+--| The least element, or `#empty`. Of several least elements, the first.
+export def list.min: [Ord(a)] list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...rest] -> #some(leastOf(rest, x))
 }
 
---| The greatest element, or `#emptyList`. Of several greatest elements, the first. Elements are
+--| The greatest element, or `#empty`. Of several greatest elements, the first. Elements are
   ordered by their `Ord`, so a list of records has none: use [`list.maxBy`] with a key.
-export def list.max: [Ord(a)] list(a) -> #some(a) | #emptyList = {
-  | [] -> #emptyList
+export def list.max: [Ord(a)] list(a) -> #some(a) | #empty = {
+  | [] -> #empty
   | [x, ...rest] -> #some(greatestOf(rest, x))
 }
 
@@ -594,17 +601,17 @@ def greatestByOf: [Ord(b), c] list(a), ([c] a -> b), a, b -> a = {
       else greatestByOf(rest, key, greatest, greatestKey)
 }
 
---| The element with the least `key`, or `#emptyList`. Of several elements with the least key, the
+--| The element with the least `key`, or `#empty`. Of several elements with the least key, the
   first. `key` is called once for each element.
-export def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList = {
-  | [], _ -> #emptyList
+export def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], key -> #some(leastByOf(rest, key, x, key(x)))
 }
 
---| The element with the greatest `key`, or `#emptyList`. Of several elements with the greatest key,
+--| The element with the greatest `key`, or `#empty`. Of several elements with the greatest key,
   the first. `key` is called once for each element.
-export def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList = {
-  | [], _ -> #emptyList
+export def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty = {
+  | [], _ -> #empty
   | [x, ...rest], key -> #some(greatestByOf(rest, key, x, key(x)))
 }
 

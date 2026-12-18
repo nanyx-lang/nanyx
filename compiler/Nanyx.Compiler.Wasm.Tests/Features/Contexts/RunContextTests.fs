@@ -447,21 +447,38 @@ def main = {
 // the importer's attached definitions, though the importer cannot name the context (#551).
 [<Fact>]
 let ``Run - an imported function requiring an unexported parameterised context`` () =
-    let lib = """module lib
+    let lib = """export module lib
 context Show(a) = (show: a -> string)
 export def describe: [Show(a)] a -> string = { v -> Show(a).show(v) }
 """
-    let main = """import lib
+    let main = """import lib/lib
 type Point = (x: int, y: int)
 def Point.show: Point -> string = { p -> "({p.x}, {p.y})" }
 @entry
 def main = { println(describe(Point(x = 1, y = 2))) }
 """
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "lib.nyx"), lib)
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, main)
-    runFile mainPath |> assertRan "(1, 2)\n"
+    runWithLib [ "lib.nyx", lib ] main |> assertRan "(1, 2)\n"
+
+// A context an imported module keeps private is carried in by no import, but a private def of that module requiring it
+// is compiled with the module's exported one that calls it, and its members are typed from the context's definition.
+[<Fact>]
+let ``Run - an imported module's private def requiring a context the module keeps private`` () =
+    let lib = """export module lib
+
+context Log = (log: string -> string, other: string -> string)
+
+def hello: [Log] string -> string = { name -> log("hello, {name}") }
+
+export def greet: string -> string = { name ->
+  use Log(log = { line -> line ++ "!" }, other = { line -> line })
+  hello(name)
+}
+"""
+    let main = """import lib/lib as (greet)
+
+println(greet("lib"))
+"""
+    runWithLib [ "lib.nyx", lib ] main |> assertRan "hello, lib!\n"
 
 [<Fact>]
 let ``Run - a lambda that uses a context runs inside the def that supplies it (#774)`` () =

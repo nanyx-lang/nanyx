@@ -117,8 +117,6 @@
   (func $main (result i64) (local $f5_i64 i64)
     i64.const 5
     call $factorial
-    local.set $f5_i64
-    local.get $f5_i64
     i64.const 10
     call $fib
     call $__nanyx_int_add

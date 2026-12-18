@@ -27,8 +27,23 @@ module Rational =
     /// `a` divided by `b`, which is not zero.
     let divide (a: Rational) (b: Rational) : Rational = make (a.Numerator * b.Denominator) (a.Denominator * b.Numerator)
 
-    /// The float nearest `r`.
-    let toFloat (r: Rational) = float r.Numerator / float r.Denominator
+    /// The float nearest `r`, rounded once: a number with a unit is read as this float of its exact number of default
+    /// storage units, so that a float quantity's text reads back as the value it was written from (#3299). Its quotient
+    /// is worked out to 64 bits, with a last bit set for any remainder, which a `uint64`'s conversion rounds as the
+    /// whole quotient would be.
+    let toFloat (r: Rational) =
+        if r.Numerator.IsZero then 0.0
+        else
+            let numerator = BigInteger.Abs r.Numerator
+            let shift = 64 - int (numerator.GetBitLength() - r.Denominator.GetBitLength())
+            let quotient, remainder =
+                if shift >= 0 then BigInteger.DivRem(numerator <<< shift, r.Denominator)
+                else BigInteger.DivRem(numerator, r.Denominator <<< -shift)
+            let quotient, shift, inexact =
+                if quotient.GetBitLength() > 64L then quotient >>> 1, shift - 1, not remainder.IsZero || not quotient.IsEven
+                else quotient, shift, not remainder.IsZero
+            let magnitude = System.Math.ScaleB(float (uint64 quotient ||| (if inexact then 1UL else 0UL)), -shift)
+            if r.Numerator.Sign < 0 then -magnitude else magnitude
 
     /// Whether `r` is a whole number.
     let isWhole (r: Rational) = r.Denominator.IsOne
@@ -59,3 +74,10 @@ module Rational =
                 let sign = if number.Sign < 0 then "-" else ""
                 let written = (BigInteger.Abs number).ToString().PadLeft(places + 1, '0')
                 $"{sign}{written.Substring(0, written.Length - places)}.{written.Substring(written.Length - places)}")
+
+    /// The smallest of `scales` that `r` is an exact decimal of, with that decimal: of `mm` at 5 and `inch` at 127,
+    /// 1 is `0.2` of `mm`. None if it is a decimal of none of them.
+    let smallestDecimalOf (r: Rational) (scales: ('a * Rational) list) : ('a * string) option =
+        scales
+        |> List.sortWith (fun (_, a) (_, b) -> compare (a.Numerator * b.Denominator) (b.Numerator * a.Denominator))
+        |> List.tryPick (fun (unit, scale) -> decimalText (divide r scale) |> Option.map (fun number -> unit, number))

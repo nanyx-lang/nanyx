@@ -20,21 +20,21 @@
   below the next, and each key before the keys it is a prefix of: its elements need no order. A
   `StringTrie`'s come out sorted.
 
-  Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/trie` it is called as
+  Each function is attached to `Trie` or `StringTrie`, so with `import nanyx/collections` it is called as
   `Trie.insert(t, [1, 2], "a")`, or as `t \insert([1, 2], "a")`. A literal of `key => value`
   entries makes one: `Trie[[1] => "a", [1, 2] => "b"]`, or `StringTrie["a" => 1, "ab" => 2]`.
 module trie
 
-import nanyx/text
+import nanyx/string
 
 -- A node: the value of the key that leads to it, if it has one, the node below it for each element
 -- that continues a key, and how many keys it and the nodes below it hold values for. Only the root
 -- of an empty trie holds none.
-type Node(k, v) = #node((#some(v) | #none), map(k, Node(k, v)), int)
+type Node(k, v) = #node((#some(v) | #none), Map(k, Node(k, v)), int)
 
 export type Trie(k, v) = protected Node(k, v)
 
-def emptyNode: Node(k, v) = #node(#none, map.empty, 0)
+def emptyNode: Node(k, v) = #node(#none, Map.empty, 0)
 
 --| How many keys `node` and the nodes below it hold values for.
 def countOf: Node(k, v) -> int = { | #node(_, _, count) -> count }
@@ -61,7 +61,7 @@ def descend
       | [first, ...rest] ->
         def #node(_, children, _) = node
 
-        match map.get(children, first)
+        match Map.at(children, first)
           | #some(child) -> descend(child, rest, [(node, first), ...path], extend)
           | #notFound -> if extend
             then descend(emptyNode, rest, [(node, first), ...path], extend)
@@ -81,8 +81,8 @@ def rebuild
 
         def kept =
           if countOf(node) == 0
-            then map.remove(children, element)
-            else map.insert(children, element, node)
+            then Map.remove(children, element)
+            else Map.insert(children, element, node)
 
         rebuild(#node(own, kept, count + delta), above, delta)
   }
@@ -113,7 +113,7 @@ def nodeAt: [Eq(k), Hash(k)] Node(k, v), list(k) -> #some(Node(k, v)) | #none = 
     | [first, ...rest] ->
       def #node(_, children, _) = node
 
-      match map.get(children, first)
+      match Map.at(children, first)
         | #some(child) -> nodeAt(child, rest)
         | #notFound -> #none
 }
@@ -137,7 +137,7 @@ def collectPairs
         def (#node(own, children, _), reversedPath) = next
 
         def below = list.map(
-          map.toList(children)
+          Map.toList(children)
           { entry -> (entry.1, [entry.0, ...reversedPath]) }
         )
 
@@ -162,9 +162,37 @@ def longestFrom
     match rest
       | [] -> found
       | [first, ...others] ->
-        match map.get(children, first)
+        match Map.at(children, first)
           | #some(child) -> longestFrom(child, others, depth + 1, found)
           | #notFound -> found
+  }
+
+--| The node below `node` that the characters of `key` from byte `at` on lead to, or `#none` when no
+  key starts with them: [`nodeAt`] for a string, read by position, so the key makes no list.
+def stringNodeAt: Node(char, v), string, int -> #some(Node(char, v)) | #none = { node, key, at ->
+  if at >= string.length(key) then #some(node) else
+    def #node(_, children, _) = node
+
+    match Map.at(children, __stringCharAt(key, at))
+      | #some(child) -> stringNodeAt(child, key, __stringNextChar(key, at))
+      | #notFound -> #none
+}
+
+--| [`longestFrom`] for a string, read by position: the byte the longest key below `node` that the
+  rest of `key` from byte `at` starts with ends at, and its value, or `best` when there is none.
+def stringLongestFrom
+  : Node(char, v), string, int, (#some(int, v) | #none) -> #some(int, v) | #none
+  = { #node(own, children, _), key, at, best ->
+    def found =
+      match own
+        | #some(value) -> #some(at, value)
+        | #none -> best
+
+    if at >= string.length(key)
+      then found
+      else match Map.at(children, __stringCharAt(key, at))
+        | #some(child) -> stringLongestFrom(child, key, __stringNextChar(key, at), found)
+        | #notFound -> found
   }
 
 --| The trie with no keys.
@@ -183,18 +211,20 @@ export def Trie.remove: [Eq(k), Hash(k)] Trie(k, v), list(k) -> Trie(k, v) = { T
   Trie(removeAt(root, key))
 }
 
---| The value `trie` maps `key` to, or `#none` when it has no `key`.
-export def Trie.get: [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #none = { Trie(root), key ->
-  match nodeAt(root, key)
-    | #some(#node(own, _, _)) -> own
-    | #none -> #none
-}
+--| The value `trie` maps `key` to, or `#notFound` when it has no `key`.
+export def Trie.at
+  : [Eq(k), Hash(k)] Trie(k, v), list(k) -> #some(v) | #notFound
+  = { Trie(root), key ->
+    match nodeAt(root, key)
+      | #some(#node(#some(value), _, _)) -> #some(value)
+      | _ -> #notFound
+  }
 
 --| Whether `trie` maps `key` to a value.
 export def Trie.containsKey: [Eq(k), Hash(k)] Trie(k, v), list(k) -> bool = { trie, key ->
-  match Trie.get(trie, key)
+  match Trie.at(trie, key)
     | #some(_) -> true
-    | #none -> false
+    | #notFound -> false
 }
 
 --| How many keys `trie` holds.
@@ -297,14 +327,20 @@ export def StringTrie.remove: StringTrie(v), string -> StringTrie(v) = { StringT
   StringTrie(Trie.remove(trie, string.chars(key)))
 }
 
---| The value `trie` maps `key` to, or `#none` when it has no `key`.
-export def StringTrie.get: StringTrie(v), string -> #some(v) | #none = { StringTrie(trie), key ->
-  Trie.get(trie, string.chars(key))
-}
+--| The value `trie` maps `key` to, or `#notFound` when it has no `key`.
+export def StringTrie.at
+  : StringTrie(v), string -> #some(v) | #notFound
+  = { StringTrie(Trie(root)), key ->
+    match stringNodeAt(root, key, 0)
+      | #some(#node(#some(value), _, _)) -> #some(value)
+      | _ -> #notFound
+  }
 
 --| Whether `trie` maps `key` to a value.
-export def StringTrie.containsKey: StringTrie(v), string -> bool = { StringTrie(trie), key ->
-  Trie.containsKey(trie, string.chars(key))
+export def StringTrie.containsKey: StringTrie(v), string -> bool = { trie, key ->
+  match StringTrie.at(trie, key)
+    | #some(_) -> true
+    | #notFound -> false
 }
 
 --| How many keys `trie` holds.
@@ -347,17 +383,19 @@ export def StringTrie.withPrefix
   }
 
 --| Whether any key in `trie` starts with `prefix`, or is `prefix`.
-export def StringTrie.hasPrefix: StringTrie(v), string -> bool = { StringTrie(trie), prefix ->
-  Trie.hasPrefix(trie, string.chars(prefix))
+export def StringTrie.hasPrefix: StringTrie(v), string -> bool = { StringTrie(Trie(root)), prefix ->
+  match stringNodeAt(root, prefix, 0)
+    | #some(node) -> countOf(node) > 0
+    | #none -> false
 }
 
 --| The longest key in `trie` that `key` starts with, `key` itself included, and its value, or
   `#none` when no key in `trie` is a prefix of `key`.
 export def StringTrie.longestPrefixOf
   : StringTrie(v), string -> #some(string, v) | #none
-  = { StringTrie(trie), key ->
-    match Trie.longestPrefixOf(trie, string.chars(key))
-      | #some(prefix, value) -> #some(string.fromChars(prefix), value)
+  = { StringTrie(Trie(root)), key ->
+    match stringLongestFrom(root, key, 0, #none)
+      | #some(end, value) -> #some(string.take(key, end), value)
       | #none -> #none
   }
 

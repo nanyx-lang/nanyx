@@ -1,13 +1,13 @@
 ---
 title: "Compilation"
-description: "What the backend compiles, how constraints are solved and errors deferred, the binary format, and how the docs examples are tested"
+description: "What the backend compiles, how constraints are solved and errors deferred, the binary format, how the docs examples are tested, and how the docs draw diagrams"
 order: 1
 ---
 
 This section says how the compiler and its tools work today. What is still open, undecided or planned is in
 [Work in progress](../work-in-progress/workstreams), where each workstream has a page. This page covers what the
 WebAssembly backend compiles, how the type checker solves constraints and defers errors, the binary format the backend
-writes, and how the docs' examples are tested; the compilation
+writes, how the docs' examples are tested, and how the docs draw diagrams; the compilation
 workstream's own page is [Compilation](../work-in-progress/compilation).
 
 # What the backend compiles
@@ -15,7 +15,30 @@ workstream's own page is [Compilation](../work-in-progress/compilation).
 The parser, type checker, WebAssembly backend and runtime are libraries; the `nanyx` CLI is the only executable
 (see [The `nanyx` command](../standard-tools/command-line)). The backend lowers a typed module to the core IR (see
 [Memory management](./memory-management#core-ir)), writes WebAssembly text from it, and `WasmBinary.fs` assembles the
-text to the binary format for `nanyx build` and `nanyx wasm` (below).
+text to the binary format for `nanyx build` and `nanyx wasm` (below). The main steps, with the module or function that
+takes each:
+
+```mermaid
+flowchart TD
+  source([A module's source]) --> parse["Parse: lexer, layout, parser<br/>(Nanyx.Parser)"]
+  parse --> imports["Check the modules it imports"]
+  imports --> desugar["Desugar: workflows, patterns, defaults"]
+  desugar --> infer["Type-check, solving constraints<br/>(InferModule)"]
+  infer --> link["Inline the imports' definitions<br/>(ModuleLinking)"]
+  link --> lint["Run the linters, if it has no errors<br/>(Linters.run)"]
+  lint --> lift["Lift lambdas out<br/>(LambdaLifting)"]
+  lift --> lower["Lower to the core IR<br/>(CoreIrLowerModule)"]
+  lower --> inline["Inline calls<br/>(CoreIrInline)"]
+  inline --> reach["Keep what the start or exports reach<br/>(CoreIrReach)"]
+  reach --> count["Count references<br/>(CoreIrCounting, CoreIrReuse)"]
+  count --> emit["Write WebAssembly text, which nanyx run runs<br/>(CoreIrEmit)"]
+  emit --> wasm(["Assemble the .wasm of nanyx build and nanyx wasm<br/>(WasmBinary)"])
+```
+
+The compile ends with the linters (`Compiler.compileChecked`), which read the type-checked module and report what they
+find, but change nothing in it. The backend reads that module, a `TypedModule`, from **Lift lambdas out** on
+(`CodeGen.transpileTypedModuleWithOptions`). A caller that stops at errors, as `nanyx run` does, stops before the
+backend when a linter's rule is configured as an error.
 
 - Top-level `def` values are exported as wasm functions, except one that declares contexts (see
   [Context calls](./context-calls)). Top-level expressions (and the `@entry` definition) run from a WebAssembly start
@@ -26,7 +49,8 @@ text to the binary format for `nanyx build` and `nanyx wasm` (below).
   instantiated, so that an embedder such as a page can reach the module's memory first and call it itself
   ([#2150](https://github.com/nanyx-lang/nanyx/issues/2150)); `WasmOptions.CheckMemory` exports it too.
 - `dbg(...)` of a value of any type writes the value through a printer function generated for its type
-  (`CoreIrLowerDbg.fs`), after where it was called: the line, and the file's path in its package or a script's name
+  (`CoreIrLowerDbg.fs`), a measured value as its `toString` does, in the units the root module sees
+  ([Units](./units#printing)), after where it was called: the line, and the file's path in its package or a script's name
   (`WasmOptions.SourceRoot`). A release build (`WasmOptions.Release`) lowers `dbg(x)` to `x`. The host decides where
   it goes: a module the runtime runs gives each `dbg` to `nanyx:debug` `dbg` first, with the file, line, column and
   text, and writes it to stderr itself, through WASI `fd_write` (`$dbg_str`), when the runtime leaves it to the program,
@@ -35,13 +59,37 @@ text to the binary format for `nanyx build` and `nanyx wasm` (below).
   without the probes, for an embedder such as a page that keeps `dbg` apart from what the program writes.
 - A module's imports are inlined into it, so the backend compiles one module: each import's definitions, and what
   they inlined in turn, under the names `ModuleLinking.inlinedRenames` gives them. A private definition is named after
-  its module (`helpers.helper`), and an export after the import's alias (`m.helper`), or by its own name when an import
-  brings it in unqualified. In a module that isn't the program's own, as a host's or a library's
-  (`MergedImports.QualifiesImports`), an export brought in unqualified is named after its module too, and the module's
-  references to it are written so (`writeBlockAliases`). Otherwise a host that imports `within` from another module
-  would carry it into the program as `within`, beside or in place of a `within` of the program's own
-  ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)). The standard library's definitions keep the one name
-  every module shares.
+  its module (`helpers.helper`), and an export after the import's alias (`m.helper`), or, when an import brings it in
+  unqualified, after its module too, and the importer's references to it are written so (`writeBlockAliases`).
+  Otherwise a host that imports `within` from another module would carry it into the program as `within`, beside or in
+  place of a `within` of the program's own ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)), and a program's
+  own `import utils` would bring its `ignore` in beside the prelude's
+  ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). The standard library's definitions keep the one name
+  every module shares, and so do a definition attached to a type (`Regex.toString`), which an instance finds by its
+  type's name, and a block's, which is named after its file's module already (`lib.outer.twice`). A module's own
+  top-level definition named like one of the library's inlined into it is named after the module in the backend
+  (`main.ignore`, `CheckedModule.OwnRenames`), and its references to it are written so: the library's definition is
+  kept, so the library's code, and the host's, which calls `ignore(provide(entry))`, still reach it. Its importers read
+  the module by the names it writes.
+- An import written in a block, a function's body say, is merged with the module's own imports, ahead of them so that
+  none replaces theirs (`ImportMerging.mergeLocal`), and its module is inlined with theirs. The names it brings in are
+  noted with the span from the import to the end of its block (`InferState.LocalImport`), and the block declares them
+  again where the import is written, so that there they mean its definitions whatever another import of those names
+  brings in. Anywhere else, a name only such imports bring in is `NYX0121` (`Visibility.blockIsolationAt`). The backend
+  lowers the statement to nothing.
+- A definition the compiler derives for a type, as a record's `toString` or a union's `==`, is numbered by how many its
+  module has derived before it, `__toString_2`, and a standard library module's after the module too,
+  `__toString_prelude_2`, since those keep their names where they are inlined (`StructuralInstances.derive`). So one
+  program compiles to the same WebAssembly however many times it is compiled, and whether its packages were read from
+  their source or from the package cache ([#3291](https://github.com/nanyx-lang/nanyx/issues/3291)).
+- Types are inlined under their own names, and so is a context, which the backend knows by its name. A context an
+  imported module names that the program gives its name to another context, its own or one it imports, is renamed
+  where the program meets it ([#3415](https://github.com/nanyx-lang/nanyx/issues/3415)): the host's `Clock`, beside a
+  program's own `Clock`, is `Clock@nanyx/clock`, a name no source can write (`ShadowedContextNames`). The types of the
+  definitions the program imports name it so (`ShadowedContexts.ofImports`), and so do the definitions it inlines,
+  their nodes' types, their `use`s and their calls' instances, by the module each is from
+  (`ShadowedContexts.ofInlined`). A reader sees it qualified by its module, `nanyx/clock.Clock`, in a type and in a
+  diagnostic.
 - How values are laid out and freed is in [Memory management](./memory-management), and how context members are
   passed in [Context calls](./context-calls).
 
@@ -64,6 +112,19 @@ of the checkpoint's variables is solved on top of it, since the two share nothin
 can't show. Otherwise the whole list is solved afresh, newest first, so that the failure reported, and the order in
 which a union's tags are added, are what solving it afresh gives.
 
+Which of two constraints on the same variable is solved first can still show. A type given where a variable is expected
+binds the variable with each closed tag union in its records' fields and its tags' payloads open to more, through a rest
+made up for it (`JoinRests`, a `TyVar` of the kind `JoinRest`). A record given for the variable later then widens the
+field to the join of the two, rather than having to fit what the first fixed: `(subject: #some(string))` and then
+`(subject: #some(string) | #none)` given for one variable make its field `#some(string) | #none` in either order, where
+solving them newest first once failed and solving them on top of a cached list passed
+([#4038](https://github.com/nanyx-lang/nanyx/issues/4038)). A union given for the variable itself is put off to the end
+instead (`AssignableLater`), as it was. A match closes such a rest where it reads the union
+(`ScrutineeRests.resolve`), so it asks for no catch-all arm, and a tag given for the union after it is a mismatch,
+whichever is solved first. Other ways the order shows, such as which of two functions' contexts fix a variable's, are
+not caught yet: a list solved on top of a cached one can give other context rows than it would solved afresh
+([#3974](https://github.com/nanyx-lang/nanyx/issues/3974), [#3975](https://github.com/nanyx-lang/nanyx/issues/3975)).
+
 The types the type checker looks up as it goes come from the list solved past its failures (`Solving.solve`): the
 constraints from where one failed are set aside and the rest solved again, until they agree. It remembers what agreed
 for each list it solved lately, and solves the constraints in front of one with those, rather than the whole list again
@@ -81,7 +142,16 @@ Solved on top of an earlier solution, a variable can stand for another that stan
 joins each branch to the next, so each branch's variable stands for the one before it. `Unifier.unifyFrom` follows such
 a chain of the earlier solution once and remembers where it ends for each variable on it, so a long else-if checks in
 time that grows with its length. A type read against a solution once it is found, such as the type of each node of the
-module, is resolved with `Unifier.applySolved`, which keeps what each variable resolves to with the solution.
+module, is resolved with `Unifier.applySolved`, which keeps what each variable resolves to with the solution. Applying a
+solution to a type gives back the type itself, the same object, when it changes nothing in it, and a part of the type it
+changes nothing in is kept rather than copied (`Ty.map`, `Ty.mapList`): most of the types the checker reads hold no
+variable the solution has solved, and copying each of them was about a twentieth of what a warm check allocates.
+
+Merging an import adds the tables it brings in, the names its definitions are written by and the instances of its
+contexts' calls among them, to the importer's (`ImportMerging.addEntries`). The smaller table is added to the larger,
+which is kept as it is, and an entry the importer has already is left alone: every module of the standard library
+gives again the names the prelude's definitions are written by. Added entry by entry the other way, these tables were
+about a fourteenth of what a warm check of `examples/thaw` allocates after an edit.
 
 Each local def is generalised against what is in scope, and in a function that writes no type, each of its parameters'
 variables and each of its locals' is in scope. `TypeEnv.UnquantifiedVars` counts how many names have each such
@@ -91,6 +161,13 @@ generalised when they are of a variable it is generic in. `NumericLiterals.settl
 it left were of, and while the constraints since agree, looks at those variables and the literals added since, not at
 every literal again. A function of thousands of such lines checks in time that grows with its length
 ([#2407](https://github.com/nanyx-lang/nanyx/issues/2407)).
+
+The backend lowers a generic local def apart for each type it is used at only where its value is a lambda
+(`CoreIrLowerLocals`); any other value, such as a record or a tuple of functions, is built once. So a local def whose
+value is not a lambda is not generalised over the type variables of a function it holds (`FunctionsInValues.restrict`):
+`def r = (f = { x -> [x, x] })` is used at one type, and a use at another is a type mismatch, where it once ran the
+function compiled for `()` on an `int` ([#4003](https://github.com/nanyx-lang/nanyx/issues/4003)). A top-level def is
+lowered apart for each type it is used at whatever its value, so it stays generic.
 
 # Deferred errors
 
@@ -111,6 +188,43 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   annotation. An expression with a part that never gives a value, and only names or literals worked out before it, as
   in `x.name`, `x + 1` or `x(1)` after `def x = ???` or `def x = crash("no")`, reports nothing more and is read as
   that part (`Unreached`); if the part is a `???`, its error moves to the whole, which the deferral pass replaces.
+- **A `???` says what goes in its place.** Since the hole is `undefined`, its own type says nothing, so once the
+  module is inferred and solved, `TypedHoles` reads the type from what the hole is in, with the substitution applied:
+  the callee's parameter at a call or a pipe (`CalleeTypes`), the type a def writes, of its value or its lambda's
+  result, the other branches of an `if` or the other arms of a `match`, the other elements of a list or the element of
+  the list expected, the other operand of an operator, and the field of the record type, or the payload of the tag, a
+  literal is expected to be. A record, a tuple or a tag takes what is expected of it before its own type, which has
+  `undefined` where the hole is. A hole whose type is still a variable, or `undefined`, is left as it was. Then the
+  names in scope at the hole whose types fit it are offered, at most five: the locals, nearest first, then the module's
+  defs and then its imports, by name, then calls of the module's functions that give the type, `f(???, ???)`. A top-level
+  def's type variables stand for any type; a local's are the ones it was given. The def the hole is in isn't offered.
+  NYX0111 gains the type and the names, each as a fix, in `state.FailedExprs` too, so the deferral pass, which finds
+  the diagnostics it places there, defers the message that was reported. Hover reads the same from the typed module
+  (`Hover.holeAt`).
+- **A lambda whose body failed gives back what its caller expects.** Its result is a variable, constrained to the
+  error type before the call it is passed to constrains it, so that call, whose constraint is solved first, decides it:
+  `apply { v -> v + 10 }`, `apply` taking a `string -> int`, is a `string -> int`. The backend lowers it at the
+  signature the callee calls it at, so the call reaches its trap ([#3462](https://github.com/nanyx-lang/nanyx/issues/3462)).
+  Where nothing else says, its result is the error type.
+- **A branch that failed leaves the type to the others.** Where an `if`'s or a `match`'s branches are joined
+  (`BranchJoin.joinBranchTypes`), one of the error type is neither the type the others are made, nor made it: `{ x, flag
+  -> if flag then x else missing(x) }` is an `(a, bool) -> a`, so each use of it is of a known type, and only one that
+  takes the failing branch stops there. A generic def with an error is lowered at each type it is used at, as any is,
+  each with the trap ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+- **A number literal the code around it made no number keeps its default type.** In `mut n = 0` and then `n := "x"`, or
+  `if x == 0 then 1 else "s"`, the literal's own variable is made `string` by the code around it. Generalising the def
+  gives the literal its default type at the literal (`NumericLiterals.settle`), as the check once the module is solved
+  does, so that both blame the code around it, and the def's type and its uses' types agree
+  ([#3471](https://github.com/nanyx-lang/nanyx/issues/3471)).
+- **A trap stays a trap.** A rewrite after the deferral pass that inference found for the expression a trap replaced,
+  such as the definition a pipe calls, is dropped, so `"abc" \replace("b", "XX")` stops at its error rather than calling
+  `string.replace` ([#3915](https://github.com/nanyx-lang/nanyx/issues/3915)). A `mut` outside a `memory` block is
+  still a cell of its value's type, and the trap that replaces it is boxed as the cell would be when a lambda captures
+  it.
+- **A call given a value of the error type is never made.** The value is a deferred error, which stops the program
+  before the call, so a context the callee requires at that type, which the type checker found no instance of, is
+  passed a stand-in (`CoreIrLowerInstances.neverCalled`): `format(nope, "x")` reports `nope` where the program reaches
+  it ([#3463](https://github.com/nanyx-lang/nanyx/issues/3463)).
 - **Conflicts among constraints.** Once the module is checked, its constraints are solved past each failure: the
   constraints from where it failed are set aside and the rest solved again, until they agree. The variables of a
   failed constraint's expected side that nothing else fixes are bound to the error type, solved after everything else
@@ -127,9 +241,8 @@ pass is `DeferredErrors.deferErrors`, and the backend lowers what it leaves to a
   as it did when the importer failed with them.
 
 What is still open is in issues: whether to defer errors in type definitions, imports that can't be found, and syntax
-([#2766](https://github.com/nanyx-lang/nanyx/issues/2766)), whether blame should follow annotations
-([#2768](https://github.com/nanyx-lang/nanyx/issues/2768)), and tests of a generic def with a deferred error used at
-several types ([#2771](https://github.com/nanyx-lang/nanyx/issues/2771)).
+([#2766](https://github.com/nanyx-lang/nanyx/issues/2766)), and whether blame should follow annotations
+([#2768](https://github.com/nanyx-lang/nanyx/issues/2768)).
 
 # The binary format
 
@@ -145,6 +258,17 @@ text. A form it doesn't read is a `WasmAssemblyError`, which the CLI reports as 
 `WatSyntax.read` keeps the lists it is in on a stack of its own, and `assemble` runs on a large stack
 (`Nanyx.LargeStack.run`), as writing a folded instruction recurses once per level it nests: an `else if` chain of
 thousands of branches nests its `if`s thousands deep.
+
+A process that keeps its builds, the compile server or `--watch` (see
+[The command line](./command-line#the-compile-server)), assembles a program again after each edit, and most of its
+functions are written as they were. `WatSyntax.readKeeping` finds where each field of the module ends without reading
+it, and gives the field it read for the same text of the module before, the same object. `assemble` keeps each
+function's body, its locals and code with the place markers and probes in it, by that object, with what the code read
+of its module: the index of each global, function, table and type it names, and of each type it writes out (`Body`). A
+body is given again when its code reads the same of the new module, and written again when it doesn't, as a caller is
+when a function added ahead of its callee moves it one further on; so the module is the one assembling the text afresh
+gives, byte for byte (`Features/Binary/KeptAssemblyTests.fs`). Only the module before is kept. On a program of 10,000
+lines this takes assembling from about 350 ms to about 120 ms for an edit.
 
 The tests run programs that print, trap, make a million tail calls, and use closures, records and tags from the binary
 and the text and compare what they do (`Features/Binary/WasmBinaryTests.fs`), assemble every end-to-end test's module
@@ -169,6 +293,7 @@ in `Nanyx.Compiler.Wasm.Tests/Packages`, so no example needs the network. A stan
 | ` ```nanyx fragment ` | The block is part of a program: it uses names defined elsewhere, stands for code with `...`, or is one file of several. It is not compiled. |
 | ` ```nanyx skip=#123 ` | The block is a program the compiler gets wrong, until issue #123 is fixed. It is not compiled. When the issue is fixed, remove the tag. |
 | ` ```nanyx unformatted ` | The block is code shown as it was before formatting, on the [Formatter](../standard-tools/formatter) page. It is not compiled. |
+| ` ```nanyx test ` | The block is a [test in a doc comment](../tour/testing#tests-in-doc-comments), shown inside the doc comment it is part of, in a block fenced with four backticks. It is not compiled on its own. |
 
 A block fenced ` ```nanyx ` must also be formatted, here and on every other docs page: a formatter test checks each one
 that parses and has no `-- error` comment ([Formatter](./formatter#the-repositorys-nanyx)), which leaves
@@ -183,10 +308,37 @@ A whole program is checked further by what its comments say:
   Comments that give a value, such as `def result = add5(10)  -- 15`, are not checked.
 
 The examples print with the console host's prelude, which every program sees, and use strings without
-importing `nanyx/text`, so the test adds that import to every block that doesn't have it, after its module's doc comment
+importing `nanyx/string`, so the test adds that import to every block that doesn't have it, after its module's doc comment
 and declaration if it has them, but for a block that turns a linter on with `::linter`, which would report the import
 unused. Anything else a block uses, such as `nanyx/math`, it imports itself.
 
 The examples on the docs site's home page are files of their own, `docs/src/home/*.nyx`, which the page reads and
 highlights as the docs' code blocks are highlighted. The same test runs each as it is, with no import added, since the
 page's **Run in the playground** link opens it so, and checks it prints what its last comments say.
+
+The repository's `README.md` follows the same rules as a page: its ` ```nanyx ` blocks are compiled, run and checked
+for formatting as the pages' are.
+
+# Diagrams
+
+A block fenced ` ```mermaid ` on a docs page is a [Mermaid](https://mermaid.js.org) diagram, as the one at the top of
+this page is. The build leaves its source on the page as a code block (`docs/site/diagrams.mjs`), and the browser draws
+it there in the site's colours, light or dark as the page is (`docs/src/lib/diagrams.ts`). Mermaid, whose version
+`docs/package.json` pins, is loaded only on a page that has a diagram, once the page has loaded; without scripts, the
+reader sees the source. It lays a diagram out with dagre (`docs/site/diagram-config.mjs`): its default, ELK, would load
+1.5 MB more script. The tests of the docs' examples, the formatter's and the parser's corpus read only
+` ```nanyx ` blocks, so they leave a diagram alone.
+
+A diagram shows how something works today, so draw it from the code it is about, not from the prose around it, and
+change it with that code. Name the module or function that takes each step, in brackets on its own line
+(`<br/>`), as the prose does. Keep it small enough to read on a phone: a `flowchart TD` of a dozen nodes or fewer,
+labels of a few words, and no more than two or three nodes side by side.
+
+`docs/site/diagrams-test.mjs` draws every diagram on every page with that Mermaid, in headless Chromium, and lists any
+that doesn't parse or draw by its page and line. From `docs/`, with the site's dependencies installed:
+
+```bash
+node site/diagrams-test.mjs
+```
+
+It needs no build of the site. The Compiler workflow's Browser test job runs it.

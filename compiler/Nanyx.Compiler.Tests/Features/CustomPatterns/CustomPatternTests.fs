@@ -115,7 +115,7 @@ def parity = {{ n: int ->
     Assert.Empty((Compiler.compile source).Diagnostics)
 
 [<Fact>]
-let ``A pattern's tag inside another pattern is an error`` () =
+let ``A pattern's tag may go inside another pattern`` () =
     let source =
         $"""
 {evenOdd}
@@ -127,9 +127,38 @@ def f = {{ x ->
 }}
 """
             .ReplaceLineEndings "\n"
-    let code, _, text = onlyDiagnostic source
-    Assert.Equal(DiagnosticCodes.PatternInsidePattern.Code, code)
-    Assert.Equal("#Even", text)
+    Assert.Empty((Compiler.compile source).Diagnostics)
+
+[<Fact>]
+let ``An arm with a partial pattern inside another pattern doesn't make a match exhaustive`` () =
+    let source =
+        $"""
+{evenOdd}
+
+def f = {{ x ->
+  match x
+    | #some(#Even) -> 1
+    | #none -> 2
+}}
+"""
+            .ReplaceLineEndings "\n"
+    let code, _, _ = onlyDiagnostic source
+    Assert.Equal(DiagnosticCodes.NonExhaustiveMatch.Code, code)
+
+[<Fact>]
+let ``An arm with a total pattern inside another pattern counts as its outer pattern`` () =
+    let source =
+        """
+pattern int -> #Halved(int) = { n -> #Halved(n // 2) }
+
+def f = { x ->
+  match x
+    | #some(#Halved(h)) -> h
+    | #none -> 0
+}
+"""
+            .ReplaceLineEndings "\n"
+    Assert.Empty((Compiler.compile source).Diagnostics)
 
 [<Fact>]
 let ``A pattern whose body requires a context is an error`` () =
@@ -146,6 +175,84 @@ pattern int -> #Loud | #Quiet = { n ->
     Assert.Contains("a pattern is pure", message)
     Assert.Equal("println", text)
     Assert.Empty((single (Compiler.compile source)).Fixes)
+
+/// The code, message and text of the only diagnostic of the local pattern `pattern`, written in a `memory` block with
+/// the lines `before` it.
+let private inMemoryBlock (before: string) (pattern: string) =
+    onlyDiagnostic (
+        $"""
+def count = {{ (n: int) ->
+  memory {{
+{before}
+{pattern}
+    match n
+      | #Big -> 1
+      | _ -> 0
+  }}
+}}
+"""
+            .ReplaceLineEndings "\n"
+    )
+
+[<Fact>]
+let ``A local pattern that changes a cell of the block around it is an error at the assignment (#3112)`` () =
+    let code, message, text =
+        inMemoryBlock "    mut runs = 0" "    pattern int -> #Big | _ = { x ->\n      runs := runs + 1\n      if x > 10 then #Big else _\n    }"
+    Assert.Equal(DiagnosticCodes.PatternRequiresContexts.Code, code)
+    Assert.Equal("Changing the cell 'runs' with `:=` requires the context 'Memory', but a pattern is pure: nothing in its body can require a context", message)
+    Assert.Equal("runs := runs + 1", text)
+
+[<Fact>]
+let ``A local pattern that reads a cell of the block around it is an error at the read (#3112)`` () =
+    let code, message, text =
+        inMemoryBlock "    mut limit = 10" "    pattern int -> #Big | _ = { x -> if x > limit then #Big else _ }"
+    Assert.Equal(DiagnosticCodes.PatternRequiresContexts.Code, code)
+    Assert.Equal("Reading the cell 'limit' requires the context 'Memory', but a pattern is pure: nothing in its body can require a context", message)
+    Assert.Equal("limit", text)
+
+[<Fact>]
+let ``A local pattern that calls an MArray function is the pattern's error, which names no made-up def (#3112)`` () =
+    let code, message, text =
+        onlyDiagnostic (
+            """import nanyx/collections.mutable
+
+def count = { (n: int) ->
+  memory {
+    def log = MArray.fromList([0])
+    pattern int -> #Big | _ = { x ->
+      MArray.set(log, 0, x)
+      if x > 10 then #Big else _
+    }
+    match n
+      | #Big -> 1
+      | _ -> 0
+  }
+}
+"""
+                .ReplaceLineEndings "\n"
+        )
+    Assert.Equal(DiagnosticCodes.PatternRequiresContexts.Code, code)
+    Assert.Equal("'MArray.set' requires the context 'Memory', but a pattern is pure: nothing in its body can require a context", message)
+    Assert.Equal("MArray.set", text)
+    Assert.DoesNotContain("__pattern", message)
+
+[<Fact>]
+let ``A pattern may change a cell of a memory block of its own`` () =
+    let result =
+        Compiler.compile (
+            """pattern int -> #Big | _ = { x ->
+  def c = memory {
+    mut t = 0
+    t := x
+    t
+  }
+  if c > 10 then #Big else _
+}
+"""
+                .ReplaceLineEndings "\n"
+        )
+    Assert.Empty(result.Diagnostics |> List.filter Diagnostics.isError)
+
 [<Fact>]
 let ``A match on a partial pattern without a _ arm is not exhaustive, and says so`` () =
     let source =
@@ -338,3 +445,53 @@ module shapes =
 """
     let result = Compiler.compile (source.ReplaceLineEndings "\n")
     Assert.Empty(result.Diagnostics |> List.filter Diagnostics.isError)
+
+/// Patterns that take arguments, `#DivisibleBy` with no payload and `#SplitOn` with one, and a def `f` whose match uses
+/// `arm`.
+let private withArguments (arm: string) =
+    normalized (
+        """pattern int -> int -> #DivisibleBy | _ = { divisor -> { n -> n % divisor == 0 } }
+
+pattern string -> string -> #SplitOn(string, string) | _ = { separator -> { s -> #SplitOn(s, s) } }
+
+def comma = { () -> "," }
+
+def f = { (n: int), (s: string) ->
+  match n
+    | ARM -> 1
+    | _ -> 2
+}
+"""
+            .Replace("ARM", arm))
+
+[<Fact>]
+let ``A pattern's argument that is a call is NYX0264 at it, with or without a payload group`` () =
+    // An argument is a literal, a name, or a tuple, list or tag of those, in both forms (#2064).
+    Assert.Equal<(string * string) list>(
+        [ DiagnosticCodes.PatternArguments.Code, "n + 1" ],
+        reportedAt (withArguments "#DivisibleBy(n + 1)"))
+    let source = withArguments "#DivisibleBy(2)"
+    let withPayload = source.Replace("match n\n    | #DivisibleBy(2) -> 1", "match s\n    | #SplitOn(comma())(a, b) -> 1")
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.PatternArguments.Code, "comma()" ], reportedAt withPayload)
+    compileClean (withArguments "#DivisibleBy(-3)") |> ignore
+
+[<Fact>]
+let ``The fix for a pattern's argument that is a call binds it with a def before the match`` () =
+    let source = withArguments "#DivisibleBy(n + 1)"
+    let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
+    let fix = Assert.Single(diagnostic.Fixes)
+    Assert.Equal("Bind it with `def divisibleByArgument`", fix.Title)
+    let fixedSource = applyFix source fix
+    Assert.Contains("  def divisibleByArgument = n + 1\n  match n\n    | #DivisibleBy(divisibleByArgument) -> 1", fixedSource)
+    compileClean fixedSource |> ignore
+
+[<Theory>]
+[<InlineData("pattern string -> #Num(float) | _ = { s -> 3 }", "'int' vs '#Num(float) | _'")>]
+[<InlineData("pattern string -> #Word(string) | _ = { s -> if s == \"\" then _ else #num(1.0) }",
+             "'#num(float) | _' vs '#Word(string) | _'")>]
+let ``A mismatch in a pattern's body writes its no-match case as _`` (source: string, expected: string) =
+    // The tag a pattern's `_` stands for is not a name the user wrote, so a message never shows it (#3064).
+    let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
+    Assert.Equal(DiagnosticCodes.TypeMismatch.Code, diagnostic.Code)
+    Assert.Contains(expected, diagnostic.Message)
+    Assert.DoesNotContain(Parser.Program.PatternSyntax.noMatchTag, diagnostic.Message)

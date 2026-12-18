@@ -142,7 +142,7 @@ let ``A diagnostic in an imported module is reported in that module's file`` () 
         File.WriteAllText(modulePath, "module mod\nexport def value = missing")
         // The root mentions `missing` too, where the old positioning would have put the error.
         File.WriteAllText(mainPath, "module main\nimport mod\ndef missing2 = \"missing\"")
-        let diagnostic = single (Compiler.compileFile mainPath)
+        let diagnostic = single (compileInPackage mainPath)
         Assert.Equal(DiagnosticCodes.UnknownIdentifier.Code, diagnostic.Code)
         let span = spanOf diagnostic
         Assert.Equal(Path.GetFullPath modulePath, span.File)
@@ -154,7 +154,7 @@ let ``An import cycle is reported at the import that closes it`` () =
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(Path.Combine(dir, "a.nyx"), "module a\nimport main\nexport def x = 1")
         File.WriteAllText(mainPath, "module main\nimport a\ndef y = x")
-        let diagnostic = single (Compiler.compileFile mainPath)
+        let diagnostic = single (compileInPackage mainPath)
         Assert.Equal(DiagnosticCodes.ImportCycle.Code, diagnostic.Code)
         let span = spanOf diagnostic
         Assert.Equal(Path.Combine(dir, "a.nyx") |> Path.GetFullPath, span.File)

@@ -12,8 +12,7 @@ let private host (definitions: string) =
     $"""module test.host
 
 import (
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host
 )
 
 {hostWriteStdout}
@@ -61,16 +60,16 @@ let ``A host reads its arguments with WASI's args_sizes_get and args_get`` () =
     let source =
         host
             """@extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] I32, I32 -> I32
+def argsSizesGet: [HostRuntime] Int32, Int32 -> Int32
 
 @extern("wasi_snapshot_preview1", "args_get")
-def argsGet: [HostRuntime] I32, I32 -> I32
+def argsGet: [HostRuntime] Int32, Int32 -> Int32
 
-def lengthAt: [HostRuntime] I32 -> I32 = { address ->
+def lengthAt: [HostRuntime] Int32 -> Int32 = { address ->
   if readByte(address) == 0 then 0 else 1 + lengthAt(address + 1)
 }
 
-def argumentsBefore: [HostRuntime] I32, I32, list(string) -> list(string) = { pointers, count, acc ->
+def argumentsBefore: [HostRuntime] Int32, Int32, list(string) -> list(string) = { pointers, count, acc ->
   if count == 0
     then acc
     else
@@ -109,7 +108,7 @@ def main: [HostRuntime] () -> () = { ->
 [<Fact>]
 let ``The memory functions require HostRuntime, so a module that isn't a host can't use them`` () =
     let source =
-        """import nanyx/host.memory
+        """import nanyx/host
 
 def peek = { address -> readByte(address) }
 """

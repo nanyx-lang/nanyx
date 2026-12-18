@@ -5,6 +5,16 @@
       <stop offset="0.55" stop-color="#6A5CFF"/>
       <stop offset="1" stop-color="#B04CFF"/>
     </linearGradient>
+    <!-- Cuts a gap in the ribbon where the N's diagonal passes over the other arm.
+         The cut is shorter than the strand drawn over it, so their ends never coincide. -->
+    <mask id="over">
+      <rect width="128" height="128" fill="white"/>
+      <path d="M 51.1 55.6 L 76.9 72.4" stroke="black" stroke-width="25" fill="none"/>
+    </mask>
+    <!-- The folds are sharp mitres; this clip cuts their outer corners along an arc concentric with the rings -->
+    <clipPath id="inside">
+      <circle cx="64" cy="64" r="44"/>
+    </clipPath>
   </defs>
 
   <g fill="none" stroke="url(#g)" stroke-linecap="round">
@@ -12,13 +22,16 @@
     <circle cx="64" cy="64" r="46" stroke-width="1"/>
   </g>
 
-  <!-- / arm behind -->
-  <path d="M 82 42 L 94 42 L 46 86 L 34 86 Z" fill="url(#g)" opacity="0.5"/>
-  <path d="M 82 42 L 94 42 L 46 86 L 34 86 Z" fill="black" opacity="0.35"/>
-
-  <g fill="url(#g)">
-    <path d="M 34 42 L 46 42 L 46 86 L 34 86 Z"/>
-    <path d="M 34 42 L 46 42 L 94 86 L 82 86 Z"/>
-    <path d="M 82 42 L 94 42 L 94 86 L 82 86 Z"/>
+  <!-- One continuous band: left stem, up the / arm, right stem, up the \ arm, folding at each corner -->
+  <g clip-path="url(#inside)">
+    <g transform="translate(64 64) scale(0.98) translate(-64 -64)"
+       fill="none" stroke="url(#g)" stroke-width="18" stroke-linejoin="miter" stroke-miterlimit="20">
+      <path mask="url(#over)"
+        d="M 30 64
+           L 30 86 L 98 42
+           L 98 86 L 30 42
+           Z"/>
+      <path d="M 49.1 54.3 L 78.9 73.7"/>
+    </g>
   </g>
 </svg>

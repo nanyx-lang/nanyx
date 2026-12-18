@@ -1,0 +1,67 @@
+--| Lost Ping, an endless runner for the browser host: the robot Ping has lost the connection, and
+  runs through the server room to find it. The rules are in `game`, the drawing in `view`; here the
+  game is driven by the keys and by a tick each frame, which `later` sends while the game wants
+  them.
+module main
+
+import (
+  game
+  view
+)
+
+--| The model: the game, and the clock's time at its last tick, which the next measures from.
+type Model = (game: Game, last: Time(int))
+
+--| `game` after `msg`, a player's: a jump, a duck, or a pause.
+def played: Game, Msg -> Game = { game, msg ->
+  match msg
+    | #jump -> Game.jump(game)
+    | #duck(down) -> Game.duck(game, down)
+    | #pause -> Game.togglePause(game)
+    | _ -> game
+}
+
+--| What a message does: a tick of the game's current run steps it on by the time since the last;
+  a tick of an earlier run, from before a pause or a crash, is dropped; and a player's message
+  changes the game. Whenever the game is left running, the next tick is asked for: after a tick
+  of the run, or when the message started a new run.
+def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, msg ->
+  def now = ticks()
+
+  def next =
+    match msg
+      | #tick(run) ->
+        if run != model.game.run then model else
+          Model(game = Game.step(model.game, now - model.last), last = now)
+      | _ ->
+        def game = played(model.game, msg)
+
+        if game.run != model.game.run
+          then Model(game = game, last = now)
+          else model with (game = game)
+
+  def continues =
+    match msg
+      | #tick(run) -> run == model.game.run
+      | _ -> next.game.run != model.game.run
+
+  -- `later` is called here, not in a function of its own, which can't be compiled yet (#3756).
+  if continues and Game.ticking(next.game) then
+    def run = next.game.run
+
+    later(
+      {
+        sleep(16ms)
+        #tick(run)
+      }
+    )
+
+  next
+}
+
+@entry
+def main = (
+  init = Model(game = Game.new(0), last = 0ms)
+  update = update
+  view = { model -> view(model.game) }
+)

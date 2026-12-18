@@ -9,7 +9,7 @@ prelude brings it into every module of a program. Its headers are named in lower
 one whatever case it is asked for in:
 
 ```nanyx fragment
-match http.get("https://example.com")
+match client.get("https://example.com")
   | #some(response) -> println(Response.header(response, "Content-Type"))
   | _ -> println("The request failed")
 ```

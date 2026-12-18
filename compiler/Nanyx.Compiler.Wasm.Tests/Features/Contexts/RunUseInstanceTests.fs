@@ -124,3 +124,48 @@ println(gather {
 println(gather { push("a") })
 """
     runSource (normalized source) |> assertRan "[1, 2]\n[a]\n"
+
+// A protected or private context's constructor makes a value of its nominal type, which the `use` loads as the
+// context's instance, so the `memory` block that runs it does not require the context (#3760).
+[<Theory>]
+[<InlineData("protected")>]
+[<InlineData("private")>]
+let ``Run - a use of a protected or private context with parameters loads its instance`` (modifier: string) =
+    let source =
+        $$"""
+type Html(a) = #text(string) | #element(string, list(a), list(Html(a)))
+
+type Msg = #inc | #dec
+
+context Children(a) = {{modifier}} (add: Html(a) -> (), text: string -> ())
+
+def children: ([Children(a)] () -> ()) -> list(Html(a)) = { block ->
+  memory {
+    mut kids = []
+    use Children(add = { h -> kids := [h, ...kids] }, text = { s -> kids := [#text(s), ...kids] }) in block()
+    list.reverse(kids)
+  }
+}
+
+def node: [Children(a)] (string, ([Children(a)] () -> ()), on: list(a) = []) -> () = { tag, block, on ->
+  def kids = children(block)
+  add(#element(tag, on, kids))
+}
+
+def show: Html(a) -> string = { h ->
+  match h
+    | #text(content) -> content
+    | #element(tag, _, kids) -> "{tag}({kids \map(show) \string.join(" ")})"
+}
+
+def tree: list(Html(Msg)) = children {
+  node("div") {
+    node("b1") { text("minus") }
+    text("count")
+    node("b2") { text("plus") }
+  }
+}
+
+println(tree \map(show) \string.join(" "))
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "div(b1(minus) count b2(plus))\n"

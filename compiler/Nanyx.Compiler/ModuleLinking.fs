@@ -6,6 +6,15 @@ open NyxCompiler.ExpressionRewrites
 /// Linking a checked module into the modules that import it: what an import brings into scope, the items it inlines
 /// for the backend and the names they are inlined under.
 module internal ModuleLinking =
+    /// Whether `name` is a definition attached to a type (`Regex.toString`, `int.double`), one of `typeNames` or a
+    /// built-in one, which an instance finds by its type's name: not a block's (`outer.twice`).
+    let internal isAttachedName (typeNames: string -> bool) (name: string) =
+        match name.LastIndexOf '.' with
+        | -1 -> false
+        | index ->
+            let qualifier = name.Substring(0, index)
+            TypeResolution.isBuiltInTypeName qualifier || typeNames qualifier
+
     let internal importQualifier (item: ImportItem) =
         item.Alias |> Option.map IdentifierNames.sanitizeIdentifier
 
@@ -23,12 +32,13 @@ module internal ModuleLinking =
 
     /// Renames every reference to a name in `renames` throughout an expression. Used when a module is
     /// inlined into its importer, so that its definitions keep pointing at each other under their new names.
-    /// A name that inference resolved to a parameter, a local definition or a pattern variable of the module
-    /// (`typed`) shadows the top-level definition, so it keeps its name.
-    let private renameReferencesInExpr (typed: TypedModule) (renames: Map<string, string>) (expr: Expression) : Expression =
+    /// A name that inference resolved to a parameter, a local definition, a pattern variable or a context member of the
+    /// module (`typed`), as a `use` loads one, shadows the top-level definition, so it keeps its name (#3804).
+    let private renameReferences (references: Map<NodeId, SymbolId>) (symbols: Map<SymbolId, Symbol>) (renames: Map<string, string>) (expr: Expression) : Expression =
         let isShadowed (node: Expression) =
-            typed.References |> Map.tryFind node.Id |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
-            |> Option.exists (fun symbol -> symbol.Kind = Parameter || symbol.Kind = LocalValue || symbol.Kind = PatternVariable)
+            references |> Map.tryFind node.Id |> Option.bind (fun id -> symbols |> Map.tryFind id)
+            |> Option.exists (fun symbol ->
+                symbol.Kind = Parameter || symbol.Kind = LocalValue || symbol.Kind = PatternVariable || symbol.Kind = ContextMember)
         let rename (node: Expression) (name: string) =
             if isShadowed node then name else renames |> Map.tryFind name |> Option.defaultValue name
         expr
@@ -38,6 +48,56 @@ module internal ModuleLinking =
             | FunctionCall(name, rangeOpt, args) -> FunctionCall(rename current name, rangeOpt, args)
             | Pipe(value, name, rangeOpt, args) -> Pipe(value, rename current name, rangeOpt, args)
             | other -> other)
+
+    let private renameReferencesInExpr (typed: TypedModule) (renames: Map<string, string>) (expr: Expression) : Expression =
+        renameReferences typed.References typed.Symbols renames expr
+
+    /// The module's own top-level definitions, of `own`, that are named like one of the library's inlined into it
+    /// (`library`), each with the name the backend knows it by: after the module, `moduleName`, as an importer names a
+    /// private definition of it (see `CheckedModule.OwnRenames`). A definition attached to a type, one of `typeNames`,
+    /// keeps its name, and wins over the library's of its name (see `Library`).
+    let internal ownRenames (moduleName: string) (typeNames: string -> bool) (library: Set<string>) (own: Module) : Map<string, string> =
+        let qualifier = IdentifierNames.sanitizeIdentifier moduleName
+        own
+        |> List.choose (function
+            | Kind (Def (ValueDef(_, name, _, _))) when library.Contains name && not (isAttachedName typeNames name) -> Some (name, $"{qualifier}.{name}")
+            | _ -> None)
+        |> Map.ofList
+
+    /// `own` with each definition `renames` names under its new name, and each reference to it, that inference resolved
+    /// to it rather than to a local of the same name (`state`), written so.
+    let internal renameOwn (state: NyxCompiler.Infer.InferState) (renames: Map<string, string>) (own: Module) : Module =
+        if renames.IsEmpty then
+            own
+        else
+            let rename = renameReferences state.References state.Symbols renames
+            own
+            |> List.map (fun item ->
+                match item.Kind with
+                | Def (ValueDef(isExport, name, typeOpt, value)) ->
+                    { item with Kind = Def (ValueDef(isExport, renames |> Map.tryFind name |> Option.defaultValue name, typeOpt, rename value)) }
+                | Expr value -> { item with Kind = Expr (rename value) }
+                | _ -> item)
+
+    /// The name the definition `name` of the module whose file declares `moduleName` is written by: its name in its
+    /// block for a block's (`twice` for `lib.outer.twice`), and otherwise `name` (see `TypedModule.WrittenNames`).
+    let internal nameAsWritten (moduleName: string option) (name: string) =
+        match moduleName with
+        | Some declared when name.StartsWith(declared + ".") -> name.Substring(name.LastIndexOf '.' + 1)
+        | _ -> name
+
+    /// The types of `checkedModule`'s definitions by the names it writes: its own under their own names, though `Typed`
+    /// knows those it renames by their new ones (see `CheckedModule.OwnRenames`).
+    let internal ownTypes (checkedModule: CheckedModule) : Map<string, Ty> =
+        checkedModule.OwnRenames
+        |> Map.fold (fun acc own renamed ->
+            match checkedModule.Typed.Types |> Map.tryFind renamed with
+            | Some ty -> acc |> Map.add own ty
+            | None -> acc) checkedModule.Typed.Types
+
+    /// `name`, a definition `Typed` names (see `CheckedModule.OwnRenames`), by the name the module writes.
+    let private writtenName (checkedModule: CheckedModule) (name: string) =
+        checkedModule.OwnRenames |> Map.tryFindKey (fun _ renamed -> renamed = name) |> Option.defaultValue name
 
     /// `module'` with each name a block import brought in (`zero`, `Money.new`, `m.zero`), or a block's name without its
     /// file's module in front (`money.zero` in `module shop`), written as the definition it stands for (`money.zero`, or
@@ -62,7 +122,8 @@ module internal ModuleLinking =
             let resolved (node: Expression) (name: string) =
                 let reference = state.References |> Map.tryFind node.Id
                 match state.BlockAliases |> Map.tryFind name, reference |> Option.bind (fun id -> state.Symbols |> Map.tryFind id) with
-                | Some qualified, Some symbol when symbol.Name = qualified -> qualified
+                // A block's re-export of a name another module defines (`export util (double)`) is no alias of its own.
+                | Some qualified, Some symbol when symbol.Name = qualified && qualified <> name -> qualified
                 | _ ->
                     match state.ImportedBlockNames |> Map.tryFind name with
                     | Some (symbol, inlined) when reference = Some symbol -> inlined
@@ -117,6 +178,24 @@ module internal ModuleLinking =
             | Expr value -> { item with Kind = Expr (rewrite value) }
             | _ -> item)
 
+    /// `module'` with each call of a context's member by its own name, where the context is in scope at several
+    /// instances, written as a call of the member of the instance its arguments fit, `Hash(v).hash(y)` for `hash(y)` (see
+    /// `MemberCallInstances`), which the backend passes that instance's member for.
+    let internal writeMemberCallInstances (state: NyxCompiler.Infer.InferState) (module': Module) : Module =
+        if state.MemberCallInstances.IsEmpty then module'
+        else
+            let rewrite =
+                mapExpressionKinds (fun current kind ->
+                    match kind, state.MemberCallInstances |> Map.tryFind current.Id with
+                    | FunctionCall(name, _, args), Some written -> ContextMemberCall(written, name, args)
+                    | other, _ -> other)
+            module'
+            |> List.map (fun item ->
+                match item.Kind with
+                | Def (ValueDef(isExport, name, typeOpt, value)) -> { item with Kind = Def (ValueDef(isExport, name, typeOpt, rewrite value)) }
+                | Expr value -> { item with Kind = Expr (rewrite value) }
+                | _ -> item)
+
     /// `module'` with each bare name that reaches a def attached to a context written as that def's name, `start` as
     /// `Async.start` (see `AttachedContextDefs`), so that what follows inference sees the def it names.
     let internal writeAttachedNames (state: NyxCompiler.Infer.InferState) (module': Module) : Module =
@@ -145,8 +224,12 @@ module internal ModuleLinking =
     /// `int.toString` for a `ToString(int)`: the backend passes it where the instance is required, unnamed. And so is
     /// each definition a component exports (`exported`), which the program needn't name either. And so are a map's and a
     /// set's `toList`, and the functions that convert one's store, which the backend calls to read one, as `dbg` does,
-    /// or to box one for its type's description, where nothing names them (see `Maps.toList` and `Maps.convertedStore`).
-    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (own: Module) (exported: string list) (inlined: TopLevelItem list) : TopLevelItem list =
+    /// or to box one for its type's description, where nothing names them (see `Maps.toList` and `Maps.convertedStore`),
+    /// and, in a program with measured values, `printers`, the functions `dbg` writes one with (see
+    /// `MeasuredText.printerFunctions`), a dimension's attached `toString` among them. A member access `x.m` keeps every
+    /// attached `X.m`, since what `x` is isn't known for a definition inlined, but for one in `own` that `readsField`
+    /// says the type checker read as a record's field (#3634).
+    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (readsField: Expression -> bool) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
         let bodies =
             inlined
             |> List.choose (function
@@ -161,32 +244,82 @@ module internal ModuleLinking =
                 | _ -> [])
             |> Set.ofList
         let contextMembers = membersOfContexts (fun _ -> true)
-        // The members of the contexts without parameters, which an import under an alias defines under it (`c.write`).
-        let plainContextMembers = membersOfContexts List.isEmpty
+        // The members of the contexts without parameters, each with the qualifier of its context's name, which an import
+        // under an alias defines it under (`c.write`, of `c.Console`): another module's definition of the member's name
+        // (`tcp.write`) isn't one.
+        let plainContextMembers =
+            inlined @ own
+            |> List.collect (function
+                | Kind (Def (TypeDef(name, modifiers, [], Kind (TypeRecord fields)))) when modifiers |> List.contains Context ->
+                    let qualifier = if name.Contains '.' then name.Substring(0, name.LastIndexOf '.') else ""
+                    fields |> List.choose (function TypeField(fieldName, _, _, _) -> Some (qualifier, fieldName) | TypeFieldAttribute _ -> None)
+                | _ -> [])
+            |> Set.ofList
         // A definition attached to a type (`int.zero`) is not one an import's alias qualifies, whatever its name.
         let typeNames = inlined @ own |> List.choose (function Kind (Def (TypeDef(name, _, _, _))) -> Some name | _ -> None) |> Set.ofList
         let isAttached (name: string) =
             let qualifier = name.Substring(0, name.LastIndexOf '.')
             TypeResolution.isBuiltInTypeName qualifier || typeNames.Contains qualifier
+        // The names `value` refers to, less the `.m` of each member access `readsField` says reads a record's field,
+        // unless another access in it names `.m` too: a field read names no attached definition, so it doesn't keep
+        // every `X.m` (#3634).
+        let ownReferences (value: Expression) =
+            let accesses =
+                SyntaxTree.expressionsWithin value
+                |> List.choose (fun within ->
+                    match within.Kind with
+                    | MemberAccess(_, memberName, _) -> Some (readsField within, $".{memberName}")
+                    | _ -> None)
+            let named (field: bool) = accesses |> List.filter (fst >> (=) field) |> List.map snd |> Set.ofList
+            let fieldsOnly = Set.difference (named true) (named false)
+            SyntaxTree.referencedNames value |> List.filter (fieldsOnly.Contains >> not)
         let rootNames =
             own
             |> List.collect (function
-                | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value
+                | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> ownReferences value @ synthesizedMembersIn instances value
                 | _ -> [])
-        let isReferenced (referenced: Set<string>) (name: string) =
-            referenced.Contains name
-            || contextMembers.Contains name
-            || (name.Contains "." && referenced.Contains (name.Substring(name.LastIndexOf '.')))
-            || (name.Contains "." && not (isAttached name) && plainContextMembers.Contains (name.Substring(name.LastIndexOf '.' + 1)))
-        let rec reach (referenced: Set<string>) (reached: Set<string>) =
-            let newlyReached =
-                bodies |> List.filter (fun (name, _) -> not (reached.Contains name) && isReferenced referenced name)
-            if newlyReached.IsEmpty then
-                reached
-            else
-                let referenced = newlyReached |> List.collect (fun (_, value) -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value) |> List.fold (fun acc name -> Set.add name acc) referenced
-                reach referenced (newlyReached |> List.fold (fun acc (name, _) -> Set.add name acc) reached)
-        let reached = reach (Set.ofList (rootNames @ exported @ [ Maps.toList; Sets.toList; Maps.convertedStore; Sets.convertedStore ])) Set.empty
+        // A definition kept whatever refers to it: a context's member, or a plain context's under its qualifier.
+        let alwaysReached (name: string) =
+            contextMembers.Contains name
+            || (name.Contains "."
+                && not (isAttached name)
+                && plainContextMembers.Contains (name.Substring(0, name.LastIndexOf '.'), name.Substring(name.LastIndexOf '.' + 1)))
+        // The definitions reached from `roots`: each one a name reached refers to, by its name or, for a dotted one, by
+        // its last part (`.m`), found through the two tables rather than by asking every definition about every name.
+        let reach (roots: string list) : System.Collections.Generic.HashSet<string> =
+            let valuesOf = System.Collections.Generic.Dictionary<string, ResizeArray<Expression>>()
+            let namesByLastPart = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+            for name, value in bodies do
+                match valuesOf.TryGetValue name with
+                | true, values -> values.Add value
+                | false, _ ->
+                    valuesOf[name] <- ResizeArray [ value ]
+                    if name.Contains "." then
+                        let lastPart = name.Substring(name.LastIndexOf '.')
+                        match namesByLastPart.TryGetValue lastPart with
+                        | true, names -> names.Add name
+                        | false, _ -> namesByLastPart[lastPart] <- ResizeArray [ name ]
+            let reached = System.Collections.Generic.HashSet<string>()
+            let referenced = System.Collections.Generic.HashSet<string>()
+            let pending = System.Collections.Generic.Queue<Expression>()
+            let reachDefinition (name: string) =
+                match valuesOf.TryGetValue name with
+                | true, values when reached.Add name -> for value in values do pending.Enqueue value
+                | _ -> ()
+            let refer (name: string) =
+                if referenced.Add name then
+                    reachDefinition name
+                    match namesByLastPart.TryGetValue name with
+                    | true, names -> for dotted in names do reachDefinition dotted
+                    | false, _ -> ()
+            for name in valuesOf.Keys |> Seq.filter alwaysReached |> List.ofSeq do reachDefinition name
+            for name in roots do refer name
+            while pending.Count > 0 do
+                let value = pending.Dequeue()
+                for name in SyntaxTree.referencedNames value @ synthesizedMembersIn instances value do refer name
+            reached
+        let printing = [ Maps.toList; Sets.toList; Maps.convertedStore; Sets.convertedStore ] @ printers
+        let reached = reach (rootNames @ exported @ printing)
         inlined
         |> List.filter (function
             | Kind (Def (ValueDef(_, name, _, _))) -> reached.Contains name
@@ -240,26 +373,26 @@ module internal ModuleLinking =
         |> List.filter (fun blockImport -> blockImport.IsReExport && (NyxCompiler.InferState.blockAround state.ModuleBlocks blockImport.Import.Span).IsNone)
         |> List.map (fun blockImport -> blockImport, blockImport.Names |> Map.toList |> List.filter (snd >> defined.Contains))
 
+    /// The definitions `imported` exports attached to the type `typeName`, as `Email.parse` to `Email`, whether the module
+    /// defines the type or only attaches to it, as the prelude does to `list`.
+    let private attachedTo (imported: CheckedModule) (typeName: string) : Set<string> =
+        exportedValues imported |> Set.filter (fun name -> name.StartsWith(typeName + "."))
+
     /// The exports of `imported` that `selection` brings in unqualified: each name it selects, and the definitions
-    /// attached to each type it selects, as `Email.parse` with `Email`.
+    /// attached to each type it selects, as `Email.parse` with `Email`, or `list.map` with `list`.
     let internal selectedExports (imported: CheckedModule) (selection: (Identifier * SourceSpan) list) : Set<string> =
         let names = selection |> List.map fst |> Set.ofList
-        let types = exportedTypes imported |> Set.intersect names
-        exportedValues imported
-        |> Set.filter (fun name -> types |> Set.exists (fun typeName -> name.StartsWith(typeName + ".")))
-        |> Set.union names
+        names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
-    /// The items an importer inlines for the backend from a module it imports: the module's own value
-    /// definitions and type definitions (plus whatever that module inlined itself). Exported definitions keep
-    /// their names, or take the import's alias as a qualifier; private ones are qualified with the module's own
-    /// name so they cannot collide with anything in the importer.
-    /// An import that selects names without an alias, `as (a, b)`, brings in only the exports it selects (see
-    /// `selectedExports`) unqualified; the others are inlined as private definitions are. In a module that isn't the
-    /// program's own, as a host's or a library's, `qualified`, an export an import brings in unqualified is inlined as
-    /// a private definition is, under its module's name, too, so that it can't collide with a definition of the
-    /// program's, or with another module's of the same name; the module's references to it are written as that name
-    /// (see `writeBlockAliases`).
-    let private inlinedRenames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+    /// The names an importer inlines a module's own value definitions under, for the backend (see
+    /// `inlinedItemsForImport`). An export takes the import's alias as a qualifier, and a private definition the
+    /// module's own name, so that it can't collide with anything in the importer. Of a module that isn't the standard
+    /// library's (`qualified`), an export an import brings in unqualified, whole or selected, `as (a, b)`, is named after
+    /// its module too, so that it can't collide with a definition of the importer's, of the library's, or of another
+    /// module's of the same name; the importer's references to it are written as that name (see `writeBlockAliases`).
+    /// The standard library's keep their names, which every module shares, and so does a definition attached to a type
+    /// (`Regex.toString`), which an instance finds by its type's, and a block's, named after its module already.
+    let private inlinedRenamesAfresh (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let qualifier = importQualifier item
         let moduleName =
             checkedModule.Name
@@ -272,15 +405,44 @@ module internal ModuleLinking =
                 match qualifier, selected with
                 | Some q, _ -> Some (name, $"{q}.{name}")
                 | None, Some selected when not (selected.Contains name) -> Some (name, $"{moduleName}.{name}")
-                | None, _ when qualified -> Some (name, $"{moduleName}.{name}")
+                // A block's definition is named after its file's module already (`lib.outer.twice`).
+                | None, _ when qualified && not (isAttachedName checkedModule.Typed.TypeDefs.ContainsKey name) && not (name.StartsWith $"{moduleName}.") ->
+                    Some (name, $"{moduleName}.{name}")
                 | None, _ -> None
             | Kind (Def (ValueDef(false, name, _, _))) -> Some (name, $"{moduleName}.{name}")
             | _ -> None)
         |> Map.ofList
 
-    /// The name the import `item` of `checkedModule` inlines its definition `name` under (see `inlinedItemsForImport`).
-    let internal inlinedName (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (name: string) =
-        inlinedRenames qualified item checkedModule |> Map.tryFind name |> Option.defaultValue name
+    /// The renames worked out for each import of a module, kept with the module, by what they are worked out from, the
+    /// import's alias and the names it selects: merging one import asks for them several times over, and every module of
+    /// a program imports the prelude.
+    let private keptRenames =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<struct (bool * Identifier option * Identifier list option), Map<string, string>>>()
+
+    /// `inlinedRenamesAfresh`, worked out once for each import of a module.
+    let private inlinedRenames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+        let key = struct (qualified, item.Alias, item.Selection |> Option.map (List.map fst))
+        keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(key, fun _ -> inlinedRenamesAfresh qualified item checkedModule)
+
+    /// The name the import `item` of `checkedModule` inlines each of its definitions under (see `inlinedItemsForImport`).
+    /// The renames are worked out once, when it is given the import, so give it the import once and look names up in
+    /// what it gives back: working them out for each name is quadratic in the size of the module.
+    let internal inlinedNames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : string -> string =
+        let renames = inlinedRenames qualified item checkedModule
+        fun name -> renames |> Map.tryFind name |> Option.defaultValue name
+
+    /// The names the definitions an import of `checkedModule` inlines are written by, by the names they are inlined
+    /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own.
+    let internal writtenNamesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
+        let inlinedName = inlinedNames qualified item checkedModule
+        checkedModule.Own
+        |> List.fold (fun acc own ->
+            match own.Kind with
+            | Def (ValueDef(_, name, _, _)) ->
+                let inlined = inlinedName name
+                let written = nameAsWritten checkedModule.Name name
+                if inlined = written then acc else acc |> Map.add inlined written
+            | _ -> acc) checkedModule.Typed.WrittenNames
 
     /// The names `imported`, from `origin`, gives its importers, each with the module that defines it: its own exports,
     /// and what it re-exports, which for a whole-module re-export (`export m`) is everything `m` gives, so through
@@ -378,9 +540,10 @@ module internal ModuleLinking =
             match item.Source with
             | ModuleImport name -> name
             | PathImport path -> path
+        // A type the module only attaches definitions to, as the prelude does to `list`, is selected for them.
         item.Selection
         |> Option.defaultValue []
-        |> List.filter (fun (name, _) -> not (exports.Contains name))
+        |> List.filter (fun (name, _) -> not (exports.Contains name) && (attachedTo imported name).IsEmpty)
         |> List.map (fun (name, span) ->
             NameSuggestions.unknown DiagnosticCodes.NotExported span $"'{shown}' does not export '{name}'" exports name)
 
@@ -397,13 +560,17 @@ module internal ModuleLinking =
     let internal componentExportsForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : ComponentExport list =
         let renames = inlinedRenames qualified item checkedModule
         checkedModule.Typed.ComponentExports
-        |> List.map (fun export -> { export with Definition = renames |> Map.tryFind export.Definition |> Option.defaultValue export.Definition })
+        |> List.map (fun export ->
+            let definition = writtenName checkedModule export.Definition
+            { export with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
 
     /// The tests of `checkedModule`, by the names `item` inlines them under.
     let internal testsForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Test list =
         let renames = inlinedRenames qualified item checkedModule
         checkedModule.Typed.Tests
-        |> List.map (fun test -> { test with Definition = renames |> Map.tryFind test.Definition |> Option.defaultValue test.Definition })
+        |> List.map (fun test ->
+            let definition = writtenName checkedModule test.Definition
+            { test with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
 
     let internal inlinedItemsForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : TopLevelItem list =
         let renames = inlinedRenames qualified item checkedModule
@@ -418,11 +585,18 @@ module internal ModuleLinking =
         checkedModule.Inlined @ ownItems
 
     /// The types of the definitions `inlinedItemsForImport` inlines, by the names they are inlined under, so that
-    /// the backend knows them as it knows the importer's own (the layout of an imported record, say).
+    /// the backend knows them as it knows the importer's own (the layout of an imported record, say). The library's
+    /// definition a definition of the module's own shadows keeps its name (see `CheckedModule.OwnRenames`).
     let internal inlinedTypesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, Ty> =
         let renames = inlinedRenames qualified item checkedModule
+        let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
+        let written = checkedModule.OwnRenames |> Map.toSeq |> Seq.map (fun (own, renamed) -> renamed, own) |> Map.ofSeq
         checkedModule.Typed.Types
-        |> Seq.map (fun (KeyValue(name, ty)) -> (renames |> Map.tryFind name |> Option.defaultValue name), ty)
+        |> Seq.map (fun (KeyValue(name, ty)) ->
+            match written |> Map.tryFind name with
+            | Some own -> rename own, ty
+            | None when checkedModule.OwnRenames.ContainsKey name -> name, ty
+            | None -> rename name, ty)
         |> Map.ofSeq
 
     /// The instances the calls in the definitions `inlinedItemsForImport` inlines find, with the definitions they name
@@ -430,10 +604,11 @@ module internal ModuleLinking =
     let internal inlinedInstancesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<NodeId, ContextInstance option list> =
         let renames = inlinedRenames qualified item checkedModule
         let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
-        let renameInstance instance =
+        let rec renameInstance instance =
             match instance with
             | InstanceSynthesized members -> InstanceSynthesized(members |> List.map (fun (memberName, definition) -> memberName, rename definition))
-            | InstanceDerived(memberName, definition, at) -> InstanceDerived(memberName, rename definition, at)
+            | InstanceDerived members -> InstanceDerived(members |> List.map (fun (memberName, definition, at) -> memberName, rename definition, at))
+            | InstanceForVariable(context, inner) -> InstanceForVariable(context, renameInstance inner)
             | InstanceInScope _
             | InstanceBuiltIn -> instance
         checkedModule.Typed.ContextInstances |> Map.map (fun _ found -> found |> List.map (Option.map renameInstance))
@@ -452,20 +627,15 @@ module internal ModuleLinking =
         |> Map.fold (fun acc key value ->
             if Map.containsKey key acc then acc else acc |> Map.add key value) target
 
-    /// Brings an imported module's exported values into scope, as references to their symbols (`symbols`, by name).
-    /// Every type variable left in an exported type is quantified, so each use takes fresh ones. The imported
-    /// module numbered its variables separately from the importer, so they are first renumbered below zero, where
-    /// the importer never numbers one: a quantified variable that shared an id with one of its fresh replacements
-    /// would be replaced twice.
-    let internal extendEnvWithImport (env: TypeEnv) (qualifierOpt: string option) (types: Map<string, Ty>) (symbols: Map<string, SymbolId>) =
-        let quantify ty =
-            // A context variable keeps its name, which a call binds it by (see `ContextVariables`).
-            let contextVariables = FunctionContexts.variablesIn ty
-            let renumbered =
-                TypeEnv.freeTyVars ty
-                |> Seq.mapi (fun index id -> id, TyVar (TyVar.ordinary (-(index + 1)) (contextVariables |> Map.tryFind id |> Option.flatten)))
-                |> Map.ofSeq
-            TypeEnv.generalize TypeEnv.empty (Unifier.apply renumbered ty)
-        types
-        |> Map.fold (fun acc name ty ->
-            acc |> TypeEnv.declare (importedName qualifierOpt name) (symbols |> Map.tryFind name) (quantify ty)) env
+    /// The type `ty` of an imported module's exported value as the importer's scope binds it: every type variable left in
+    /// it is quantified, so each use takes fresh ones. The imported module numbered its variables separately from the
+    /// importer, so they are first renumbered below zero, where the importer never numbers one: a quantified variable
+    /// that shared an id with one of its fresh replacements would be replaced twice.
+    let internal quantifyImported (ty: Ty) : TypeScheme =
+        // A context variable keeps its name, which a call binds it by (see `ContextVariables`).
+        let contextVariables = FunctionContexts.variablesIn ty
+        let renumbered =
+            TypeEnv.freeTyVars ty
+            |> Seq.mapi (fun index id -> id, TyVar (TyVar.ordinary (-(index + 1)) (contextVariables |> Map.tryFind id |> Option.flatten)))
+            |> Map.ofSeq
+        TypeEnv.generalize TypeEnv.empty (Unifier.apply renumbered ty)

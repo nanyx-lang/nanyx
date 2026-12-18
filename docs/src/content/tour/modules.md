@@ -1,7 +1,7 @@
 ---
 title: "Modules and imports"
 description: "Organizing code with modules and import patterns"
-order: 12
+order: 19
 ---
 
 Modules in Nanyx help organize code into logical units. They provide namespaces for definitions and are the primary unit of encapsulation, controlling visibility.
@@ -25,7 +25,7 @@ def main = {
 
 A named module like `main` above is imported by its module name; it cannot also be imported by file path (see [Importing modules by file path](#importing-modules-by-file-path)).
 
-If the module declaration is omitted, the module is a script: it has no name, and can only be imported by file path, using an alias.
+If the module declaration is omitted, the module is a script: it has no name, and can only be imported by file path, using an alias. Running a script, and the `::` directives it can start with, are covered in [Files and projects](../getting-started/files-and-projects#single-file-scripts).
 
 ```nanyx
 -- No module name means this is a script module: it can only be imported by file path, and only with an alias
@@ -70,7 +70,7 @@ d.process(...) -- uses the alias `d` for dataProcessing
 
 A plain import like `userManagement` above lifts every exported member of that module directly into scope, unqualified. This is deliberate, and pairs with private-by-default module members ([Exports](#exports)): a module only exports what it explicitly marks with `export`, so the exporting module — not the importer — controls what enters its public API. Because of that, it's safe for a plain import to be open by default; qualification via an alias, and selective imports, remain available whenever you want to be more explicit.
 
-Note that most standard library functions are [attached definitions](../advanced/attached-definitions) such as `list.map` or `string.split`, which are resolved by the type of the value piped into them (`xs \map(f)`) rather than imported as bare names. This is why importing several standard library modules at once rarely produces ambiguous names.
+Note that most standard library functions are [attached definitions](../language-guide/attached-definitions) such as `list.map` or `string.split`, which are resolved by the type of the value piped into them (`xs \map(f)`) rather than imported as bare names. This is why importing several standard library modules at once rarely produces ambiguous names.
 
 ## Importing modules by file path
 
@@ -115,7 +115,7 @@ The standard library is available under the `nanyx` package and is available in 
 ```nanyx fragment
 module main
 
-import nanyx/queue
+import nanyx/collections
 ...
 ```
 
@@ -178,6 +178,25 @@ import (
 def data = csv.parse(input)
 ```
 
+## Importing in a block
+
+An import can also be written in a block, such as a function's body. What it brings in is in scope from the import to
+the end of its block, and nowhere else, so a module needed by one function can be imported where it is used:
+
+```nanyx
+def hypotenuse = { (a: float), (b: float) ->
+  import nanyx/math as (sqrt)
+
+  sqrt(a * a + b * b)
+}
+
+println(hypotenuse(3.0, 4.0))
+```
+
+In its block, a name the import brings in means the import's definition, even where an import at the top of the module
+brings in another of that name. Outside the block, the name is an error
+([NYX0121](../standard-tools/errors#nyx0121)), unless something else brings it in.
+
 # Exports
 
 Types and definitions are private to a module by default — this is what makes it safe for a plain import to lift a module's members directly into scope (see [Importing modules](#importing-modules)). Use `export` to make a definition part of a module's public API:
@@ -199,6 +218,10 @@ def transform: Data -> Data = { data ->
   ...
 }
 ```
+
+An exported definition's type can name a type the module doesn't export, as a private type of its own or one it
+imports: a module that imports it can use the values it gives, print them and compare them, but can't write the type's
+name unless some module exports it.
 
 A module need not be exported to be imported by the other modules of its own package; it is available to them as long as it contains at least one exported definition. To make it importable by other packages too, declare it with `export module`, as `export module http` (see [Public modules](./packages#public-modules)). Re-exports, below, then decide what it offers them.
 
@@ -312,7 +335,7 @@ def price: Money = Money.new(250)
 println(price \toString)
 ```
 
-This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../advanced/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. Moving the block to a file of its own later, `money.nyx` beside this one and starting `module money`, changes nothing that uses it: `import money` then finds the file.
+This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../language-guide/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. In a [package](../getting-started/files-and-projects#packages-and-module-imports), moving the block to a file of its own later, one that starts `module money`, changes nothing that uses it: `import money` then finds the module among the package's files, by the name it declares. A module import never looks for a file by its name, so a script with no manifest can't import a named module from another file.
 
 A block is imported exactly as a file module is:
 
@@ -321,7 +344,7 @@ A block is imported exactly as a file module is:
 - The import can come before or after the block, since declaration order doesn't matter in a module.
 - The name is the block's short name (`money`), even when the file declares a module of its own and the block's full name is `myModule.money`. A block can import the blocks nested directly inside it the same way.
 
-A block is also isolated as a file module is. It sees its own definitions and types, the blocks nested in it, the prelude, and what it imports itself, but not the rest of its file. So a block that needs `nanyx/text` imports it inside the block, and an import inside a block is that block's alone. A block is a module rather than a program, so it can't have top-level code: everything in it is a definition, a type, an import or a re-export.
+A block is also isolated as a file module is. It sees its own definitions and types, the blocks nested in it, the prelude, and what it imports itself, but not the rest of its file. So a block that needs `nanyx/string` imports it inside the block, and an import inside a block is that block's alone. A block is a module rather than a program, so it can't have top-level code: everything in it is a definition, a type, an import or a re-export.
 
 A block can [re-export](#re-exporting) too, of a block nested in it or of another file's module, in either form: `export inner` or `export util (double)` in a block makes `inner`'s exports, or `double`, part of what the block exports, so an import of the block brings them in with its own.
 
@@ -344,7 +367,7 @@ Because sharing a module name across files is easy to do by accident, each fragm
 
 The fragments are found by the module name they declare: among the source files of a [package](./packages), wherever they are in it (a host's package too), and among the files of the standard library. A script cannot be split, since it has no module name.
 
-The imports of each fragment apply to the whole module, as if they had all been written in one file. Below, `format.nyx` imports `nanyx/text` for `trim`, and `validation.nyx` could call `trim` too without importing it again.
+The imports of each fragment apply to the whole module, as if they had all been written in one file. Below, `format.nyx` imports `nanyx/string` for `trim`, and `validation.nyx` could call `trim` too without importing it again.
 
 ```nanyx fragment
 -- validation.nyx
@@ -358,7 +381,7 @@ export def validate: string -> bool = { s -> s \isNonEmpty }
 -- format.nyx
 @partial module utils
 
-import nanyx/text
+import nanyx/string
 
 def isNonEmpty: string -> bool = { s -> s.length > 0 }
 
@@ -435,17 +458,17 @@ import shared
 
 # Modules in the standard library
 
-Nanyx's standard library appears as a package called `nanyx` and is organized into modules:
+Nanyx's standard library appears as a package called `nanyx`. Its files are organised by topic, and a program imports
+it by what it is for, through its public modules: `nanyx/collections`, `nanyx/collections.mutable`, `nanyx/memory`,
+`nanyx/time`, `nanyx/string`, `nanyx/math`, `nanyx/async`, `nanyx/random` and `nanyx/clock`
+([Standard library](../stdlib/standard-library)):
 
-```nanyx skip=#870
-import (
-  nanyx/collections
-  nanyx/map
-  nanyx/set
-  nanyx/string
-  nanyx/math
-  nanyx/option
-)
+```nanyx
+import nanyx/collections
+
+def stack = Stack.empty \push(1) \push(2)
+
+println(stack)
 ```
 
 One module is never imported by name: the **prelude**, `nanyx/prelude`, is imported into every module automatically, so what it defines is in scope in a file with no imports at all. It holds `proc`, [`crash`](./error-handling), [`ignore`](../stdlib/prelude#ignore) and the [option helpers](../stdlib/prelude-results#options). A module's own definitions and its explicit imports take precedence over the prelude's, so defining your own `proc` is fine.

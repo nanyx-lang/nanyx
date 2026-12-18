@@ -8,8 +8,17 @@ open Transpiler.Wasm.WasmRuntime
 open Transpiler.Wasm.CoreIr
 
 /// The helpers whose parameters and results of type int are `i64`s. The others take and give `i32`s, which the
-/// emitter converts an int to and from.
-let takesInts = set [ Helpers.intToFloat; Helpers.floatToInt; Helpers.floatFromBits; PowersOfFive.helper ]
+/// emitter converts an int to and from. `stringNew` takes its length whole, so that it can check it (#3644). The return
+/// slots' helpers each take and give their own type, an int's being `i64`s (see `Helpers.returnSlot`).
+let takesInts =
+    set [ yield Helpers.intToFloat
+          yield Helpers.floatToInt
+          yield Helpers.floatFromBits
+          yield PowersOfFive.helper
+          yield Helpers.stringNew
+          for width in Helpers.returnSlotWidths do
+              yield Helpers.returnSlotSet width
+              yield Helpers.returnSlotTake width ]
 
 /// The intrinsics that add, subtract and multiply integers wrapping around, each with its instruction's operation.
 let wrappingOperations =
@@ -60,14 +69,21 @@ let arrayIntrinsics =
         Intrinsics.arrayNew
         Intrinsics.arrayGet
         Intrinsics.arrayOfList
-        Intrinsics.arrayToList ]
+        Intrinsics.arrayToList
+        Intrinsics.arrayExclusive
+        Intrinsics.arraySet
+        Intrinsics.arrayTruncate
+        Intrinsics.arrayFits
+        Intrinsics.arrayTake
+        Intrinsics.arrayReplace
+        Intrinsics.arrayRetyped ]
 
 /// The operators that give a number, where the others on numbers give a bool.
 let arithmetic = set [ "+"; "-"; "*"; "/"; "//"; "%" ]
 
 /// The code that converts a value of `from` on the stack to one of `into`, when they are held differently: only a
 /// value of no known type (see `IrError`) is held differently from a value it is taken as. It is an `i32`, and an int
-/// that becomes one keeps its low 32 bits. A float or an `F32` and such a value have nothing to keep of each other: each
+/// that becomes one keeps its low 32 bits. A float or a `Float32` and such a value have nothing to keep of each other: each
 /// is 0 as the other.
 let conversion (from: IrType) (into: IrType) =
     match CoreIrLayout.valueType from, CoreIrLayout.valueType into with

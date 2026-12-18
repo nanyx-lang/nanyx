@@ -39,7 +39,7 @@ def main = {
 let ``Run - a for loop in a seq block walks a set`` () =
     """@entry
 def main = {
-  def xs = set[3, 1, 2, 3]
+  def xs = Set[3, 1, 2, 3]
   println(seq { for xs | x -> yield x } \list.fromSeq \list.sort)
 }
 """
@@ -80,7 +80,7 @@ let ``Run - a for loop in a seq block walks anything a signature says is Iterabl
 
 @entry
 def main = {
-  println(plusOne(set[1, 2]))
+  println(plusOne(Set[1, 2]))
   println(plusOne(Array[5]))
 }
 """
@@ -100,3 +100,34 @@ def main = {
 }
 """
     |> ran "[2, 4]\n"
+
+[<Fact>]
+let ``Run - an unannotated def that loops over its parameter in a seq block walks a list and a sequence`` () =
+    """def again = { s -> seq { for s | x -> yield x } }
+
+@entry
+def main = {
+  println(again([1, 2]) \list.fromSeq)
+  println(again(seq.fromList([3])) \list.fromSeq)
+}
+"""
+    |> ran "[1, 2]\n[3]\n"
+
+[<Fact>]
+let ``Run - a seq block loops over a parameter whose signature names its element type another way`` () =
+    // The step is checked apart from the def, and names the element type `elem`, as `Iterable` does, where the
+    // signature names it `e`. The sequence holds the instance `again` is given, which its block loads with `use`, so
+    // that it requires none but the instance's `effect`, which stepping `s` as the sequence is pulled does (#4007).
+    """def again: [Iterable(c, elem = e)] c -> [effect] seq(e) = { context i: Iterable(c, elem = e), s ->
+  seq {
+    use i
+    for s | x -> yield x
+  }
+}
+
+@entry
+def main = {
+  println(again([1, 2]) \list.fromSeq)
+}
+"""
+    |> ran "[1, 2]\n"

@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - text upper-cases and prints`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 println(string.uppercase("hello, nanyx!"))
 "shout" \uppercase \println
@@ -19,7 +19,7 @@ println(string.uppercase("hello, nanyx!"))
 [<Fact>]
 let ``Run - text length, lowercase, trim, repeat and substring`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 dbg(string.length(""))
 dbg(string.length("hello"))
@@ -36,7 +36,7 @@ println(string.substring("nanyx", start = 3, length = 10))
 [<Fact>]
 let ``Run - text startsWith, endsWith and contains`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def show: [Console] bool -> () = { b -> println(if b then "yes" else "no") }
 show(string.startsWith("nanyx", "nan"))
@@ -54,7 +54,7 @@ show(string.contains("hello", ""))
 let ``Run - text indexOf, lastIndexOf and count`` () =
     // `show` matches on the result: `dbg` of a tag returned from a call prints its raw encoding.
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def show: [Console] (#some(int) | #notFound) -> () = {
   | #some(i) -> println("#some({i})")
@@ -93,7 +93,7 @@ def main = {
 [<Fact>]
 let ``Run - text replace, removePrefix, removeSuffix, padStart and padEnd`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 println(string.replace("hello world", pattern = "o", replacement = "0"))
 println(string.replace("a-b-c", pattern = "-", replacement = " - "))
@@ -111,7 +111,7 @@ println(string.padStart("long", width = 2, fill = "0"))
 let ``Run - text trimStart, trimEnd, isEmpty and isBlank`` () =
     let source =
         "" +
-        "import nanyx/text\n" +
+        "import nanyx/string\n" +
         "\n" +
         "def show: [Console] bool -> () = { b -> println(if b then \"yes\" else \"no\") }\n" +
         "println(\"[\" ++ string.trimStart(\" \t x \") ++ \"]\")\n" +
@@ -126,7 +126,7 @@ let ``Run - text trimStart, trimEnd, isEmpty and isBlank`` () =
 let ``Run - text lines and words`` () =
     let source =
         "" +
-        "import nanyx/text\n" +
+        "import nanyx/string\n" +
         "\n" +
         "println(string.join(string.lines(\"a\nb\r\nc\n\"), \"|\"))\n" +
         "println(string.join(string.lines(\"a\n\nb\"), \"|\"))\n" +
@@ -137,7 +137,7 @@ let ``Run - text lines and words`` () =
 
 [<Fact>]
 let ``Run - text chars takes a string apart by code point`` () =
-    let source = """import nanyx/text
+    let source = """import nanyx/string
 
 def joined = { s -> string.join(list.map(string.chars(s), char.toString), "|") }
 println(joined("abc"))
@@ -151,7 +151,7 @@ println("{string.fromChars(string.chars("a€b😀c")) == "a€b😀c"}")
 
 [<Fact>]
 let ``Run - text reverse turns a string around by code point`` () =
-    let source = """import nanyx/text
+    let source = """import nanyx/string
 
 println(string.reverse("abc"))
 println("héllo" \reverse)
@@ -165,7 +165,7 @@ println(string.reverse("x"))
 [<Fact>]
 let ``Run - text split, join and concat`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def parts = string.split("a,b,,c", on = ",")
 println(string.join(parts, " | "))
@@ -181,7 +181,7 @@ println(string.join(string.split("x", on = ""), "?"))
 let ``Run - text splitOnce cuts a string at the first separator only`` () =
     let source =
         """
-import nanyx/text
+import nanyx/string
 
 def show: string, string -> string = { s, on ->
   match s \splitOnce(on = on)
@@ -202,7 +202,7 @@ println(show("abc", ""))
 [<Fact>]
 let ``Run - text split, substring, padStart, padEnd and replace take their named arguments when piped`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 println(string.join("a,b" \split(on = ","), "|"))
 println("nanyx" \substring(start = 1, length = 3))
@@ -214,7 +214,7 @@ println("hello world" \replace(pattern = "o", replacement = "0"))
 
 [<Fact>]
 let ``Run - a string's and a list's built-in length`` () =
-    // No `import nanyx/text`: a string's length is a property of the string, not an attached definition.
+    // No `import nanyx/string`: a string's length is a property of the string, not an attached definition.
     let source =
         normalized """def size: string -> int = { s -> s.length }
 @entry
@@ -231,7 +231,7 @@ def main = {
 [<Fact>]
 let ``Run - a string's length on a lambda parameter typed by the call`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 def ap: string, (string -> int) -> int = { x, f -> f(x) }
 @entry
@@ -524,7 +524,7 @@ println("text" \toString)
 [<Fact>]
 let ``Run - toString of each built-in type passed as a function`` () =
     let source =
-        normalized """import nanyx/text
+        normalized """import nanyx/string
 
 println(string.join([1, 2, 3] \list.map(int.toString), ", "))
 println(string.join([0.5, 2.0] \list.map(float.toString), ", "))

@@ -24,12 +24,13 @@ type Renaming = { Edits: (string * TextEdit list) list; Files: (string * string)
 
 /// What is renamed: a symbol (a context's member among them, which is also written where an instance of its context
 /// is), a record's field, which has no symbol, by the record it belongs to, a module, by its name, or a `module name =`
-/// block of a file.
+/// block of a file, or a name that names nothing, in the file `file`, wherever the top-level item `within` writes it.
 type private Subject =
     | Named of Symbol
     | Field of name: string * FieldSites.Record
     | ModuleName of string
     | ModuleBlock of ModuleSites.Block * file: string
+    | Unresolved of name: string * within: SourceSpan * file: string
 
 /// The part of `span`, written in `source`, that is `name`'s own part, if it ends with it.
 let private ownPart (source: string) (name: string) (span: SourceSpan) =
@@ -44,7 +45,7 @@ let private typePart (source: string) (typeName: string) (span: SourceSpan) =
     if (SourceSpan.textIn source span).StartsWith(typeName + ".") then Some { span with End = span.Start + typeName.Length }
     else None
 
-/// Whether the import `symbol`, declared in `source`, is written with an alias (`import nanyx/text as t`).
+/// Whether the import `symbol`, declared in `source`, is written with an alias (`import nanyx/string as t`).
 let private hasAlias (source: string) (symbol: Symbol) =
     System.Text.RegularExpressions.Regex.IsMatch(SourceSpan.textIn source symbol.Declaration, $@"\bas\s+{System.Text.RegularExpressions.Regex.Escape symbol.Name}$")
 
@@ -78,14 +79,13 @@ let private refusal (scope: Scope) (file: string) (source: string) (symbol: Symb
             Some "It is imported without an alias: add `as` and a name to rename it"
         | ImportedModule -> None
 
-/// The symbol named at `offset`, with the span of the name, or the name that ends there: an editor's cursor is often
-/// just after the name it is on.
-let private symbolAt (file: string) (result: CompileResult) (offset: int) =
-    Definition.symbolAndNameAt file result offset
-    |> Option.orElseWith (fun () -> if offset > 0 then Definition.symbolAndNameAt file result (offset - 1) else None)
-
 /// Whether `span` holds `offset`, or ends there.
 let private touches (offset: int) (span: SourceSpan) = span.Start <= offset && offset <= span.End
+
+/// Each value or function `result`, the compile of the file `file` whose text is `source`, writes that names nothing.
+let private unresolvedIn (file: string) (source: string) (result: CompileResult) =
+    let codes = set [ DiagnosticCodes.UnknownIdentifier.Code; DiagnosticCodes.UnknownFunction.Code ]
+    SemanticTokens.unresolvedNames file source result.Diagnostics |> List.filter (fun name -> codes.Contains name.Code)
 
 /// The package the file at `file` is a source file of, if it is in one.
 let private packageOf (file: string) = NyxCompiler.Package.nameFor file
@@ -117,7 +117,7 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
     let memberNamed () =
         FieldSites.members result |> List.tryFind (fun site -> touches offset site.Span) |> Option.map (fun site -> Ok (Named site.Member, site.Span))
     let symbolNamed () =
-        symbolAt file result offset
+        Definition.symbolAndNameNear file result offset
         |> Option.map (fun (symbol, span) ->
             match refusal scope file source symbol, ownPart source symbol.Name span with
             | Some reason, _ -> Error reason
@@ -131,11 +131,21 @@ let private subjectAt (scope: Scope) (file: string) (source: string) (result: Co
             | FieldSites.Open -> Some (Error $"Rename can't tell which record's `{site.Name}` this is: the type of the record is not known here")
             | FieldSites.NotARecord -> None
             | record -> Some (Ok (Field(site.Name, record), site.Span)))
+    // A name that names nothing is renamed where the top-level item it is in writes it, as when a parameter was renamed
+    // by hand and its uses weren't.
+    let unresolvedNamed () =
+        unresolvedIn file source result
+        |> List.tryFind (fun name -> touches offset name.Written)
+        |> Option.bind (fun name ->
+            result.Syntax
+            |> Option.bind (List.tryFind (fun item -> touches offset item.Span))
+            |> Option.map (fun item -> Ok (Unresolved(name.Name, item.Span, file), name.Written)))
     moduleNamed
     |> Option.orElseWith blockNamed
     |> Option.orElseWith memberNamed
     |> Option.orElseWith symbolNamed
     |> Option.orElseWith fieldNamed
+    |> Option.orElseWith unresolvedNamed
 
 /// The name a subject has, as an editor shows it to be renamed.
 let private nameOf (subject: Subject) =
@@ -144,6 +154,7 @@ let private nameOf (subject: Subject) =
     | Field(name, _) -> name
     | ModuleName name -> name
     | ModuleBlock(block, _) -> block.Name
+    | Unresolved(name, _, _) -> name
 
 /// The name at `offset` in `source`, the text of the root module of `result` compiled as `file`, that an editor can
 /// rename in `scope`, or why it can't. `None` where no name is, or where the module did not type-check.
@@ -189,8 +200,8 @@ let private resolutions (path: string) (move: string -> int -> int) (result: Com
 /// The spans in `file` that renaming `symbol` rewrites, each with its new text: its own part at its declaration and
 /// at each use; for a type, the type's part of the name of each of its attached definitions (`Point` in
 /// `Point.show`), at their declarations and qualified uses; for a context's member, its name where an instance of the
-/// context is written; and for an import, its alias before each type written under it. A symbol of another compile is
-/// found by `sameSymbol`.
+/// context is written; for an import, its alias before each type written under it; and its name where an import lists
+/// it, `area` in `import shapes as (area)` (#3978). A symbol of another compile is found by `sameSymbol`.
 let private symbolEdits (symbol: Symbol) (newName: string) (file: ModuleFile) =
     match file.Result.Typed with
     | None -> []
@@ -221,7 +232,15 @@ let private symbolEdits (symbol: Symbol) (newName: string) (file: ModuleFile) =
                 |> List.choose Definition.typeNameSpan
                 |> List.choose (typePart file.Source symbol.Name)
             | _ -> []
-        own @ attached @ instances @ aliasInTypes |> List.map (fun span -> { Span = span; NewText = newName })
+        let listed =
+            match file.Result.Syntax with
+            | Some syntax ->
+                Hover.selectedNames syntax
+                |> List.choose (fun (_, span) -> Hover.importedNameAt file.Path syntax typed span.Start)
+                |> List.filter (fst >> Definition.sameSymbol symbol)
+                |> List.map snd
+            | None -> []
+        own @ attached @ instances @ aliasInTypes @ listed |> List.map (fun span -> { Span = span; NewText = newName })
 
 /// Where `file` writes the field `name` of `record`, each with its new text, or, where a field of that name is read from
 /// a record whose type is not known, why rename can't tell whether it is the one renamed. A tuple pattern that takes the
@@ -287,6 +306,14 @@ let private planned (subject: Subject) (newName: string) (files: ModuleFile list
             Ok (files |> List.map (fun file -> file, distinct (moduleEdits package name newName renamed file)), renamed)
     | ModuleBlock(block, blockFile) ->
         Ok (files |> List.map (fun file -> file, distinct (ModuleSites.blockEdits block blockFile newName file.Path file.Source file.Result)), [])
+    | Unresolved(name, within, unresolvedFile) ->
+        let edits (file: ModuleFile) =
+            if file.Path <> unresolvedFile then []
+            else
+                unresolvedIn file.Path file.Source file.Result
+                |> List.filter (fun site -> site.Name = name && SourceSpan.contains within site.Written)
+                |> List.map (fun site -> { Span = site.Written; NewText = newName })
+        Ok (files |> List.map (fun file -> file, distinct (edits file)), [])
 
 /// The edits, file by file, that rename the name at `offset` in the file `file`, one of `files`, and every use of it in
 /// `files`, to `newName`, with the files renamed, or why it can't be. `files` are the module alone, for `Module`, or
@@ -333,7 +360,15 @@ let editsIn
             | None ->
                 let before = files |> List.map (fun moduleFile -> resolutions moduleFile.Path move moduleFile.Result) |> Set.unionMany
                 let now = compared |> List.map (fun (moduleFile, _, after) -> resolutions moduleFile.Path (fun _ offset -> offset) after) |> Set.unionMany
-                match Set.difference now before |> Set.toList with
+                // A name that named nothing is renamed so that it names something: where it is written, that is the point.
+                let meant =
+                    match subject with
+                    | Unresolved _ ->
+                        edits
+                        |> List.collect (fun (moduleFile, edits) -> edits |> List.map (fun edit -> moduleFile.Path, move moduleFile.Path edit.Span.Start))
+                        |> Set.ofList
+                    | _ -> Set.empty
+                match Set.difference now before |> Set.filter (fst >> meant.Contains >> not) |> Set.toList with
                 | [] ->
                     Ok { Edits = edits |> List.filter (snd >> List.isEmpty >> not) |> List.map (fun (moduleFile, edits) -> moduleFile.Path, edits)
                          Files = renamedFiles }

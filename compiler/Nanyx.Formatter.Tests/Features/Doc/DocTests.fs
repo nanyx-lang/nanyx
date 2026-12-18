@@ -1,3 +1,4 @@
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Formatter.Tests.DocTests
 
 open Xunit
@@ -155,6 +156,13 @@ let ``IfGroupBroken follows the named group laid out before it`` () =
     let doc = Doc.concat [ head; IfGroupBroken(1, Doc.text " broken", Doc.text " flat") ]
     Assert.Equal("head: long flat\n", Doc.render 80 doc)
     Assert.Equal("head\n  : long broken\n", Doc.render 8 doc)
+
+[<Fact>]
+let ``IfLineStart follows whether anything is written on the line yet`` () =
+    let either = IfLineStart(Doc.text "start", Doc.text "elsewhere")
+    Assert.Equal("start\n", Doc.render 80 either)
+    Assert.Equal("a\n  start\n", Doc.render 80 (Doc.concat [ Doc.text "a"; Doc.nest 2 (Doc.concat [ Doc.hardLine; either ]) ]))
+    Assert.Equal("a elsewhere\n", Doc.render 80 (Doc.concat [ Doc.text "a "; either ]))
 
 [<Fact>]
 let ``A fill puts as many items on a line as fit`` () =

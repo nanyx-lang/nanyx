@@ -1,7 +1,7 @@
 ---
 title: "Attributes"
 description: "Metadata annotations such as @entry and @partial"
-order: 13
+order: 22
 ---
 
 Attributes are annotations that start with `@` and modify how the compiler treats the declaration that follows.
@@ -61,18 +61,18 @@ context Async = (
 )
 ```
 
-See [Workflows](../advanced/workflows).
+See [Workflows](../language-guide/workflows).
 
 ## `@extern(...)`
 
-Declares a foreign function: a function the WebAssembly module imports from its embedder, such as a WASI call. Its two arguments are the import's module and name, and the def has a type and no value. The type takes and returns only WebAssembly's value types (`I32`, `I64`, `F32`, `F64`, or `()` for no result), and requires `HostRuntime`, so only a [host](../advanced/hosts) can call it.
+Declares a foreign function: a function the WebAssembly module imports from its embedder, such as a WASI call. Its two arguments are the import's module and name, and the def has a type and no value. The type takes and returns only WebAssembly's value types (`Int32`, `Int64`, `Float32`, `Float64`, or `()` for no result), and requires `HostRuntime`, so only a [host](../standard-tools/hosts) can call it.
 
 ```nanyx fragment
 @extern("wasi_snapshot_preview1", "args_sizes_get")
-def argsSizesGet: [HostRuntime] I32, I32 -> I32
+def argsSizesGet: [HostRuntime] Int32, Int32 -> Int32
 ```
 
-See [Foreign functions](../advanced/hosts#foreign-functions).
+See [Foreign functions](../standard-tools/hosts#foreign-functions).
 
 ## `@component`
 
@@ -110,50 +110,9 @@ Only a component can call it, so `nanyx run` and `nanyx test` report an error wh
 
 ## `@test`
 
-Marks a def as a test: a block, which takes no arguments and gives back `()`, that checks what it is about with
-`assert`. It can sit beside the code it tests, where it sees the module's private definitions, or in a file the
-manifest's `tests` selects ([Test files](./packages#test-files)).
-
-```nanyx fragment
-def double: int -> int = { n -> n * 2 }
-
-@test
-def `doubles` = {
-  assert(double(2) == 4)
-}
-```
-
-Tests are part of a test build alone, and every other build leaves them out, so only another test may refer to one
-(`NYX0311`), and linters don't report a test as unused. A def of another type is an error (`NYX0310`).
-[`nanyx test`](../standard-tools/command-line#nanyx-test) runs them.
-
-A test runs under the test host, which provides `Console`, whose output it keeps and shows only for a test that fails,
-and `Random`, seeded so that a test draws the same numbers when it runs with the same seed. A test that requires any
-other context is an error (`NYX0312`), as an entry point is that requires one its host doesn't provide, so a test never
-touches the file system or the environment unless it says so. It loads what it needs with `use`, as a fake that does
-what the test wants:
-
-```nanyx fragment
-@test
-def `loads the defaults when there is no config file` = {
-  use FileSystem(readFile = { _ -> #notFound }, pathExists = { _ -> false })
-  assert(config.load("app.toml") == Config.default)
-}
-```
-
-`@test(#io)` runs a test with the console host's real `Console`, `Env` and `FileSystem`, and `Async`, for a test that is
-meant to read the package's files or the environment. It runs in the package's directory, or the script's, and what it
-prints is still kept:
-
-```nanyx fragment
-@test(#io)
-def `reads the sample config` = {
-  assert(config.load("tests/sample.toml") == #some(Config(port = 8080)))
-}
-```
-
-Where a test lacks only contexts `#io` provides, `NYX0312` says so, and an editor offers to mark the test
-`@test(#io)`.
+Marks a def as a test, a block that checks what it is about with `assert`, which `nanyx test` runs. Its arguments say
+how the test runs: `@test(#io)` with the real file system and environment, `@test(#crashes)` for one that passes only
+if it crashes, and `@test(#cases(rows))` once for each row of a table. See [Testing](./testing).
 
 ## `@allow(...)`
 
@@ -168,7 +127,7 @@ def draft: [Console] () -> int = { ->
 }
 ```
 
-An `@allow` that suppresses nothing is itself reported, by the official linter's `unusedAllows` rule.
+An `@allow` that suppresses nothing is itself reported, whenever a linter runs, under `lint/unusedAllows` (see [`@allow` that suppresses nothing](../standard-tools/official-linter#allow-that-suppresses-nothing)).
 
 ## `@baseUnit`
 
@@ -186,11 +145,34 @@ Marks a unit declaration as the default storage unit of its dimension: the unit 
 @storageUnit unit ns: Time
 ```
 
-See [Units of measure](../advanced/units-of-measure#dimensions-and-units).
+See [Units of measure](../language-guide/units-of-measure#dimensions-and-units).
+
+## `@keepsDimension`
+
+Marks a conversion of a number to another number type as one that keeps a measured value's dimension. Given a value of
+a dimension, it converts the value's number and gives a value of the same dimension in the new storage, called or
+piped. The number is the conversion's first parameter, and it may take more after it, as `float.toInt` takes a rounding
+mode. The prelude's conversions, such as `int.toFloat` and `float.toInt`, are marked so.
+
+```nanyx
+@keepsDimension
+def int.twiceAsFloat: int -> float = { n ->
+  int.toFloat(n) * 2.0
+}
+
+println(int.twiceAsFloat(3))
+println(1500ms \twiceAsFloat)
+-- 6.0
+-- 3.0s
+```
+
+It takes no argument, and on a def that isn't a conversion of a number to a number type, written with its type, it is
+an error ([NYX0008](../standard-tools/errors#nyx0008)). See
+[Changing the storage](../language-guide/units-of-measure#changing-the-storage).
 
 # Attributes on fields
 
-A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](functions#inspecting-a-type), as a JSON encoder reads the name to write a field under:
+A field of a record type's definition can have attributes of any name, written on the lines before it. The compiler gives them no meaning: a library reads them from the [type's description](../language-guide/type-arguments#inspecting-a-type), as a JSON encoder reads the name to write a field under:
 
 ```nanyx fragment
 type Account = (

@@ -28,24 +28,68 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
         var modules = await Modules();
 
         Assert.Equal("nanyx/prelude", modules[0].Name);
-        var text = Assert.Single(modules, module => module.Name == "nanyx/text");
+        var text = Assert.Single(modules, module => module.Name == "nanyx/string");
         Assert.False(string.IsNullOrWhiteSpace(text.Documentation));
         Assert.Equal(modules.Count, modules.Select(module => module.Name).Distinct().Count());
     }
 
     [Fact]
+    public async Task Only_the_modules_a_program_imports_are_listed()
+    {
+        var names = (await Modules()).Select(module => module.Name).ToList();
+
+        Assert.Contains("nanyx/collections", names);
+        Assert.Contains("nanyx/collections.mutable", names);
+        Assert.Contains("nanyx/host", names);
+        Assert.DoesNotContain("nanyx/marray", names);
+        Assert.DoesNotContain("nanyx/stack", names);
+        Assert.DoesNotContain("nanyx/host.memory", names);
+    }
+
+    [Fact]
+    public async Task A_module_lists_what_it_re_exports_with_its_own_import_and_its_place()
+    {
+        var exports = await Exports("nanyx/collections");
+
+        var fromList = Assert.Single(exports!, export => export.Name == "Stack.fromList");
+        Assert.Equal("import nanyx/collections", fromList.Import);
+        Assert.False(string.IsNullOrWhiteSpace(fromList.Documentation));
+        Assert.NotNull(fromList.Location);
+        Assert.EndsWith("stack.nyx", fromList.Location.Uri.Path);
+        Assert.Contains(exports!, export => export.Name == "Trie");
+        Assert.Contains(await Exports("nanyx/collections.mutable") ?? [], export => export.Name == "MArray.init");
+    }
+
+    [Fact]
+    public async Task A_nominal_type_or_context_is_marked_protected_or_private()
+    {
+        var prelude = await Exports("nanyx/prelude");
+
+        Assert.Equal(
+            [("Memory", "protected"), ("Instant", "private"), ("NotIso", null)],
+            new[] { "Memory", "Instant", "NotIso" }.Select(name => (name, Assert.Single(prelude!, export => export.Name == name).Nominal)));
+        Assert.Equal("private", Assert.Single(await Exports("nanyx/collections.mutable") ?? [], export => export.Name == "MArray").Nominal);
+        Assert.All(prelude!.Where(export => export.Kind is "function" or "value"), export => Assert.Null(export.Nominal));
+    }
+
+    [Fact]
+    public async Task A_module_a_public_one_re_exports_is_not_listed_on_its_own()
+    {
+        Assert.Null(await Exports("nanyx/marray"));    }
+
+    [Fact]
     public async Task An_attached_definition_has_its_type_its_signature_its_doc_its_import_and_its_place()
     {
-        var exports = await Exports("nanyx/text");
+        var exports = await Exports("nanyx/string");
 
         var trim = Assert.Single(exports!, export => export.Name == "string.trim");
         Assert.Equal("attached", trim.Kind);
         Assert.Equal("string", trim.AttachedTo);
         Assert.Equal("def string.trim: string -> string", trim.Signature);
         Assert.False(string.IsNullOrWhiteSpace(trim.Documentation));
-        Assert.Equal("import nanyx/text", trim.Import);
+        Assert.Equal("import nanyx/string", trim.Import);
         Assert.NotNull(trim.Location);
-        Assert.EndsWith("text.nyx", trim.Location.Uri.Path);
+        Assert.EndsWith("string.nyx", trim.Location.Uri.Path);
         Assert.Equal(187, trim.Location.Range.Start.Line);
     }
 
@@ -73,9 +117,9 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
         Open(uri, "import nanyx/math\n\nprintln(\"hi\")\n");
         await NextPublished(uri);
 
-        var edit = Assert.Single((await AddImport(uri, "nanyx/text"))!);
+        var edit = Assert.Single((await AddImport(uri, "nanyx/string"))!);
         Assert.Equal(new Range(1, 0, 1, 0), edit.Range);
-        Assert.Equal("import nanyx/text\n", edit.NewText);
+        Assert.Equal("import nanyx/string\n", edit.NewText);
         Assert.Empty((await AddImport(uri, "nanyx/math"))!);
     }
 
@@ -86,7 +130,7 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
         Open(uri, "def = \n");
         await NextPublished(uri);
 
-        Assert.Null(await AddImport(uri, "nanyx/text"));
+        Assert.Null(await AddImport(uri, "nanyx/string"));
     }
 
     [Fact]
@@ -108,10 +152,10 @@ public sealed class LibraryRequestTests : LanguageServerTestBase
 
         Assert.Null(result.Error);
         var lines = Assert.Single(result.Matches, found => found.Name == "string.lines");
-        Assert.Equal("import nanyx/text", lines.Import);
+        Assert.Equal("import nanyx/string", lines.Import);
         Assert.Empty(lines.Needs);
         Assert.NotNull(lines.Location);
-        Assert.EndsWith("text.nyx", lines.Location.Uri.Path);
+        Assert.EndsWith("string.nyx", lines.Location.Uri.Path);
     }
 
     [Fact]

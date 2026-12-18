@@ -125,6 +125,10 @@ type OperatorPrinter(indentSize: int, source: string, sourceText: SourceText, pl
                 let at = match nameSpan with Some span when sourceText.Valid span -> span.Start | _ -> -1
                 let doc = cat [ text "\\"; text n; pipeArguments e (nameEnd nameSpan value.Span.End) args ]
                 collect value ((value, at, false, doc) :: steps)
+            // `\scan("{name}: {age:d}")` (see `ScanSyntax`), a step whose chain starts where its text does.
+            | ScanSyntax.Call(value, template, _) when sourceText.Valid value.Span && value.Span.Start = e.Span.Start ->
+                let doc = cat [ text $"\\{ScanSyntax.name}("; parts.Pattern template; text ")" ]
+                collect value ((value, template.Span.Start, false, doc) :: steps)
             | Match([ value ], arms) ->
                 match sourceText.PipedMatchAt e value with
                 | Some at ->
@@ -144,7 +148,7 @@ type OperatorPrinter(indentSize: int, source: string, sourceText: SourceText, pl
             match firstStep, root.Kind with
             | Some doc, _ -> doc
             | None, BinaryOp _
-            | None, RangeSyntax.Call(_, Some _) -> parens (expr full root)
+            | None, RangeSyntax.Call(_, (RangeEnd.Through _ | RangeEnd.Before _)) -> parens (expr full root)
             | _ -> expr { position with Tail = false; Prec = 0 } root
         let isMatch = steps |> List.map (fun (_, _, isMatch, _) -> isMatch)
         let afterMatch = List.truncate steps.Length (afterRoot :: isMatch)

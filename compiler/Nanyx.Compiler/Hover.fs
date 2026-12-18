@@ -110,16 +110,17 @@ let private withContextsAt (typed: TypedModule) (symbol: Symbol) (ty: Ty) : Ty *
     | _ -> ty, []
 
 /// What a hover on a name shows, `typeWritten` being its type as written for a reader: a top-level def as its
-/// declaration would write it, `def name: type`, a custom pattern's def as the pattern's declaration,
-/// `pattern int -> #Even | #Odd` (see `Signatures.patternDeclaration`), any other value as `name: type`.
-let private declared (symbol: Symbol) (typeWritten: string) =
+/// declaration would write it, by the name it is declared under, `topLevelName` (see `Signatures.declaredName`),
+/// `def name: type`, a custom pattern's def as the pattern's declaration, `pattern int -> #Even | #Odd` (see
+/// `Signatures.patternDeclaration`), any other value as `name: type`.
+let private declared (topLevelName: string) (symbol: Symbol) (typeWritten: string) =
     match Signatures.patternDeclaration symbol.Name typeWritten, symbol.Kind with
     | Some pattern, _ -> pattern
-    | None, TopLevelValue -> $"def {symbol.Name}: {typeWritten}"
+    | None, TopLevelValue -> $"def {CodeNames.written topLevelName}: {typeWritten}"
     | None, LocalValue
     | None, Parameter
     | None, PatternVariable
-    | None, ContextMember -> $"{symbol.Name}: {typeWritten}"
+    | None, ContextMember -> $"{Names.written symbol.Name}: {typeWritten}"
     | None, ImportedModule
     | None, TypeDefinition
     | None, UnitOfMeasure -> typeWritten
@@ -154,6 +155,105 @@ let private patternUseAt (syntax: Module) (typed: TypedModule) (offset: int) : (
         |> Seq.filter (fun (symbol, _) -> PatternSyntax.shapeOf symbol.Name |> Option.exists (fun shape -> List.contains tag shape.Tags))
         |> Seq.sortBy (fun (_, scope) -> scope.End - scope.Start)
         |> Seq.tryPick (fun (symbol, _) -> declaredType typed symbol |> Option.map (fun (ty, _) -> ty, symbol, span)))
+
+/// The tag written at `offset` in the compiled root module, without its `#`, with the type of the value it makes or is
+/// matched against where that is known: `circle` in `#circle(2.0)`, in a match arm's `#circle(r)`, or in a type. The
+/// type is a tag value's, or a match's value's for a tag a whole arm's pattern starts with; `None` for any other.
+let tagAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let written (span: SourceSpan) (tag: Identifier) = contains offset { span with End = span.Start + 1 + tag.Length }
+        let typeOf (expr: Expression) = typed.ExprTypes |> Map.tryFind expr.Id
+        let inPattern (matched: Ty option) (pattern: Pattern) =
+            Pattern.within pattern
+            |> List.tryPick (fun part ->
+                match part.Kind with
+                | TagPattern(tag, _)
+                | ArgumentTagPattern(tag, _, _) when written part.Span tag ->
+                    Some (tag, if obj.ReferenceEquals(part, pattern) then matched else None)
+                | _ -> None)
+        let inExpression () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | TagExpr(tag, _) when written expr.Span tag -> Some (tag, typeOf expr)
+                | Match(values, arms) ->
+                    let matched = match values with [ value ] -> typeOf value | _ -> None
+                    arms |> List.tryPick (fst >> List.tryPick (inPattern matched))
+                | Except(_, arms) -> arms |> List.tryPick (fst >> List.tryPick (inPattern None))
+                | _ -> None)
+        let inType () =
+            typeExprsAt offset syntax
+            |> List.tryPick (fun typeExpr ->
+                match typeExpr.Kind with
+                | TypeTag(tag, _) when written typeExpr.Span tag -> Some (tag, None)
+                | _ -> None)
+        inExpression () |> Option.orElseWith inType
+    | _ -> None
+
+/// The field named at `offset` in the compiled root module, with the type of the record it is of where that is known:
+/// `x` in `p.x`, with `p`'s type, or a field's name where a record type declares it.
+let fieldAt (result: CompileResult) (offset: int) : (Identifier * Ty option) option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let read () =
+            expressionsAt offset syntax
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | MemberAccess(target, name, Some span) when contains offset span -> Some (name, typed.ExprTypes |> Map.tryFind target.Id)
+                | _ -> None)
+        let declared () =
+            typed.Declared
+            |> Map.toSeq
+            |> Seq.tryPick (fun ((_, declarer), names) ->
+                match declarer with
+                | RecordTypeFields -> names |> List.tryFind (snd >> contains offset) |> Option.map (fun (name, _) -> name, None)
+                | _ -> None)
+        read () |> Option.orElseWith declared
+    | _ -> None
+
+/// Each name the imports of `syntax` list to bring in unqualified, `Shape` and `Logger` in
+/// `import shapes as shapes & (Shape, Logger)`, with its span.
+let internal selectedNames (syntax: Module) : (Identifier * SourceSpan) list =
+    let rec items (module': Module) =
+        module'
+        |> List.collect (fun item ->
+            match item.Kind with
+            | ModuleBlock(_, inner) -> items inner
+            | Import imports -> imports
+            | ReExport import -> [ import ]
+            | _ -> [])
+    items syntax |> List.collect (fun import -> import.Selection |> Option.defaultValue [])
+
+/// The name an import lists at `offset`, `Shape` in `import shapes as shapes & (Shape, Logger)`, with its span.
+let private selectedNameAt (syntax: Module) (offset: int) : (Identifier * SourceSpan) option =
+    selectedNames syntax |> List.tryFind (fun (_, span) -> contains offset span)
+
+/// The name at `offset` that an import of the module compiled as `file` lists to bring in unqualified, `Shape` in
+/// `import shapes as shapes & (Shape, Logger)`, with what it names in the imported module, a type, a context or a def,
+/// and the span of the name (#3624). `None` anywhere else, and for a name that names nothing the import brings in.
+let internal importedNameAt (file: string) (syntax: Module) (typed: TypedModule) (offset: int) : (Symbol * SourceSpan) option =
+    selectedNameAt syntax offset
+    |> Option.bind (fun (name, span) ->
+        // The import's own symbol, by the span of the import, is named as its names are qualified (`shapes.Shape`).
+        let qualified =
+            typed.ImportedFiles
+            |> Map.tryPick (fun id _ ->
+                let symbol = typed.Symbols.[id]
+                if symbol.Declaration.File = file && contains span.Start symbol.Declaration then
+                    typed.ModuleNames |> Map.tryFind $"{symbol.Name}.{name}"
+                else None)
+        let typeNamed () = typed.TypeDefs |> Map.tryFind name |> Option.bind _.Symbol
+        // An import with no alias, `import shapes as (area)`, brings the name in only as it is (#3978).
+        let unqualified () =
+            typed.ModuleNames
+            |> Map.tryFind name
+            |> Option.filter (fun id -> typed.Symbols |> Map.tryFind id |> Option.exists (fun symbol -> symbol.Declaration.File <> file))
+        qualified
+        |> Option.orElseWith typeNamed
+        |> Option.orElseWith unqualified
+        |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        |> Option.map (fun symbol -> symbol, span))
 
 /// What hover describes at `offset` in the compiled root module, as `typeAt` finds it: its type there, the symbol of
 /// the name it is, if it is one, and its span.
@@ -211,20 +311,32 @@ let internal typeWrittenAt (names: TypeNotation) (rename: Ty -> Ty) (typed: Type
         | None -> ty, []
     Signatures.typeWithContexts typed.TypeDefs names (rename ty) (List.map rename contexts)
 
-/// `ty`, the type `symbol` has where it is hovered, as hover writes it: after the contexts it requires there (see
-/// `withContextsAt`) and the name (see `declared`).
-let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (ty: Ty) =
-    let typeWritten = typeWrittenAt names id typed symbol ty
-    symbol |> Option.map (fun symbol -> declared symbol typeWritten) |> Option.defaultValue typeWritten
+/// How many characters of a default hover writes before it cuts it to `…`.
+let defaultCut = 24
 
-/// The hover for what `hoveredAt` found (see `typeAt`). A measured value's says what units make values of its
-/// dimension (see `DimensionHover`).
-let private hoverOf (names: TypeNotation) (typed: TypedModule) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
+/// `ty`, the type `symbol` has where it is hovered, at `offset` in `syntax`, as hover writes it: after the contexts it
+/// requires there (see `withContextsAt`) and the name (see `declared`), with the types and contexts written as the code
+/// there writes them (see `Signatures.relativeAt`): `Tx`, not `transactions.Tx`, after `import transactions` of a `module
+/// transactions =` block. A def's parameters' defaults and `?` are written in it, but where
+/// the def is a value (`asValue`), which nothing fills in (see `FieldDefaults.shownWithDefaults`).
+let private writtenAt (names: TypeNotation) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol option) (asValue: bool) (ty: Ty) =
+    let ty, spliced =
+        match symbol |> Option.bind (fun symbol -> typed.ParameterDefaults |> Map.tryFind symbol.Id) with
+        | Some defaults when not asValue -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional (Some defaultCut) ty
+        | _ -> ty, id
+    let typeWritten = spliced (typeWrittenAt names (Signatures.relativeAt typed.TypeDefs syntax offset) typed symbol ty)
+    symbol
+    |> Option.map (fun symbol -> declared (Signatures.declaredName syntax symbol) symbol typeWritten)
+    |> Option.defaultValue typeWritten
+
+/// The hover for what `hoveredAt` found at `offset` in `syntax` (see `typeAt`), a name used as a value if `asValue`. A
+/// measured value's says what units make values of its dimension (see `DimensionHover`).
+let private hoverOf (names: TypeNotation) (syntax: Module) (offset: int) (typed: TypedModule) (asValue: bool) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
     let note =
         match Unifier.unalias ty with
         | TyMeasure(dimension, _) -> DimensionHover.unitsNote typed dimension
         | _ -> None
-    { Type = writtenAt names typed symbol ty; Span = span; Note = note }
+    { Type = writtenAt names syntax offset typed symbol asValue ty; Span = span; Note = note }
 
 /// The hover for the expression at `offset` in the compiled root module: the type of the narrowest expression
 /// there that has one, or of the function itself on a call's function name or an operator, where it is
@@ -238,8 +350,28 @@ let private hoverOf (names: TypeNotation) (typed: TypedModule) (ty: Ty, symbol: 
 /// stands for: a `for` loop's element is an identifier spanning all of the loop's arms. Of equal spans the
 /// outermost wins, for the same reason: the parameters a shorthand match lambda makes up span the whole lambda.
 let typeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverInfo option =
+    // A type is written a level at a time, and can nest thousands deep, as checking it does (#3119).
+    Nanyx.LargeStack.run <| fun () ->
     match result.Syntax, result.Typed with
-    | Some syntax, Some typed -> hoveredAt syntax typed offset |> Option.map (hoverOf names typed)
+    | Some syntax, Some typed ->
+        hoveredAt syntax typed offset
+        |> Option.map (fun ((_, _, span) as hovered) ->
+            // A name written alone, not called, is the def as a value.
+            let asValue = expressionsAt offset syntax |> List.exists (fun expr -> expr.Span = span && (match expr.Kind with IdentifierExpr _ -> true | _ -> false))
+            hoverOf names syntax offset typed asValue hovered)
+    | _ -> None
+
+/// The hover on a def an import lists at `offset`, `area` in `import shapes as (area)`, as on a use of it: its
+/// declaration (see `importedNameAt`). A type or a context it lists is hovered as its definition (see
+/// `Definition.typeDefinitionAt`). `None` anywhere else.
+let importedValueAt (names: TypeNotation) (file: string) (result: CompileResult) (offset: int) : HoverInfo option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        importedNameAt file syntax typed offset
+        |> Option.filter (fun (symbol, _) -> symbol.Kind <> TypeDefinition)
+        |> Option.bind (fun (symbol, span) ->
+            declaredType typed symbol
+            |> Option.map (fun (ty, _) -> { Type = writtenAt names syntax offset typed (Some symbol) false ty; Span = span; Note = None }))
     | _ -> None
 
 /// The hover on a unit or a dimension at `offset` in the compiled root module (see `DimensionHover`): the unit of a number
@@ -280,7 +412,7 @@ let unitAt (result: CompileResult) (offset: int) : HoverInfo option =
         literal |> Option.orElseWith inType |> Option.orElseWith declaration
     | _ -> None
 
-/// The hover on a built-in type's name, such as `int`, `I64` or `List`, written in a type in the compiled root module at
+/// The hover on a built-in type's name, such as `int`, `Int64` or `List`, written in a type in the compiled root module at
 /// `offset`: what the type is (see `BuiltInTypeHover`). `None` when none is there, or when the module defines a type of
 /// that name, which is that type.
 let builtInTypeAt (result: CompileResult) (offset: int) : HoverInfo option =
@@ -297,6 +429,26 @@ let builtInTypeAt (result: CompileResult) (offset: int) : HoverInfo option =
             | TypeName name -> named name typeExpr.Span
             | TypeApply(name, _) -> named name { typeExpr.Span with End = typeExpr.Span.Start + name.Length }
             | _ -> None)
+    | _ -> None
+
+/// The hover on a `???` at `offset` in the compiled root module whose expected type the code around it says (see
+/// `TypedHoles`): that type, with made-up type variables named by `names`, and what would fill it. `None` on anything
+/// else, and on a hole whose type nothing says, which `typeAt` shows as `undefined`.
+let holeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverInfo option =
+    match result.Syntax, result.Typed with
+    | Some syntax, Some typed ->
+        let atOffset =
+            expressionsAt offset syntax
+            |> List.tryFind (fun expr -> expr.Kind = IdentifierExpr ImplicitNames.notImplemented && contains offset expr.Span)
+        atOffset
+        |> Option.bind (fun hole ->
+            TypedHoles.holes (TypedHoles.ofTypedModule typed) syntax
+            |> Map.tryFind hole.Span
+            |> Option.map (fun found ->
+                let written = Unifier.tyToDisplayStringIn typed.TypeDefs names
+                { Type = written found.Expected
+                  Span = hole.Span
+                  Note = Some $"`???` stands for code not written yet: {TypedHoles.describe written found}." }))
     | _ -> None
 
 /// A module a hover is on: the file it is read from, as its spans name it (see `ImportedFile`), the name it is shown
@@ -320,7 +472,7 @@ let private writtenNames (syntax: Module) (offset: int) : (NodeId * Identifier *
     (expressionsAt offset syntax |> List.choose ofExpr) @ (typeExprsAt offset syntax |> List.choose ofTypeExpr)
 
 /// The module named at `offset` in the compiled root module, compiled as `file` (empty for source compiled directly):
-/// by the file's own `module` line, by an import (its path or its alias), or by the alias that qualifies a name an
+/// by the file's own `module` line, by an import (its path or its alias, not a name it lists), or by the alias that qualifies a name an
 /// import brought in (`m` in `m.foo`). An import is shown by the name its module declares. `None` anywhere else, and
 /// when the module did not type-check.
 let moduleAt (file: string) (result: CompileResult) (offset: int) : ModuleHover option =
@@ -330,13 +482,28 @@ let moduleAt (file: string) (result: CompileResult) (offset: int) : ModuleHover 
             typed.ImportedFiles
             |> Map.tryFind import
             |> Option.map (fun found -> { File = found.File; Name = found.Name |> Option.defaultValue typed.Symbols[import].Name; Span = span })
+        // A `module name =` block is left as a `module` declaration over the block's text, of the block's qualified name,
+        // before the block's items (see `Signatures.declaredName`), so it names the block only where none of them is, and
+        // by the name the block declares.
         let ownModule () =
-            syntax
-            |> List.tryPick (fun item ->
-                match item.Kind with
-                | ModuleDecl(_, name) when contains offset item.Span -> Some { File = file; Name = name; Span = item.Span }
-                | _ -> None)
+            let isDeclaration (item: TopLevelItem) = match item.Kind with ModuleDecl _ -> true | _ -> false
+            let others = syntax |> List.filter (isDeclaration >> not)
+            if others |> List.exists (fun item -> contains offset item.Span) then None
+            else
+                syntax
+                |> List.filter (fun item -> isDeclaration item && contains offset item.Span)
+                |> List.sortBy (fun item -> item.Span.End - item.Span.Start)
+                |> List.tryHead
+                |> Option.bind (fun item ->
+                    match item.Kind with
+                    | ModuleDecl(_, name) ->
+                        let isBlock = others |> List.exists (fun other -> SourceSpan.contains item.Span other.Span)
+                        Some { File = file; Name = (if isBlock then Names.ownPart name else name); Span = item.Span }
+                    | _ -> None)
+        // A name the import lists is what it names, not the module (see `importedNameAt`).
         let import () =
+            if (selectedNameAt syntax offset).IsSome then None
+            else
             typed.ImportedFiles
             |> Map.tryPick (fun import _ ->
                 let declaration = typed.Symbols[import].Declaration

@@ -76,7 +76,7 @@ module internal CheckedPackages =
         let files = modules.Files @ (modules.Referenced |> List.map snd) |> List.distinct |> List.sort
         use sha = IncrementalHash.CreateHash HashAlgorithmName.SHA256
         for file in files do
-            sha.AppendData(Encoding.UTF8.GetBytes(file + "\u0000" + File.ReadAllText file + "\u0000"))
+            sha.AppendData(Encoding.UTF8.GetBytes(file + "\u0000" + SharedFiles.readText file + "\u0000"))
         Convert.ToHexString(sha.GetHashAndReset())
 
     /// The range each checked file this process has read holds its ids in, by its start, with the file.

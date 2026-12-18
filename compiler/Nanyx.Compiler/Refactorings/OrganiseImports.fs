@@ -11,7 +11,7 @@ open NyxCompiler.Refactorings.RefactoringText
 let private title = "Organise imports"
 
 /// `item` as an import writes it: its source, alias and selection.
-let private written (item: ImportItem) =
+let internal written (item: ImportItem) =
     let source = match item.Source with ModuleImport name -> name | PathImport path -> $"\"{path}\""
     let names (selection: (Identifier * SourceSpan) list) = "(" + (selection |> List.map (fst >> Names.written) |> String.concat ", ") + ")"
     match item.Alias, item.Selection with
@@ -62,7 +62,7 @@ let private kept (syntax: Module) (typed: TypedModule) (used: Set<SymbolId>) (it
         | None -> Some item
 
 /// From the start of the line `start` is on to the end of the line `finish` is on, and the blank lines after it.
-let private wholeLines (source: string) (start: int) (finish: int) =
+let internal wholeLines (source: string) (start: int) (finish: int) =
     let lineStart, _ = lineOf source start
     let lineEnd = source.IndexOf('\n', finish)
     let rec blanks (at: int) =

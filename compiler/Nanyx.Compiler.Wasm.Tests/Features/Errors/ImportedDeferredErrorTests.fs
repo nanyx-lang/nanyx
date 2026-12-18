@@ -1,6 +1,7 @@
 /// A type or name error in a module a program imports is deferred, as one in the file being run is: the module is
 /// imported, its other definitions work, and the program stops where it reaches the error, which names the file and
-/// line in that module. An error that can't be deferred, such as a syntax error, still stops the build (#2967).
+/// line in that module. An error that can't be deferred, such as a syntax error, still stops the build (#2967). A frame
+/// of a module the program imports names its function as the module writes it (#3223).
 module TranspilerWasmTests.Features.Errors.ImportedDeferredErrors
 
 open Xunit

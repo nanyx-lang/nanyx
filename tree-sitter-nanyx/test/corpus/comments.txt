@@ -1,0 +1,81 @@
+============================================================
+A doc comment runs on over its indented lines
+============================================================
+
+--| Adds one.
+
+  More about it.
+def inc = { x -> x + 1 } -- a trailing comment
+
+------------------------------------------------------------
+
+(source_file
+  (doc_comment)
+  (function_definition
+    (identifier)
+    (lambda
+      (parameters
+        (identifier))
+      (binary_expression
+        (identifier)
+        (number))))
+  (comment))
+
+============================================================
+A block comment between fences
+============================================================
+
+---
+anything
+---
+def a = 1
+
+------------------------------------------------------------
+
+(source_file
+  (block_comment)
+  (function_definition
+    (identifier)
+    (number)))
+
+============================================================
+A doc comment inside brackets
+============================================================
+
+context Env = (
+  --| The arguments.
+    More.
+  args: () -> list(string)
+  --| One variable.
+  variable: string -> #some(string) | #notSet
+)
+
+------------------------------------------------------------
+
+(source_file
+  (context_definition
+    (type_identifier)
+    (record_type
+      (doc_comment)
+      (record_field
+        (identifier)
+        (function_type
+          (record_type)
+          (generic_type
+            (type_name
+              (identifier))
+            (type_name
+              (identifier)))))
+      (doc_comment)
+      (record_field
+        (identifier)
+        (function_type
+          (type_name
+            (identifier))
+          (union_type
+            (tag_type
+              (tag)
+              (type_name
+                (identifier)))
+            (tag_type
+              (tag))))))))

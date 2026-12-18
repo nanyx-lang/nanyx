@@ -16,7 +16,11 @@ crash: too big: 5
   <top level> (main.nyx:15)
 ```
 
-Each frame is a function, by the name its source gives it, with the file and line of the code it had reached. A lambda
+Each frame is a function, by the name its source gives it, with the file and line of the code it had reached: the name
+a call to it in its own module writes, `perimeter` for an export of a module the program imports, `helper` for a
+private definition of one, `list.map` for a definition attached to a type, a block's definition by its name in the
+block, and a module's own definition by its own name, though the backend names one that shadows a library definition
+after its module ([#3223](https://github.com/nanyx-lang/nanyx/issues/3223)). A lambda
 is `<lambda>` and a script's top-level code `<top level>`; the functions the compiler makes, such as the runtime helpers
 and the start function that runs the host, are left out. Files are named by their path in their package, or for a
 script by its name, as [`dbg`](../stdlib/console#dbg) names them. Debug and release builds both keep what the stack
@@ -54,10 +58,17 @@ marker that repeats the one before it is left out.
 code after it starts. It writes them into a custom section, `nanyx.spans` (`WasmBinary.spanTableName` says how it is
 laid out): the names of files and functions, the frames, each a function's name, a file, a line, a column (0 for none)
 and the frame of the call it was inlined at, so that inlined code shares its outer frames, each stretch of code by how
-far after the last it starts, a debug build's probes (see [Debug probes](./debug-probes)), and each function's
+far after the last it starts, the probes of a build with them (see [Debug probes](./debug-probes)), and each function's
 definition, by its name: the frame of the marker `;;@def main.nyx:3` that starts its body, which has no column and a
 profile gives the function (see [Profiling](./command-line#profiling)). The function names the frames fall back on are
-in the name section. A frame is kept once for each place, so two places on one line at different columns are two frames:
+in the name section. The backend names a function after its module where two could share a name (`shapes_perimeter`,
+see [Compilation](./compilation)), so the table names it as it is written, too: the code generator writes a
+`;;@name shapes_perimeter perimeter` marker among the module's fields for each function of a definition whose written
+name (`TypedModule.WrittenNames`, which linking records as it renames an import's definitions) differs from its name in
+the module, those inlining leaves out among them (`CoreIrEmit.nameMarker`), and `WasmBinary` writes each pair of
+names' numbers after the library's files. The runtime names a frame by it (`SpanTable.shownName`), or by the function
+whose name the frame's is made from, as a closure's entry `__fn_main_ignore` is from `main_ignore`; so does a debug
+probe's entry, and a profile's function. A frame is kept once for each place, so two places on one line at different columns are two frames:
 the columns made the table about 38% larger across the examples, and their modules about 7% larger
 ([#2950](https://github.com/nanyx-lang/nanyx/issues/2950)). A stack prints each frame's file and line; a crash's report
 names the column too.
@@ -79,12 +90,15 @@ the 500.
 the program to act on without reading it back out of stderr: the message, the place, and the stack.
 
 - **The message** reaches the runtime through an import. With `WasmOptions.CrashToRuntime`, `__nanyx_crashed` calls
-  `nanyx:crash`'s `report` with the address and length of the message's bytes before it traps (`CodeGen.CrashReport`),
+  `nanyx:crash`'s `report` with the address and length of the message's bytes before it traps (`Backend.CrashReport`),
   and the runtime keeps it (`CrashImport`), reading it through the caller's memory, so a crash in the start function,
   while the module is being instantiated, reports it too. The command line sets the option for what it runs itself:
   `nanyx run`, and a served program's instances (`RunProgram`). A module `nanyx build` or `nanyx wasm` writes, a
   component, and the playground's have no such import, and the report's message is then none. Every module still
-  writes the message to stderr itself, so what a crash prints is the same with the option or without.
+  writes the message to stderr itself, so what a crash prints is the same with the option or without. An error deferred
+  to run time calls `nanyx:crash`'s `deferred` first, through `__nanyx_deferred`, so the runtime knows the crash for one
+  the compiler found rather than one the program made, which a test that expects a crash can't pass by
+  ([Test builds](./test-builds#tests-that-expect-a-crash)).
 - **The place** is the file, line and column of the program's own code it crashed in: the innermost frame of the stack outside
   the standard library. So a `crash` or an `orCrash` is placed at the line that called it, not in the prelude. The
   table knows which files are the library's: the code generator writes a `;;@lib prelude.nyx` marker among the

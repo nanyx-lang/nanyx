@@ -14,7 +14,7 @@ let ``Loops, ranges and with are printed as written`` () =
     unchanged (normalized """def g = {
   for 1..3 -> println("again")
 }""")
-    unchanged "def h = { r -> r with a = 1, b = 2 }\n"
+    unchanged "def h = { r -> r with (a = 1, b = 2) }\n"
 
 // A loop on a match arm's line parses as the loop (#1835); the formatter brackets it, as it does any open-ended body of
 // an arm that isn't the last, which parses the same.
@@ -45,6 +45,11 @@ let ``While loops are printed as written`` () =
 """
     unchanged "def f = { while ready() -> step() }\n"
     Assert.Equal("def f = { while ready() -> step() }\n", format "def f = {   while   ready()->step() }")
+
+[<Fact>]
+let ``A with in a call's arguments ends at its brackets, so it needs none of its own`` () =
+    Assert.Equal("def r = f(p with (x = 1), 2)\n", format "def r = f((p with (x = 1)), 2)")
+    unchanged "def r = [p with (x = 1), q]\n"
 
 [<Fact>]
 let ``Updates written in parentheses after with stay there`` () =
@@ -98,3 +103,10 @@ let ``Loops over several iterables and ranges without an end are printed as writ
     unchanged "def naturals = 0..\n"
     unchanged "def later = n + 1.. \\take(3)\n"
     Assert.Equal("def later = n + 1..\n", format "def later = (n + 1)..")
+
+[<Fact>]
+let ``A range that leaves out its end is printed with ..<`` () =
+    unchanged "def digits = 0..<10\n"
+    unchanged "def upTo = { n -> 0..<n + 1 }\n"
+    unchanged "for 0..<3 | i -> println(i)\n"
+    Assert.Equal("def digits = 0..<10\n", format "def digits = 0 ..< 10")

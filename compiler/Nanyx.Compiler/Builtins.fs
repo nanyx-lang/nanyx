@@ -19,7 +19,7 @@ module Intrinsics =
     let private intTy = TyPrimitive "int"
     let private floatTy = TyPrimitive "float"
     let private unitTy = TyPrimitive "unit"
-    let private i32Ty = SizedInteger.ty SizedInteger.I32
+    let private i32Ty = SizedInteger.ty SizedInteger.Int32
 
     /// The input type of a function taking several arguments: a positional record, as inference builds it.
     let private tuple (items: Ty list) =
@@ -39,7 +39,7 @@ module Intrinsics =
     let stringSlice = prefix + "string_slice"
     /// A new one-byte string.
     let stringFromByte = prefix + "string_from_byte"
-    /// A new string holding the bytes of an `Array(U8)`, which keeps them a byte each in order as a string does: one copy.
+    /// A new string holding the bytes of an `Array(UInt8)`, which keeps them a byte each in order as a string does: one copy.
     let stringFromBytes = prefix + "string_from_bytes"
     /// A new string holding a list's strings with a separator between each pair, each copied once.
     let stringJoin = prefix + "string_join"
@@ -75,7 +75,7 @@ module Intrinsics =
     /// An int as a float: the nearest one, which is exact up to 2^53. It never fails.
     let intToFloat = prefix + "int_to_float"
     /// An int as a value of the sized integer type it is taken as (see `SizedInteger`), which stops the program when it
-    /// does not fit that type, or as the nearest `F32`.
+    /// does not fit that type, or as the nearest `Float32`.
     let fromInt = prefix + "from_int"
     /// `+`, `-` and `*` on two integers of the type they are taken at that keep the low bits of the result: they wrap
     /// around past the type's range rather than stop the program.
@@ -94,7 +94,7 @@ module Intrinsics =
     /// An integer as one of the integer type it is taken as: its bits, sign- or zero-extended or cut to the target's.
     /// The prelude's conversions check first that the value fits.
     let intCast = prefix + "int_cast"
-    /// A number as the floating-point type it is taken as, `float` or `F32`: the nearest one.
+    /// A number as the floating-point type it is taken as, `float` or `Float32`: the nearest one.
     let toFloat = prefix + "to_float"
     /// Two values of a type the compiler orders (see `WellKnownContexts.ordering`) put in order by their structure:
     /// negative when the first comes first, 0 when they are equal, positive when it comes after. Floats are in a
@@ -115,6 +115,8 @@ module Intrinsics =
     /// The number a measured value is stored as, its number of its dimension's default storage units, as it is (see
     /// `Units.storageIntrinsic`).
     let measuredStorage = Units.storageIntrinsic
+    /// The measured value whose number is its argument, as it is (see `Units.ofStorageIntrinsic`).
+    let measuredOf = Units.ofStorageIntrinsic
     /// An array holding a list's elements, in order, each laid out flat in one block (see `Arrays`).
     let arrayOfList = prefix + "array_of_list"
     /// The elements an array holds, as a list, in order.
@@ -129,11 +131,32 @@ module Intrinsics =
     /// range.
     let arrayNew = prefix + "array_new"
     let arrayWrite = prefix + "array_write"
+    /// What the standard library writes an array into in place when nothing else refers to it ("Functional but in
+    /// place"). `arrayExclusive` takes the array over and gives it back if that was the only reference to it, and
+    /// otherwise a copy, giving up its reference to the original. `arraySet` changes an element of an array so given,
+    /// giving up the one it held, as `marraySet` does. `arrayTruncate` gives up the elements from an index on and makes
+    /// that the array's length. The standard library checks each index is in range.
+    let arrayExclusive = prefix + "array_exclusive"
+    let arraySet = prefix + "array_set"
+    let arrayTruncate = prefix + "array_truncate"
+    /// How `array.map` writes into the array it maps, given by `arrayExclusive`: `arrayFits` says whether a function's
+    /// results take as much room as an array's elements do, so they fit in its slots; `arrayTake` takes an element out of
+    /// the array, leaving its slot to be written, `arrayReplace` writes another type's value there, and `arrayRetyped`
+    /// takes the array over and gives it back as an array of what was written.
+    let arrayFits = prefix + "array_fits"
+    let arrayTake = prefix + "array_take"
+    let arrayReplace = prefix + "array_replace"
+    let arrayRetyped = prefix + "array_retyped"
     /// A new box holding a value (see `Boxes`), the value a box holds, and a box changed to hold another value, which
     /// gives up the one it held.
     let boxNew = prefix + "box_new"
     let boxGet = prefix + "box_get"
     let boxSet = prefix + "box_set"
+    /// A new lazy value's cell holding a value (see `LazyCells`), the value it holds, and the cell changed to hold
+    /// another, which gives up the one it held.
+    let lazyNew = prefix + "lazy_new"
+    let lazyGet = prefix + "lazy_get"
+    let lazySet = prefix + "lazy_set"
     /// A new mutable array of a list's elements (see `MutableArrays`), its elements as a list, its length and its
     /// element at an index, as for an array, and its element at an index changed, which gives up the one it held. The
     /// standard library checks each index is in range.
@@ -182,18 +205,18 @@ module Intrinsics =
     /// message, which the runtime reads as data. It never returns, so its result is `undefined`.
     let crashed = prefix + "crashed"
 
-    /// A host's access to linear memory (see `nanyx/host.memory`), at addresses that are `I32`s. A new block of a number
+    /// A host's access to linear memory (see `nanyx/host.memory`), at addresses that are `Int32`s. A new block of a number
     /// of bytes, from the allocator every object comes from, and the block given back.
     let memoryAllocate = prefix + "memory_allocate"
     let memoryFree = prefix + "memory_free"
-    /// The byte (as an `I32`, 0 to 255), the `I32` and the `I64` at an address, and each written there.
+    /// The byte (as an `Int32`, 0 to 255), the `Int32` and the `Int64` at an address, and each written there.
     let memoryReadByte = prefix + "memory_read_byte"
     let memoryWriteByte = prefix + "memory_write_byte"
     let memoryReadI32 = prefix + "memory_read_i32"
     let memoryWriteI32 = prefix + "memory_write_i32"
     let memoryReadI64 = prefix + "memory_read_i64"
     let memoryWriteI64 = prefix + "memory_write_i64"
-    /// Where a string's bytes are, and how many there are, as `I32`s.
+    /// Where a string's bytes are, and how many there are, as `Int32`s.
     let stringAddress = prefix + "string_address"
     let stringByteLength = prefix + "string_byte_length"
     /// A new string holding a copy of the bytes at an address, as many as a length.
@@ -203,9 +226,11 @@ module Intrinsics =
     let keepAlive = prefix + "keep_alive"
     /// The address of the block the module sets aside for its host, all zero when the program starts.
     let hostState = prefix + "host_state"
+    /// A value of any type as `dbg` writes it, for a host to show it (see `nanyx/host.memory`'s `shown`).
+    let shown = prefix + "shown"
 
     /// The intrinsics that give back their argument as a value of another type, which the backend holds the same way.
-    let reinterpretations : Set<string> = set [ mapOfStore; mapStore; setOfStore; setStore; measuredStorage ]
+    let reinterpretations : Set<string> = set [ mapOfStore; mapStore; setOfStore; setStore; measuredStorage; measuredOf ]
 
     /// The intrinsics of tasks, which `nanyx/async` is written on (see `TaskLowering` in the backend and
     /// `docs/src/content/deep-dives/async.md`). A task is known by its cell, a counted object of the type `() -> a`,
@@ -237,10 +262,41 @@ module Intrinsics =
     /// Waits until a task of the innermost scope has given back its value: a call that can stop.
     let scopeWaitAny = prefix + "scope_wait_any"
 
+    /// The intrinsics of resuming handlers, which the prelude's `__handle` and `__resuming` functions are written on
+    /// (see `WasmHandlers` in the backend and `docs/src/content/deep-dives/resuming-handlers.md`). A value crosses them
+    /// as a function of nothing that gives it, so that the runtime holds a value of any type the same way. A
+    /// continuation is a counted object of the type `(() -> r) -> (() -> answer)`, which nothing calls.
+    /// Runs a block under a prompt of its own, which it is given, until it gives back its answer: a call that can
+    /// stop, when the block stops for something other than a capture for its prompt. It takes the block over.
+    let handle = prefix + "handle"
+    /// Captures the continuation up to the block running under a prompt, which is given to the function, with whether
+    /// the member resumes (1) or never does (0): a call that stops. It gives back what the continuation is resumed
+    /// with, and takes the function over.
+    let capture = prefix + "capture"
+    /// Resumes a continuation with a value, which it takes over, and gives back the answer of the block it was captured
+    /// in: a call that can stop, as `handle` can.
+    let resume = prefix + "resume"
+    /// Whether a continuation can still be resumed: it was captured by a member that resumes, and hasn't been.
+    let resumable = prefix + "resumable"
+    /// A capturing member's function of its arguments alone, as the value of the member's declared type that an
+    /// instance is given: the backend lays a capturing member out as it is called (see `Resumes.calledAs`).
+    let resuming = prefix + "resuming"
+
+    /// The intrinsics that take over their operand at an index, among those of resuming handlers.
+    let handlerTakesOver (name: string) (index: int) =
+        name = handle || (name = capture && index = 2) || (name = resume && index = 1)
+
     /// The contexts a task's function requires, whatever they are.
     let private contextsVar = TyVar.ordinary (-4) (Some "k")
     /// A task's cell, which holds what it gives back, a value of the type `a` (see `taskStart`).
     let private taskCell = TyFunc(unitTy, element, [])
+
+    /// The type of a value as a function of nothing that gives it, and a continuation that takes an `a` and gives an
+    /// `answer`.
+    let private given (ty: Ty) = TyFunc(unitTy, ty, [])
+    let private answerVar = TyVar.ordinary (-5) (Some "answer")
+    let private handlerContextsVar = TyVar.ordinary (-6) (Some "h")
+    let private continuation = TyFunc(given element, given (TyVar answerVar), [ TyVar contextsVar ])
 
     let private keyVar = TyVar.ordinary (-2) (Some "k")
     let private valueVar = TyVar.ordinary (-3) (Some "v")
@@ -266,11 +322,12 @@ module Intrinsics =
           stringFromMemory, TypeEnv.mono (TyFunc(tuple [ i32Ty; i32Ty ], stringTy, []))
           keepAlive, TypeEnv.mono (TyFunc(stringTy, unitTy, []))
           hostState, TypeEnv.mono (TyFunc(unitTy, i32Ty, []))
+          shown, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, stringTy, []); Symbol = None; ProvidedBy = None }
           stringLength, TypeEnv.mono (TyFunc(stringTy, intTy, []))
           stringByteAt, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy ], intTy, []))
           stringSlice, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy; intTy ], stringTy, []))
           stringFromByte, TypeEnv.mono (TyFunc(intTy, stringTy, []))
-          stringFromBytes, TypeEnv.mono (TyFunc(Arrays.ofType (SizedInteger.ty SizedInteger.U8), stringTy, []))
+          stringFromBytes, TypeEnv.mono (TyFunc(Arrays.ofType (SizedInteger.ty SizedInteger.UInt8), stringTy, []))
           stringJoin, TypeEnv.mono (TyFunc(tuple [ listOf stringTy; stringTy ], stringTy, []))
           stringShiftBytes, TypeEnv.mono (TyFunc(tuple [ stringTy; intTy; intTy; intTy ], stringTy, []))
           stringIndexBetween, TypeEnv.mono (TyFunc(tuple [ stringTy; stringTy; intTy; intTy ], intTy, []))
@@ -308,6 +365,9 @@ module Intrinsics =
           boxNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, Boxes.ofType element, []); Symbol = None; ProvidedBy = None }
           boxGet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(Boxes.ofType element, element, []); Symbol = None; ProvidedBy = None }
           boxSet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Boxes.ofType element; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          lazyNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, LazyCells.ofType element, []); Symbol = None; ProvidedBy = None }
+          lazyGet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(LazyCells.ofType element, element, []); Symbol = None; ProvidedBy = None }
+          lazySet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ LazyCells.ofType element; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           marrayOfList, { Quantified = set [ elementVar.Id ]; Type = TyFunc(listOf element, MutableArrays.ofType element, []); Symbol = None; ProvidedBy = None }
           marrayToList, { Quantified = set [ elementVar.Id ]; Type = TyFunc(MutableArrays.ofType element, listOf element, []); Symbol = None; ProvidedBy = None }
           marrayLength, { Quantified = set [ elementVar.Id ]; Type = TyFunc(MutableArrays.ofType element, intTy, []); Symbol = None; ProvidedBy = None }
@@ -317,6 +377,17 @@ module Intrinsics =
           marrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ MutableArrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           arrayNew, { Quantified = set [ elementVar.Id ]; Type = TyFunc(intTy, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
           arrayWrite, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(Arrays.ofType element, Arrays.ofType element, []); Symbol = None; ProvidedBy = None }
+          arraySet, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayTruncate, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayFits,
+          { Quantified = set [ elementVar.Id; valueVar.Id; contextsVar.Id ]
+            Type = TyFunc(tuple [ Arrays.ofType element; TyFunc(element, TyVar valueVar, [ TyVar contextsVar ]) ], TyPrimitive "bool", [])
+            Symbol = None
+            ProvidedBy = None }
+          arrayTake, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          arrayReplace, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(tuple [ Arrays.ofType element; intTy; TyVar valueVar ], unitTy, []); Symbol = None; ProvidedBy = None }
+          arrayRetyped, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(Arrays.ofType element, Arrays.ofType (TyVar valueVar), []); Symbol = None; ProvidedBy = None }
           regionEnter, TypeEnv.mono (TyFunc(unitTy, unitTy, []))
           taskStart, { Quantified = set [ contextsVar.Id; elementVar.Id ]; Type = TyFunc(TyFunc(unitTy, unitTy, [ TyVar contextsVar ]), taskCell, []); Symbol = None; ProvidedBy = None }
           taskFinish, { Quantified = set [ elementVar.Id ]; Type = TyFunc(TyFunc(unitTy, element, []), unitTy, []); Symbol = None; ProvidedBy = None }
@@ -329,6 +400,23 @@ module Intrinsics =
           taskDone, { Quantified = set [ elementVar.Id ]; Type = TyFunc(taskCell, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
           scopeWaitAny, TypeEnv.mono (TyFunc(unitTy, unitTy, []))
           hostWait, { Quantified = set [ contextsVar.Id ]; Type = TyFunc(tuple [ TyFunc(i32Ty, unitTy, [ TyVar contextsVar ]); i32Ty ], unitTy, []); Symbol = None; ProvidedBy = None }
+          handle,
+          { Quantified = set [ answerVar.Id; contextsVar.Id ]
+            Type = TyFunc(TyFunc(intTy, given (TyVar answerVar), [ TyVar contextsVar ]), given (TyVar answerVar), [])
+            Symbol = None
+            ProvidedBy = None }
+          capture,
+          { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id; handlerContextsVar.Id ]
+            Type = TyFunc(tuple [ intTy; intTy; TyFunc(continuation, given (TyVar answerVar), [ TyVar handlerContextsVar ]) ], given element, [])
+            Symbol = None
+            ProvidedBy = None }
+          resume,
+          { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]
+            Type = TyFunc(tuple [ continuation; given element ], given (TyVar answerVar), [])
+            Symbol = None
+            ProvidedBy = None }
+          resumable, { Quantified = set [ elementVar.Id; answerVar.Id; contextsVar.Id ]; Type = TyFunc(continuation, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
+          resuming, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(element, TyVar valueVar, []); Symbol = None; ProvidedBy = None }
           regionExit, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, unitTy, []); Symbol = None; ProvidedBy = None }
           isExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
           listSetTail, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ listOf element; listOf element ], unitTy, []); Symbol = None; ProvidedBy = None }
@@ -361,10 +449,10 @@ module Intrinsics =
 module StandardLibrary =
     let packageName = "nanyx"
 
-    /// The prefix of an import path that refers to the standard library, e.g. `import nanyx/text`.
+    /// The prefix of an import path that refers to the standard library, e.g. `import nanyx/string`.
     let importPrefix = packageName + "/"
 
-    /// The name of the standard-library module an import refers to (`text` for `nanyx/text`), if any.
+    /// The name of the standard-library module an import refers to (`string` for `nanyx/string`), if any.
     let tryModuleName (item: ImportItem) : string option =
         match item.Source with
         | ModuleImport name when name.StartsWith importPrefix -> Some (name.Substring importPrefix.Length)
@@ -393,8 +481,9 @@ module StandardLibrary =
                 use reader = new StreamReader(stream)
                 Some (reader.ReadToEnd()))
 
-    /// A file's module declaration, `module list` or `@partial module list`: the first line that is one.
-    let private declaration = Regex(@"^(@partial\s+)?module\s+([A-Za-z_][A-Za-z0-9_.]*)\s*$", RegexOptions.Multiline)
+    /// A file's module declaration, `module list`, `export module collections` or `@partial module list`: the first line
+    /// that is one, with the module's name and whether it is exported.
+    let private declaration = Regex(@"^(@partial\s+)?(?<export>export\s+)?module\s+(?<name>[A-Za-z_][A-Za-z0-9_.]*)\s*$", RegexOptions.Multiline)
 
     /// The library's files, each as its resource name with the module it declares. A module is in the file named
     /// for it (`nanyx/list.nyx`), and may have more files, each starting `@partial module list`.
@@ -407,12 +496,34 @@ module StandardLibrary =
              |> List.map (fun name ->
                  let fileName = name.Substring(importPrefix.Length, name.Length - importPrefix.Length - ".nyx".Length)
                  let declared = tryLoadFile name |> Option.map declaration.Match |> Option.filter _.Success
-                 name, declared |> Option.map (fun m -> m.Groups[2].Value) |> Option.defaultValue fileName))
+                 name, declared |> Option.map (fun m -> m.Groups["name"].Value) |> Option.defaultValue fileName))
+
+    /// The library's modules declared `export module`: its public modules, which a program imports. The others are its
+    /// source modules, which the public ones re-export.
+    let private exported : Lazy<Set<string>> =
+        lazy
+            (files.Value
+             |> List.choose (fun (name, moduleName) ->
+                 tryLoadFile name
+                 |> Option.map declaration.Match
+                 |> Option.filter (fun m -> m.Success && m.Groups["export"].Success)
+                 |> Option.map (fun _ -> moduleName))
+             |> Set.ofList)
 
     /// The modules the library ships that a program imports by name, in alphabetical order. The prelude is left
     /// out, since it is imported automatically.
     let moduleNames : string list =
         files.Value |> List.map snd |> List.distinct |> List.filter (fun name -> name <> preludeModuleName) |> List.sort
+
+    /// Whether `moduleName` is one of the library's public modules, declared `export module`.
+    let isPublic (moduleName: string) = exported.Value.Contains moduleName
+
+    /// The library's public modules, in alphabetical order: those a program imports (see `isPublic`).
+    let publicModuleNames : string list = moduleNames |> List.filter isPublic
+
+    /// Whether a module outside the library may import `moduleName`: a public module, or the prelude, which every
+    /// module imports anyway. The rest are the library's own, re-exported by a public module (see `publicModuleOf`).
+    let isImportable (moduleName: string) = isPublic moduleName || moduleName = preludeModuleName
 
     /// Whether `file` holds one of the library's own modules: the file an imported one is checked as
     /// (`nanyx/list.nyx`), or a file of its source on disk (`stdlib/nanyx/list.nyx`), as a checkout or the editor has it.
@@ -444,6 +555,50 @@ module StandardLibrary =
     let moduleSources (moduleName: string) : (string * string) list =
         (tryLoadSource moduleName |> Option.map (fun source -> resourceName moduleName, source) |> Option.toList)
         @ otherFragments moduleName
+
+    /// The library's modules that the module `moduleName` re-exports, in the order its files do, each with the names it
+    /// selects, or none when it re-exports the module whole: `stack, None` for a facade's `export nanyx/stack`, and
+    /// `prelude, Some ["list"; ...]` for `export nanyx/prelude (list, ...)`. Read from the module's sources.
+    let reExportsOf (moduleName: string) : (string * string list option) list =
+        moduleSources moduleName
+        |> List.collect (fun (file, source) ->
+            match Api.parseModuleFile file source with
+            | Ok items ->
+                items
+                |> List.choose (function
+                    | Kind (ReExport { Source = ModuleImport path; Selection = selection }) when path.StartsWith importPrefix ->
+                        Some (path.Substring importPrefix.Length, selection |> Option.map (List.map fst))
+                    | _ -> None)
+            | Error _ -> [])
+
+    /// The public module that re-exports each of the library's other modules whole, by that module's name: the
+    /// facades' `export nanyx/stack` (see `reExportsOf`).
+    let private reExporters : Lazy<Map<string, string>> =
+        lazy
+            (publicModuleNames
+             |> List.collect (fun publicModule ->
+                 reExportsOf publicModule
+                 |> List.choose (fun (reExported, selection) -> if selection.IsNone then Some (reExported, publicModule) else None))
+             |> Map.ofList)
+
+    /// The public module a program imports the library's module `moduleName` through: the module itself, if it is
+    /// public, or else the public module that re-exports it (`nanyx/collections` for `stack`). None for the prelude,
+    /// which every module imports, and for a module no public one re-exports.
+    let publicModuleOf (moduleName: string) : string option =
+        if isPublic moduleName then Some moduleName else reExporters.Value |> Map.tryFind moduleName
+
+    /// `exports`, the modules that export each name by their import paths, with each of the library's modules replaced
+    /// by the public module a program imports it through (see `publicModuleOf`): `nanyx/collections` for `nanyx/stack`.
+    /// A path that is not the library's, as a package's, stays; a module no public one re-exports is left out.
+    let publicImportPaths (exports: Map<string, string list>) : Map<string, string list> =
+        let publicPath (path: string) =
+            if path.StartsWith importPrefix then
+                publicModuleOf (path.Substring importPrefix.Length) |> Option.map ((+) importPrefix)
+            else
+                Some path
+        exports
+        |> Map.map (fun _ paths -> paths |> List.choose publicPath |> List.distinct)
+        |> Map.filter (fun _ paths -> not paths.IsEmpty)
 
 /// The names the standard library keeps for itself: those that start with `__`, as the helpers syntax is desugared to
 /// (`__equals` for `==`, `__pow` for `**`, `__interpolate` for a hole in a string). The intrinsics (see `Intrinsics`)

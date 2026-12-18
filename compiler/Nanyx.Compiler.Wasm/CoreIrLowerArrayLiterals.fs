@@ -1,6 +1,7 @@
 /// Lowers the array a collection literal's items are passed to its type's `fromArray` as (`__arrayOf`, see
 /// `CollectionSyntax`) in one block, built in place: its length is the number of items and the length of each spread,
-/// each item is written into it, and each spread's elements are copied in, so the items are never a list.
+/// each item is written into it, and each spread's elements are copied in, so the items are never a list. A run of
+/// constant items is copied in from the module's data (see `ArrayData`).
 module internal Transpiler.Wasm.CoreIrLowerArrayLiterals
 
 open NyxCompiler
@@ -83,9 +84,20 @@ let arrayOf
                     | (_, _, Some (_, spreadLength)) :: rest -> sum acc (AVar spreadLength) (fun acc -> length rest acc k)
                 length held (AInt 0L) (fun total ->
                     let array = newLocal "__literal" ty
+                    // The constant items at the head of `remaining`, which are copied in from the module's data.
+                    let constants (remaining: (Part * Atom * (Var * Var) option) list) =
+                        remaining
+                        |> List.takeWhile (function
+                            | _, item, None -> ArrayData.isData element item
+                            | _ -> false)
+                        |> List.map (fun (_, item, _) -> item)
                     let rec write (remaining: (Part * Atom * (Var * Var) option) list) (at: Atom) =
                         match remaining with
                         | [] -> k (Expr.make (Atom(AVar array)) ty)
+                        | _ when (constants remaining).Length >= ArrayData.fewest ->
+                            let values = constants remaining
+                            let written = Expr.make (WriteArrayData(AVar array, at, values)) IrUnit
+                            sum at (AInt(int64 values.Length)) (fun next -> Expr.doThen written (write (List.skip values.Length remaining) next))
                         | (_, item, None) :: rest ->
                             let written = Expr.make (CallRuntime(Intrinsics.arrayWrite, [ AVar array; at; item ], false)) IrUnit
                             sum at (AInt 1L) (fun next -> Expr.doThen written (write rest next))

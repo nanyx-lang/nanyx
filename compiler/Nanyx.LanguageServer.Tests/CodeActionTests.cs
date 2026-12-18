@@ -59,6 +59,64 @@ public sealed class CodeActionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_package_named_with_no_version_offers_its_newest_version_when_its_fixes_are_asked_for()
+    {
+        // An index that lists two versions of acme.core, which the compile doesn't read (#2223).
+        var config = TempPath("index", "config.json");
+        var index = Path.GetDirectoryName(config)!;
+        File.WriteAllText(config, """{ "format": 1, "index": "index/" }""");
+        var listing = Path.Combine(index, "index", "acme", "acme.core.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(listing)!);
+        File.WriteAllText(listing, """
+            { "name": "acme.core", "versions": [
+              { "version": "1.0.0", "url": "a.nyxpkg", "sha256": "0", "dependencies": {} },
+              { "version": "1.2.0", "url": "b.nyxpkg", "sha256": "0", "dependencies": {} } ] }
+            """);
+        var user = NyxCompiler.SeededPackages.user();
+        var store = new NyxCompiler.PackageStore(user.Cache, index, user.GitHub, user.Seed);
+        await RestartWithAsync(TestSettings with { Packages = () => store });
+        var path = TempPath("script.nyx");
+        var uri = DocumentUri.FromFileSystemPath(path);
+        const string text = "::install acme.core\n\nprintln(1)\n";
+
+        // A script with a directive is built against its packages, which seeds the compiler's own into a new cache
+        // first: seconds, and on a loaded CI runner more than the timeout. It is done here first, and the server is
+        // given a minute at least, or three times what it took here.
+        AllowFor(TimeSpan.FromSeconds(60));
+        var reading = System.Diagnostics.Stopwatch.StartNew();
+        NyxCompiler.Script.readFromWithoutIndex(store, path, text);
+        AllowFor(TimeSpan.FromTicks(Math.Max(TimeSpan.FromSeconds(60).Ticks, (3 * reading.Elapsed).Ticks)));
+
+        Open(uri, text);
+        var diagnostic = Assert.Single((await NextPublished(uri)).Diagnostics!, d => d.Code?.String == NyxCompiler.DiagnosticCodes.InvalidDirective.Code);
+        Assert.DoesNotContain("newest", diagnostic.Message.String);
+
+        var use = Assert.Single(await CodeActionsIn(uri, diagnostic.Range), action => action.Kind == CodeActionKind.QuickFix);
+        Assert.Equal(("Use acme.core 1.2.0", true), (use.Title, use.IsPreferred));
+        Assert.Equal("::install acme.core 1.2.0\n\nprintln(1)\n", Applied(text, Assert.Single(use.Edit!.Changes![uri])));
+    }
+
+    [Fact]
+    public async Task A_fix_after_an_import_whose_file_has_errors_is_its_own_diagnostics()
+    {
+        WritePackageManifest();
+        // The import's errors are published as one diagnostic at the import, so the published diagnostics are fewer
+        // than the compiler's, and the fix after it is still its own diagnostic's (#3048).
+        File.WriteAllText(TempPath("mod.nyx"), "module mod\nexport def value = missing + other\n");
+        var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
+        const string text = "module main\nimport mod\ndef s = max(1, 2)\n";
+
+        Open(uri, text);
+        var published = (await NextPublished(uri)).Diagnostics!;
+        Assert.Equal(["'mod.nyx' has errors", "NYX0102"], published.Select(d => d.Code?.String ?? d.Message.String));
+
+        var import = Assert.Single(await CodeActionsIn(uri, new Range(2, 8, 2, 8)), action => action.Kind == CodeActionKind.QuickFix);
+        Assert.Equal("Add `import nanyx/math`", import.Title);
+        var diagnostic = Assert.Single(import.Diagnostics!);
+        Assert.Equal(("NYX0102", new Range(2, 8, 2, 11)), (diagnostic.Code?.String, diagnostic.Range));
+    }
+
+    [Fact]
     public async Task An_unknown_name_the_standard_library_exports_offers_its_import()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-12");
@@ -155,11 +213,11 @@ public sealed class CodeActionTests : LanguageServerTestBase
     public async Task An_unused_import_has_a_quick_fix_that_removes_it()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-13");
-        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/text as t\n)\nexport def x: int = m.abs(3)\n";
+        const string text = "::linter nanyx.lint\nimport (\n  nanyx/math as m\n  nanyx/string as t\n)\nexport def x: int = m.abs(3)\n";
 
         Open(uri, text);
         var published = Assert.Single((await NextPublished(uri)).Diagnostics!);
-        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 17)), (published.Code?.String, published.Range));
+        Assert.Equal(("default/unusedImports", new Range(3, 2, 3, 19)), (published.Code?.String, published.Range));
 
         var remove = Assert.Single(await CodeActionsIn(uri, new Range(3, 4, 3, 4)), action => action.Title.StartsWith("Remove"));
         Assert.Equal(("Remove the import of `t`", CodeActionKind.QuickFix), (remove.Title, remove.Kind));
@@ -265,6 +323,57 @@ public sealed class CodeActionTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task A_fix_that_edits_another_file_is_offered_with_its_edit_there()
+    {
+        var other = TempPath("other.nyx");
+        File.WriteAllText(other, "def other = 1\n");
+        // A test linter that reports every def, with a fix that writes a comment at the start of the other file.
+        var everyDef = new Rule("everyDef", "Every def", Severity.Warning, false, "");
+        var linter = new Linter(
+            "test",
+            "test.lint",
+            ListModule.OfSeq([everyDef]),
+            FuncConvert.FromFunc<SemanticModel, FSharpList<Report>>(model => ListModule.OfSeq(
+                model.Syntax
+                    .Where(item => item.Kind.IsDef)
+                    .Select(item => new Report(
+                        "everyDef", item.Span, "a def",
+                        FSharpList<Tuple<Parser.Program.SourceSpan, string>>.Empty,
+                        ListModule.OfSeq([new Fix("Note it in other.nyx", ListModule.OfSeq([new NyxCompiler.TextEdit(new Parser.Program.SourceSpan(other, 0, 0, 0, 0), "-- noted\n")]))]),
+                        FSharpOption<string>.None)))));
+        await RestartWithAsync(TestSettings with
+        {
+            Linters = new LinterOptions(ListModule.OfSeq([linter]), MapModule.Empty<string, FSharpOption<Severity>>())
+        });
+        var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
+        Open(uri, "def one = 1\n");
+        Assert.Single((await NextPublished(uri)).Diagnostics!);
+
+        var fix = Assert.Single(await CodeActionsIn(uri, new Range(0, 4, 0, 4)), action => action.Title == "Note it in other.nyx");
+        Assert.Equal(CodeActionKind.QuickFix, fix.Kind);
+        var (file, edits) = Assert.Single(fix.Edit!.Changes!);
+        Assert.Equal(DocumentUri.FromFileSystemPath(other), file);
+        var edit = Assert.Single(edits);
+        Assert.Equal((new Range(0, 0, 0, 0), "-- noted\n"), (edit.Range, edit.NewText));
+    }
+
+    [Fact]
+    public async Task A_parameter_offers_to_make_it_named()
+    {
+        var uri = DocumentUri.Parse("untitled:Untitled-named-parameter");
+        const string text = "def add: int, int -> int = { n, by -> n + by }\n\ndef a = add(1, 2)\n";
+
+        Open(uri, text);
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var make = Assert.Single(await CodeActionsIn(uri, new Range(0, 32, 0, 32)), action => action.Title == "Make `by` named");
+        Assert.Equal(CodeActionKind.RefactorRewrite, make.Kind);
+        Assert.Equal(
+            "def add: (int, by: int) -> int = { n, by ->\n  n + by\n}\n\ndef a = add(1, by = 2)\n",
+            Applied(text, Assert.Single(make.Edit!.Changes![uri])));
+    }
+
+    [Fact]
     public async Task A_match_offers_to_convert_to_an_if()
     {
         var uri = DocumentUri.Parse("untitled:Untitled-match-to-if");
@@ -331,6 +440,44 @@ public sealed class CodeActionTests : LanguageServerTestBase
         Assert.Equal(
             "type Email = protected string\n\ndef Email.of: string -> Email = { value ->\n  Email(value)\n}\n",
             Applied(text, Assert.Single(make.Edit!.Changes![uri])));
+    }
+
+    [Fact]
+    public async Task A_def_s_name_offers_to_move_it_to_each_other_module_of_its_package()
+    {
+        File.WriteAllText(TempPath("app.nyxp"), """
+            (package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]))
+            """.ReplaceLineEndings("\n"));
+        var geometryText = """
+            module geometry
+
+            export def double: int -> int = { n ->
+              n * 2
+            }
+
+            """.ReplaceLineEndings("\n");
+        var shapesText = "module shapes\n";
+        var mainText = "module main\n\nimport geometry\n\ndef four = double(2)\n";
+        File.WriteAllText(TempPath("src", "geometry.nyx"), geometryText);
+        File.WriteAllText(TempPath("src", "shapes.nyx"), shapesText);
+        File.WriteAllText(TempPath("src", "main.nyx"), mainText);
+        var geometry = DocumentUri.FromFileSystemPath(TempPath("src", "geometry.nyx"));
+
+        Open(geometry, geometryText);
+        Assert.Empty((await NextPublished(geometry)).Diagnostics!);
+
+        var actions = await CodeActionsIn(geometry, new Range(2, 12, 2, 12));
+        Assert.Contains(actions, action => action.Title == "Move `double` to `main`");
+        var move = Assert.Single(actions, action => action.Title == "Move `double` to `shapes`");
+        Assert.Equal("refactor.move", move.Kind.ToString());
+        var changes = move.Edit!.Changes!;
+        Assert.Equal("module geometry\n", Applied(geometryText, changes[geometry]));
+        Assert.Equal(
+            "module shapes\n\nexport def double: int -> int = { n ->\n  n * 2\n}\n",
+            Applied(shapesText, changes[DocumentUri.FromFileSystemPath(TempPath("src", "shapes.nyx"))]));
+        Assert.Equal(
+            "module main\n\nimport (\n  geometry\n  shapes as (double)\n)\n\ndef four = double(2)\n",
+            Applied(mainText, changes[DocumentUri.FromFileSystemPath(TempPath("src", "main.nyx"))]));
     }
 
     [Fact]

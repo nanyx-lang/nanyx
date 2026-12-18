@@ -143,20 +143,28 @@ let internal blockIsolationAt (state: InferState) (name: string) (symbolId: Symb
     let broughtInHere () =
         state.BlockImports
         |> List.exists (fun blockImport -> blockImport.Names.ContainsKey name && blockAround state.ModuleBlocks blockImport.Import.Span = exprBlock)
+    // An import in an expression's block reaches to the end of the block (see `LocalImport`), and one at the top of a
+    // module or a `module name =` block reaches all of it.
+    let reaches (site: SourceSpan) =
+        match state.LocalImports |> Map.tryFind site with
+        | Some local -> SourceSpan.contains local.Scope span
+        | None -> SourceSpan.isNone site || blockAround state.ModuleBlocks site = exprBlock
     match symbolId |> Option.bind (fun id -> state.Symbols |> Map.tryFind id) with
-    | _ when SourceSpan.isNone span || state.ModuleBlocks.IsEmpty -> []
+    | _ when SourceSpan.isNone span || (state.ModuleBlocks.IsEmpty && state.LocalImports.IsEmpty) -> []
     | None -> []
     | Some symbol ->
         match state.ImportSites |> Map.tryFind symbol.Id with
         | Some sites ->
-            let visible =
-                sites |> List.exists (fun site -> SourceSpan.isNone site || blockAround state.ModuleBlocks site = exprBlock)
-                || broughtInHere ()
-            match exprBlock with
+            let visible = sites |> List.exists reaches || broughtInHere ()
+            match exprBlock, sites |> List.tryFind state.LocalImports.ContainsKey with
             | _ when visible -> []
-            | Some (blockName, _) ->
+            | _, Some site when sites |> List.forall state.LocalImports.ContainsKey ->
+                [ Diagnostics.at DiagnosticCodes.OutsideLocalImport span $"'{name}' is imported only by the import at line {site.StartLine + 1}, which reaches to the end of its block: import it here too"
+                  |> Diagnostics.about name
+                  |> Diagnostics.withRelated site $"'{name}' is imported here" ]
+            | Some (blockName, _), _ ->
                 [ Diagnostics.at DiagnosticCodes.OutsideModuleBlock span $"'{name}' is imported outside module '{blockName}', which sees only what it imports itself: import it in the block too" |> Diagnostics.about name ]
-            | None ->
+            | None, _ ->
                 let blockName = sites |> List.tryPick (fun site -> blockAround state.ModuleBlocks site |> Option.map fst) |> Option.defaultValue ""
                 [ Diagnostics.at DiagnosticCodes.OutsideModuleBlock span $"'{name}' is only imported in module '{blockName}', and a module block's imports are its own: import it here too" |> Diagnostics.about name ]
         | None when (symbol.Kind = TopLevelValue || symbol.Kind = TypeDefinition) && symbol.Declaration.File = span.File ->
@@ -233,3 +241,15 @@ let internal referenceErrors (name: string) (expr: Expression) (scheme: TypeSche
     | (_ :: _ as errors), _ -> errors
     | [], [] -> blockIsolation name expr scheme state @ ambiguousReference name expr scheme state
     | [], errors -> errors @ ambiguousReference name expr scheme state
+
+/// The error for `name`, written at `span` and not in scope, if it is how an import would bring in a definition its
+/// module keeps private, as `sub.sayHello` is for `import "sub.nyx" as sub` where `sub.nyx` writes `def sayHello`
+/// without `export`: that, rather than that it is unknown, is what is wrong.
+let internal unexportedImport (state: InferState) (span: SourceSpan) (name: string) : Diagnostic option =
+    state.UnexportedImports
+    |> Map.tryFind name
+    |> Option.map (fun unexported ->
+        Diagnostics.at DiagnosticCodes.NotExported span
+            $"'{unexported.Module}' defines '{unexported.Name}' but does not export it: mark its definition `export` to use it here"
+        |> Diagnostics.about name
+        |> Diagnostics.withRelated unexported.Declaration $"'{unexported.Name}' is declared here")

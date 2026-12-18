@@ -38,13 +38,7 @@
   (export "nested" (func $nested))
 
   (func $main__build (result i64)
-    i64.const 5
-    i64.const 1
-    call $__nanyx_int_add
-    i64.const 2
-    call $__nanyx_int_add
-    i64.const 3
-    call $__nanyx_int_add
+    i64.const 11
   )
 
   (func $main (result i64)

@@ -79,7 +79,7 @@ export context Greeter = (greeting: string -> string)
 export def greeting: string -> string = { name -> "hello " ++ name }
 """
     let main = """module main
-import mod as gr
+import greeter as gr
 
 def g: [gr.Greeter] () -> string = { gr.greeting("ada") }
 

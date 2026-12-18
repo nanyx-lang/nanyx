@@ -9,7 +9,7 @@ open NyxCompiler
 /// A concrete type. There are no type variables: a generic function is only ever lowered at concrete types.
 type IrType =
     | IrInt
-    /// A sized integer other than `int`: a `U64` is held in an `i64`, and any other in an `i32`, sign-extended or
+    /// A sized integer other than `int`: a `UInt64` is held in an `i64`, and any other in an `i32`, sign-extended or
     /// zero-extended from its width as it is signed or not (see `CoreIrLayout`).
     | IrSized of SizedInteger
     | IrBool
@@ -17,7 +17,7 @@ type IrType =
     | IrString
     /// A float: an `f64`, on the heap only as a part of something else.
     | IrFloat
-    /// An `F32`: an `f32`, on the heap only as a part of something else.
+    /// A `Float32`: an `f32`, on the heap only as a part of something else.
     | IrF32
     /// A value of no known type, because of an error deferred to run time (a debug build of a module with errors).
     | IrError
@@ -44,13 +44,15 @@ type IrType =
     /// dropped the same way whatever the value is (see `CoreIrLowerBoxes`).
     | IrBox
     /// A type that holds itself, as a type alias that names itself in the payload of one of its tags does
-    /// (`type Tree(a) = #leaf | #node(Tree(a), a, Tree(a))`): the type is its body, with each `IrSelf` in it the whole
-    /// type again. Code that reads what the type is made of reads `IrType.unfold` of it.
-    | IrRecursive of IrType
-    /// In the body of an `IrRecursive`, an `IrRecursive` around it: `IrSelf 0` the innermost, `IrSelf 1` the one around
-    /// that, and so on, as a type that holds a map of itself, `type Json = ... | #object(map(string, Json))`, holds
-    /// `Json` inside the map's store, itself recursive (see `Maps.storeOf`).
-    | IrSelf of int
+    /// (`type Tree(a) = #leaf | #node(Tree(a), a, Tree(a))`), or one of a group of types that hold each other: the
+    /// bodies of the group's types, with each `IrSelf` in them one of the group's types again, and which of them this
+    /// type is. A type that holds only itself is a group of one. Code that reads what the type is made of reads
+    /// `IrType.unfold` of it.
+    | IrRecursive of selected: int * bodies: IrType list
+    /// In a body of an `IrRecursive`, one of the types of an `IrRecursive` around it: `depth` 0 the innermost, 1 the
+    /// one around that, and so on, as a type that holds a map of itself, `type Json = ... | #object(Map(string, Json))`,
+    /// holds `Json` inside the map's store, itself recursive (see `Maps.storeOf`); and `groupMember` which of its types.
+    | IrSelf of depth: int * groupMember: int
     /// A 32-bit word that is no value of the program's: a function's slot in the table, which a closure block holds
     /// first, a cursor along a list's cells, or the block a reuse token holds.
     | IrWord
@@ -88,7 +90,7 @@ type Var =
 type Atom =
     | AVar of Var
     | AInt of int64
-    /// A sized integer constant, in its bits: a `U64` past the largest `int` is negative here.
+    /// A sized integer constant, in its bits: a `UInt64` past the largest `int` is negative here.
     | ASized of SizedInteger * int64
     | ABool of bool
     | AUnit
@@ -113,7 +115,7 @@ type ClosureEntry =
 type PrimOp =
     /// An operator on ints or booleans: `+`, `==`, `and`, ...
     | Binary of string
-    /// An operator on floats or on `F32`s, on their values.
+    /// An operator on floats or on `Float32`s, on their values.
     | FloatBinary of string
     | Not
 
@@ -157,10 +159,13 @@ type Place =
         member _.CompareTo _ = 0
 
 module Place =
-    /// The place of the source `span` starts at; none for a span the compiler made up.
+    /// The place of the source `span` starts at; none for a span the compiler made up. A place in the module made up
+    /// for a file's doc tests is the place in the doc comment it comes from (see `DocTests.originalSpan`).
     let ofSpan (span: Parser.Program.SourceSpan) : Place option =
         if Parser.Program.SourceSpan.isNone span then None
-        else Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
+        else
+            let span = NyxCompiler.DocTests.originalSpan span
+            Some { File = span.File; Line = span.StartLine + 1; Column = span.StartColumn + 1; InlinedAt = None }
 
 /// The place the expressions made now come from: set by the lowering as it lowers each source expression, so that
 /// `Expr.make` gives every expression made from one its place; none outside the lowering.
@@ -189,7 +194,7 @@ and ExprKind =
     | MakeRecord of (string * Atom) list
     /// Reads the field stored in this slot of a record.
     | Field of Atom * int
-    /// Copies a record, and replaces the fields in these slots: `record with f = v`.
+    /// Copies a record, and replaces the fields in these slots: `record with (f = v)`.
     | UpdateRecord of Atom * (int * Atom) list
     /// Gives the cell this local is (see `CellSyntax`) the atom's value, dropping the value it held, and is unit.
     | Assign of Var * Atom
@@ -205,6 +210,10 @@ and ExprKind =
     /// of its own, as a collection literal's spread is (see `CoreIrLowerArrayLiterals`), and is unit. It is written out
     /// where it is used, a loop over the two blocks in step.
     | CopyArrayInto of target: Atom * at: Atom * source: Atom
+    /// Writes `values`, constants of the element type of the array in `target` (see `ArrayData.isData`), into it from the
+    /// index `at`, copied with one `memory.copy` from where the module's data segment holds them (see `ArrayData`), and
+    /// is unit: the constant items of a collection literal (#4001).
+    | WriteArrayData of target: Atom * at: Atom * values: Atom list
     /// A call to a foreign function (see `ExternSyntax`): the module's import of it, with the atoms as its arguments,
     /// each a number of the value type it takes. One that returns nothing leaves unit.
     | CallImport of Extern * Atom list
@@ -222,11 +231,13 @@ and ExprKind =
     /// written (`[main.nyx:12] `), then a newline, on the program's stderr, or wherever the runtime's `nanyx:debug`
     /// `dbg` puts it (see `CoreIrEmit`). It is unit.
     | Dbg of site: DbgSite * text: Atom
-    /// A float constant: an `f64`, or an `f32` where the expression is an `F32`.
+    /// A float constant: an `f64`, or an `f32` where the expression is a `Float32`.
     | FloatConstant of float
     /// An error deferred to run time, or a crash: writes these messages to stderr and ends the program, with a trap in
-    /// `Helpers.crashed`, from which the runtime reports the stack.
-    | Crash of string list
+    /// `Helpers.crashed`, from which the runtime reports the stack. One that is deferred, an error the compiler found,
+    /// says so to the runtime first (see `Helpers.deferredCrash`), so that a test that expects a crash doesn't pass by
+    /// reaching it (#3078).
+    | Crash of messages: string list * deferred: bool
     /// A crash whose message is made as the program runs, an `assert`'s that shows its values (see `AssertSyntax`):
     /// writes the string to stderr and ends the program, as `Crash` does.
     | CrashWith of Atom
@@ -268,10 +279,19 @@ and ExprKind =
 and DbgSite =
     { File: string
       Line: int
-      Column: int }
+      Column: int
+      Kind: DbgKind }
 
     /// What the program writes before the value: `[main.nyx:12] `, or `[12] ` for a file with no name.
     member this.Prefix = if this.File = "" then $"[{this.Line}] " else $"[{this.File}:{this.Line}] "
+
+/// What a `Dbg` is (see `ShownValues`): a `dbg` the program writes, which goes to the runtime's `dbg`; a value
+/// `--show-values` shows, which goes to its `value`; or the entry of a function `--show-values` reports entering, written
+/// where the function is, which goes to its `entered` with no text, and which the program never writes itself.
+and DbgKind =
+    | WrittenDbg
+    | ShownValue
+    | EnteredFunction
 
 and ProbeKind =
     /// The start of the function of this name, where the runtime pushes a frame onto its shadow stack.
@@ -281,6 +301,13 @@ and ProbeKind =
     /// A function's end, where the runtime pops its frame: before the call a function ends in, so that a tail call
     /// stays one, or after the value it gives back.
     | Return
+    /// Just before a call that never returns, such as `crash`'s (see `CoreIrProbes.endsTheProgram`), where the runtime
+    /// always asks for the locals, which the debugger shows at the crash. Unlike the other probes, it reads its locals
+    /// (see `CoreIrCounting`), so that they are still there to write.
+    | Crashing
+    /// A coverage point of `nanyx test --coverage` (see `Coverage`), by its number: never a call of the runtime, but a
+    /// store to the point's byte in the module's coverage block (see `CoverageMarks`). It writes no locals.
+    | Covered of point: int
 
 /// A local a probe writes if the runtime asks: its name in the source, its variable, and the printer of its type (see
 /// `CoreIrLowerDbg`).
@@ -319,8 +346,11 @@ and ForStream =
 
 and ForSource =
     | OverList of Atom
-    /// The ints from the first to the second, both included.
-    | OverRange of Atom * Atom
+    /// An array's elements, by index: the stream's `Cursor` is the address of the next element, and its `End` how many
+    /// are left, read from the array's length once, since an `Array` can't change (#2207).
+    | OverArray of Atom
+    /// The ints from the first to the second, which is included when `includesLast` says.
+    | OverRange of first: Atom * last: Atom * includesLast: bool
     /// The ints from the atom on, without end: only walked in step with a source that ends.
     | OverRangeFrom of Atom
     /// The entries of a map's store, or a set's elements, in the order of its trie (see `Maps.storeOf`), walked with the
@@ -367,7 +397,10 @@ and Pattern =
     | PWildcard
     /// An integer equal to this one, in the bits it is held in (see `intBits`).
     | PInt of int64
-    /// A float equal to this literal, compared in the width the value is held in: an `f32` for an `F32`.
+    /// An integer from the first to the second, both included, in the bits it is held in: a range pattern, `| 1..9 ->`,
+    /// or `| 0..<10 ->` with its end less one.
+    | PIntRange of int64 * int64
+    /// A float equal to this literal, compared in the width the value is held in: an `f32` for a `Float32`.
     | PFloat of float
     | PBool of bool
     /// A tag, and the pattern its payload must match if it has one.
@@ -412,15 +445,17 @@ exception InternalError of string
 let internalError message : 'a = raise (InternalError message)
 
 module IrType =
-    /// What a recursive type is made of: its body, with each `IrSelf` that stands for it the type itself, so that what
-    /// is inside a recursive type in it refers to the type by itself and not by an `IrSelf`. Any other type as it is.
+    /// What a recursive type is made of: its body, with each `IrSelf` that stands for a type of its group that type
+    /// itself, so that what is inside a recursive type in it refers to the type by itself and not by an `IrSelf`. Any
+    /// other type as it is.
     let unfold (ty: IrType) : IrType =
+        let bodies = match ty with IrRecursive(_, bodies) -> bodies | _ -> []
         let rec replaceAt (depth: int) inner =
             let replace = replaceAt depth
             match inner with
-            | IrSelf index when index = depth -> ty
+            | IrSelf(index, groupMember) when index = depth -> IrRecursive(groupMember, bodies)
             | IrSelf _ -> inner
-            | IrRecursive body -> IrRecursive(replaceAt (depth + 1) body)
+            | IrRecursive(selected, inners) -> IrRecursive(selected, inners |> List.map (replaceAt (depth + 1)))
             | IrTags tags -> IrTags(tags |> List.map (fun (name, payload) -> name, Option.map replace payload))
             | IrRecord fields -> IrRecord(fields |> List.map (fun (name, fieldTy) -> name, replace fieldTy))
             | IrList element -> IrList(replace element)
@@ -438,13 +473,13 @@ module IrType =
             | IrBox
             | IrWord -> inner
         match ty with
-        | IrRecursive body -> replaceAt 0 body
+        | IrRecursive(selected, _) -> replaceAt 0 bodies.[selected]
         | _ -> ty
 
-    /// Whether a value of `ty` is a floating-point number: a float or an `F32`.
+    /// Whether a value of `ty` is a floating-point number: a float or a `Float32`.
     let isFloat (ty: IrType) = ty = IrFloat || ty = IrF32
 
-    /// Whether a value of `ty` is a number: an int, a sized integer, a float or an `F32`.
+    /// Whether a value of `ty` is a number: an int, a sized integer, a float or a `Float32`.
     let isNumber (ty: IrType) =
         match ty with
         | IrInt | IrSized _ | IrFloat | IrF32 -> true
@@ -519,7 +554,41 @@ module IrType =
         | IrF32
         | IrWord -> false
 
-    let rec show (ty: IrType) =
+    /// The names `show` and `mangle` have built, by the type they name: a type's name is as long as all of its parts', and
+    /// a large program asks for the names of its types again and again, as each drop function and specialisation is named
+    /// (#3276). They are kept by the instance, which a type keeps while converted types are kept (see
+    /// `CoreIrLowerTypes.toIrTypeIn`), and the parts of a name built are kept with their own instances.
+    let private shown = System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>()
+
+    let private mangled = System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>()
+
+    /// How many names of types this thread has built, rather than found kept (see `shown`): for a test, which counts them.
+    let private namesBuilt = new System.Threading.ThreadLocal<int64>(fun () -> 0L)
+
+    /// How many names of types this thread has built (see `namesBuilt`).
+    let internal nameCount () = namesBuilt.Value
+
+    /// The name of `ty` in `names`, built by `build` if it has none yet. Only a type made of others is kept: another's name is
+    /// a word.
+    let private named (names: System.Runtime.CompilerServices.ConditionalWeakTable<IrType, string>) (build: IrType -> string) (ty: IrType) =
+        match ty with
+        | IrTags _
+        | IrRecord _
+        | IrList _
+        | IrArray _
+        | IrFunction _
+        | IrRecursive _ ->
+            match names.TryGetValue ty with
+            | true, name -> name
+            | false, _ ->
+                namesBuilt.Value <- namesBuilt.Value + 1L
+                names.GetValue(ty, fun ty -> build ty)
+        | _ -> build ty
+
+    /// The type as text, as messages and drop functions' comments write it: `list(int)`.
+    let rec show (ty: IrType) : string = named shown showAfresh ty
+
+    and private showAfresh (ty: IrType) =
         match ty with
         | IrInt -> "int"
         | IrSized integer -> SizedInteger.name integer
@@ -528,7 +597,7 @@ module IrType =
         | IrUnit -> "unit"
         | IrString -> "string"
         | IrFloat -> "float"
-        | IrF32 -> "F32"
+        | IrF32 -> Float32.name
         | IrError -> "?error"
         | IrBox -> "box"
         | IrTags tags ->
@@ -547,12 +616,32 @@ module IrType =
         | IrFunction(input, output, members, waits) ->
             let keys = (if waits then [ "Async" ] else []) @ (members |> List.map (fst >> ContextMemberKey.text)) |> String.concat ", "
             $"([{keys}] {show input} -> {show output})"
-        | IrRecursive body -> $"rec self. {show body}"
-        | IrSelf 0 -> "self"
-        | IrSelf index -> $"self{index}"
+        | IrRecursive(_, [ body ]) -> $"rec self. {show body}"
+        | IrRecursive(selected, bodies) -> $"""rec self.{selected} [{bodies |> List.map show |> String.concat "; "}]"""
+        | IrSelf(0, 0) -> "self"
+        | IrSelf(index, 0) -> $"self{index}"
+        | IrSelf(index, groupMember) -> $"self{index}.{groupMember}"
 
-    /// The type as part of a WebAssembly name, such as `list_string` in `id__list_string`.
-    let rec mangle (ty: IrType) =
+    /// A 64-bit FNV-1a hash of `text`, in hex.
+    let private hashed (text: string) =
+        let hash = text |> Seq.fold (fun (hash: uint64) c -> (hash ^^^ uint64 c) * 1099511628211UL) 14695981039346656037UL
+        $"{hash:x16}"
+
+    /// The longest a type's part of a WebAssembly name is written out: a longer one is named by a hash of it (see
+    /// `mangle`).
+    let mangledLimit = 48
+
+    /// The type as part of a WebAssembly name, such as `list_string` in `id__list_string`. A type whose name would be
+    /// longer than `mangledLimit` is named `h_` and a hash of that name instead: every name that holds it, a
+    /// specialisation's and a drop function's, and every call to them, is written out in the module's text, which each
+    /// pass after emitting reads again (#3328).
+    let rec mangle (ty: IrType) : string = named mangled mangleShort ty
+
+    and private mangleShort (ty: IrType) : string =
+        let name: string = mangleAfresh ty
+        if name.Length > mangledLimit then $"h_{hashed name}" else name
+
+    and private mangleAfresh (ty: IrType) =
         match ty with
         | IrTags tags ->
             tags
@@ -561,12 +650,12 @@ module IrType =
                 | Some payloadTy -> $"{tag}_{mangle payloadTy}"
                 | None -> tag)
             |> String.concat "_"
-            |> sprintf "tags_%s"
+            |> (+) "tags_"
         | IrRecord fields ->
             fields
             |> List.map (fun (field, fieldTy) -> $"{field}_{mangle fieldTy}")
             |> String.concat "_"
-            |> sprintf "rec_%s"
+            |> (+) "rec_"
         | IrList element -> $"list_{mangle element}"
         | IrArray element -> $"array_{mangle element}"
         | IrFunction(input, output, members, waits) ->
@@ -574,10 +663,15 @@ module IrType =
             let contexts = if members.IsEmpty then "" else $"_ctx_{keys}"
             let waiting = if waits then "_waits" else ""
             $"fn_{mangle input}_to_{mangle output}{contexts}{waiting}"
-        | IrRecursive body -> $"mu_{mangle body}"
+        | IrRecursive(_, [ body ]) -> $"mu_{mangle body}"
+        // A group's bodies would make the name of each of its types as long as all of them: it is named by a hash of
+        // them, and which of them it is.
+        | IrRecursive(selected, bodies) ->
+            let hash = bodies |> List.map mangle |> String.concat "__" |> hashed
+            $"mu{selected}_{hash}"
         | _ -> show ty
 
-/// The bits an integer constant is held in: its low 64, so that a `U64` past the largest `int` is negative.
+/// The bits an integer constant is held in: its low 64, so that a `UInt64` past the largest `int` is negative.
 let intBits (value: bigint) : int64 = int64 (uint64 (value &&& ((1I <<< 64) - 1I)))
 
 /// The integer constant `value` as an atom of the type `ty` it is written at: a sized integer's, or else an int's.
@@ -630,7 +724,8 @@ module ForLoop =
         loop.Streams |> List.collect (fun stream ->
             match stream.Source with
             | OverList list -> [ list ]
-            | OverRange(first, last) -> [ first; last ]
+            | OverArray array -> [ array ]
+            | OverRange(first, last, _) -> [ first; last ]
             | OverRangeFrom first -> [ first ]
             | OverStore(store, _) -> [ store ])
 
@@ -656,6 +751,7 @@ module Pattern =
         | PGuard _
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> []
@@ -672,6 +768,7 @@ module Pattern =
         | PGuard _
         | PWildcard
         | PInt _
+        | PIntRange _
         | PFloat _
         | PBool _
         | PString _ -> pattern
@@ -722,8 +819,9 @@ module Expr =
 
     /// The expressions directly inside `e`, in the order its code runs them: a let's or a do's value and then what
     /// follows it, an if's branches, each arm's guards and then its body, a loop's condition and body, and what a
-    /// count instruction wraps. An instruction on atoms has none. A walk over the IR recurses through these, and a rewrite
-    /// through `map`, so a new case is added to those two and nowhere else. What follows a link of a chain is the last child, and a function's body is
+    /// count instruction wraps. An instruction on atoms has none. A walk over the IR recurses through these, or pushes
+    /// them with `pushChildren`, and a rewrite goes through `map`, so a new case is added to those three and nowhere else.
+    /// What follows a link of a chain is the last child, and a function's body is
     /// a chain as long as the function: a walk must recurse into the last child in tail position (or walk the chain in
     /// a loop, see `Chain`), or a long function overflows the stack.
     let children (e: Expr) : Expr list =
@@ -752,6 +850,7 @@ module Expr =
         | MakeList _
         | CallRuntime _
         | CopyArrayInto _
+        | WriteArrayData _
         | CallImport _
         | MakeClosure _
         | CallClosure _
@@ -761,6 +860,57 @@ module Expr =
         | Crash _
         | CrashWith _
         | Probe _ -> []
+
+    /// Pushes the expressions directly inside `e` onto `pending`, in the order `children` gives them, without making a
+    /// list of them: what a walk that keeps a stack of its own visits next (see `CoreIrRewrite.iterExprs`). A match's
+    /// guards are gathered from its patterns as `children` gathers them.
+    let pushChildren (pending: System.Collections.Generic.Stack<Expr>) (e: Expr) : unit =
+        match e.Kind with
+        | Let(_, value, body)
+        | Do(value, body) ->
+            pending.Push value
+            pending.Push body
+        | If(_, ifTrue, ifFalse) ->
+            pending.Push ifTrue
+            pending.Push ifFalse
+        | Match(_, arms) ->
+            for arm in arms do
+                for pattern in arm.Patterns do
+                    for _, guard in Pattern.guards pattern do
+                        pending.Push guard
+                pending.Push arm.Body
+        | ForEach loop -> pending.Push loop.Body
+        | While loop ->
+            pending.Push loop.Condition
+            pending.Push loop.Body
+        | Dup(_, body)
+        | Drop(_, body)
+        | DropAfter(body, _)
+        | Release(_, body)
+        | Reuse(_, body)
+        | FreeToken(_, body) -> pending.Push body
+        | Atom _
+        | Prim _
+        | Call _
+        | MakeTag _
+        | MakeRecord _
+        | Field _
+        | UpdateRecord _
+        | Assign _
+        | SetField _
+        | MakeList _
+        | CallRuntime _
+        | CopyArrayInto _
+        | WriteArrayData _
+        | CallImport _
+        | MakeClosure _
+        | CallClosure _
+        | Interpolate _
+        | Dbg _
+        | FloatConstant _
+        | Crash _
+        | CrashWith _
+        | Probe _ -> ()
 
     /// `e` with `f` applied to each expression directly inside it, those `children` gives, in the same order. Mapping
     /// a link of a chain maps what follows it too, so a pass that rewrites a long chain splits it (see `Chain`) and
@@ -793,6 +943,7 @@ module Expr =
             | MakeList _
             | CallRuntime _
             | CopyArrayInto _
+            | WriteArrayData _
             | CallImport _
             | MakeClosure _
             | CallClosure _
@@ -804,32 +955,64 @@ module Expr =
             | Probe _ -> e.Kind
         { e with Kind = kind }
 
+/// Stacks of expressions that walks of the IR borrow and give back, so that a walk allocates nothing for each node it
+/// visits, and a stack grows once on a thread rather than from empty for each walk. One is borrowed for each walk in
+/// progress, as a walk may start another.
+module ExprStacks =
+    let private free =
+        new System.Threading.ThreadLocal<System.Collections.Generic.Stack<System.Collections.Generic.Stack<Expr>>>(fun () ->
+            System.Collections.Generic.Stack())
+
+    /// A stack, empty, for a walk to use until it gives it back.
+    let rent () : System.Collections.Generic.Stack<Expr> =
+        let stacks = free.Value
+        if stacks.Count > 0 then stacks.Pop() else System.Collections.Generic.Stack<Expr>(64)
+
+    /// Gives back `stack`, which a walk borrowed with `rent`, emptied, so that it holds on to nothing the walk visited.
+    let giveBack (stack: System.Collections.Generic.Stack<Expr>) =
+        stack.Clear()
+        free.Value.Push stack
+
 /// The statements of a block: a chain of `Let`s, `Do`s, `Dup`s, `Drop`s, `Release`s and `FreeToken`s, each followed by the next. A
 /// function's body is a chain as long as the function, so a pass walks one in a loop, and recurses only as deep as an
 /// expression nests.
 module Chain =
-    /// The expression that follows `e` in a chain, if `e` is a link of one.
-    let next (e: Expr) : Expr option =
+    /// The expression that follows `e` in a chain, if `e` is a link of one, as a value option, which a walk of a long
+    /// chain allocates nothing for.
+    let nextLink (e: Expr) : Expr voption =
         match e.Kind with
         | Let(_, _, next)
         | Do(_, next)
         | Dup(_, next)
         | Drop(_, next)
         | Release(_, next)
-        | FreeToken(_, next) -> Some next
-        | _ -> None
+        | FreeToken(_, next) -> ValueSome next
+        | _ -> ValueNone
+
+    /// The expression that follows `e` in a chain, if `e` is a link of one.
+    let next (e: Expr) : Expr option =
+        match nextLink e with
+        | ValueSome following -> Some following
+        | ValueNone -> None
 
     /// The links of the chain `e` starts, outermost first, and the expression the chain ends in (`e` itself when it
-    /// starts none).
+    /// starts none). The links are kept on a stack borrowed for the walk (see `ExprStacks`), and the list is built from
+    /// the last link back, a cell for each.
     let split (e: Expr) : Expr list * Expr =
-        let links = ResizeArray<Expr>()
-        let mutable current = e
-        let mutable following = next e
-        while following.IsSome do
-            links.Add current
-            current <- following.Value
-            following <- next current
-        List.ofSeq links, current
+        let links = ExprStacks.rent ()
+        try
+            let mutable current = e
+            let mutable following = nextLink e
+            while following.IsSome do
+                links.Push current
+                current <- following.Value
+                following <- nextLink current
+            let mutable outermostFirst = []
+            while links.Count > 0 do
+                outermostFirst <- links.Pop() :: outermostFirst
+            outermostFirst, current
+        finally
+            ExprStacks.giveBack links
 
     /// `link` with `following` in place of the expression that follows it.
     let relink (link: Expr) (following: Expr) : Expr =
@@ -866,6 +1049,7 @@ module Print =
         match p with
         | PWildcard -> "_"
         | PInt value -> string value
+        | PIntRange(low, high) -> $"{low}..{high}"
         | PFloat value -> string value
         | PBool value -> if value then "true" else "false"
         | PTag(name, Some payload) -> $"#{name}({pattern indent payload})"
@@ -889,6 +1073,7 @@ module Print =
         | Atom a -> atom a
         | Prim(Binary op, [ left; right ]) -> $"{atom left} {op} {atom right}"
         | Prim(Binary op, operands) -> $"({op} {atoms operands})"
+        | Prim(FloatBinary op, [ left; right ]) -> $"{atom left} {op}. {atom right}"
         | Prim(FloatBinary op, operands) -> $"(float {op} {atoms operands})"
         | Prim(Not, operands) -> $"not({atoms operands})"
         | Call(name, args) -> $"{name}({atoms args})"
@@ -905,6 +1090,7 @@ module Print =
         | MakeList items -> $"[{atoms items}]"
         | CallRuntime(name, args, _) -> $"{name}({atoms args})"
         | CopyArrayInto(target, at, source) -> $"copyInto({atoms [ target; at; source ]})"
+        | WriteArrayData(target, at, values) -> $"writeData({atoms [ target; at ]}, [{atoms values}])"
         | CallImport(declared, args) -> $"import {declared.Module}.{declared.Name}({atoms args})"
         | MakeClosure(name, _, captured) -> $"closure {name}({atoms captured})"
         | CallClosure(v, args, Borrowing) -> $"{v.Name}({atoms args})"
@@ -918,7 +1104,7 @@ module Print =
             |> sprintf "\"%s\""
         | Dbg(site, text) -> $"dbg({site.Prefix.Trim()}, {atom text})"
         | FloatConstant value -> string value
-        | Crash messages -> $"""crash({messages |> String.concat ""})"""
+        | Crash(messages, _) -> $"""crash({messages |> String.concat ""})"""
         | CrashWith message -> $"crash({atom message})"
         | Probe(kind, locals) -> $"""probe {kind}({locals |> List.map _.Var.Name |> String.concat ", "})"""
         | ForEach loop ->
@@ -926,7 +1112,10 @@ module Print =
             let source (stream: ForStream) =
                 match stream.Source with
                 | OverList list -> atom list
-                | OverRange(first, last) -> $"{atom first}..{atom last}"
+                | OverArray array -> atom array
+                | OverRange(first, last, includesLast) ->
+                    let dots = if includesLast then ".." else "..<"
+                    $"{atom first}{dots}{atom last}"
                 | OverRangeFrom first -> $"{atom first}.."
                 | OverStore(store, _) -> atom store
             let elements = loop.Streams |> List.map _.Element.Name |> String.concat ", "

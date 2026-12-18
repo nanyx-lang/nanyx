@@ -60,7 +60,7 @@ let ``list.sum of ints does about as much work as the fold it wraps written at i
     Assert.True(summed / folded < 1.4, $"list.sum took {summed} fuel, and the fold {folded}")
 
 [<Fact>]
-let ``seq.range of ints steps with direct calls of succ and compare`` () =
+let ``seq.range of ints steps with direct calls of next and compare`` () =
     let source = normalized "def ranged: int -> int = { n -> seq.fold(seq.range(1, n), 0, { acc, x -> acc + x }) }\n"
     let wat = transpileWat source
     let step = Regex.Match(wat, @"\(func \$__lambda\S*__known [\s\S]*?\n  \)")

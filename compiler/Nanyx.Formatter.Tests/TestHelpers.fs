@@ -43,11 +43,15 @@ let format (source: string) = formatWith Formatter.Options.defaults.LineWidth so
 /// Formatting `source` gives it back unchanged.
 let unchanged (source: string) = Assert.Equal(source, format source)
 
-/// Formats `source` as `nanyx format` does, with the check that the result says the same thing with the same comments.
-let formatChecked (source: string) =
-    match formatText Formatter.Options.defaults "" source with
+/// Formats `source` as `nanyx format` does, to lines of at most `width` columns, with the check that the result says
+/// the same thing with the same comments.
+let formatCheckedWith (width: int) (source: string) =
+    match formatText { Formatter.Options.defaults with LineWidth = width } "" source with
     | Formatted formatted -> formatted
     | other -> failwith $"Not formatted: %A{other}"
+
+/// Formats `source` as `nanyx format` does, with the check that the result says the same thing with the same comments.
+let formatChecked (source: string) = formatCheckedWith Formatter.Options.defaults.LineWidth source
 
 /// Formatting `source` as `nanyx format` does gives `expected`, and formatting that gives it back unchanged. Both are
 /// `normalized` first.

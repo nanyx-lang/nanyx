@@ -4,13 +4,14 @@
 
   (global $heap_ptr (mut i32) (i32.const 4356))
 
-  (func $__nanyx_alloc (param $size i32) (result i32)
+  (func $__nanyx_alloc (param $requested i32) (result i32)
+    (local $size i32)
     (local $link i32)
     (local $ptr i32)
     (local $found i32)
     (local $rest i32)
     (local $next i32)
-    local.get $size
+    local.get $requested
     i32.const 3
     i32.add
     i32.const -4
@@ -18,25 +19,21 @@
     local.tee $size
     i32.eqz
     if
+      local.get $requested
+      if
+        unreachable
+      end
       i32.const 4
       local.set $size
     end
     local.get $size
     i32.const 256
     i32.le_u
-    if (result i32)
+    if
       i32.const 4092
       local.get $size
       i32.add
-    else
-      i32.const 4352
-    end
-    local.set $link
-    local.get $size
-    i32.const 256
-    i32.le_u
-    if
-      local.get $link
+      local.tee $link
       i32.load
       local.tee $ptr
       if
@@ -48,6 +45,8 @@
         return
       end
     else
+      i32.const 4352
+      local.set $link
       block $empty
         loop $search
           local.get $link
@@ -161,8 +160,8 @@
     local.get $size
     i32.add
     local.tee $rest
-    local.get $ptr
-    i32.lt_u
+    global.get $heap_ptr
+    i32.le_u
     if
       unreachable
     end
@@ -371,6 +370,14 @@
   (func $__nanyx_new_object (param $size i32) (param $info i32) (result i32)
     (local $block i32)
     local.get $size
+    i32.const -9
+    i32.gt_u
+    if
+      i32.const -1
+      call $__nanyx_alloc
+      drop
+    end
+    local.get $size
     i32.const 8
     i32.add
     call $__nanyx_alloc
@@ -460,13 +467,9 @@
   )
   (export "f" (func $f))
 
-  (func $main (result i64) (local $x__in1_i64 i64) (local $r1_i64 i64) (local $args i32) (local $__inlined8_i64 i64)
-    i64.const 3
-    local.set $x__in1_i64
-    local.get $x__in1_i64
-    i64.const 4
-    call $__nanyx_int_add
-    local.set $r1_i64
+  (func $main (result i64) (local $__owned_0 i32)
+    i64.const 7
+    i64.const 10
     i32.const 16
     i32.const 1
     call $__nanyx_new_object
@@ -476,14 +479,9 @@
     i64.const 20
     i32.const 8
     call $__nanyx_record_set_i64
-    local.set $args
-    i64.const 10
-    local.set $__inlined8_i64
-    local.get $r1_i64
-    local.get $__inlined8_i64
-    local.get $args
+    local.tee $__owned_0
     i64.load offset=8
-    local.get $args
+    local.get $__owned_0
     call $__nanyx_drop_rec_0_int_1_int
     call $__nanyx_int_add
     call $__nanyx_int_add

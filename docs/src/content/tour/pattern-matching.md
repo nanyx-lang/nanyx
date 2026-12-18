@@ -1,7 +1,7 @@
 ---
 title: Pattern matching
 description: Powerful control flow with match expressions
-order: 6
+order: 10
 ---
 
 While most languages have some kind of multi-way branching construct like `switch` statements, not all have pattern matching like Nanyx's `match`, which is far more powerful. Pattern matching allows you to extract nested values, check conditions, and handle different data shapes all in a single expression, making code more concise and safer by ensuring all possible cases are handled.
@@ -30,7 +30,7 @@ match value
   | _ -> "something else"
 ```
 
-A match that does not cover every possible value is a compiler error. An arm that can never be reached, because an earlier arm already matches everything it would, is not an error (the program is still correct), so it is reported by the [linter](../advanced/linters) as a warning instead.
+A match that does not cover every possible value is a compiler error. An arm that can never be reached, because an earlier arm already matches everything it would, is not an error (the program is still correct), so it is reported by the [linter](../standard-tools/linters) as a warning instead.
 
 # Introducing values
 
@@ -228,6 +228,29 @@ def processRequests: list(Request) -> string = { requests ->
 }
 ```
 
+# Ranges
+
+A [range](./ranges) of integer literals is a pattern: `| 1..9 ->` matches the integers from 1 to 9, and `| 0..<10 ->`
+leaves out its end, so it matches 0 to 9. An arm whose values the arms before it already match, `| 5 ->` after
+`| 0..<10 ->`, is reported as [unreachable](../standard-tools/official-linter):
+
+```nanyx
+def digits: int -> string = { n ->
+  match n
+    | 0..<10 -> "one digit"
+    | 10..<100 -> "two digits"
+    | -9..<0 -> "a negative digit"
+    | _ -> "more"
+}
+
+println(digits(7))
+println(digits(42))
+println(digits(-3))
+-- one digit
+-- two digits
+-- a negative digit
+```
+
 # Guards
 
 Nanyx doesn't have guards in the traditional sense; instead it allows arbitrary function bodies to be used as patterns. This means you can write complex conditions directly in the pattern:
@@ -254,6 +277,24 @@ def describe: int, string -> string = {
 ```
 
 The guard sees whatever is in scope where the `match` is written, but not the names its own arm binds: those are only bound once the whole arm has matched.
+
+A `match` of several values matches their tuple, and a function of several parameters takes its arguments as a tuple, so a guard can take one parameter for each value. It is called with the values, so `{ < }` asks whether the first is less than the second:
+
+```nanyx
+def compare: int, int -> string = { a, b ->
+  match a, b
+    | { < } -> "less than"
+    | { x, y -> x > y } -> "greater than"
+    | _ -> "the same"
+}
+
+println(compare(1, 2))
+println(compare(2, 2))
+-- less than
+-- the same
+```
+
+The same goes for one value that is a tuple: `match pair | { < } ->` compares its two items. A guard of one parameter still takes the whole tuple, and a guard in a slot of a tuple pattern, `| ({ > 0 }, _) ->`, takes the one value in that slot.
 
 Since the compiler cannot know what a guard will return, an arm with a guard never counts towards making a `match` exhaustive. A `match` whose only arms for some values are guarded still needs an arm that catches the rest, such as `_`.
 
@@ -321,7 +362,7 @@ def (x, y) = getCoordinates()
 def #Hsl(h, s, l) = getColor()
 ```
 
-Bear in mind that patterns used in this way must be _total_, meaning they must match all possible values of the type being destructured. For example, if `getCoordinates()` returns a tuple of two integers, then the pattern `(x, y)` is total and will always match. However, if `#Hsl` is a _partial_ [custom pattern](../advanced/custom-patterns) over the return type of `getColor()` then the pattern `#Hsl(h, s, l)` is not total and will cause a compile-time error.
+Bear in mind that patterns used in this way must be _total_, meaning they must match all possible values of the type being destructured. For example, if `getCoordinates()` returns a tuple of two integers, then the pattern `(x, y)` is total and will always match. However, if `#Hsl` is a _partial_ [custom pattern](../language-guide/custom-patterns) over the return type of `getColor()` then the pattern `#Hsl(h, s, l)` is not total and will cause a compile-time error.
 
 # If-matching
 
@@ -386,4 +427,4 @@ Brackets only group, so they don't end a chain: `(o is #some(v)) and v > 3` is t
 
 # Custom patterns
 
-Custom patterns are covered in detail in [Advanced: Custom patterns](../advanced/custom-patterns).
+Custom patterns are covered in detail in [Custom patterns](../language-guide/custom-patterns).

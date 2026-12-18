@@ -125,7 +125,7 @@ main()
     let wat = transpileWatNotInlined source
     // `shout` is specialised on the lifted lambda and still takes the closure, which is the lambda's environment, but
     // calls the lambda directly (#1877).
-    Assert.Contains("""(func $shout__known (param $name i32) (param $__ctx_greet i32) (result i32)""", wat)
+    Assert.Contains("""(func $shout__known (param $name i32) (param $__ctx_Greet_greet i32) (result i32)""", wat)
     let shout = functionText "shout__known" wat
     Assert.Contains("call $__lambda_", shout)
     Assert.DoesNotContain("call_indirect", shout)
@@ -151,7 +151,7 @@ println(run(5))
     let wat = transpileWat source
     // The lambda is inlined into `walk`, which reads what it captures from the closure it borrows (#1877).
     let walk = functionText "walk__known" wat
-    Assert.Contains("(param $__ctx_step i32)", walk)
+    Assert.Contains("(param $__ctx_Step_step i32)", walk)
     Assert.DoesNotContain("call_indirect", walk)
     Assert.DoesNotContain("call $__lambda_", walk)
     Assert.DoesNotContain("call $__nanyx_dup", walk)

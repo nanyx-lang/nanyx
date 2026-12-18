@@ -16,8 +16,8 @@
     <!-- The checked library is read through reflection over the compiler's F# types (BinaryData.fs), which trimming
          them would break, so only the framework is trimmed. -->
     <TrimMode>partial</TrimMode>
-    <!-- The checked library and the packages' sources are compressed with the rest. -->
-    <CompressionIncludePatterns>$(CompressionIncludePatterns);**/*.bin;**/*.nyx;**/*.nyxp</CompressionIncludePatterns>
+    <!-- The checked library, the packages' sources and the lint builds are compressed with the rest. -->
+    <CompressionIncludePatterns>$(CompressionIncludePatterns);**/*.bin;**/*.nyx;**/*.nyxp;**/lint-builds/*.wasm</CompressionIncludePatterns>
   </PropertyGroup>
 
   <ItemGroup>
@@ -29,6 +29,11 @@
   <ItemGroup>
     <Content Include="..\..\examples\fizzbuzzbaz.nyx;..\..\examples\Nim.nyx;..\..\examples\shop.nyx" Link="wwwroot\examples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- The official linter's lint build goes with the page, in wwwroot (below), not beside the compiler's assemblies. -->
+  <PropertyGroup>
+    <ShipLintBuilds>false</ShipLintBuilds>
+  </PropertyGroup>
 
   <Import Project="..\CheckedLibrary.targets" />
 
@@ -45,11 +50,12 @@
   <!--
     The list of the shipped packages' files the page hands the compiler (#2142): written from the packages/ directory as
     it is, so that a file added to a package is on the list without anyone listing it. One path a line, relative to the
-    page, with `/`.
+    page, with `/`. A host's runner is on it too: reading a host's manifest checks that its runner is a directory in the
+    package, as `runner = "runner"` names it in each host the compiler ships.
   -->
   <Target Name="ListPackageFiles" BeforeTargets="AssignTargetPaths">
     <ItemGroup>
-      <_PackageFile Include="..\..\packages\**\*.nyx;..\..\packages\**\*.nyxp" />
+      <_PackageFile Include="..\..\packages\**\*.nyx;..\..\packages\**\*.nyxp;..\..\packages\*\runner\**\*" />
       <_PackageFileLine Include="@(_PackageFile->'packages/%(RecursiveDir)%(Filename)%(Extension)'->Replace('\', '/'))" />
     </ItemGroup>
     <WriteLinesToFile File="$(IntermediateOutputPath)package-files.txt" Lines="@(_PackageFileLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
@@ -66,6 +72,21 @@
     </PropertyGroup>
     <ItemGroup>
       <Content Include="$(_CheckedLibraryPath)" Link="wwwroot\checked-library.bin" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <!--
+      The lint builds the compiler ships, which the writer writes beside the checked library (see LintBuilds.fs), so that a
+      program that turns on `nanyx.lint` is linted without building its lint build in the page; and their list, as
+      package-files.txt lists the packages' files, which `wwwroot/compiler.js` hands the compiler. The `inputs` file is
+      the writer's own.
+    -->
+    <ItemGroup>
+      <_PageLintBuild Include="$(_CheckedLibraryDirectory)lint-builds\*" Exclude="$(_CheckedLibraryDirectory)lint-builds\inputs" />
+      <_PageLintBuildLine Include="@(_PageLintBuild->'lint-builds/%(Filename)%(Extension)')" />
+      <Content Include="@(_PageLintBuild)" Link="wwwroot\lint-builds\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)lint-build-files.txt" Lines="@(_PageLintBuildLine)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Content Include="$(IntermediateOutputPath)lint-build-files.txt" Link="wwwroot\lint-build-files.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
 

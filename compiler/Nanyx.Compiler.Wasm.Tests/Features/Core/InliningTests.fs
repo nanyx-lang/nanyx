@@ -24,6 +24,23 @@ println("{sum(3, 0)}")
     runSource source |> assertRan "12\n"
 
 [<Fact>]
+let ``A call that a match in a tuple's element takes apart is inlined, and its tag is never made`` () =
+    let nested =
+        normalized """def nested: int -> (int, int) = { n ->
+  (
+    n
+    match int.next(n)
+      | #some(x) -> x
+      | #last -> 0
+  )
+}
+"""
+    let body = functionText "nested" (transpileWat nested)
+    Assert.DoesNotContain("call $int_next", body)
+    Assert.DoesNotContain("tag_box", body)
+    runSource (nested + "\nprintln(nested(4))\nprintln(nested(int.maxValue).1)\n") |> assertRan "(4, 5)\n0\n"
+
+[<Fact>]
 let ``A recursive function is not inlined`` () =
     let source =
         normalized """def countdown: int -> int = { n -> if n == 0 then 0 else countdown(n - 1) }
@@ -112,19 +129,19 @@ let ``A tail call in inlined code stays a tail call`` () =
     let source =
         normalized """def apply: (int -> int), int -> int = { f, x -> f(x) }
 
-def loop: int, int -> int = { n, acc ->
-  if n == 0 then acc else apply({ m -> loop(m, acc + 1) }, n - 1)
+def spin: int, int -> int = { n, acc ->
+  if n == 0 then acc else apply({ m -> spin(m, acc + 1) }, n - 1)
 }
 
 @entry
 def main = {
-  println("{loop(1000000, 0)}")
+  println("{spin(1000000, 0)}")
 }
 """
-    // `apply` is inlined into `loop`, and its call of the lambda, which calls `loop`, is a direct call and still the last
-    // thing `loop` does: a million of them would overflow the stack if each were an ordinary call. The lambda calls
-    // `loop`, so it is not inlined.
-    let loop = functionText "loop" (transpileWat source)
+    // `apply` is inlined into `spin`, and its call of the lambda, which calls `spin`, is a direct call and still the last
+    // thing `spin` does: a million of them would overflow the stack if each were an ordinary call. The lambda calls
+    // `spin`, so it is not inlined.
+    let loop = functionText "spin" (transpileWat source)
     Assert.DoesNotContain("call $apply", loop)
     Assert.DoesNotContain("call_indirect", loop)
     Assert.Contains("return_call $__lambda", loop)

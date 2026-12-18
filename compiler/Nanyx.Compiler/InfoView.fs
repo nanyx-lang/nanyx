@@ -21,6 +21,11 @@ type ContextSource =
 /// info view shows (for an import, its module's).
 type ScopedName = { Name: string; Type: string option; Kind: SymbolKind; Declaration: SourceSpan; Symbol: Symbol }
 
+/// A type or context the module declares, with what kind it is as the info view writes it: `type`, `context`,
+/// `scoped context`, after `protected` or `private` for a nominal one (see `Definition.nominalKindOf`).
+/// `Symbol` is the type's, whose doc comment the info view shows.
+type ScopedType = { Name: string; Kind: string; Declaration: SourceSpan; Symbol: Symbol }
+
 /// A context in scope, written as hover writes it, and the span of what provides it: the annotation, the `use`, or the
 /// name of the def that was inferred to require it. The runtime's has none. `Documented` are the symbols whose doc
 /// comment describes it, the first that has one first: for a `use`, the def it names or calls, then the context itself.
@@ -41,7 +46,7 @@ type CallSource =
 
 /// What kind of scope around the position a `Scope` is.
 type ScopeKind =
-    /// A lambda that is not a def's value, nor a `memory` block, which is part of the scope it is in.
+    /// A lambda that is not a def's value, a `for` loop's or a `memory` block's among them.
     | LambdaScope
     /// A def, top-level or local, with the lambda that is its value if it is one.
     | FunctionScope
@@ -56,12 +61,13 @@ type Heading = { Label: string option; Code: string }
 
 /// A scope around the position. `Heading` names it: a lambda by its parameters (`{ message -> … }`), or as it is
 /// written where its parameters are made up, as a shorthand lambda's are (`{ * 2 }`); a `for` loop's lambda as the
-/// loop is written (`for xs | x -> …`); a def by its name (`def greet`), a custom pattern by its tags
+/// loop is written (`for xs | x -> …`); a `memory` block by the `Memory` it names (`memory { context m -> … }`); a def by its name (`def greet`), a custom pattern by its tags
 /// (`pattern #Even | #Odd`), the module by its declared name (`module library.lending`). `Span` is what the heading
 /// links to: the lambda, the `for` loop, the def's name, or the module's declaration (none if it has none). `Type` is a lambda's type, with the
 /// contexts it carries, or a def's signature, as hover writes them; `Symbol` is the def's, whose doc comment the info view shows. `Names` are the parameters, locals and pattern variables it declares, nearest the position first, and for
 /// the module its top-level defs and imports, its own first, then by name, less intrinsics. `Contexts` are those it
 /// provides: a `use` in it, a def's signature or what a def was inferred to require, or the module's runtime.
+/// `Types` are the types and contexts the module declares, in the order it declares them, and none for any other scope.
 ///
 /// A type's declaration is headed as declared (`context Iter(c)`) and links to the name it declares. Its `Type` is its
 /// definition as hover writes it, with `Note` after it, its `Symbol` the type's, its `Parameters` its type parameters,
@@ -75,6 +81,7 @@ type Scope =
       Symbol: Symbol option
       Parameters: TypeScopes.TypeParameter list
       Names: ScopedName list
+      Types: ScopedType list
       Contexts: ScopedContext list }
 
 /// What the info view shows. `Scopes` are the scopes around the position, innermost first and the module last, each
@@ -135,56 +142,6 @@ let internal headingCode (more: bool) (written: string) : string =
     elif more then oneLine + " …"
     else oneLine
 
-/// The value defs whose statements contain `offset`, innermost first, each as its name, its annotation, the span of its
-/// statement and its value.
-let internal defsAround (syntax: Module) (offset: int) : (Identifier * TypeExpr option * SourceSpan * Expression) list =
-    let local =
-        Hover.expressionsAt offset syntax
-        |> List.collect (fun expr ->
-            match expr.Kind with
-            | Block statements ->
-                statements
-                |> List.choose (fun statement ->
-                    match statement.Kind with
-                    | DefStatement(_, name, annotation, value) when Hover.contains offset statement.Span ->
-                        Some (name, annotation, statement.Span, value)
-                    | _ -> None)
-            | _ -> [])
-    let rec topLevel (items: TopLevelItem list) =
-        items
-        |> List.collect (fun item ->
-            match item.Kind with
-            | Def (ValueDef(_, name, annotation, value)) when Hover.contains offset item.Span -> [ name, annotation, item.Span, value ]
-            | ModuleBlock(_, inner) -> topLevel inner
-            | _ -> [])
-    local @ topLevel syntax
-
-/// The symbol a def declares: the first value of its name declared in its statement, since a def's name comes before
-/// its value.
-let internal defSymbol (typed: TypedModule) (name: Identifier, _, statement: SourceSpan, _) : Symbol option =
-    typed.Symbols
-    |> Map.values
-    |> Seq.filter (fun symbol ->
-        (symbol.Kind = TopLevelValue || symbol.Kind = LocalValue) && symbol.Name = name && SourceSpan.contains statement symbol.Declaration)
-    |> Seq.sortBy (fun symbol -> symbol.Declaration.Start)
-    |> Seq.tryHead
-
-/// The values the `use`s around `offset` load, nearest first, each with the span of its `use`: those before `offset`
-/// in each block around it, and the `use ... in` whose body it is in.
-let private usesAround (syntax: Module) (offset: int) : (Expression * SourceSpan) list =
-    Hover.expressionsAt offset syntax
-    |> List.collect (fun expr ->
-        match expr.Kind with
-        | Block statements ->
-            statements
-            |> List.choose (fun statement ->
-                match statement.Kind with
-                | UseStatement value when not (SourceSpan.isNone statement.Span) && statement.Span.End <= offset -> Some (value, statement.Span)
-                | _ -> None)
-            |> List.rev
-        | UseIn(value, body) when Hover.contains offset body.Span -> [ value, expr.Span ]
-        | _ -> [])
-
 /// The symbol `expr` refers to, if it is a name or a call of one.
 let internal referenced (typed: TypedModule) (expr: Expression) : Symbol option =
     WrittenReferences.symbolOf typed expr.Id
@@ -205,9 +162,9 @@ let private contextSymbol (typed: TypedModule) (context: Ty) : Symbol option =
 /// `use`s around it load, each with the def the `use` names or calls, belonging where the `use` is; then those each def
 /// around it requires, innermost first, belonging to the def's value; then the runtime's, which belong to the module.
 let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty * ContextSource * SourceSpan * Symbol option * SourceSpan) list =
-    let defs = defsAround syntax offset |> List.choose (fun def -> defSymbol typed def |> Option.map (fun symbol -> symbol, def))
+    let defs = Completion.defsAround syntax offset |> List.choose (fun def -> Completion.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
     let fromUses =
-        usesAround syntax offset
+        Completion.usesAround syntax offset
         |> List.choose (fun (value, span) ->
             typed.ExprTypes |> Map.tryFind value.Id |> Option.map (fun ty -> ty, Use, span, referenced typed value, span))
     let fromDefs =
@@ -227,22 +184,13 @@ let private contextsAt (typed: TypedModule) (syntax: Module) (offset: int) : (Ty
     fromUses @ fromDefs @ fromRuntime
 
 /// The lambdas around `offset` that are scopes of their own, innermost first: not a def's value, which is the def's
-/// scope, nor a `memory` block, which is part of the scope it is in. A lambda the parser made has no span, and is left
-/// out.
+/// scope. A lambda the parser made has no span, and is left out.
 let private lambdasAround (syntax: Module) (offset: int) : Expression list =
-    let around = Hover.expressionsAt offset syntax
-    let defValues = defsAround syntax offset |> List.map (fun (_, _, _, value) -> value.Id) |> Set.ofList
-    let memoryBlocks =
-        around
-        |> List.choose (fun expr ->
-            match expr.Kind with
-            | FunctionCall(name, _, [ block ]) when name = MemoryCells.memoryFunction -> Some block.Id
-            | _ -> None)
-        |> Set.ofList
-    around
+    let defValues = Completion.defsAround syntax offset |> List.map (fun (_, _, _, value) -> value.Id) |> Set.ofList
+    Hover.expressionsAt offset syntax
     |> List.filter (fun expr ->
         match expr.Kind with
-        | Lambda _ -> not (SourceSpan.isNone expr.Span) && not (defValues.Contains expr.Id) && not (memoryBlocks.Contains expr.Id)
+        | Lambda _ -> not (SourceSpan.isNone expr.Span) && not (defValues.Contains expr.Id)
         | _ -> false)
 
 /// The heading of a `for` loop, `call`, written in `source`, whose lambda is `loop` and its body `body`: the loop as
@@ -263,9 +211,10 @@ let private isMadeUp (index: int) (name: Identifier) =
     name = implicitArgument || name = implicitSecondArgument || name = patternArgument (index + 1)
 
 /// The heading of the scope of `lambda`, written in `source`, and the span it links to. The lambda of a `for` loop
-/// among `around` is headed as the loop is written (see `forHeading`) and links to the loop. Any other is a lambda:
-/// written as it is where the parser made up a parameter, `{ * 2 }`, and else by its parameters, `{ message -> … }`,
-/// or `{ … }` if it has none.
+/// among `around` is headed as the loop is written (see `forHeading`) and links to the loop. A `memory` block's is
+/// headed `memory`, and links to the block, by the `Memory` it names, `{ context m -> … }`, or `{ … }`. Any other is a
+/// lambda: written as it is where the parser made up a parameter, `{ * 2 }`, and else by its parameters,
+/// `{ message -> … }`, or `{ … }` if it has none.
 let private lambdaHeading (source: string) (around: Expression list) (lambda: Expression) : Heading * SourceSpan =
     let loop =
         around
@@ -273,9 +222,23 @@ let private lambdaHeading (source: string) (around: Expression list) (lambda: Ex
             match expr.Kind with
             | ForSyntax.Call(_, loop, _, body) when loop.Id = lambda.Id -> Some (expr, body)
             | _ -> None)
+    let isMemoryBlock =
+        around
+        |> List.exists (fun expr ->
+            match expr.Kind with
+            | FunctionCall(name, _, [ block ]) -> name = MemoryCells.memoryFunction && block.Id = lambda.Id
+            | _ -> false)
     let asLambda code = { Label = Some "lambda"; Code = code }, lambda.Span
     match loop, lambda.Kind with
     | Some (call, body), _ -> { Label = None; Code = forHeading source call lambda body }, call.Span
+    | None, Lambda(_, body, _) when isMemoryBlock ->
+        let named =
+            match body.Kind with
+            | ContextNames(names, _) -> names |> List.map (fun (name, _, _) -> $"context {CodeNames.written name}")
+            | _ -> []
+        { Label = Some MemoryCells.memoryFunction
+          Code = if named.IsEmpty then "{ … }" else $"""{{ {String.concat ", " named} -> … }}""" },
+        lambda.Span
     | None, Lambda(parameters, _, _) when parameters |> List.indexed |> List.exists (fun (index, (name, _)) -> isMadeUp index name) ->
         asLambda (headingCode false (SourceSpan.textIn source lambda.Span))
     | None, Lambda(parameters, _, _) when not parameters.IsEmpty -> asLambda $"""{{ {parameters |> List.map fst |> String.concat ", "} -> … }}"""
@@ -327,7 +290,7 @@ let internal callContextsOf
             | Some value -> context, Provided Use, value.Span, referenced typed value
             | None -> context, Provided Use, SourceSpan.none, None
         | FromInference ->
-            let def = defsAround syntax call.Span.Start |> List.tryPick (defSymbol typed)
+            let def = Completion.defsAround syntax call.Span.Start |> List.tryPick (Completion.defSymbol typed)
             context, Provided Inferred, def |> Option.map _.Declaration |> Option.defaultValue SourceSpan.none, None
         | FromRuntime -> context, Provided Runtime, SourceSpan.none, None
     let providers = typed.ContextProviders |> Map.tryFind call.Id |> Option.defaultValue []
@@ -374,17 +337,6 @@ let internal expressionById (syntax: Module) (node: NodeId) : Expression option 
     | true, expr -> Some expr
     | false, _ -> None
 
-let private isLocal (symbol: Symbol) =
-    match symbol.Kind with
-    | LocalValue
-    | Parameter
-    | PatternVariable -> true
-    | TopLevelValue
-    | ImportedModule
-    | TypeDefinition
-    | ContextMember
-    | UnitOfMeasure -> false
-
 /// The type of a top-level def or import in scope, after the contexts it requires, as hover writes it, with the types
 /// and contexts it names named by `rename`.
 let private topLevelType (names: TypeNotation) (rename: Ty -> Ty) (typed: TypedModule) (symbol: Symbol) : string option =
@@ -400,10 +352,10 @@ let rec private splitAs (groups: 'a list list) (written: string list) : string l
         here :: splitAs rest after
 
 /// The type of `symbol`, a definition attached to a type in the compiled root module, compiled as `file`: a def's as
-/// `topLevelType` writes it, and a type's definition as hover writes it.
-let private attachedType (names: TypeNotation) (rename: Ty -> Ty) (file: string) (typed: TypedModule) (symbol: Symbol) : string option =
+/// `topLevelType` writes it, and a type's definition as hover writes it at `offset` in `syntax`.
+let private attachedType (names: TypeNotation) (rename: Ty -> Ty) (file: string) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol) : string option =
     match symbol.Kind with
-    | TypeDefinition -> Definition.typeDefinitionOf typed symbol |> Option.map (Definition.typeDefinitionWritten names file typed symbol >> fst)
+    | TypeDefinition -> Definition.typeDefinitionOf typed symbol |> Option.map (Definition.typeDefinitionWritten names file syntax offset typed symbol >> fst)
     | _ -> topLevelType names rename typed symbol
 
 /// The heading of the def named `name`: `def greet`, or a custom pattern's by its tags, `pattern #Even | #Odd`.
@@ -412,7 +364,7 @@ let private defHeading (name: Identifier) : Heading =
       Code =
         match Signatures.patternName name with
         | Some tags -> $"{PatternSyntax.keyword} {tags}"
-        | None -> $"def {name}" }
+        | None -> $"def {CodeNames.written name}" }
 
 /// The module's scope, with no names or contexts yet: headed by the name its `module` declaration gives it, if any.
 let private moduleScope (syntax: Module) : Scope =
@@ -425,7 +377,29 @@ let private moduleScope (syntax: Module) : Scope =
       Symbol = None
       Parameters = []
       Names = []
+      Types = []
       Contexts = [] }
+
+/// The types and contexts the compiled root module, compiled as `file`, declares, in the order it declares them, each
+/// with its kind (see `ScopedType`).
+let private moduleTypes (file: string) (typed: TypedModule) : ScopedType list =
+    typed.TypeDefs
+    |> Map.toList
+    |> List.choose (fun (_, info) ->
+        info.Symbol
+        |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id)
+        |> Option.filter (fun symbol -> symbol.Kind = TypeDefinition && symbol.Declaration.File = file && not (ReservedNames.isHidden symbol))
+        |> Option.map (fun symbol ->
+            let keyword = Definition.typeKeyword info
+            { Name = symbol.Name
+              Kind =
+                match Definition.nominalKindOf info with
+                | Some nominal -> $"{Definition.NominalKind.keyword nominal} {keyword}"
+                | None -> keyword
+              Declaration = symbol.Declaration
+              Symbol = symbol }))
+    |> List.distinctBy _.Symbol.Id
+    |> List.sortBy _.Declaration.Start
 
 /// What the info view shows at `offset` in the compiled root module, compiled as `file` (empty for source compiled
 /// directly) from `source`, with made-up type variables named by `names`. The locals' types, the lambdas' and the contexts are named
@@ -442,7 +416,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
         let inScope = Completion.namesInScope result offset
         let locals =
             inScope
-            |> List.filter isLocal
+            |> List.filter Completion.isLocal
             |> List.sortBy (fun symbol ->
                 let scope = typed.Scopes.[symbol.Id]
                 scope.End - scope.Start, -symbol.Declaration.Start)
@@ -452,7 +426,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                 Completion.symbolType typed symbol,
                 typed.ContextTypes |> Map.tryFind symbol.Id |> Option.defaultValue [] |> Unifier.writtenContexts)
         let lambdas = lambdasAround syntax offset
-        let defs = defsAround syntax offset |> List.choose (fun def -> defSymbol typed def |> Option.map (fun symbol -> symbol, def))
+        let defs = Completion.defsAround syntax offset |> List.choose (fun def -> Completion.defSymbol typed def |> Option.map (fun symbol -> symbol, def))
         let contexts = contextsAt typed syntax offset
         let localGroups = localTypes |> List.map (fun (ty, required) -> Option.toList ty @ required)
         let lambdaGroups = lambdas |> List.map (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.toList)
@@ -494,6 +468,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                       Symbol = None
                       Parameters = []
                       Names = []
+                      Types = []
                       Contexts = [] },
                     lambda.Span)
                 lambdas
@@ -508,6 +483,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                      Symbol = Some symbol
                      Parameters = []
                      Names = []
+                     Types = []
                      Contexts = [] },
                    value.Span))
             @ (TypeScopes.declarationsAround names file source result offset
@@ -519,7 +495,8 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                      Note = declaration.Note
                      Symbol = declaration.Symbol
                      Parameters = declaration.Parameters
-                     Names = declaration.Attached |> List.map (fun symbol -> scoped symbol (attachedType names rename file typed symbol))
+                     Names = declaration.Attached |> List.map (fun symbol -> scoped symbol (attachedType names rename file syntax offset typed symbol))
+                     Types = []
                      Contexts = [] },
                    declaration.Span))
             |> List.sortBy (fun (_, covering) -> covering.End - covering.Start)
@@ -538,7 +515,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
              |> List.mapi (fun index (scope, _) ->
                  if scope.Kind = TypeScope then scope
                  else { scope with Names = namesIn (Some index); Contexts = contextsIn (Some index) }))
-            @ [ { moduleScope syntax with Names = namesIn None @ topLevel; Contexts = contextsIn None } ]
+            @ [ { moduleScope syntax with Names = namesIn None @ topLevel; Types = moduleTypes file typed; Contexts = contextsIn None } ]
           TypeNames = Signatures.typeNamesAt typed.TypeDefs typed.Symbols syntax offset }
     | _ -> { Scopes = []; TypeNames = [] }
 
@@ -549,7 +526,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
 /// recursive call.
 let private calledAt (syntax: Module) (typed: TypedModule) (span: SourceSpan) : (Symbol * Ty * Expression option) option =
     let isAt (other: SourceSpan) = other.File = span.File && other.Start = span.Start && other.End = span.End
-    let around = defsAround syntax span.Start |> List.choose (defSymbol typed) |> List.map _.Id |> Set.ofList
+    let around = Completion.defsAround syntax span.Start |> List.choose (Completion.defSymbol typed) |> List.map _.Id |> Set.ofList
     let isFunction (symbol: Symbol) =
         match Hover.declaredType typed symbol |> Option.map (fst >> Unifier.unalias) with
         | Some (TyFunc _) -> true

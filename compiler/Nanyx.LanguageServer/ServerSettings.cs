@@ -29,9 +29,25 @@ namespace Nanyx.LanguageServer;
 /// tree of the modules each one imported (<c>nanyx lsp --timings</c>; the VS Code extension passes it in development
 /// mode).
 /// </param>
+/// <param name="Packages">
+/// The packages a script's directives are read against: its packages and the index the newest version of one is looked
+/// up in. The user's (<see cref="SeededPackages.user"/>) when <c>null</c>. For tests, which give an index of their own.
+/// </param>
 /// <param name="FormattingHints">
 /// Whether to show where a document differs from its formatted text, as Hint diagnostics with quick fixes (see
 /// <see cref="Nanyx.LanguageServer.FormattingHints"/>).
+/// </param>
+/// <param name="DefaultHints">
+/// Whether to show an inlay hint after each record literal and direct call that leaves out fields or parameters with
+/// defaults, with what fills them in: <c>connect(url) timeout = 30</c>. Off unless asked for.
+/// </param>
+/// <param name="ParameterNameHints">
+/// Whether to show an inlay hint naming the parameter before each argument of a direct call that is a literal, a tag or
+/// <c>()</c>: <c>string.pad(s, width: 8, ' ')</c> (see <see cref="ParameterHints"/>). Off unless asked for.
+/// </param>
+/// <param name="LintRunner">
+/// What runs the lint builds of the linter packages a document's manifest names, which the server doesn't reference:
+/// <c>nanyx lsp</c> gives the CLI's. When <c>null</c>, no linter runs.
 /// </param>
 public sealed record ServerSettings(
     TypeNotation TypeNotation,
@@ -44,8 +60,15 @@ public sealed record ServerSettings(
     TimeSpan? CompileDelay = null,
     Action<OmniSharp.Extensions.LanguageServer.Protocol.DocumentUri>? CompileStarted = null,
     bool Timings = false,
-    bool FormattingHints = true)
+    bool FormattingHints = true,
+    Func<PackageStore>? Packages = null,
+    LintRunner? LintRunner = null,
+    bool DefaultHints = false,
+    bool ParameterNameHints = false)
 {
+    /// <summary>The packages a script's directives are read against (see <see cref="Packages"/>).</summary>
+    public PackageStore PackageStore() => Packages?.Invoke() ?? SeededPackages.user();
+
     public static ServerSettings Default { get; } = new(TypeNotation.Unicode);
 
     /// <summary>How long a changed document waits to be compiled, unless <see cref="CompileDelay"/> says otherwise.</summary>
@@ -64,13 +87,19 @@ public sealed record ServerSettings(
 
     /// <summary>
     /// The linter options the document at <paramref name="path"/> (<c>null</c> if not on disk) is compiled with, given
-    /// its <paramref name="directives"/> (which give none in a package).
+    /// its <paramref name="directives"/> (which give none in a package). A linter package's lint build is built once, and
+    /// kept, so a keystroke doesn't build it again (see <c>LintBuilds</c>). Without <see cref="LintRunner"/>, no linter
+    /// runs, and a manifest's linter packages aren't read.
     /// </summary>
     public LinterOptions LinterOptionsFor(string? path, ScriptDirectives directives) =>
         Linters
-        ?? directives.Linters?.Value
-        ?? (path is null ? null : PackageModule.lintersFor(path)?.Value)
+        ?? (directives.Linters is null || LintRunner is null ? null : Script.linterOptions(MakeLinter(LintRunner), directives))
+        ?? (path is null || LintRunner is null ? null : PackageModule.lintersFor(PackageStore(), MakeLinter(LintRunner), path)?.Value)
         ?? NyxCompiler.Linters.none;
+
+    /// <summary>Makes the linter a linter package's lint build runs with <paramref name="runner"/>, or why it can't be.</summary>
+    private Microsoft.FSharp.Core.FSharpFunc<LinterPackage, Microsoft.FSharp.Core.FSharpResult<Linter, string>> MakeLinter(LintRunner runner) =>
+        Microsoft.FSharp.Core.FuncConvert.FromFunc((LinterPackage linter) => LintBuilds.make(PackageStore(), runner, linter));
 }
 
 /// <summary>Where the inferred type of a top-level def that does not write its own is shown.</summary>

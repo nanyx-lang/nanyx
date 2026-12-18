@@ -9,7 +9,7 @@ open TranspilerWasmTestHelpers
 [<Fact>]
 let ``Run - a stack is pushed, popped and peeked, last in first out`` () =
     let source = """
-import nanyx/mstack
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -27,13 +27,13 @@ def main = {
   println(result)
 }
 """
-    runSource (source.ReplaceLineEndings "\n") |> assertRan "(#some(b), #some(a), 1, #some(a), #none, true, [1, 2])\n"
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "(#some(b), #some(a), 1, #some(a), #empty, true, [1, 2])\n"
 
 [<Fact>]
 let ``Run - a reverse Polish calculator keeps its numbers on a stack`` () =
     let source = """
-import nanyx/mstack
-import nanyx/text
+import nanyx/collections.mutable
+import nanyx/string
 
 def apply: string, float, float -> #some(float) | #none = { op, a, b ->
   match op
@@ -60,7 +60,11 @@ def evaluate: string -> #some(float) | #none = { text ->
                 | #some(answer) -> stack \push(answer)
                 | #none -> ok := false
             | _ -> ok := false
-    if ok and MStack.length(stack) == 1 then stack \pop else #none
+    if ok and MStack.length(stack) == 1 then
+      match stack \pop
+        | #some(answer) -> #some(answer)
+        | #empty -> #none
+    else #none
   }
 }
 
@@ -77,7 +81,7 @@ def main = {
 [<Fact>]
 let ``Run - a mutable list grows at the end, and its elements are read and set by index`` () =
     let source = """
-import nanyx/mlist
+import nanyx/collections.mutable
 
 @entry
 def main = {
@@ -101,7 +105,7 @@ def main = {
 [<Fact>]
 let ``Run - += adds to a mutable list, and gives ()`` () =
     let source = """
-import nanyx/mlist
+import nanyx/collections.mutable
 
 def addAll: [Memory] MList(int), list(int) -> () = { items, xs ->
   list.fold(xs, (), { _, x -> items += x })

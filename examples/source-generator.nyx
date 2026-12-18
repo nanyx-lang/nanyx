@@ -1,7 +1,5 @@
 module recordIndexerGenerator
 
-import nanyx/text
-
 -- Generate C# source for a string indexer over the properties of a record.
 -- Raw single-quoted strings keep C# braces literal, and `\{` in a
 -- double-quoted string is a literal brace next to interpolation.

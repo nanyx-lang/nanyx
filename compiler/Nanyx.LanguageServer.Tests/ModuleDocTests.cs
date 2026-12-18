@@ -43,6 +43,7 @@ public sealed class ModuleDocTests : LanguageServerTestBase
     public async Task Hover_on_an_import_its_alias_and_a_qualifier_shows_the_imported_modules_doc_comment()
     {
         var directory = Directory.CreateTempSubdirectory("nanyx-module-doc-");
+        WritePackageManifest(directory.FullName);
         try
         {
             var modulePath = Path.Combine(directory.FullName, "mod.nyx");
@@ -96,11 +97,11 @@ public sealed class ModuleDocTests : LanguageServerTestBase
     {
         var uri = DocumentUri.Parse("untitled:ModuleDoc-1");
 
-        Open(uri, "import nanyx/text\n\ndef shout = string.uppercase(\"hi\")\n");
+        Open(uri, "import nanyx/string\n\ndef shout = string.uppercase(\"hi\")\n");
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.StartsWith(
-            "```nanyx\nmodule text\n```\n\n---\n\nFunctions on strings.\n",
+            "```nanyx\nmodule string\n```\n\n---\n\nFunctions on strings.\n",
             (await HoverAt(uri, 0, 10))?.Contents.MarkupContent?.Value);
     }
 
@@ -117,11 +118,11 @@ public sealed class ModuleDocTests : LanguageServerTestBase
                 """.ReplaceLineEndings("\n"));
             var uri = DocumentUri.FromFileSystemPath(Path.Combine(directory.FullName, "main.nyx"));
 
-            Open(uri, "import nanyx/te\n");
+            Open(uri, "import nanyx/st\n");
             await NextPublished(uri);
-            var text = (await CompletionsAt(uri, 0, 15)).Single(item => item.Label == "text");
-            Assert.Equal(MarkupKind.Markdown, text.Documentation?.MarkupContent?.Kind);
-            Assert.StartsWith("Functions on strings.\n", text.Documentation?.MarkupContent?.Value);
+            var strings = (await CompletionsAt(uri, 0, 15)).Single(item => item.Label == "string");
+            Assert.Equal(MarkupKind.Markdown, strings.Documentation?.MarkupContent?.Kind);
+            Assert.StartsWith("Functions on strings.\n", strings.Documentation?.MarkupContent?.Value);
 
             Change(uri, version: 2, "import \"\n");
             await NextPublished(uri);
@@ -138,6 +139,7 @@ public sealed class ModuleDocTests : LanguageServerTestBase
     public async Task Info_view_shows_an_imports_module_doc_comment()
     {
         var directory = Directory.CreateTempSubdirectory("nanyx-module-doc-");
+        WritePackageManifest(directory.FullName);
         try
         {
             File.WriteAllText(Path.Combine(directory.FullName, "mod.nyx"), """

@@ -4,7 +4,7 @@ description: Functions on lists
 order: 7
 ---
 
-Functions on `list(a)`. They are [attached definitions](../advanced/attached-definitions) on `list`, so `xs \map(f)` resolves to `list.map` without qualification when `xs` is a list, and are in the [prelude](prelude), so no import is needed. `list.groupBy`, which gives a map, is on the [maps and sets](prelude-maps#listgroupby) page.
+Functions on `list(a)`. They are [attached definitions](../language-guide/attached-definitions) on `list`, so `xs \map(f)` resolves to `list.map` without qualification when `xs` is a list, and are in the [prelude](prelude), so no import is needed. `list.groupBy`, which gives a map, is on the [maps and sets](prelude-maps#listgroupby) page.
 
 Since lists are immutable, every function that transforms a list gives back a new one. When nothing else refers to the list you transform, the new list may be built in the old one's memory: `list.map` rewrites its cells in place (see [Reference counting](../deep-dives/reference-counting#reuse-in-place)).
 
@@ -54,11 +54,11 @@ def list.fold: [c] list(a), b, ([c] (b, a) -> b) -> b
 ## `list.reduce`
 
 ```nanyx fragment
-def list.reduce: [c] list(a), ([c] (a, a) -> a) -> #some(a) | #none
+def list.reduce: [c] list(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `xs` combined with `f`, in order, starting from the first: `[1, 2, 3, 4, 5]
-\list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#none`.
+\list.reduce { * }` is `#some(120)`, and an empty list, having no first element, gives `#empty`.
 To start from another value, use [`list.fold`](#listfold); for a total, [`list.sum`](#listsum) or [`list.product`](#listproduct).
 
 ## `list.reverse`
@@ -83,7 +83,14 @@ The number of elements.
 def list.sum: [Add(a)] list(a) -> a
 ```
 
-The elements added together: `[1, 2, 3] \list.sum` is 6, and the sum of no elements is `zero`.
+The elements added together, and the sum of no elements is `zero`.
+
+```nanyx test
+def none: list(int) = []
+
+assert([1, 2, 3] \list.sum == 6)
+assert(list.sum(none) == 0)
+```
 
 ## `list.product`
 
@@ -113,18 +120,18 @@ The number of elements `test` holds for.
 ## `list.head`
 
 ```nanyx fragment
-def list.head: list(a) -> #some(a) | #emptyList
+def list.head: list(a) -> #some(a) | #empty
 ```
 
-The first element, or `#emptyList`.
+The first element, or `#empty`.
 
 ## `list.last`
 
 ```nanyx fragment
-def list.last: list(a) -> #some(a) | #emptyList
+def list.last: list(a) -> #some(a) | #empty
 ```
 
-The last element, or `#emptyList`.
+The last element, or `#empty`.
 
 ## `list.at`
 
@@ -248,9 +255,9 @@ def list.selectOne: [c, d] list(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFoun
 ```
 
 The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields
-none. A lambda with `yield` in it is a lazy sequence (see `Yield`), so this stops at the first
-yield: `f` runs on no element after the one it yields for, and the code after that `yield` doesn't
-run.
+none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see `Yield`), so this stops at
+the first yield: `f` runs on no element after the one it yields for, and the code after that
+`yield` doesn't run.
 
 ## `list.all`
 
@@ -489,36 +496,36 @@ The sort is stable. Stack-safe: it works on a list of any length.
 ## `list.min`
 
 ```nanyx fragment
-def list.min: [Ord(a)] list(a) -> #some(a) | #emptyList
+def list.min: [Ord(a)] list(a) -> #some(a) | #empty
 ```
 
-The least element, or `#emptyList`. Of several least elements, the first.
+The least element, or `#empty`. Of several least elements, the first.
 
 ## `list.max`
 
 ```nanyx fragment
-def list.max: [Ord(a)] list(a) -> #some(a) | #emptyList
+def list.max: [Ord(a)] list(a) -> #some(a) | #empty
 ```
 
-The greatest element, or `#emptyList`. Of several greatest elements, the first. Elements are
+The greatest element, or `#empty`. Of several greatest elements, the first. Elements are
 ordered by their `Ord`, so a list of records has none: use [`list.maxBy`](#listmaxby) with a key.
 
 ## `list.minBy`
 
 ```nanyx fragment
-def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList
+def list.minBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty
 ```
 
-The element with the least `key`, or `#emptyList`. Of several elements with the least key, the
+The element with the least `key`, or `#empty`. Of several elements with the least key, the
 first. `key` is called once for each element.
 
 ## `list.maxBy`
 
 ```nanyx fragment
-def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #emptyList
+def list.maxBy: [Ord(b), c] list(a), ([c] a -> b) -> #some(a) | #empty
 ```
 
-The element with the greatest `key`, or `#emptyList`. Of several elements with the greatest key,
+The element with the greatest `key`, or `#empty`. Of several elements with the greatest key,
 the first. `key` is called once for each element.
 
 ## `list.unfold`

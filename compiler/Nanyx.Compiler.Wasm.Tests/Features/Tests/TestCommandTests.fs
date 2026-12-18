@@ -14,6 +14,18 @@ let private testing (options: string list) (files: (string * string) list) =
     nanyxIn directory.Path ([ "test" ] @ options)
 
 [<Fact>]
+let ``A failing test writes a measured value of a dimension the package declares in the units its module sees (#3840)`` () =
+    let units =
+        "export module units\n\nexport dimension Distance(float)\n\n@baseUnit export unit px: Distance\n\nexport dimension Speed = Distance / Time\n"
+    let game =
+        "module game\n\nimport units as (px)\n\n@test\ndef `reaches the top` = {\n  def y = 90.5px\n  def speed = 320px / 1s\n  assert(y <= 90px and speed == 0px / 1s)\n}\n"
+    let outcome = testing [ "--seed"; "7" ] [ "src/units.nyx", units; "src/game.nyx", game ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("y = 90.5px", outcome.StandardOutput)
+    Assert.Contains("speed = 320.0px/s", outcome.StandardOutput)
+    Assert.DoesNotContain("Distance(", outcome.StandardOutput)
+
+[<Fact>]
 let ``nanyx test reports each test, with why one failed and what it printed, and ends with 1`` () =
     let outcome = testing [ "--seed"; "7" ] [ "src/geometry.nyx", geometry ]
     Assert.Equal(1, outcome.ExitCode)
@@ -32,7 +44,7 @@ let ``nanyx test reports each test, with why one failed and what it printed, and
     // The assert's message and the stack come between the FAIL line and the output.
     let withoutWhy = lines |> List.filter (fun line -> not (line.StartsWith "  ") || line.StartsWith "  Output:" || line.StartsWith "    halving")
     Assert.Equal<string list>(expected, withoutWhy)
-    Assert.Contains("assert(double(3) == 5)\n    double(3) = 6\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Contains("assert(double(3) == 5)\n    expected: 5\n    actual:   6\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``nanyx test ends with 0 when every test passes, and shows no output of one that passes`` () =
@@ -76,7 +88,96 @@ let ``A type error in one module fails only the tests that reach it, and the oth
 let ``nanyx test says so when a package has no tests`` () =
     let outcome = testing [] [ "src/plain.nyx", "export module plain\n\nexport def one: int = 1\n" ]
     Assert.Equal(0, outcome.ExitCode)
-    Assert.Equal("tested has no tests: mark a def @test to make it one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal("tested has no tests: mark a def @test, or write a ```nanyx test block in a doc comment, to make one\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+let private geometryTests =
+    """module geometry.tests
+
+import geometry as (double)
+
+@test
+def `doubles zero` = {
+  assert(double(0) == 0)
+}
+"""
+
+[<Fact>]
+let ``nanyx test of a test file runs its tests, and only its, as part of its package`` () =
+    use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
+    let outcome = nanyxIn directory.Path [ "test"; "tests/geometry_tests.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("Running 1 test in tested\n\nPASS geometry.tests.`doubles zero`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx test of a source file that declares its module runs its tests, and only its, as part of its package (#3398)`` () =
+    let doubles = "export module doubles\n\n@test\ndef `doubles one` = {\n  assert(1 * 2 == 2)\n}\n"
+    use directory = testedPackage "" [ "src/geometry.nyx", geometry; "src/doubles.nyx", doubles ]
+    let outcome = nanyxIn directory.Path [ "test"; "--seed"; "7"; "src/geometry.nyx" ]
+    Assert.Equal(1, outcome.ExitCode)
+    let output = outcome.StandardOutput.ReplaceLineEndings "\n"
+    Assert.StartsWith("Running 2 tests in tested\n\nPASS geometry.`doubles a number`\nFAIL geometry.halves  src/geometry.nyx:11:1\n", output)
+    Assert.DoesNotContain("doubles one", output)
+    Assert.Equal("", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a test file runs its tests, as nanyx test of it does`` () =
+    use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
+    let outcome = nanyxIn directory.Path [ "run"; "tests/geometry_tests.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("Running 1 test in tested\n\nPASS geometry.tests.`doubles zero`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx run of a test file refuses an option only a program takes`` () =
+    use directory = testedPackage "tests/**/*.nyx" [ "src/geometry.nyx", geometry; "tests/geometry_tests.nyx", geometryTests ]
+    let outcome = nanyxIn directory.Path [ "run"; "--profile"; "out.json"; "tests/geometry_tests.nyx" ]
+    Assert.Equal(2, outcome.ExitCode)
+    Assert.Contains("tests/geometry_tests.nyx has no program, only tests, which `run` runs as `nanyx test` does: --profile is for a program.", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script with tests and no program runs its tests`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "def double: int -> int = { n -> n * 2 }\n\n@test\ndef `doubles` = {\n  assert(double(2) == 4)\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("Running 1 test in maths.nyx\n\nPASS maths.doubles\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx run of a script with no program and no tests says so, naming @entry first for its def main`` () =
+    use directory = new TempDirectory()
+    directory.Write "hello.nyx" "def main: [Console] () -> () = { _ ->\n  println(\"hello\")\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "hello.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("", outcome.StandardOutput)
+    Assert.Contains("hello.nyx has nothing to run: mark its def main @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script with only defs, none of them main, says it has nothing to run`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "def double: int -> int = { n -> n * 2 }\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains("maths.nyx has nothing to run: mark a def @entry, write statements at its top level, or mark a def @test", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script whose statements wait runs them, and doesn't say it has nothing to run`` () =
+    // A top-level `concurrent` block is rewritten into one call, which the script's entry point once wasn't made of
+    // (#3737). The value that reads a line runs in the entry point too, before it.
+    use directory = new TempDirectory()
+    directory.Write
+        "waits.nyx"
+        "def f: [Async, Clock] int -> int = { n ->\n  sleep(1ms)\n  n\n}\ndef line = readLine()\nconcurrent {\n  def a = start { f(1) }\n  println(\"a={await(a)} {line}\")\n}\n"
+    let outcome = nanyxWithInput "hello\n" [ "run"; System.IO.Path.Combine(directory.Path, "waits.nyx") ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("a=1 #some(hello)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.DoesNotContain("nothing to run", outcome.StandardError)
+
+[<Fact>]
+let ``nanyx run of a script with statements and tests runs the statements, not the tests`` () =
+    use directory = new TempDirectory()
+    directory.Write "maths.nyx" "println(\"the script runs\")\n\n@test\ndef `doubles` = {\n  assert(2 * 2 == 4)\n}\n"
+    let outcome = nanyxIn directory.Path [ "run"; "maths.nyx" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Equal("the script runs\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``nanyx test refuses a seed that isn't a whole number`` () =
@@ -92,12 +193,37 @@ let ``nanyx test runs a script's tests, not its statements`` () =
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal("Running 1 test in maths.nyx\n\nPASS maths.doubles\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
 
+/// How many times `text` appears in `output`.
+let private timesIn (output: string) (text: string) = (output.Split text).Length - 1
+
+[<Fact>]
+let ``nanyx test of a script reports each of its errors once, and counts it once (#3118)`` () =
+    use directory = new TempDirectory()
+    directory.Write "main.nyx" "def x: int = \"no\"\n\n@test\ndef `adds` = {\n  assert(1 + 1 == 2)\n}\n"
+    let outcome = nanyxIn directory.Path [ "test"; "main.nyx" ]
+    Assert.Equal(1, timesIn outcome.StandardError "error NYX0201")
+    Assert.Contains("Running 1 test in main.nyx with 1 deferred error\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
+[<Fact>]
+let ``nanyx test of a script reports a test that needs a context the test host lacks once (#3118)`` () =
+    use directory = new TempDirectory()
+    directory.Write "main.nyx" "@test\ndef `reads env directly` = {\n  println(variable(\"PATH\"))\n}\n"
+    let outcome = nanyxIn directory.Path [ "test"; "main.nyx" ]
+    Assert.Equal(1, timesIn outcome.StandardError "error NYX0312")
+
+[<Fact>]
+let ``nanyx test of a package reports each error of a module with tests once (#3118)`` () =
+    let broken = "export module broken\n\ndef x: int = \"no\"\n\n@test\ndef `adds` = {\n  assert(1 + 1 == 2)\n}\n"
+    let outcome = testing [] [ "src/broken.nyx", broken ]
+    Assert.Equal(1, timesIn outcome.StandardError "error NYX0201")
+    Assert.Contains("Running 1 test in tested with 1 deferred error\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+
 [<Fact>]
 let ``nanyx test shows a failed assert's place as its stack does, from the package's root`` () =
     // Not by the file's full path, which would show the machine's directories (#2969).
     let outcome = testing [] [ "src/geometry.nyx", geometry ]
     let output = outcome.StandardOutput.ReplaceLineEndings "\n"
-    Assert.Contains("\n  src/geometry.nyx:13:3: assert(double(3) == 5)\n    double(3) = 6\n    geometry_halves (src/geometry.nyx:13)\n", output)
+    Assert.Contains("\n  src/geometry.nyx:13:3: assert(double(3) == 5)\n    expected: 5\n    actual:   6\n    halves (src/geometry.nyx:13)\n", output)
 
 /// What `nanyx test` printed for the application `app` under the host `hostEntry` names, whose files, in `src`, are
 /// `files`.
@@ -114,7 +240,7 @@ let private testingWithFiles (files: (string * string) list) =
     use directory = new TempDirectory()
     directory.Write
         "app.nyxp"
-        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = [(package = "nanyx.fs", version = "{NyxCompiler.Toolchain.version}")], {consoleHostEntry})"""
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), dependencies = [(package = "nanyx.fs", from = #version("{NyxCompiler.Toolchain.version}"))], {consoleHostEntry})"""
     for path, text in files do
         directory.Write path text
     nanyxWithVariables [ "NANYX_TEST_GREETING", "hello" ] [ "test"; directory.Path ]
@@ -144,10 +270,26 @@ let ``A test build keeps the console host's prelude for the program's modules, s
     Assert.Contains("PASS main.greets", outcome.StandardOutput)
 
 [<Fact>]
+let ``A test build reports no entry point as unused, and still reports a private def nothing uses (#3094)`` () =
+    let main =
+        "module main\n\ndef spare = 1\n\n@entry\ndef main = {\n  println(\"hello\")\n}\n"
+    let checks = "module checks\n\n@test\ndef `adds up` = {\n  assert(1 + 1 == 2)\n}\n"
+    use directory = new TempDirectory()
+    directory.Write
+        "app.nyxp"
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"]), {consoleHostEntry}, linters = [(package = "nanyx.lint", from = #version("{NyxCompiler.Toolchain.version}"))])"""
+    directory.Write "src/main.nyx" main
+    directory.Write "tests/checks.nyx" checks
+    let outcome = nanyxIn directory.Path [ "test" ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.DoesNotContain("Unused private definition 'main'", outcome.StandardError)
+    Assert.Contains("Unused private definition 'spare'", outcome.StandardError)
+
+[<Fact>]
 let ``A test build keeps the HTTP host's prelude for the program's modules, so a module that names Request runs its tests`` () =
     let main =
         "module main\n\ndef greeting: Request -> string = { request -> \"hello {Request.path(request)}\" }\n\n@entry\ndef main: Request -> Response = { request -> Response.text(200, greeting(request)) }\n\n@test\ndef `adds up` = {\n  assert(1 + 1 == 2)\n}\n"
-    let outcome = testingApplication $"host = (package = \"nanyx.http.host\", version = \"{NyxCompiler.Toolchain.version}\")" [ "main.nyx", main ]
+    let outcome = testingApplication $"host = (package = \"nanyx.http.host\", from = #version(\"{NyxCompiler.Toolchain.version}\"))" [ "main.nyx", main ]
     Assert.Equal(0, outcome.ExitCode)
     Assert.Contains("PASS main.`adds up`", outcome.StandardOutput)
 
@@ -179,3 +321,37 @@ let ``A test that reaches a deferred error in a module it imports is reported wi
         output
     )
     Assert.Equal(1, (output.Split place).Length - 1)
+
+[<Fact>]
+let ``A test that isn't #io has the test host's Async, and runs code that starts and awaits tasks`` () =
+    let tasks =
+        "export module tasks\n\nexport def doubled: [Async] int -> int = { n ->\n  def task = start! n * 2\n  await(task)\n}\n\n@test\ndef `doubles in a task` = {\n  assert(doubled(21) == 42)\n}\n"
+    let outcome = testing [] [ "src/tasks.nyx", tasks ]
+    Assert.Equal("Running 1 test in tested\n\nPASS tasks.`doubles in a task`\n\n1 passed\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal(0, outcome.ExitCode)
+
+/// A script whose `#io` test reads a real file, writes another and reads it back.
+let private writingTest =
+    "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\n@test(#io)\ndef `writes and reads back` = {\n  assert(file.read(path.of(\"given.txt\")) == #some(\"real\"))\n  assert(file.write(path.of(\"out.txt\"), \"hello\") == #ok)\n  assert(file.read(path.of(\"out.txt\")) == #some(\"hello\"))\n}\n"
+
+[<Fact>]
+let ``nanyx test --files-in-memory runs an #io test over the real files, and keeps what it writes off the disk (#3195)`` () =
+    use directory = new TempDirectory()
+    directory.Write "given.txt" "real"
+    directory.Write "main.nyx" writingTest
+    let outcome = nanyxIn directory.Path [ "test"; "--files-in-memory"; "main.nyx" ]
+    Assert.True(outcome.ExitCode = 0, outcome.StandardOutput + outcome.StandardError)
+    Assert.Contains("1 passed", outcome.StandardOutput)
+    Assert.False(System.IO.File.Exists(System.IO.Path.Combine(directory.Path, "out.txt")))
+
+    let written = nanyxIn directory.Path [ "test"; "main.nyx" ]
+    Assert.True(written.ExitCode = 0, written.StandardOutput + written.StandardError)
+    Assert.Equal("hello", System.IO.File.ReadAllText(System.IO.Path.Combine(directory.Path, "out.txt")))
+
+[<Fact>]
+let ``A test whose block gives back a value is NYX0310 alone, with no error from the build that runs it`` () =
+    let valued = "export module valued\n\nexport def add: int, int -> int = { x, y -> x + y }\n\n@test\ndef `adds` = {\n  add(2, 3) == 5\n}\n"
+    let outcome = testing [] [ "src/valued.nyx", valued ]
+    Assert.Equal(1, outcome.ExitCode)
+    Assert.Contains("NYX0310", outcome.StandardError)
+    Assert.DoesNotContain("NYX0201", outcome.StandardError)

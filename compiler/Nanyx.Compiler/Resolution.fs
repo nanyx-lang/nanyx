@@ -28,7 +28,7 @@ type Pulled =
 /// the lockfile that records them.
 module Resolution =
     /// The dependencies a resolution for the package `manifest` describes has to satisfy: those it names by their
-    /// version, its host's, if it names one by its version, and those of each package it finds on disk or on GitHub,
+    /// version, its host's and its linters', where it names them by their version, and those of each package it finds on disk or on GitHub,
     /// which share its lockfile. A package found that way that can't be read is left out, for the build to report.
     let requirements (store: PackageStore) (manifest: Manifest) : RootRequirement list =
         let visited = HashSet<string>()
@@ -44,7 +44,19 @@ module Resolution =
                         | Some found -> from found
                         | None -> []
                     | _ -> []
+                // Its linter packages are locked as its dependencies are, though they aren't part of its program.
+                let linters =
+                    manifest.LinterPackages
+                    |> List.collect (fun linter ->
+                        match linter.Version, linter.Path with
+                        | Some requirement, _ -> [ { From = manifest.Name; Package = linter.Package; Requirement = requirement } ]
+                        | None, Some directory ->
+                            match Manifest.tryReadIn directory with
+                            | Some found -> from found
+                            | None -> []
+                        | None, None -> [])
                 host
+                @ linters
                 @ (manifest.Dependencies
                 |> List.collect (fun dependency ->
                     let onDisk (directory: string) =
@@ -196,7 +208,7 @@ module Resolution =
             |> List.choose (fun requirement ->
                 match Lockfile.tryFind requirement.Package lockfile with
                 | None -> Some $"'{requirement.From}' depends on '{requirement.Package}' {requirement.Requirement}, which it doesn't lock"
-                | Some locked when not (VersionRequirement.accepts requirement.Requirement locked.Version) ->
+                | Some locked when not (VersionRequirement.acceptsOf requirement.Package requirement.Requirement locked.Version) ->
                     Some $"'{requirement.From}' depends on '{requirement.Package}' {requirement.Requirement}, which it locks at {locked.Version}"
                 | Some _ -> None)
         let reached =
@@ -207,13 +219,18 @@ module Resolution =
                 |> List.map (fun name -> $"'{locked.Name}' {locked.Version} depends on '{name}', which it doesn't lock"))
         List.distinct (required @ reached)
 
-    /// The newest version of `name` that `store` lists (see `PackageIndex.listing`) and a new resolution could choose, if
-    /// there is one; or why the index can't be read.
-    let newest (store: PackageStore) (name: string) : Result<SemanticVersion option, string> =
+    /// The versions of `name` that `store` lists (see `PackageIndex.listing`) and a new resolution could choose, oldest
+    /// first: none that is unlisted, that this compiler can't build, or that is a pre-release. Or why the index can't be
+    /// read.
+    let choosable (store: PackageStore) (name: string) : Result<SemanticVersion list, string> =
         PackageIndex.listing store name
         |> Result.map (fun (_, listed, _) ->
             listed
             |> List.map (candidate store name None)
             |> List.filter (fun version -> version.Unusable.IsNone && version.Version.PreRelease.IsEmpty)
-            |> List.map _.Version
-            |> List.tryLast)
+            |> List.map _.Version)
+
+    /// The newest version of `name` that `store` lists and a new resolution could choose (see `choosable`), if there is
+    /// one; or why the index can't be read.
+    let newest (store: PackageStore) (name: string) : Result<SemanticVersion option, string> =
+        choosable store name |> Result.map List.tryLast

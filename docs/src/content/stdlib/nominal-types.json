@@ -1,13 +1,18 @@
 {
   "protected": [
     "Async",
+    "Deque",
     "HostRuntime",
     "Match",
     "Memory",
     "Path",
+    "PriorityQueue",
     "Queue",
     "Regex",
+    "Resuming",
     "Sequence",
+    "SortedMap",
+    "SortedSet",
     "Stack",
     "StringTrie",
     "Task",
@@ -16,14 +21,18 @@
   ],
   "private": [
     "Decoder",
+    "Grapheme",
     "Instant",
+    "Lazy",
     "MArray",
     "MList",
     "MRef",
     "MSlice",
     "MStack",
+    "MUnionFind",
     "Member",
     "Slice",
-    "StringSlice"
+    "StringSlice",
+    "Text"
   ]
 }

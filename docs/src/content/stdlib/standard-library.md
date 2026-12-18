@@ -4,32 +4,49 @@ description: "The modules of the standard library"
 order: 1
 ---
 
-The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import; any other module is imported by name, as `import nanyx/math`, except that what a module attaches to a built-in type, as `nanyx/text` does to `string`, is in scope without an import. Each page in this section describes one file of the library, and its reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
+The standard library is the modules under `nanyx/`. The [prelude](./prelude) is imported into every module, so what it defines needs no import. Anything else is imported from one of the library's public modules, by what it is for, as `import nanyx/collections`, except that what a module attaches to a built-in type, as `nanyx/string` does to `string`, is in scope without an import. The library's files are organised by topic, and the public modules re-export them: each page in this section describes a public module, or one file of the library, whose reference is generated from the doc comments in the library's source, `stdlib/nanyx/`.
 
-# Modules in this section
+# Public modules
 
 - [prelude](./prelude) — what every module sees, written across files by topic:
   [contexts](./prelude-contexts), [numbers](./prelude-numbers), [sized numbers](./prelude-sized-numbers),
-  [chars](./prelude-chars), [time](./prelude-time), [instant](./prelude-instant), [conversions](./prelude-conversions), [lists](./prelude-lists), [sequences](./prelude-sequences),
-  [maps and sets](./prelude-maps), [arrays](./prelude-arrays) and [results and options](./prelude-results)
-- [array](./array) — immutable arrays with constant-time indexing (`nanyx/array`)
-- [slice](./slice) — views of part of an array, which share its storage (`nanyx/slice`)
-- [marray](./marray) — mutable arrays, fixed-length and changed in place (`nanyx/marray`)
-- [mslice](./mslice) — views of part of a mutable array, changed in place (`nanyx/mslice`)
-- [mref](./mref) — mutable references, cells that are values (`nanyx/mref`)
-- [mstack](./mstack) — mutable stacks (`nanyx/mstack`)
-- [mlist](./mlist) — mutable lists that grow at the end (`nanyx/mlist`)
-- [stack](./stack) — immutable stacks (`nanyx/stack`)
-- [queue](./queue) — immutable queues (`nanyx/queue`)
-- [trie](./trie) — maps whose keys are sequences, with prefix queries (`nanyx/trie`)
-- [text](./text) — functions on strings (`nanyx/text`)
+  [chars](./prelude-chars), [format](./prelude-format), [conversions](./prelude-conversions), [arrays](./prelude-arrays),
+  [intervals](./prelude-intervals), [lazy values](./prelude-lazy) and [results and options](./prelude-results), with the collections and time below
+- [collections](./collections) — the immutable collections (`nanyx/collections`):
+  - [lists](./prelude-lists), [sequences](./prelude-sequences) and [maps and sets](./prelude-maps), which the prelude
+    puts in scope everywhere
+  - [array](./array) — immutable arrays with constant-time indexing
+  - [slice](./slice) — views of part of an array, which share its storage
+  - [stack](./stack) — immutable stacks
+  - [queue](./queue) — immutable queues
+  - [deque](./deque) — immutable double-ended queues
+  - [priorityqueue](./priorityqueue) — immutable priority queues, the smallest priority first
+  - [sortedmap](./sortedmap) — sorted maps and sets, with range queries
+  - [trie](./trie) — maps whose keys are sequences, with prefix queries
+- [collections.mutable](./collections-mutable) — the collections that change in place, in a `memory` block
+  (`nanyx/collections.mutable`):
+  - [mlist](./mlist) — mutable lists that grow at the end
+  - [mstack](./mstack) — mutable stacks
+  - [marray](./marray) — mutable arrays, fixed-length and changed in place
+  - [mslice](./mslice) — views of part of a mutable array, changed in place
+  - [munionfind](./munionfind) — union-find: which elements are joined into one group
+- [memory](./memory) — [mref](./mref), mutable references, cells that are values (`nanyx/memory`)
+- [time](./time) — [`Time`](./prelude-time) and [`Instant`](./prelude-instant), which the prelude puts in scope
+  everywhere (`nanyx/time`)
+- [string](./string) — functions on strings (`nanyx/string`), and [their graphemes](./string-graphemes)
+- [text](./text) — `Text`, a string counted in graphemes (`nanyx/text`)
 - [math](./math) — numeric functions and constants (`nanyx/math`)
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)
 - [clock](./clock) — `Clock`, the time of day from `now`, a timer from `ticks`, and `sleep` (`nanyx/clock`)
-- [host.runtime](./host-runtime) — the privileged layer a host is written on (`nanyx/host.runtime`)
-- [host.memory](./host-memory) — a host's access to linear memory, for the foreign functions it calls (`nanyx/host.memory`)
-- [host.async](./host-async) — a host's calls that wait on the host while the program's other tasks run (`nanyx/host.async`)
+- [keyvalue](./keyvalue) — `KeyValue`, a store of strings by key, which keeps state between a server's requests
+  (`nanyx/keyvalue`)
+- [tcp](./tcp) — `Tcp`, connections over TCP that read and write bytes, on which a network protocol's client is written
+  (`nanyx/tcp`)
+- [host](./host) — what a host package is written on, which a program never imports (`nanyx/host`):
+  - [host.runtime](./host-runtime) — the privileged layer a host is written on
+  - [host.memory](./host-memory) — a host's access to linear memory, for the foreign functions it calls
+  - [host.async](./host-async) — a host's calls that wait on the host while the program's other tasks run
 
 # Shipped with the compiler
 
@@ -50,18 +67,17 @@ in its manifest's `dependencies`, and imports its modules; the console host prov
 The HTTP client's interface package, `nanyx.http`, is shipped too, and named in the same way; the console host
 provides `Http`:
 
-- [client](./client) — the `Http` context and `HttpError` (`nanyx.http/client`)
-- [http](./http) — making requests (`nanyx.http/http`)
+- [client](./client) — making requests, the `Http` context and `HttpError` (`nanyx.http/client`)
 - [request](./request) — `Request` and `Method` (`nanyx.http/request`)
 - [response](./response) — `Response` (`nanyx.http/response`)
 - [wire](./wire) — how the runtime's HTTP imports write requests and responses, for hosts (`nanyx.http/wire`)
 
 The HTTP host, `nanyx.http.host`, serves a program whose entry point is a `Request -> Response` handler: see the
-[HTTP server cookbook](../cookbook/http-server).
+[HTTP server walkthrough](../walkthroughs/http-server).
 
 `nanyx.json`, for reading and writing JSON, is not shipped: it is published to the package index from
 [nanyx-lang/json](https://github.com/nanyx-lang/json), and a program names it in its dependencies,
-`(package = "nanyx.json", version = "0.2")`:
+`(package = "nanyx.json", from = #version("0.2"))`:
 
 - [json](./json) — the `Json` value, parsing and printing (`nanyx.json/json`)
 - [json, reflection](./json-reflection) — encoding and decoding any type by walking it (`nanyx.json/json`)
@@ -70,7 +86,7 @@ The HTTP host, `nanyx.http.host`, serves a program whose entry point is a `Reque
 
 `nanyx.regex`, for regular expressions that take linear time, is published to the package index too, from
 [nanyx-lang/regex](https://github.com/nanyx-lang/regex), and a program names it in its dependencies,
-`(package = "nanyx.regex", version = "0.1")`:
+`(package = "nanyx.regex", from = #version("0.1"))`:
 
 - [regex](./regex) — finding, replacing and splitting with patterns (`nanyx.regex/regex`)
 
@@ -105,17 +121,21 @@ These exist today:
 
 - `list(a)` for indexed lists ([lists](./prelude-lists))
 - `seq(a)` for lazy sequences, ranges among them ([sequences](./prelude-sequences))
-- `set(a)` for membership checks ([maps and sets](./prelude-maps))
-- `map(k, v)` for key/value lookup ([maps and sets](./prelude-maps))
+- `Set(a)` for membership checks ([maps and sets](./prelude-maps))
+- `Map(k, v)` for key/value lookup ([maps and sets](./prelude-maps))
 - `Array(a)` for fixed-length sequences read by index in constant time ([array](./array))
 - `Stack(a)` and `Queue(a)` for an immutable stack and queue ([stack](./stack), [queue](./queue))
+- `Deque(a)` for an immutable queue with both ends open ([deque](./deque))
+- `PriorityQueue(p, v)` for values taken out smallest priority first ([priorityqueue](./priorityqueue))
+- `SortedMap(k, v)` and `SortedSet(a)` for a map and a set kept in the order of their keys, with range queries ([sortedmap](./sortedmap))
 - `Trie(k, v)` and `StringTrie(v)` for maps whose keys are sequences, with prefix queries ([trie](./trie))
 - `MRef(a)` for a cell that is a value, inside a `memory` block ([mref](./mref))
 - `MStack(a)` and `MList(a)` for a stack and a list changed in place, inside a `memory` block ([mstack](./mstack), [mlist](./mlist))
 - `MArray(a)` for a fixed-length array changed in place, inside a `memory` block ([marray](./marray))
-- `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [text](./text#stringslice))
+- `MUnionFind` for joining elements into groups and asking which are together, inside a `memory` block ([munionfind](./munionfind))
+- `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [string](./string#stringslice))
 - `Task(a)` for a computation started with `start!`, which runs while its starter does other things until it is awaited ([async](./async#task))
 
 Waiting is not a type but a context: a function that can wait requires [`Async`](./async). There is no stream type either: a stream is a `seq` whose steps require `Async` ([Streams: async sequences](../work-in-progress/concurrency-and-crash-boundaries#streams-async-sequences)).
 
-There is no `Option` type: any union containing `#some(a)` is [option-like](../advanced/option-like-types) by convention, and the [option helpers](./prelude-results#options) work on all of them.
+There is no `Option` type: any union containing `#some(a)` is [option-like](../tour/error-handling#option-like-types) by convention, and the [option helpers](./prelude-results#options) work on all of them.

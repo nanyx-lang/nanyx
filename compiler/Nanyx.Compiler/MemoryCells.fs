@@ -62,20 +62,43 @@ let private scopeOf (env: TypeEnv) (state: InferState) (name: Identifier) : Ty o
 let isCell (env: TypeEnv) (state: InferState) (name: Identifier) = (scopeOf env state name).IsSome
 
 /// `state` once `name`, as `env` binds it, is read or changed: a cell's use needs `Memory` of the cell's block, which
-/// the lambda around it requires (see `LambdaContexts`).
+/// the lambda around it requires (see `LambdaContexts`). A cell made outside a block, which is an error already, has
+/// none, and its uses need nothing.
 let recordUse (env: TypeEnv) (state: InferState) (name: Identifier) : InferState =
-    match scopeOf env state name with
-    | Some scope -> LambdaContexts.record [ FunctionContexts.scoped context scope ] state
-    | None -> state
+    match TypeEnv.tryFind name env |> Option.bind _.Symbol with
+    | Some symbol when not (state.CellsOutsideMemory.Contains symbol) ->
+        match state.Cells.TryFind symbol with
+        | Some scope -> LambdaContexts.record [ FunctionContexts.scoped context scope ] state
+        | None -> state
+    | _ -> state
+
+/// The error for `what` (which ends "requires", say) at `span`, where `name`, as `env` binds it, is a cell made outside
+/// the custom pattern whose body `state` is in. A pattern is pure, so it can't read or change one: its result could
+/// change between matches of the same value, and how often it ran would show (#3112). A cell made in the pattern's
+/// body, in a `memory` block of its own, is its own.
+let outsidePattern (env: TypeEnv) (state: InferState) (name: Identifier) (what: string) (span: SourceSpan) : Diagnostic list =
+    match state.ContextScope with
+    | DefScope(defName, _) when PatternPurity.isPattern defName ->
+        let declaredAt (symbol: SymbolId) = state.Symbols.TryFind symbol |> Option.map _.Declaration.Start
+        let symbolOf (name: Identifier) = TypeEnv.tryFind name env |> Option.bind _.Symbol
+        match symbolOf name |> Option.filter state.Cells.ContainsKey with
+        | Some cell ->
+            match declaredAt cell, symbolOf defName |> Option.bind declaredAt with
+            | Some cellAt, Some patternAt when cellAt > patternAt -> []
+            | _ -> [ PatternPurity.requires what context span ]
+        | None -> []
+    | _ -> []
 
 /// Records that the local def `symbol` is a cell, of the scope of the `memory` block `env` is in. One made outside a
-/// block, which is an error, has a scope of its own.
+/// block, which is an error, has a scope of its own, and its uses need no `Memory` (see `recordUse`).
 let declareCell (env: TypeEnv) (symbol: SymbolId option) (state: InferState) =
     match symbol, env.BlockScope with
     | Some symbol, Some scope -> { state with Cells = state.Cells |> Map.add symbol scope }
     | Some symbol, None ->
         let scope, next = freshVar state
-        { next with Cells = next.Cells |> Map.add symbol scope }
+        { next with
+            Cells = next.Cells |> Map.add symbol scope
+            CellsOutsideMemory = next.CellsOutsideMemory.Add symbol }
     | None, _ -> state
 
 /// `state` with the declaration `expr`, `mut x = value`, of the cell's type `cellTy`, which can be wider than its first
@@ -84,24 +107,30 @@ let typeMut (expr: Expression) (cellTy: Ty) (state: InferState) =
     { state with ExprTypes = state.ExprTypes |> Map.add expr.Id cellTy }
 
 /// The value of a cell's declaration, `mut x = value`, at `expr`: a cell holding `value`, of its type. It needs `Memory`.
+/// Outside a `memory` block it fails, but the cell is still of its value's type, so that the code that uses it, a lambda
+/// that captures it included, is checked and compiled as usual, and stops where the cell is made (#3915).
 let inferMut (infer: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>) (env: TypeEnv) (state: InferState) (expr: Expression) (value: Expression) =
-    if env.BlockScope.IsSome then
-        infer env state value |> Result.map (fun (typedValue, next) -> mkTypedExpr expr typedValue.Type None None None, next)
+    let typed = infer env state value |> Result.map (fun (typedValue, next) -> mkTypedExpr expr typedValue.Type None None None, next)
+    if env.BlockScope.IsSome then typed
     else
         let message = $"`mut` needs the context '{context}', which only a `memory {{ ... }}` block provides: make the cell inside one"
-        Error [ Diagnostics.at DiagnosticCodes.MutOutsideMemory expr.Span message ]
+        let error = Diagnostics.at DiagnosticCodes.MutOutsideMemory expr.Span message
+        typed |> Result.map (fun (typedMut, next) -> typedMut, FailedCalls.failed expr [ error ] next)
 
 /// `target := value`, at `expr`: `value` replaces what the cell `target` holds, and must have its type. It is unit.
 let inferAssign (infer: TypeEnv -> InferState -> Expression -> Result<TypedExpr * InferState, Diagnostic list>) (env: TypeEnv) (state: InferState) (expr: Expression) (target: Expression) (value: Expression) =
     match target.Kind with
     | IdentifierExpr name when isCell env state name ->
-        infer env state target
-        |> Result.bind (fun (typedTarget, afterTarget) ->
-            infer env afterTarget value
-            |> Result.map (fun (typedValue, next) ->
-                let assigned = addAssignableConstraintAt expr.Span typedValue.Type typedTarget.Type next
-                mkTypedExpr expr (TyPrimitive "unit") None None None,
-                { assigned with CellAssignments = assigned.CellAssignments.Add expr.Span }))
+        match outsidePattern env state name $"Changing the cell '{name}' with `:=` requires" expr.Span with
+        | _ :: _ as errors -> Error errors
+        | [] ->
+            infer env state target
+            |> Result.bind (fun (typedTarget, afterTarget) ->
+                infer env afterTarget value
+                |> Result.map (fun (typedValue, next) ->
+                    let assigned = addAssignableConstraintAt expr.Span typedValue.Type typedTarget.Type next
+                    mkTypedExpr expr (TyPrimitive "unit") None None None,
+                    { assigned with CellAssignments = assigned.CellAssignments.Add expr.Span }))
     | IdentifierExpr name when env.Names.ContainsKey name ->
         Error [ Diagnostics.at DiagnosticCodes.NotACell target.Span $"`:=` changes only a cell, a name declared with `mut`" |> Diagnostics.about name ]
     | _ -> Error [ Diagnostics.at DiagnosticCodes.NotACell target.Span "Only a cell can be assigned with `:=`: a name declared with `mut name = value`" ]

@@ -1,4 +1,5 @@
 /// Functions that start thousands of tasks.
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module Nanyx.Compiler.Tests.Features.Tasks.TaskCheckTime
 
 open Xunit

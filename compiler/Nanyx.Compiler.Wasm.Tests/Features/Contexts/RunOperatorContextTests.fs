@@ -32,6 +32,28 @@ def main = {
     runSource source |> assertRan "3 3.75 3\n-4 -2.5 -7\n5.0 20\n14 2.5 11\n"
 
 [<Fact>]
+let ``Run - a local def that does not write its type adds whatever type it is called with`` () =
+    // #2739: a local `twice` is `[Add(a)] a -> a`, as a top-level one is, and so is the def that calls it.
+    let source =
+        normalized """type Money = protected (pence: int)
+def Money.zero: Money = Money(pence = 0)
+def Money.`+`: Money, Money -> Money = { p, q -> Money(pence = p.pence + q.pence) }
+
+def doubled = { n ->
+  def twice = { v -> v + v }
+  twice(n)
+}
+
+@entry
+def main = {
+  def twice = { v -> v + v }
+  println("{twice(3)} {twice(1.5)} {twice(Money(pence = 4)).pence}")
+  println("{doubled(5)} {doubled(2.25)} {doubled(Money(pence = 7)).pence}")
+}
+"""
+    runSource source |> assertRan "6 3.0 8\n10 4.5 14\n"
+
+[<Fact>]
 let ``Run - a def that does not write its type named as a value adds whatever type it is passed at`` () =
     // #1693: naming `add` as a value no longer makes its arithmetic on ints.
     let source =
@@ -66,7 +88,7 @@ def main = {
 let ``Run - arithmetic on two type variables calls each one's instance`` () =
     let source =
         """
-def both: [Add(a), Sub(b)] a, a, b, b -> (a, b) = { x, y, p, q -> (x + y, p - q) }
+def both: [Add(a), Sub(b, delta = b)] a, a, b, b -> (a, b) = { x, y, p, q -> (x + y, p - q) }
 def same: [Eq(a), Eq(b)] a, a, b, b -> bool = { x, y, p, q -> x == y and p != q }
 def r = { x, y, p, q -> (x + y, p * q) }
 def negated = { x, p -> (-x, -p) }

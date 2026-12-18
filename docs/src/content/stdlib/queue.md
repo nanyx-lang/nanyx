@@ -4,16 +4,16 @@ description: Immutable queues, first in, first out
 order: 10.82
 ---
 
-Import it as `nanyx/queue`. A `Queue` takes values in at the back with `enqueue` and gives them out at the front with `dequeue`, each in constant time averaged over all the calls, and each gives back a new queue, leaving the one it was given as it was.
+Import it from [`nanyx/collections`](collections), with `import nanyx/collections`. A `Queue` takes values in at the back with `enqueue` and gives them out at the front with `dequeue`, each in constant time averaged over all the calls, and each gives back a new queue, leaving the one it was given as it was.
 
 ```nanyx
-import nanyx/queue
+import nanyx/collections
 
 def waiting = Queue["ada", "bob"] \enqueue("cy")
 
 match Queue.dequeue(waiting)
   | #some(next, rest) -> println("{next} {Queue.toList(rest)}") -- ada [bob, cy]
-  | #none -> println("nobody")
+  | #empty -> println("nobody")
 ```
 # Reference
 
@@ -32,7 +32,7 @@ Two queues are `==` when they hold equal values in the same order, however each 
 between its two lists, and [`Queue.hash`](#queuehash) agrees. [`Queue.toString`](#queuetostring) writes one as
 `Queue[1, 2, 3]`, the front first.
 
-Each function is attached to `Queue`, so with `import nanyx/queue` it is called as
+Each function is attached to `Queue`, so with `import nanyx/collections` it is called as
 `Queue.enqueue(q, 5)`, or as `q \enqueue(5)`. A literal makes one, the first value at the front:
 `Queue[1, 2, 3]`, or `[1, 2, 3]` where a queue is expected.
 
@@ -96,18 +96,18 @@ def Queue.enqueue: Queue(a), a -> Queue(a)
 ## `Queue.dequeue`
 
 ```nanyx fragment
-def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #none
+def Queue.dequeue: Queue(a) -> #some(a, Queue(a)) | #empty
 ```
 
-The value at the front of `queue` and the queue behind it, or `#none` when it is empty.
+The value at the front of `queue` and the queue behind it, or `#empty` when it is empty.
 
 ## `Queue.peek`
 
 ```nanyx fragment
-def Queue.peek: Queue(a) -> #some(a) | #none
+def Queue.peek: Queue(a) -> #some(a) | #empty
 ```
 
-The value at the front of `queue`, or `#none` when it is empty.
+The value at the front of `queue`, or `#empty` when it is empty.
 
 ## `Queue.isEmpty`
 
@@ -131,8 +131,34 @@ How many values are in `queue`.
 def Queue.toSeq: Queue(a) -> seq(a)
 ```
 
-The values in `queue`, the front one first, as a sequence. A queue is `Iterable` by it, so a
-`for` loop walks one.
+The values in `queue`, the front one first, as a sequence.
+
+## `Queue.begin`
+
+```nanyx fragment
+def Queue.begin: Queue(a) -> (list(a), list(a))
+```
+
+The front of `queue` and its back, where a walk of it through its `Iterable` starts.
+
+## `Queue.step`
+
+```nanyx fragment
+def Queue.step: Queue(a), (list(a), list(a)) -> #next(a, (list(a), list(a))) | #done
+```
+
+The next value of the front in `cursor`, or of the back once the front is walked, and the front
+and back still to walk, or `#done` when both are. A queue is `Iterable` by [`Queue.begin`](#queuebegin) and
+it, so a `for` loop walks one from the front.
+
+## `Queue.loop`
+
+```nanyx fragment
+def Queue.loop: [k] Queue(a), ([k] a -> #continue | r) -> #done | r
+```
+
+`f` called on each value in `queue`, the front one first, until it gives something other than
+`#continue`, which is the result; `#done` when it reaches the back.
 
 ## `Queue.toList`
 
@@ -145,12 +171,12 @@ The values in `queue`, the front one first.
 ## `Queue.reduce`
 
 ```nanyx fragment
-def Queue.reduce: [c] Queue(a), ([c] (a, a) -> a) -> #some(a) | #none
+def Queue.reduce: [c] Queue(a), ([c] (a, a) -> a) -> #some(a) | #empty
 ```
 
 The elements of `q`, from the front, combined with `f`, in order, starting from the first: a
 queue of `1` to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first
-element, gives `#none`. To start from another value, use [`list.fold`](prelude-lists#listfold).
+element, gives `#empty`. To start from another value, use [`list.fold`](prelude-lists#listfold).
 
 ## `` Queue.`==` ``
 

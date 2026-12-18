@@ -160,7 +160,7 @@ def pairs = list.zip(xs, names)"""
     Assert.Equal("list(int)", typeOf "doubled")
     Assert.Equal("list(string)", typeOf "names")
     Assert.Equal("list(int)", typeOf "big")
-    Assert.Equal("#some(int) | #emptyList", typeOf "first")
+    Assert.Equal("#some(int) | #empty", typeOf "first")
     Assert.Equal("int", typeOf "total")
     Assert.Equal("list((int, string))", typeOf "pairs")
 
@@ -197,7 +197,7 @@ def second = xs \ list.at(1)"""
 [<Fact>]
 let ``list.get and seq.get are gone: the indexed read is at`` () =
     assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = list.get([1, 2], 1)""")
-    assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = seq.get(1..3, 1)""")
+    assertReports DiagnosticCodes.UnknownFunction (Compiler.compile """def second = seq.get(seq[1..3], 1)""")
 
 [<Fact>]
 let ``A module's own definition wins over the prelude's`` () =
@@ -216,5 +216,5 @@ let ``An import's definition wins over the prelude's without being ambiguous`` (
 let ``The prelude is not listed among the standard-library modules to import`` () =
     let result = Compiler.compile "import nanyx/nope"
     let message = (List.head result.Diagnostics).Message
-    Assert.Contains("nanyx/text", message)
+    Assert.Contains("nanyx/string", message)
     Assert.DoesNotContain("nanyx/prelude", message)

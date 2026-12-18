@@ -114,7 +114,7 @@ def main = {
 let ``A use of a context not imported is an unknown context that names the import`` () =
     let reported, messages = unknownContexts "def main = use HostRuntime() in ()\n"
     Assert.Equal<(string * string) list>([ DiagnosticCodes.UnknownContext.Code, "HostRuntime" ], reported)
-    Assert.Contains("add `import nanyx/host.runtime`", messages.Head)
+    Assert.Contains("add `import nanyx/host`", messages.Head)
 
 [<Fact>]
 let ``A use of a name a lambda's parameter binds is reported, as only a context name can be loaded`` () =

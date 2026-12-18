@@ -94,7 +94,8 @@ println(file.read(path.of("notes.txt")))"""
 /// runs under the playground host unless its `::host` names another (`Script.compileUnder`).
 let private underPlayground (source: string) =
     use directory = new TempPackage([ "main.nyx", source ])
-    (Script.compileUnder Hosts.playgroundPackage (storeOf directory) (directory.Path "main.nyx") source).Diagnostics
+    let store = storeOf directory
+    (Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source).Diagnostics
 
 [<Fact>]
 let ``A script with no directives runs under the playground host where it is the default`` () =
@@ -149,6 +150,45 @@ let ``A page's program uses the packages the compiler ships with nothing packed 
     use directory = new TempPackage([])
     let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
     let source = withFinalNewline "::install nanyx.cli\n\nimport nanyx.cli/console as console\n\n@entry\ndef main = {\n  console.println(\"hi\")\n}"
-    Assert.Empty((Script.compileUnder Hosts.playgroundPackage store (directory.Path "main.nyx") source).Diagnostics)
+    Assert.Empty((Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source).Diagnostics)
     // A page locks and downloads nothing, so the cache isn't even made.
+    Assert.False(System.IO.Directory.Exists(directory.Path "cache"))
+
+[<Fact>]
+let ``A page's program compiled again compiles no manifest again, since the playground compiles each change of its code`` () =
+    // Each compile reads the manifests of the host and the packages it reaches many times over; compiling each with the
+    // type checker every time made a compile in the browser take minutes (#3547).
+    use directory = new TempPackage([])
+    let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
+    let compile source = Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source
+    // With a cache of its own, as a page has its process's, which other tests' manifests can't empty between the two
+    // compiles (#3808).
+    ManifestTypes.withOwnCache (fun () ->
+        let first, firstChecked = ManifestTypes.typeCheckedIn (fun () -> compile "println(\"hi\")\n")
+        Assert.Empty(first.Diagnostics)
+        Assert.NotEmpty(firstChecked)
+        // Other tests, meanwhile, check enough manifests of their own to empty the process's cache: on a thread that
+        // doesn't carry this one's cache, as a task waited for may run inline on the waiting thread.
+        let others =
+            System.Threading.Thread(fun () ->
+                for index in 1..300 do
+                    let text = $"""(package = (name = "other{index}", version = "0.1.0"))"""
+                    let path = directory.Path $"other{index}.nyxp"
+                    match Parser.Program.DataValues.DataValue.read path text with
+                    | Ok value -> ManifestTypes.check path text value |> ignore
+                    | Error _ -> failwith "An other test's manifest doesn't read")
+        others.UnsafeStart()
+        others.Join()
+        let second, checkedAgain = ManifestTypes.typeCheckedIn (fun () -> compile "println(\"hello\")\n")
+        Assert.Empty(second.Diagnostics)
+        Assert.True(checkedAgain.IsEmpty, $"Checked again: %A{checkedAgain}\nChecked first: %A{firstChecked}"))
+
+[<Fact>]
+let ``A page's program that turns on nanyx.lint is linted with the lint build the compiler ships`` () =
+    use directory = new TempPackage([])
+    let store = SeededPackages.inMemory (directory.Path "cache") (directory.Path "index") GitHub.unsupported
+    let source = withFinalNewline "::linter nanyx.lint\n\ndef unused = 1\n\nprintln(\"hi\")"
+    let result = Script.compileUnder Hosts.playgroundPackage (makeLinter store) store (directory.Path "main.nyx") source
+    Assert.Equal<string list>([ "default/unusedPrivateDefinitions" ], result.Diagnostics |> List.map _.Code)
+    // It loads the lint build beside the compiler, so it builds none, and the cache isn't made.
     Assert.False(System.IO.Directory.Exists(directory.Path "cache"))

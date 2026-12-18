@@ -4,7 +4,7 @@ description: How a host's code waits on the host while the program's other tasks
 order: 16.5
 ---
 
-Only a host imports `nanyx/host.async`, for its calls that wait on the host. How hosts use it is described in [Hosts](../advanced/hosts#waiting-on-the-host).
+Only a host imports it, through [`nanyx/host`](host), for its calls that wait on the host. How hosts use it is described in [Hosts](../standard-tools/hosts#waiting-on-the-host).
 
 # Reference
 
@@ -17,7 +17,7 @@ Every function requires `HostRuntime`, so only a host can call them.
 ## `waitOnHost`
 
 ```nanyx fragment
-def waitOnHost: [Async, HostRuntime] ([HostRuntime] I32 -> ()), I32 -> ()
+def waitOnHost: [Async, HostRuntime] ([HostRuntime] Int32 -> ()), Int32 -> ()
 ```
 
 Waits until the scheduler has made the host's wait, then gives back: the code that called it

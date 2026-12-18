@@ -19,12 +19,18 @@ let ``A product or quotient of measured values adds or takes off the exponents``
     Assert.Equal<string list>(
         [ "Length(float) / Time(float)"; "Length(int) * Length(int)"; "Length(float) / (Time(float) * Time(float))"; "Length(float)"; "float" ],
         typesAfter length
-            "def a = 100.0m / 9.58s\ndef b = 2m * 3m\ndef c = 10.0m / 2.0s / 1.0s\ndef d = a * 1.0s\ndef e = 1.0km / 1.0m"
+            "def a = 100.0m / 9.58s\ndef b = 2m * 3m\ndef c = a / 1.0s\ndef d = a * 1.0s\ndef e = 1.0km / 1.0m"
             [ "a"; "b"; "c"; "d"; "e" ])
 
 [<Fact>]
 let ``A quotient is of the storage's fraction, so dividing ints is not rounded`` () =
     Assert.Equal<string list>([ "Length(float) / Time(float)"; "1 / Time(float)" ], typesAfter length "def a = 100m / 3s\ndef b = 1.0 / 2.0s" [ "a"; "b" ])
+
+[<Fact>]
+let ``A literal beside a quotient of literals in the same def takes the quotient's fraction (#3134)`` () =
+    Assert.Equal<string list>(
+        [ "Length(float) / (Time(float) * Time(float))"; "Length(float)" ],
+        typesAfter length "def x = 10m / 2s / 1s\ndef w = (10m / 2s) * 1s" [ "x"; "w" ])
 
 [<Fact>]
 let ``Derived dimensions are written in annotations with * and /, the storage on each part`` () =

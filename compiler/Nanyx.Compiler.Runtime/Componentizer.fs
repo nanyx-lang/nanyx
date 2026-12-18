@@ -65,6 +65,9 @@ module Componentizer =
     let componentize (core: byte array) (wit: string) (world: string) : Result<byte array, string> =
         match componentizerBytes.Force() with
         | None -> Error $"This build of nanyx has no componentizer: the resource {resourceName} is missing from it"
+        // Wasmtime can't preopen a directory that isn't there, and a store whose configuration fails keeps the
+        // directories preopened before it open, so this is found before the run.
+        | Some _ when not (Directory.Exists wit) -> Error $"its host has no WIT for it: there is no directory '{Path.GetFullPath wit}'"
         | Some componentizer ->
             let work = Directory.CreateTempSubdirectory "nanyx-componentize-"
             try
@@ -94,4 +97,8 @@ module Componentizer =
                 if exitCode = 0 then Ok (File.ReadAllBytes(inside "component.wasm"))
                 else Error (error ())
             finally
-                work.Delete true
+                // A run that failed can leave Wasmtime holding the directory open, and on Windows it can't be deleted
+                // then: it is left in the temp directory, rather than its error replacing the componentizer's.
+                try work.Delete true with
+                | :? IOException
+                | :? UnauthorizedAccessException -> ()

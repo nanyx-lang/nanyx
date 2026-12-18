@@ -195,3 +195,59 @@ let ``Run - a function that writes no type infers the contexts it needs of the e
 iterate([1, 2])
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "Got item: true 2\nGot item: true 4\n"
+
+// A def that writes no type and gives back what a function that requires `Iterable` gives requires it too: `list.loop`,
+// attached to `list`, is not `Iterable`'s `loop` in scope where `list.fromIterable` is called (#3603).
+[<Fact>]
+let ``Run - a function that writes no type passes on the Iterable a function it calls requires`` () =
+    let source =
+        """def again = { s -> list.fromIterable(s) }
+def lazily = { s -> seq.fromIterable(s) }
+
+println(again([1, 2]))
+println(list.fromSeq(lazily(["a"])))
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "[1, 2]\n[a]\n"
+
+// An associated type a signature leaves out, `item`, is the one its body names where a member is called, though that
+// is in a lambda lifted out of it, as a `memory` block is, so each call binds it (#3603).
+[<Fact>]
+let ``Run - a member that takes a callback at an associated type the signature leaves out`` () =
+    let source =
+        """context Each(c) = (item: type, each: ([k] c, ([k] item -> ()) -> ()))
+
+def list.each: [k] list(a), ([k] a -> ()) -> () = { xs, f ->
+  match xs
+    | [x, ...rest] ->
+      f(x)
+      list.each(rest, f)
+    | [] -> ()
+}
+
+def count: [Each(c)] c -> int = { xs ->
+  memory {
+    mut n = 0
+    each(xs, { _ -> n := n + 1 })
+    n
+  }
+}
+
+def size: [Iterable(c)] c -> int = { xs ->
+  memory {
+    mut n = 0
+    loop(
+      xs
+      { _ ->
+        n := n + 1
+        #continue
+      }
+    )
+    n
+  }
+}
+
+println(count([1, 2]))
+println(count(["a"]))
+println(size([1, 2, 3]))
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "2\n1\n3\n"

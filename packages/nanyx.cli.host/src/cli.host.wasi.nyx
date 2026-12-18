@@ -19,11 +19,10 @@
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock, wholeMilliseconds)
-  nanyx/host.async as (cancelled)
-  nanyx/host.memory
-  nanyx/host.runtime
+  nanyx/host as (cancelled)
+  nanyx/host
   nanyx/random as (Random)
-  nanyx/text
+  nanyx/string
   nanyx.cli/console as (Console, IoError)
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem, FsError)
@@ -49,21 +48,21 @@ import (
 -- Console ----------------------------------------------------------------------------------------
 
 @extern("wasi:cli/stdin@0.3.0", "read-via-stream")
-def stdinReadViaStream: [HostRuntime] I32 -> ()
+def stdinReadViaStream: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/stdin@0.3.0", "[async-lower][stream-read-0]read-via-stream")
-def stdinStreamRead: [HostRuntime] I32, I32, I32 -> I32
+def stdinStreamRead: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 --| Standard input's stream, opened the first time it is read: `wasi:cli/stdin`'s `read-via-stream`
   gives it, and the future that says how reading it ended, which the host never reads.
-def stdinStream: [HostRuntime] () -> I32 = { _ ->
+def stdinStream: [HostRuntime] () -> Int32 = { _ ->
   if readI32(stateAt(16)) == 0 then stdinReadViaStream(stateAt(16)) else ()
   readI32(stateAt(16))
 }
 
 --| How many bytes of standard input are left in the buffer, read into it when none are; 0 when the
   input has ended, or cannot be read.
-def fill: [HostRuntime] () -> I32 = { _ ->
+def fill: [HostRuntime] () -> Int32 = { _ ->
   def start = readI32(stateAt(4))
   def end = readI32(stateAt(8))
 
@@ -79,13 +78,13 @@ def fill: [HostRuntime] () -> I32 = { _ ->
 -- Env --------------------------------------------------------------------------------------------
 
 @extern("wasi:cli/environment@0.3.0", "get-arguments")
-def getArguments: [HostRuntime] I32 -> ()
+def getArguments: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/environment@0.3.0", "get-environment")
-def getEnvironment: [HostRuntime] I32 -> ()
+def getEnvironment: [HostRuntime] Int32 -> ()
 
 @extern("wasi:cli/exit@0.3.0", "exit-with-code")
-def exitWithCode: [HostRuntime] I32 -> ()
+def exitWithCode: [HostRuntime] Int32 -> ()
 
 --| The value of the environment variable `name` in `variables`, or `#notSet` when it has none.
 def variableIn: list((string, string)), string -> #some(string) | #notSet = {
@@ -112,7 +111,7 @@ def environmentVariable: [HostRuntime] string -> #some(string) | #notSet = { nam
   exit code can be. `exit-with-code` never returns: the call after it only gives the function its
   type.
 def exitProcess: [HostRuntime] int -> undefined = { code ->
-  def exitCode = if code >= 0 and code <= 255 then I32.fromInt(code) else 1
+  def exitCode = if code >= 0 and code <= 255 then Int32.fromInt(code) else 1
   exitWithCode(exitCode)
   exitProcess(code)
 }
@@ -140,25 +139,26 @@ export def provide
     )
 
     use FileSystem(
-      readFile = { at -> if cancelled()
+      readFile = { at ->
+        if cancelled()
           then #cancelled
           else readWith(at, { address, count -> stringAt(address, count) })
       }
-      readFileBytes = { at -> if cancelled()
+      readFileBytes = { at ->
+        if cancelled()
           then #cancelled
           else readWith(at, { address, count -> bytesAt(address, count) })
       }
-      readFileChunk = { at, offset, length -> if cancelled()
-          then #cancelled
-          else chunkAt(at, offset, length)
+      readFileChunk = { at, offset, length ->
+        if cancelled() then #cancelled else chunkAt(at, offset, length)
       }
-      writeFile = { at, text -> if cancelled()
+      writeFile = { at, text ->
+        if cancelled()
           then #cancelled
           else writeWith(at, text, createFlag + truncateFlag, overwriting)
       }
-      appendFile = { at, text -> if cancelled()
-          then #cancelled
-          else writeWith(at, text, createFlag, appending)
+      appendFile = { at, text ->
+        if cancelled() then #cancelled else writeWith(at, text, createFlag, appending)
       }
       pathExists = { at -> if cancelled() then false else existsAt(at) }
       deleteFile = { at -> if cancelled() then #cancelled else deleteAt(at) }

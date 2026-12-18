@@ -91,6 +91,48 @@ let ``A pattern that isn't a description's tag is reported`` () =
     Assert.Equal("#integer", at)
 
 [<Fact>]
+let ``A sized number's tag is its name in lower case, and narrows the type to it`` () =
+    compileClean (
+        normalized
+            """def widen: a, Type(a) -> int = { value, t ->
+  match t
+    | #int -> value
+    | #int8 -> Int8.toInt(value)
+    | #int16 -> Int16.toInt(value)
+    | #int32 -> Int32.toInt(value)
+    | #uint8 -> UInt8.toInt(value)
+    | #uint16 -> UInt16.toInt(value)
+    | #uint32 -> UInt32.toInt(value)
+    | #uint64 ->
+      match UInt64.toInt(value)
+        | #some(n) -> n
+        | #outOfRange -> 0
+    | #float32 -> 0
+    | else -> 0
+}
+"""
+    )
+    |> ignore
+
+[<Theory>]
+[<InlineData("i8")>]
+[<InlineData("u64")>]
+[<InlineData("f32")>]
+let ``A sized number's former tag isn't a description's tag`` (former: string) =
+    let code, at =
+        singleError (
+            normalized
+                $"""def kind: Type(a) -> string = {{ t ->
+  match t
+    | #{former} -> "sized"
+    | else -> "other"
+}}
+"""
+        )
+    Assert.Equal(DiagnosticCodes.TypeDescriptionPattern.Code, code)
+    Assert.Equal($"#{former}", at)
+
+[<Fact>]
 let ``A tag's payload is matched by a name`` () =
     let code, at =
         singleError (

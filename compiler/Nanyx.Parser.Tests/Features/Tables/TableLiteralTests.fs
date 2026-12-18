@@ -1,4 +1,5 @@
-/// Table literals, `[| name | age | ... |]`: a list of records written as a header and rows (#1255).
+/// Table literals: a list of records written as a header and rows in `[` and `]`, the header's `|` on the line after
+/// the `[` or straight after it, `[| name | age | ... |]` (#1255).
 module ParserTests.Features.Tables
 
 open Xunit
@@ -53,6 +54,26 @@ let ``A cell can be any expression`` () =
     | Result.Error err -> failwith $"Parse failed: {err}"
 
 [<Fact>]
+let ``A blank cell leaves its field out of its row's record`` () =
+    let source =
+        normalized
+            """def t = [
+  | name   | note  | age |
+  | "Alex" |       | 22  |
+  | "Sam"  | "new" |     |
+  |        |       |     |
+]"""
+    let fieldNames (row: Expression) =
+        match row.Kind with
+        | RecordExpr fields -> fields |> List.map (function NamedField (name, _) -> name | PositionalField _ -> "_")
+        | other -> failwith $"Unexpected row: %A{other}"
+    match parseModule source with
+    | Result.Ok [ Kind (Def (ValueDef (_, "t", _, Kind (ListExpr rows)))) ] ->
+        Assert.Equal<string list list>([ [ "name"; "age" ]; [ "name"; "note" ]; [] ], rows |> List.map fieldNames)
+    | Result.Ok other -> failwith $"Unexpected parse: %A{other}"
+    | Result.Error err -> failwith $"Parse failed: {err}"
+
+[<Fact>]
 let ``A row with a different number of cells than the header is an error at the row`` () =
     let source =
         normalized
@@ -63,6 +84,23 @@ let ``A row with a different number of cells than the header is an error at the 
     let message, at = parseErrorOf source
     Assert.Contains("This row has 3 cells, but the table's header names 2 fields", message)
     Assert.Equal("""| "Sam"  | 28  | 3 |]""", at)
+
+[<Fact>]
+let ``A table whose header starts the line after its bracket, with the bracket closing on a line of its own, is the same table`` () =
+    let below =
+        normalized
+            """def namesAndAges = [
+  | name     | age |
+  | "Alex"   | 22  |
+  | "Taylor" | 30  |
+  | "Sam"    | 28  |
+  | "Morgan" | 45  |
+]"""
+    let rowsOf source =
+        match parseModule source with
+        | Result.Ok [ Kind (Def (ValueDef (_, _, _, (Below (Kind (ListExpr rows)) | Kind (ListExpr rows))))) ] -> rows
+        | other -> failwith $"Unexpected parse: %A{other}"
+    Assert.Equal<Expression list>(rowsOf namesAndAges, rowsOf below)
 
 [<Fact>]
 let ``A table with no rows is an error`` () =

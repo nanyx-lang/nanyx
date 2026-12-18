@@ -30,20 +30,22 @@ let private rounds = 16
 
 /// The functions `e` calls or makes a closure over, by name.
 let private references (e: Expr) : string list =
-    allExprs e
-    |> Seq.collect (fun e ->
-        let named =
-            match e.Kind with
-            | Call(name, _)
-            | MakeClosure(name, _, _) -> [ name ]
-            | _ -> []
-        let static' = directAtoms e |> List.choose (function AStaticClosure(name, _, _) -> Some name | _ -> None)
-        named @ static')
-    |> List.ofSeq
+    let mutable found = []
+    e
+    |> iterExprs (fun e ->
+        match e.Kind with
+        | Call(name, _)
+        | MakeClosure(name, _, _) -> found <- name :: found
+        | _ -> ()
+        for atom in directAtoms e do
+            match atom with
+            | AStaticClosure(name, _, _) -> found <- name :: found
+            | _ -> ())
+    List.rev found
 
 /// The functions `e` calls, by name.
 let private calls (e: Expr) : string list =
-    allExprs e |> Seq.choose (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> List.ofSeq
+    chooseExprs (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) e
 
 /// Whether `f` is a handler: a function whose body ends in a call through one of its parameters, as one that runs its
 /// lambda parameter under a `use` does.
@@ -122,7 +124,8 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
     let calledAt = Dictionary<string, int>()
     let closedOver = HashSet<string>()
     for f in functions.Values do
-        for e in allExprs f.Body do
+        f.Body
+        |> iterExprs (fun e ->
             match e.Kind with
             | Call _ when exported.Contains f.Name -> ()
             | Call(name, _) -> calledAt.[name] <- (match calledAt.TryGetValue name with | true, n -> n + 1 | _ -> 1)
@@ -131,16 +134,15 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
             for atom in directAtoms e do
                 match atom with
                 | AStaticClosure(name, _, _) -> closedOver.Add name |> ignore
-                | _ -> ()
+                | _ -> ())
     calledAt |> Seq.choose (fun pair -> if pair.Value = 1 && not (closedOver.Contains pair.Key) then Some pair.Key else None) |> Set.ofSeq
 
-/// Inlines calls into one function, `f`, given the functions it may call as they are by now, and `prepare`, which
-/// inlines calls into a function before a call to it is looked at. `once` are the functions the module calls once
-/// (see `calledOnce`), and `placed` those inlined somewhere already: one of `once` is inlined whatever its size the
-/// first time, and by the other rules after that, since the function it was inlined into may itself be inlined in
-/// several places.
-type private Inliner
-    (functions: Dictionary<string, Function>, cyclic: Set<string>, once: Set<string>, placed: HashSet<string>, prepare: string -> unit, exported: Set<string>, f: Function) =
+/// Inlines calls into one function, `f`, reading the module through `reads`: the functions it may call as they are by
+/// now, each inlined into before a call to it is looked at, and whether one is in a cycle, is called once in the module
+/// (see `calledOnce`) or is placed, inlined somewhere already. One called once is inlined whatever its size the first
+/// time, and by the other rules after that, since the function it was inlined into may itself be inlined in several
+/// places.
+type private Inliner(reads: InlineCache.Reads, f: Function) =
     let mutable nextId =
         maxVarId (f.Params |> List.fold (fun acc p -> max acc p.Id) 0) f.Body
     let mutable instances = 0
@@ -197,7 +199,8 @@ type private Inliner
         // How often each function is called here, and the functions this body makes a closure over.
         let calls = Dictionary<string, int>()
         let closures = HashSet<string>()
-        for e in allExprs body do
+        body
+        |> iterExprs (fun e ->
             match e.Kind with
             | Call(name, _) -> calls.[name] <- (match calls.TryGetValue name with | true, n -> n + 1 | _ -> 1)
             | MakeClosure(name, _, _) -> closures.Add name |> ignore
@@ -205,7 +208,7 @@ type private Inliner
             for atom in directAtoms e do
                 match atom with
                 | AStaticClosure(name, _, _) -> closures.Add name |> ignore
-                | _ -> ()
+                | _ -> ())
         let mutable changed = false
         let mutable grown = size body
 
@@ -235,10 +238,11 @@ type private Inliner
         let site (call: Expr) : (Function * Atom list) option =
             match call.Kind with
             | Call(name, args) ->
-                if not (cyclic.Contains name) && name <> f.Name then prepare name
-                match functions.TryGetValue name with
-                | true, callee when
-                    not (cyclic.Contains callee.Name)
+                let cyclic = reads.IsCyclic name
+                if not cyclic && name <> f.Name then reads.Prepare name
+                match reads.Callee name with
+                | Some callee when
+                    not cyclic
                     && callee.Name <> f.Name
                     && callee.Params.Length = args.Length
                     && typed callee args
@@ -257,10 +261,10 @@ type private Inliner
                     let always =
                         (isHandler callee && (onceHere || calleeSize <= handlerLimit))
                         || (closures.Contains name && onceHere)
-                        || (once.Contains name && not (placed.Contains name))
-                        || (exported.Contains f.Name && onceHere)
+                        || (reads.IsCalledOnce name && not (reads.IsPlaced name))
+                        || (onceHere && reads.IsExported)
                     if always || calleeSize <= sizeLimit then
-                        placed.Add name |> ignore
+                        reads.Place name
                         grown <- grown + calleeSize
                         Some(callee, args)
                     else None
@@ -338,9 +342,13 @@ type private Inliner
                 | None -> nested loopDepth last
             Chain.rebuild (fun rebuild next -> rebuild next) (List.ofSeq rebuilt) last
 
-        // An expression that is not a chain, with the sequences inside it gone over.
+        // A link's value, with the sequences inside it gone over. A chain is a temporary's value when it is the subject of
+        // a match that is an argument of a tag, tuple or record being built, and is evaluated where it is used, so the
+        // calls in it are inlined there, as in a branch (#3638).
         and nested (loopDepth: int) (e: Expr) : Expr =
             match e.Kind with
+            | Let _
+            | Do _ -> sequence loopDepth e
             | If(condition, ifTrue, ifFalse) -> { e with Kind = If(condition, sequence loopDepth ifTrue, sequence loopDepth ifFalse) }
             | Match(scrutinees, arms) ->
                 { e with Kind = Match(scrutinees, arms |> List.map (fun arm -> { arm with Body = sequence loopDepth arm.Body })) }
@@ -352,13 +360,18 @@ type private Inliner
         let result = sequence 0 body
         result, changed
 
+/// A function inlined into with its temporaries (see `CoreIrSimplify.withTemporaries`), kept with it (see `FunctionMemo`):
+/// a function the inline cache gave back is the same object, and so is this.
+let private withTemporaries =
+    FunctionMemo.Memo(fun f -> { f with Body = CoreIrSimplify.withTemporaries f.Body })
+
 /// `functions` with calls inlined into each. The start function, `start`, is never inlined itself, and nor are the
 /// functions in `kept`: a cached value's (see `CoreIrCachedValues`), which a call reads rather than computes.
 ///
 /// With a start, only the functions it, and the functions a component exports (`exported`), reach once calls are inlined
 /// into them are gone over, and the others are left as
 /// they are, for `CoreIrReach` to leave out. A host's instance makes a closure over each member of its contexts, which
-/// inlining shows most programs never call: hello world reaches 1 function of the 148 it is lowered to. A function is
+/// inlining shows most programs never call: hello world reaches 1 function of the 44 it is lowered to. A function is
 /// inlined into before any call to it is looked at, so each is inlined into as it would be if all were.
 let inlineCalls (start: string option) (exported: string list) (kept: Set<string>) (functions: Function list) : Function list =
     let byName = functions |> List.map (fun f -> f.Name, f) |> Map.ofList
@@ -372,29 +385,43 @@ let inlineCalls (start: string option) (exported: string list) (kept: Set<string
     for f in functions do
         current.[f.Name] <- f
     let inlined = HashSet<string>()
+    // What inlining into each function reads of the module (see `InlineCache`); its `Prepare` is `prepare` below.
+    let preparing = ref ignore
+    let moduleRead: InlineCache.Module =
+        { Functions = current
+          Cyclic = cyclic
+          CalledOnce = once
+          Placed = placed
+          Exported = exportedNames
+          Prepare = fun name -> preparing.Value name }
     let rec inlineInto (name: string) =
         if inlined.Add name then
             let f = current.[name]
-            let inliner = Inliner(current, cyclic, once, placed, prepare, exportedNames, f)
-            let mutable body = f.Body
-            let mutable round = 0
-            // Whether the body is settled (see `CoreIrSimplify.simplify`) and nothing was inlined into it since: another
-            // round would then simplify nothing and inline nothing, so it is gone over no more (#2579).
-            let mutable settled = false
-            while not settled && round < rounds do
-                let simplified, simplifiedSettled = CoreIrSimplify.simplify current { f with Body = body }
-                let next, didInline = inliner.Round simplified
-                body <- next
-                settled <- simplifiedSettled && not didInline
-                round <- round + 1
-            let body = if settled then body else fst (CoreIrSimplify.simplify current { f with Body = body })
-            current.[name] <- { f with Body = body }
+            current.[name] <- InlineCache.inlined moduleRead f (inlinedInto f)
+    // `f` with calls inlined into it, reading the module through `reads`.
+    and inlinedInto (f: Function) (reads: InlineCache.Reads) =
+        let inliner = Inliner(reads, f)
+        let mutable body = f.Body
+        let mutable round = 0
+        // Whether the body is settled (see `CoreIrSimplify.simplify`) and nothing was inlined into it since: another
+        // round would then simplify nothing and inline nothing, so it is gone over no more (#2579).
+        let mutable settled = false
+        while not settled && round < rounds do
+            let simplified, simplifiedSettled = CoreIrSimplify.simplify reads.Shape { f with Body = body }
+            let next, didInline = inliner.Round simplified
+            body <- next
+            settled <- simplifiedSettled && not didInline
+            round <- round + 1
+        let body = if settled then body else fst (CoreIrSimplify.simplify reads.Shape { f with Body = body })
+        { f with Body = body }
     // The functions `name` calls are inlined into first, in order, so that a long chain of calls is not gone down
     // recursively.
     and prepare (name: string) =
         if current.ContainsKey name && not (inlined.Contains name) then
             for callee in calleesFirst (fun callee -> current.ContainsKey callee && not (inlined.Contains callee)) callEdges [ name ] do
                 inlineInto callee
+    preparing.Value <- prepare
+
     match start with
     | None ->
         for name in calleesFirst byName.ContainsKey edges byName.Keys do
@@ -410,6 +437,4 @@ let inlineCalls (start: string option) (exported: string list) (kept: Set<string
     // Only once nothing more is inlined: a temporary can be read only where it is computed, which would hide its value
     // from a caller that inlines the function.
     functions
-    |> List.map (fun f ->
-        if inlined.Contains f.Name then { current.[f.Name] with Body = CoreIrSimplify.withTemporaries current.[f.Name].Body }
-        else f)
+    |> List.map (fun f -> if inlined.Contains f.Name then withTemporaries.Of current.[f.Name] else f)

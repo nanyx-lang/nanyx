@@ -218,7 +218,7 @@ let rec internal joinBranchTypes (rowVars: Set<int>) (state: InferState) (branch
                 // A branch the constraints so far settle to a type named without arguments, whose declaration fixes
                 // what it is, is constrained as that type, not as its variable. Solved afresh, newest first, the
                 // variable would otherwise be made the other branch's type before the older constraints that settle
-                // it are solved: an arm `v` of a `map.get(m, k)` whose values are `J` would make them `#null` beside
+                // it are solved: an arm `v` of a `Map.at(m, k)` whose values are `J` would make them `#null` beside
                 // an arm `#null` (#2070). Any other type, such as a union of tags, may still be widened.
                 let settled ty =
                     match resolveSoFar state ty with
@@ -230,13 +230,29 @@ let rec internal joinBranchTypes (rowVars: Set<int>) (state: InferState) (branch
                 // other tags would be made that tag, so `| [] -> #e | [node] -> node | _ -> #c(nodes)` would make
                 // `#c(...)` an `#e` (#2052).
                 let isNamed ty = match settled ty with TyAlias _ | TyNominal _ -> true | _ -> false
+                // A branch that holds `undefined` where a value of it gives one out, as `[]` of `list(undefined)`
+                // does, is only a lower bound: the whole is what the others say it stands for (#3129). So the anchor is
+                // a branch that holds none, and a branch that holds it is given where the anchor's type is expected,
+                // where `undefined` binds no variable (see `Unifier.bottomType`).
+                let holdsBottom ty = Unifier.holdsBottom (resolveSoFar state ty)
+                // A branch that failed to check agrees with whatever the others are, and says nothing of them: made the
+                // anchor's type, it would make a variable there the error type, and a def whose `else` fails, as in
+                // `{ x, flag -> if flag then x else missing(x) }`, would give back the error type, not an `a` (#2771).
+                let isError ty = Unifier.isError (resolveSoFar state ty)
                 let anchorIndex =
                     match tagsOf head with
                     | Some _ -> branchTypes |> List.tryFindIndex isNamed |> Option.defaultValue 0
-                    | None -> 0
+                    | None ->
+                        branchTypes |> List.tryFindIndex (fun ty -> not (holdsBottom ty) && not (isError ty))
+                        |> Option.orElseWith (fun () -> branchTypes |> List.tryFindIndex (holdsBottom >> not))
+                        |> Option.defaultValue 0
                 let anchor = branchTypes.[anchorIndex]
                 let others = branchTypes |> List.removeAt anchorIndex
-                anchor, others |> List.fold (fun st ty -> addConstraint (settled anchor) (settled ty) st) state
+                let constrain st ty =
+                    if isError ty then st
+                    elif holdsBottom ty && not (holdsBottom anchor) then addAssignableConstraint (settled ty) (settled anchor) st
+                    else addConstraint (settled anchor) (settled ty) st
+                anchor, others |> List.fold constrain state
 
 /// The error for `expr`, an `if` whose `else` is left out (see `IfSyntax`), so that it gives `()` when its condition is
 /// false, where its then branch `thenExpr` gives a value of `thenTy`, which is known not to be `()`: the mismatch with

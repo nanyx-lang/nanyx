@@ -241,11 +241,10 @@ let ``an underscore in a type is a hole`` () =
     // Only `_` alone: a name that starts with one is a type's name.
     annotationOf "def x: _a = 1" |> should equal (named "_a")
 
+// A record type's field may be marked optional (see `OptionalFieldSyntax`), but a tag's payload has no defaults.
 [<Theory>]
-[<InlineData("type Person = (name: string, petsName?: string)", "petsName", "?: string)")>]
-[<InlineData("type Version = (\n  major: int\n  tag?: string\n)", "tag", "?: string")>]
 [<InlineData("type Event = #changed(at?: int)", "at", "?: int)")>]
-let ``a field marked optional with ? is reported, with the union to write instead`` (source: string, field: string, at: string) =
+let ``a tag's payload field marked optional with ? is reported, with the union to write instead`` (source: string, field: string, at: string) =
     let reported, text = parseErrorOf source
     Assert.Contains($"A field can't be marked optional with `?`: write one that may be absent as `{field}: #some(T) | #none`", reported)
     Assert.Equal(at, text)
