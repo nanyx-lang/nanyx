@@ -229,6 +229,7 @@
     <Compile Include="ManifestFields.fs" />
     <Compile Include="ManifestTypes.fs" />
     <Compile Include="Manifest.fs" />
+    <Compile Include="GitHubDependencies.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
     <Compile Include="Project.fs" />

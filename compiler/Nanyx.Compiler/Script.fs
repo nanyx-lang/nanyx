@@ -335,6 +335,14 @@ module Script =
                | FromIndex requirement -> Some(dependency.Name, requirement.Minimum)
                | _ -> None))
 
+    /// The packages and the files from GitHub that `installs`, the `::install` lines of a script, name, with what is wrong
+    /// with them, as a manifest's `dependencies` and `modules` would list them, each directory relative to `root`; `span`
+    /// is the first directive's.
+    let private dependencyEntries (root: string) (span: SourceSpan) (installs: (Directive * DirectiveWord * DirectivePlace) list) =
+        let modules, packages = installs |> List.partition (fun (_, _, place) -> isModule place)
+        let listed entries = { Data = DataList(entries |> List.map (fun (directive: Directive, package, place) -> entryOf directive.Span package place [])); Location = span }
+        Manifest.dependencyEntries root (listed packages) (listed modules)
+
     /// The build the `::host` and `::install` directives of `settings` make, if there are any, for the script at
     /// `filePath`, whose imports by path, and the directories its directives give, are relative to its directory, with
     /// the packages they name found in `store`; or what is wrong with them. A script that names no host runs under the
@@ -384,9 +392,7 @@ module Script =
                 | _ -> None, []
             let dependencies, files, dependencyErrors =
                 if unshipped.IsEmpty then
-                    let modules, packages = dependencies |> List.partition (fun (_, _, place) -> isModule place)
-                    let listed entries = { Data = DataList(entries |> List.map (fun (directive: Directive, package, place) -> entryOf directive.Span package place [])); Location = first.Span }
-                    Manifest.dependencyEntries root (listed packages) (listed modules)
+                    dependencyEntries root first.Span dependencies
                 else
                     [], [], []
             let locked, lockErrors =
@@ -470,18 +476,48 @@ module Script =
                 SemanticVersion.tryParse version.Text |> Option.map (fun version -> package.Text, version)
             | _ -> None)
 
+    /// The packages and the files on GitHub that the `::install` lines of the script at `filePath`, whose text is
+    /// `source`, name, and those they reach, fetched into the cache of `store` by its GitHub fetcher (see
+    /// `GitHubDependencies.fetch`). A directive written wrong is left for the build to report.
+    let private fetchGitHub (store: PackageStore) (filePath: string) (source: string) : Result<FetchedReference list, string list> =
+        let installs =
+            settings (Directives.read filePath source)
+            |> List.choose (function
+                | directive, Result.Ok(DependencySetting(package, (AtGitHub _ as place))) -> Some(directive, package, place)
+                | _ -> None)
+        match installs with
+        | [] -> Result.Ok []
+        | (first, _, _) :: _ ->
+            let dependencies, files, _ = dependencyEntries (Path.GetDirectoryName(Path.GetFullPath filePath)) first.Span installs
+            GitHubDependencies.fetch store dependencies files
+
+    /// `pulled`, what pulling the packages from the index did, followed by fetching from GitHub with `fetchGitHub`, whose
+    /// lines `linesOf` makes.
+    let private andGitHub (store: PackageStore) (filePath: string) (source: string) (linesOf: FetchedReference list -> string list) (pulled: Result<Pulled, string list>) =
+        pulled
+        |> Result.bind (fun pulled ->
+            fetchGitHub store filePath source |> Result.map (fun fetched -> { pulled with Lines = pulled.Lines @ linesOf fetched }))
+
     /// What `nanyx pull` does for the script at `filePath`, whose text is `source`: downloads into the cache of `store`
     /// each package from the index its `::host` and `::install` lines pin, and the packages they depend on (see
-    /// `ScriptDependencies.pull`), giving a line for each and a warning for each pin the index has unlisted, or what
-    /// went wrong. A directive written wrong is left for the build to report.
+    /// `ScriptDependencies.pull`), and each package and file on GitHub its `::install` lines name, with what they reach
+    /// (see `GitHubDependencies.fetch`), giving a line for each, or one that says there are none, and a warning for each
+    /// pin the index has unlisted; or what went wrong. A directive written wrong is left for the build to report.
     let pull (store: PackageStore) (filePath: string) (source: string) : Result<Pulled, string list> =
+        let where (fetched: FetchedReference) = if fetched.Downloaded then "downloaded" else "in the cache"
         ScriptDependencies.pull store filePath (directivePins filePath source)
+        |> andGitHub store filePath source (List.map (fun fetched -> $"{fetched} ({where fetched})"))
+        |> Result.map (fun pulled ->
+            match pulled.Lines with
+            | [] -> { pulled with Lines = [ $"{Path.GetFileName filePath} has no dependencies to pull" ] }
+            | _ -> pulled)
 
     /// What `nanyx run` does before it builds the script at `filePath`, whose text is `source`: `pull`, unless the
     /// cache of `store` holds every package the build uses, when it reads nothing from the index (see
-    /// `ScriptDependencies.pullUnlessCached`).
+    /// `ScriptDependencies.pullUnlessCached`), nor from GitHub, whose references are pinned to commits.
     let pullForRun (store: PackageStore) (filePath: string) (source: string) : Result<Pulled, string list> =
         ScriptDependencies.pullUnlessCached store filePath (directivePins filePath source)
+        |> andGitHub store filePath source (fun _ -> [])
 
     /// The host the script at `filePath` runs under, as its `::host` names it, found in `store`; none for a script with
     /// no directives, which runs under the console host.

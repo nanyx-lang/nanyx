@@ -140,9 +140,52 @@ module Package =
         | NotPulled -> AtManifest(Diagnostics.at DiagnosticCodes.PackageNotDownloaded span $"{what} is on GitHub, but {GitHub.describe failure}")
         | FetchFailed message -> AtManifest(Diagnostics.at DiagnosticCodes.InvalidManifestValue span $"{what} can't be fetched from GitHub: {message}")
 
+    /// `result`, with `problems` before its own: an error if there are any.
+    let private afterProblems (problems: Problem list) (result: Result<'a, Problem list>) : Result<'a, Problem list> =
+        match problems, result with
+        | [], result -> result
+        | problems, Result.Error more -> Result.Error(problems @ more)
+        | problems, Result.Ok _ -> Result.Error problems
+
+    /// `files`, the files from GitHub a manifest or a script's `::install` lines list, split in two: those that are a
+    /// module of the package, named by their entry, and those that declare a module name of their own, each of which is
+    /// instead a package of one file, named by its entry: `(name = "pxUnits", from = #github(repo =
+    /// "acme/game/units.nyx", ...))` on a file that declares `export module units` is imported as `pxUnits/units`. That
+    /// package is a directory in the cache of `store`, made the first time, holding a copy of the file and a manifest that
+    /// names it; it is depended on by its path. Its name must be a package's, `px.units`, and the problem when it isn't is
+    /// the third part. A file that can't be fetched is left among the modules, for `referencedFiles` to report.
+    let private filePackages (store: PackageStore) (files: FileReference list) : FileReference list * Dependency list * Problem list =
+        let packageOf (file: FileReference) =
+            let reference = file.Reference
+            match reference.File, store.GitHub.FetchFile reference.Repository reference.Commit (defaultArg reference.File "") with
+            | Some _, Result.Ok fetched when (PackageModules.declaredModule fetched).IsSome && not (Manifest.namePattern.IsMatch file.Module) ->
+                let declared = fst (PackageModules.declaredModule fetched).Value
+                let message =
+                    $"'{reference}' declares the module '{declared}', so it is a package of one file, named '{file.Module}', but a package's name must be {Manifest.nameRule}: rename it"
+                Error(AtManifest(Diagnostics.at DiagnosticCodes.InvalidReferencedFile file.Span message |> Diagnostics.about file.Module))
+            | Some path, Result.Ok fetched when (PackageModules.declaredModule fetched).IsSome ->
+                let directory = GitHub.filePackageIn store.Cache reference.Repository reference.Commit path file.Module
+                let manifest = Path.Combine(directory, file.Module + Manifest.extension)
+                if not (File.Exists manifest) then
+                    Directory.CreateDirectory directory |> ignore
+                    File.Copy(fetched, Path.Combine(directory, Path.GetFileName fetched), true)
+                    File.WriteAllText(manifest, $"package = (name = {Manifest.quotedString file.Module}, version = \"0.0.0\")\n")
+                Ok(
+                    Some
+                        { Name = file.Module
+                          Source = AtPath directory
+                          NameSpan = file.Span
+                          SourceSpan = file.GitHubSpan }
+                )
+            | _ -> Ok None
+        let packages = files |> List.map (fun file -> file, packageOf file)
+        (packages |> List.choose (function file, Ok None -> Some file | _ -> None)),
+        (packages |> List.choose (function _, Ok package -> package | _, Error _ -> None)),
+        (packages |> List.choose (function _, Error problem -> Some problem | _, Ok _ -> None))
+
     /// The files from GitHub `references` lists, fetched by `fetcher`, each with the module name its entry gives it, or
-    /// what is wrong: one that can't be fetched, one that declares a module name of its own, which it can't (the entry
-    /// names it, and nothing can export it), and one named for a module of `own`, the package's own modules.
+    /// what is wrong: one that can't be fetched, and one named for a module of `own`, the package's own modules. A file
+    /// that declares a module name of its own is a package of its own instead (see `filePackages`).
     let private referencedFiles (fetcher: GitHubFetcher) (own: Map<string, string list>) (references: FileReference list) : Result<(string * string) list, Problem list> =
         references
         |> List.map (fun file ->
@@ -150,17 +193,7 @@ module Package =
             match fetcher.FetchFile reference.Repository reference.Commit (defaultArg reference.File "") with
             | Result.Error failure -> Result.Error [ notFetched file.GitHubSpan $"The module '{file.Module}'" failure ]
             | Result.Ok path ->
-                match PackageModules.declaredModule path with
-                | Some (declared, _) ->
-                    Result.Error
-                        [ AtManifest(
-                              Diagnostics.at
-                                  DiagnosticCodes.InvalidReferencedFile
-                                  file.Span
-                                  $"'{reference}' declares the module name '{declared}', but a file from GitHub declares none, since the manifest names it '{file.Module}' and no package can export it: use a file that declares no module name"
-                              |> Diagnostics.about (string reference)
-                          ) ]
-                | None when own.ContainsKey file.Module ->
+                if own.ContainsKey file.Module then
                     Result.Error
                         [ AtManifest(
                               Diagnostics.at
@@ -169,7 +202,8 @@ module Package =
                                   $"The package's own files declare the module '{file.Module}' already: give the file from GitHub another name"
                               |> Diagnostics.about file.Module
                           ) ]
-                | None -> Result.Ok(file.Module, path))
+                else
+                    Result.Ok(file.Module, path))
         |> all
 
     /// What a build reads the packages it depends on from: the store, and the lockfile of the package it builds, which
@@ -283,8 +317,11 @@ module Package =
                 | several ->
                     Result.Error [ AboutPackage(DiagnosticCodes.SeveralEntryPoints, $"""More than one file of '{manifest.Path}' declares an `@entry`, {several |> List.map (display >> sprintf "'%s'") |> Diagnostics.listed}, but a package has one: keep one of them""") ]
         let exports = exportErrors manifest files |> List.map AtManifest
-        let referenced = referencedFiles lookup.Store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules manifest.Files
-        match entry, dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) manifest.Dependencies, hostIn lookup reached manifest.Host with
+        let moduleFiles, filePackages, filePackageErrors = filePackages lookup.Store manifest.Files
+        let referenced =
+            referencedFiles lookup.Store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules moduleFiles
+            |> afterProblems filePackageErrors
+        match entry, dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) (manifest.Dependencies @ filePackages), hostIn lookup reached manifest.Host with
         | Result.Ok entry, Result.Ok dependencies, Result.Ok host when exports.IsEmpty && referenced.IsOk && testsAmongSources.IsEmpty ->
             Result.Ok
                 { Manifest = manifest
@@ -490,10 +527,12 @@ module Package =
                     match lookupFor store manifest with
                     | Result.Ok lookup -> lookup, []
                     | Result.Error messages -> { Store = store; Locked = Lockfile.empty }, messages |> List.map (fun message -> AboutPackage(DiagnosticCodes.InvalidLockfile, message))
+                let moduleFiles, filePackages, filePackageErrors = filePackages store manifest.Files
                 let problems =
                     lockfileErrors
-                    @ errorsOf (referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources manifest)).Modules manifest.Files)
-                    @ errorsOf (dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies)
+                    @ filePackageErrors
+                    @ errorsOf (referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources manifest)).Modules moduleFiles)
+                    @ errorsOf (dependenciesIn lookup reached [ manifest.Path, manifest.Name ] (manifest.Dependencies @ filePackages))
                     @ errorsOf (hostIn lookup reached manifest.Host)
                     @ errorsOf (lintersIn lookup manifest)
                 let dependencyErrors = problems |> List.map (diagnosticOf manifest.Value.Location)
@@ -689,8 +728,9 @@ module Package =
             | Result.Ok manifest when selects manifest filePath ->
                 let reached = reachedFrom manifest
                 let lookup = lookupFor store manifest |> Result.defaultValue { Store = store; Locked = Lockfile.empty }
+                let moduleFiles, filePackages, _ = filePackages store manifest.Files
                 let dependencies =
-                    match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] manifest.Dependencies with
+                    match dependenciesIn lookup reached [ manifest.Path, manifest.Name ] (manifest.Dependencies @ filePackages) with
                     | Result.Ok dependencies -> dependencies
                     | Result.Error _ -> []
                 match hostIn lookup reached manifest.Host with
@@ -707,7 +747,7 @@ module Package =
                       Entry = None
                       Dependencies = dependencies
                       ReferencedFiles =
-                        referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources @ tests)).Modules manifest.Files
+                        referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources @ tests)).Modules moduleFiles
                         |> Result.defaultValue []
                       Host = host |> Option.map fst
                       HostPackage = host |> Option.map snd
@@ -747,7 +787,9 @@ module Package =
         let lookup = { Store = store; Locked = locked }
         let diagnostics problems =
             problems |> List.map (diagnosticOf span)
-        match hostIn lookup reached (Some host), dependenciesIn lookup reached [] dependencies, referencedFiles store.GitHub Map.empty files with
+        let files, filePackages, filePackageErrors = filePackages store files
+        let referenced = referencedFiles store.GitHub Map.empty files |> afterProblems filePackageErrors
+        match hostIn lookup reached (Some host), dependenciesIn lookup reached [] (dependencies @ filePackages), referenced with
         | Result.Ok (Some (host, hostPackage)), Result.Ok dependencies, Result.Ok referenced ->
             Result.Ok(
                 { PackageModules.ofFiles "" (Path.GetDirectoryName(Path.GetFullPath filePath)) (Some host) [] with
