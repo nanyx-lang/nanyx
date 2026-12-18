@@ -51,8 +51,9 @@ test("a test's hits name their files from its package's directory", () => {
 });
 
 test("a dbg shows its value, or how many times it was reached and its last value, on one line, and a shown value with =", () => {
-  assert.equal(ghostText(site(2, ["84"])), "▸ 84");
-  assert.equal(ghostText(site(4, ["#packed", "#sent", "#shipped"])), "▸ ×3, last #shipped");
+  assert.equal(ghostText(site(2, ["84"])), "⦚ 84");
+  assert.equal(ghostText(site(4, ["#packed", "#sent", "#shipped"])), "⦚ ×3, last #shipped");
+  assert.equal(ghostText(site(2, ["84"]), "»"), "» 84");
   assert.equal(ghostText(site(2, ["84"], "value")), "= 84");
   assert.equal(ghostText(site(4, ["#sent", "#shipped"], "value", 1500)), "= ×1500, last #shipped");
   assert.equal(oneLine("a\nb"), "a ⏎ b");

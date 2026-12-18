@@ -34,6 +34,7 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.COMMAND_DEBUG_FILE = void 0;
+exports.portWritten = portWritten;
 exports.registerDebugger = registerDebugger;
 const crypto_1 = require("crypto");
 const fs = __importStar(require("fs"));
@@ -50,32 +51,52 @@ function activeNanyxFile() {
     const document = vscode.window.activeTextEditor?.document;
     return document && document.languageId === "nanyx" && document.uri.scheme === "file" ? document.fileName : undefined;
 }
-/** The port `nanyx` writes to `file`, once it has, or none if it doesn't within `within` milliseconds or `ended` says it stopped. */
+/**
+ * What `nanyx` writes to `file`, once it has: the port it listens on, or why it won't (see `refusalIn`). None if it
+ * writes neither within `within` milliseconds, or `ended` says it stopped first. The file is read once more after it
+ * stops, since `nanyx` writes why just before it does.
+ */
 async function portWritten(file, within, ended) {
-    const until = Date.now() + within;
-    while (Date.now() < until && !ended()) {
+    const read = () => {
         try {
-            const port = (0, debug_1.portIn)(fs.readFileSync(file, "utf8"));
-            if (port !== undefined) {
-                return port;
-            }
+            const text = fs.readFileSync(file, "utf8");
+            const port = (0, debug_1.portIn)(text);
+            const refused = (0, debug_1.refusalIn)(text);
+            return port !== undefined ? { port } : refused !== undefined ? { refused } : undefined;
         }
         catch {
             // Not written yet.
+            return undefined;
+        }
+    };
+    const until = Date.now() + within;
+    while (Date.now() < until && !ended()) {
+        const written = read();
+        if (written) {
+            return written;
         }
         await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    return undefined;
+    return read();
+}
+/**
+ * Says why a debug session didn't start, `why`, in a notification whose **Show Output** button calls `show`, which
+ * shows all `nanyx` wrote, and ends the launch without VS Code's own message, which would say only that it failed.
+ */
+function launchFailed(why, show) {
+    void vscode.window.showErrorMessage(`Nanyx: the debugger didn't start: ${why}`, "Show Output").then((choice) => choice && show());
+    throw new vscode.CancellationError();
 }
 /**
  * Registers the `nanyx` debug type (see `debug.ts`): a launch configuration's program, or the active file when it has
  * none, is debugged by `nanyx run --debug`, run by the `nanyx` that `compiler` gives. By default it runs in a terminal
  * of its own, which the program reads and writes, and the debugger listens on a port of 127.0.0.1 that the session
  * connects to; with `"console": "debugConsole"`, or where there is no terminal, it is run as the debug adapter itself,
- * what the program writes is in the Debug Console and its input is empty. **Nanyx: Debug the current file** starts a
- * session for the active file.
+ * what the program writes is in the Debug Console and its input is empty. A configuration with a `port` connects to a
+ * debugger listening there already, as the Testing view's debug runs start one. **Nanyx: Debug the current file**
+ * starts a session for the active file, or debugs its tests, when `debugTests` takes it, as it takes a test file.
  */
-function registerDebugger(compiler) {
+function registerDebugger(compiler, debugTests) {
     const notes = new Map();
     const configurations = {
         resolveDebugConfiguration(_folder, config) {
@@ -89,6 +110,10 @@ function registerDebugger(compiler) {
     };
     const adapters = {
         async createDebugAdapterDescriptor(session) {
+            const listening = session.configuration.port;
+            if (listening !== undefined) {
+                return new vscode.DebugAdapterServer(listening, "127.0.0.1");
+            }
             const executable = compiler();
             if (!executable) {
                 throw new Error("Nanyx: no nanyx compiler was found to debug with. Run Nanyx: Download the compiler, or set nanyx.path.");
@@ -117,13 +142,18 @@ function registerDebugger(compiler) {
                     });
                     terminal.show(true);
                     // It has ended once its process has, which leaves the terminal open with why, or once the terminal is closed.
-                    const port = await portWritten(portFile, listenWithin, () => ended || terminal.exitStatus !== undefined);
+                    const written = await portWritten(portFile, listenWithin, () => ended || terminal.exitStatus !== undefined);
                     closing.dispose();
                     fs.rmSync(portFile, { force: true });
-                    if (port === undefined) {
-                        throw new Error(`Nanyx: the debugger didn't start: the terminal "${name}" says why.`);
+                    if (written === undefined) {
+                        launchFailed(`the terminal "${name}" says why.`, () => terminal.show());
                     }
-                    return new vscode.DebugAdapterServer(port, "127.0.0.1");
+                    if ("refused" in written) {
+                        // Why it won't start, as `nanyx` wrote it in place of a port: its first error, or what can't be debugged, with
+                        // what to do instead.
+                        launchFailed(written.refused, () => terminal.show());
+                    }
+                    return new vscode.DebugAdapterServer(written.port, "127.0.0.1");
                 }
             }
             else if (where.note) {
@@ -146,6 +176,9 @@ function registerDebugger(compiler) {
             const file = uri?.fsPath ?? activeNanyxFile();
             if (!file) {
                 void vscode.window.showInformationMessage("Nanyx: open a .nyx file to debug.");
+                return;
+            }
+            if (debugTests(file)) {
                 return;
             }
             await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(vscode.Uri.file(file)), {
