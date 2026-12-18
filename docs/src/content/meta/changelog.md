@@ -58,13 +58,15 @@ as a package, and `nanyx build --native` writes a program as one executable.
 - An entry point that writes no type and calls something needing a context its host doesn't provide is told so at the
   call. A scoped context's escape (`NYX0233`) is reported where the value leaves the call. Calling an imported
   module's private definition says it isn't exported. A square-bracket literal of a type not in scope, as `MArray[0]`,
-  says the type is unknown and offers its import.
+  says the type is unknown and offers its import, as an unknown type anywhere now does at its name.
 
 **Performance**
 
 - After an edit, the compile server and `--watch` redo less: functions the edit didn't touch keep what inlining,
   reference counting and assembly made of them, an edit of a package's units no longer empties the lowering cache, and
   merging an import copies fewer tables.
+- `MArray.toArray` and `MVector.toArray` hand over their array rather than copy it when it is the collection's last
+  use.
 
 **Fixes**
 
