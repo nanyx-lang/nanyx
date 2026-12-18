@@ -4,7 +4,7 @@ description: Mutable arrays, fixed-length and changed in place
 order: 10.55
 ---
 
-Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) copy of it.
+Import it from [`nanyx/collections.mutable`](collections-mutable), with `import nanyx/collections.mutable`. Reach for an `MArray` inside a `memory` block when you change elements by index: `set` changes one in place, and `at` reads any of them in the same time. It has the length it was made with for good. Like an [`MRef`](mref), it belongs to the block it was made in and can't leave it, so give back an [`Array`](array) of it with `MArray.toArray`, which copies the elements unless the `MArray` isn't used afterwards.
 
 ```nanyx
 import nanyx/collections.mutable
@@ -29,8 +29,8 @@ them in the same time, and [`MArray.set`](#marrayset) changes one in place. It h
 with for good. It belongs to the `memory` block it was made in: every operation requires that
 block's `Memory`, and the array can't leave the block, so give back [`MArray.toArray`](#marraytoarray) of it.
 
-[`MArray.fromArray`](#marrayfromarray) and [`MArray.toArray`](#marraytoarray) copy, so an `Array` never changes, whatever happens
-to the `MArray` it was copied into or from. An index out of range is `#notFound` or `#outOfRange`,
+[`MArray.fromArray`](#marrayfromarray) copies, and [`MArray.toArray`](#marraytoarray) copies unless nothing uses the `MArray`
+afterwards, so an `Array` never changes, whatever happens to the `MArray` it came from or went into. An index out of range is `#notFound` or `#outOfRange`,
 never a trap. A mutable array has no `==`, order, hash or `toString`: compare or write what
 [`MArray.toArray`](#marraytoarray) gives instead.
 
@@ -100,8 +100,9 @@ A new array of a copy of the elements of `xs`, in order: changing it leaves `xs`
 def MArray.toArray: [Memory] MArray(a) -> array(a)
 ```
 
-A copy of the elements of `xs` now, in order, as an `Array`, which later changes to `xs` leave
-as it is.
+The elements of `xs` now, in order, as an `Array`. When `xs` isn't used afterwards, this takes no
+time: the `Array` is the block the elements are in. Otherwise it copies them, so that later changes
+to `xs` leave the `Array` as it is.
 
 ## `MArray.toSeq`
 
