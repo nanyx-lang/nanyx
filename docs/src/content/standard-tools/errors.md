@@ -2204,6 +2204,30 @@ The error is reported at `@entry`, and shows the type the host expects and the t
 contexts it requires, and names each context the entry point requires that the host doesn't provide. To fix it, give the entry point the shape the host
 expects: for a command-line program, a function that takes nothing.
 
+An entry point that writes no type has the contexts its host provides, as a def has those its type declares. A call in
+it that needs another context is the error, at the call, as it is in a def that doesn't declare the context
+([NYX0211](#nyx0211)):
+
+```nanyx
+module main
+
+module transactions =
+  export scoped context Tx = private ()
+
+import transactions
+
+def writeToDb: [Tx, Console] string -> () = { item -> println("Wrote {item}") }
+
+@entry
+def main = {
+  writeToDb("Hi")  -- error NYX0237: 'writeToDb' requires the context 'Tx', which the host 'nanyx.cli.host/cli.host' doesn't provide to the entry point 'main': ...
+}
+```
+
+To fix it, make the call where something supplies the context: inside a call that supplies a scoped one, or after a
+`use` that loads an instance of any other. An entry point whose type is written, or that has another shape too, is
+told so at `@entry`.
+
 An entry point that is a record, as the [browser host](./hosts#the-browser-host)'s `init`, `update` and
 `view` are, is checked a field at a time: a field that doesn't fit is the error, at that field, with the type the host
 expects of it and the one it has.
@@ -3304,10 +3328,13 @@ host provides.
 
 ```nanyx
 @test
-def readsArguments = {  -- error NYX0312: The test 'readsArguments' requires the context 'Env', which the test host does not provide: ...
-  assert(args() == [])
+def readsArguments = {
+  assert(args() == [])  -- error NYX0312: 'args' is a member of the context 'Env', which the test host does not provide to the test 'readsArguments': ...
 }
 ```
+
+The error is at each call that needs the context, or at the test where a context it requires is needed at no call the
+compiler can point to.
 
 To fix it, load an instance of the context in the test with `use`, such as a fake that records what the code does
 with it, and assert on what it recorded. A test that is meant to read the package's files or the environment can be

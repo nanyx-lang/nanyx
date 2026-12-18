@@ -31,7 +31,7 @@ A single `.nyx` file runs under the console host unless a `::host` directive at 
 
 ## The entry point fits the host
 
-The entry point is passed to the host's `run` function, so it must have the type `run` takes. Under the console host that is a function with no parameters, which may require `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random` and `Tcp`. An entry point of another shape is an error at its `@entry` that names the host and both types:
+The entry point is passed to the host's `run` function, so it must have the type `run` takes. Under the console host that is a function with no parameters, which may require `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random` and `Tcp`. An entry point that writes no type has the contexts the host provides, as a def whose type is written has those it declares, so a call in it that needs another is an error at the call (`NYX0237`). An entry point of another shape is an error at its `@entry` that names the host and both types:
 
 ```text
 main.nyx:3:1: error NYX0237: Host can't run the entry point 'main'

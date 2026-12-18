@@ -157,6 +157,7 @@
     <Compile Include="RequiredContexts.fs" />
     <Compile Include="Builtins.fs" />
     <Compile Include="Toolchain.fs" />
+    <Compile Include="ContextNeeds.fs" />
     <Compile Include="Hosts.fs" />
     <Compile Include="Externs.fs" />
     <Compile Include="ComponentInterface.fs" />

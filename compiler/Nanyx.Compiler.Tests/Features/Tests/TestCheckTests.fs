@@ -31,10 +31,11 @@ let ``Code that isn't a test referring to one is NYX0311 at the reference`` () =
         onlyDiagnostic "@test\ndef `adds` = {\n  assert(1 + 1 == 2)\n}\n\ndef run = { `adds`() }\n")
 
 [<Fact>]
-let ``A test that requires a context the test host doesn't provide is NYX0312`` () =
-    let code, message, _ = onlyDiagnostic "@test\ndef `reads the arguments` = {\n  assert(args() == [])\n}\n"
+let ``A test that requires a context the test host doesn't provide is NYX0312, at the call that needs it`` () =
+    let code, message, text = onlyDiagnostic "@test\ndef `reads the arguments` = {\n  assert(args() == [])\n}\n"
     Assert.Equal(DiagnosticCodes.TestContextNotProvided.Code, code)
-    Assert.StartsWith("The test 'reads the arguments' requires the context 'Env', which the test host does not provide", message)
+    Assert.StartsWith("'args' is a member of the context 'Env', which the test host does not provide to the test 'reads the arguments'", message)
+    Assert.Equal("args", text)
 
 [<Fact>]
 let ``A test may require Console and Random, which the test host provides`` () =
@@ -89,12 +90,13 @@ let ``NYX0312 for a context @test(#io) doesn't provide says only to load one, wi
     let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
     Assert.Equal(DiagnosticCodes.TestContextNotProvided.Code, diagnostic.Code)
     Assert.Equal(
-        "The test 'fetches' requires the context 'Http', which the test host does not provide: load an instance of it, such as a fake, with `use` in the test",
+        "'fetch' requires the context 'Http', which the test host does not provide to the test 'fetches': load an instance of it, such as a fake, with `use` in the test",
         diagnostic.Message)
     Assert.Empty(diagnostic.Fixes)
 
 [<Fact>]
-let ``NYX0312 holds for a context a test requires only through a function whose contexts are inferred`` () =
-    let code, message, _ = onlyDiagnostic "def count = { list.length(args()) }\n\n@test\ndef `counts the arguments` = {\n  assert(count() == 0)\n}\n"
+let ``NYX0312 holds for a context a test requires only through a function whose contexts are inferred, at its call`` () =
+    let code, message, text = onlyDiagnostic "def count = { list.length(args()) }\n\n@test\ndef `counts the arguments` = {\n  assert(count() == 0)\n}\n"
     Assert.Equal(DiagnosticCodes.TestContextNotProvided.Code, code)
-    Assert.StartsWith("The test 'counts the arguments' requires the context 'Env'", message)
+    Assert.StartsWith("'count' requires the context 'Env', which the test host does not provide to the test 'counts the arguments'", message)
+    Assert.Equal("count", text)
