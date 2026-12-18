@@ -79,7 +79,7 @@ let ``A qualified import is in scope by its alias, an unqualified one by the nam
         let mainPath = Path.Combine(dir, "main.nyx")
         let namesWith (mainSource: string) =
             File.WriteAllText(mainPath, mainSource)
-            namesIn (Compiler.compileFile mainPath) (offsetOf mainSource "def value" 0 0)
+            namesIn (compileInPackage mainPath) (offsetOf mainSource "def value" 0 0)
             // The names the preludes bring in are declared elsewhere.
             |> List.filter (fun (_, (_, file)) -> file.StartsWith dir)
         Assert.Equal<(string * (SymbolKind * string)) list>(
@@ -176,7 +176,7 @@ let ``After an import's alias come its exports, and after a prefix the names und
         File.WriteAllText(mainPath, mainSource)
         Assert.Equal<(string * Completion.MemberKind * string option) list>(
             [ "foo", Completion.Definition, Some "int"; "twice", Completion.Definition, Some "int -> int" ],
-            membersIn (Compiler.compileFile mainPath) mainSource "def value" [ "m" ]))
+            membersIn (compileInPackage mainPath) mainSource "def value" [ "m" ]))
     let source = withFinalNewline """import nanyx/string as t
 def shout = t.string.uppercase("hi")"""
     let members = membersIn (Compiler.compile source) source "def shout"

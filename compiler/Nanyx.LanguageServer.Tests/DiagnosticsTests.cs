@@ -160,6 +160,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     [Fact]
     public async Task Diagnostic_in_an_imported_file_is_published_on_that_file()
     {
+        WritePackageManifest();
         var path = TempPath("mod.nyx");
         File.WriteAllText(path, "module mod\nexport def value = missing\n");
         var imported = DocumentUri.FromFileSystemPath(path);
@@ -184,6 +185,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     [Fact]
     public async Task Diagnostic_in_a_file_imported_through_another_is_shown_at_the_import_that_brings_it_in()
     {
+        WritePackageManifest();
         File.WriteAllText(TempPath("mod.nyx"), "module mod\nimport sub\nexport def value = 1\n");
         var path = TempPath("sub.nyx");
         File.WriteAllText(path, "module sub\nexport def other = missing\n");
@@ -201,6 +203,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     [Fact]
     public async Task Fixing_an_imported_file_clears_its_diagnostics_when_the_importer_is_compiled_again()
     {
+        WritePackageManifest();
         var path = TempPath("mod.nyx");
         File.WriteAllText(path, "module mod\nexport def value = missing\n");
         var imported = DocumentUri.FromFileSystemPath(path);
@@ -246,6 +249,7 @@ public sealed class DiagnosticsTests : LanguageServerTestBase
     [Fact]
     public async Task Closing_an_imported_file_shows_what_its_importer_found_in_it()
     {
+        WritePackageManifest();
         var path = TempPath("mod.nyx");
         File.WriteAllText(path, "module mod\nexport def value = missing\n");
         var imported = DocumentUri.FromFileSystemPath(path);

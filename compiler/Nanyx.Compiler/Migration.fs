@@ -236,7 +236,7 @@ module Migration =
                 |> List.fold (fun (text: string) (import: ImportItem) ->
                     match import.Source with
                     | PathImport path ->
-                        match FileImports.resolvePath (Path.GetDirectoryName script.Path) import with
+                        match FileImports.resolvePath (Path.GetDirectoryName script.Path) import path with
                         | Result.Ok file when modules.ContainsKey(Path.GetFullPath file) ->
                             let quoted = $"\"{path}\""
                             let at = text.IndexOf quoted

@@ -163,7 +163,7 @@ let ``A module block names only the imported types it imports itself`` () =
         let compile (main: string) =
             let mainPath = Path.Combine(dir, "main.nyx")
             File.WriteAllText(mainPath, main)
-            (Compiler.compileFile mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, textAt main (spanOf diagnostic))
+            (compileInPackage mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, textAt main (spanOf diagnostic))
         Assert.Equal<(string * string) list>(
             [ DiagnosticCodes.OutsideModuleBlock.Code, "Person" ],
             compile "import people\n\nmodule greet =\n  export def name: Person -> string = { p -> p.name }\n")

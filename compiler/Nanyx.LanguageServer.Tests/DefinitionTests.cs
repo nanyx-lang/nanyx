@@ -107,6 +107,7 @@ public sealed class DefinitionTests : LanguageServerTestBase
     public async Task Definition_of_a_qualified_import_is_in_the_imported_file()
     {
         var directory = Directory.CreateTempSubdirectory("nanyx-definition-");
+        WritePackageManifest(directory.FullName);
         try
         {
             var modulePath = Path.Combine(directory.FullName, "mod.nyx");

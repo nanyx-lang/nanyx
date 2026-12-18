@@ -48,7 +48,9 @@ println(90.0kmh + 10.0mps)
 [<Fact>]
 let ``Run - a derived dimension's units imported from another module make its values`` () =
     let lib =
-        """export dimension Length
+        """export module speeds
+
+export dimension Length
 
 @baseUnit export unit m: Length
 export unit km: Length = 1_000m
@@ -58,15 +60,11 @@ export dimension Speed = Length / Time
 export unit kmh: Speed = 1km / 1hr
 """
     let main =
-        """import speeds
+        """import lib/speeds
 
 unit mph: Speed = 1.609344kmh
 
 println(90.0kmh)
 println(60.0mph)
 """
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "speeds.nyx"), normalized lib)
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, normalized main)
-    runFile mainPath |> assertRan "25.0m/s\n26.8224m/s\n"
+    runWithLib [ "speeds.nyx", normalized lib ] (normalized main) |> assertRan "25.0m/s\n26.8224m/s\n"

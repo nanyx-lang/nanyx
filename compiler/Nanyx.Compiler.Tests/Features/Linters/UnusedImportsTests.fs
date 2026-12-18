@@ -53,7 +53,7 @@ let ``An import used only through a name the module re-exports is not reported``
         let source = "module main\nimport c\ndef x = double(3)\n"
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, source)
-        Assert.Empty(unusedImportsIn (Compiler.compileFileWith (everyLinter ()) mainPath) source))
+        Assert.Empty(unusedImportsIn (compileInPackageWith (everyLinter ()) mainPath) source))
 
 [<Fact>]
 let ``An import used only in a type is not reported`` () =
@@ -105,7 +105,7 @@ let ``An unused import in a file that imports it by path is reported`` () =
         let source = withFinalNewline """import "./lib.nyx" as lib
 def answer = 2"""
         File.WriteAllText(mainPath, source)
-        let result = Compiler.compileFileWith (everyLinter ()) mainPath
+        let result = compileInPackageWith (everyLinter ()) mainPath
         Assert.Equal<(string * string) list>([ "It is imported but never used", "\"./lib.nyx\" as lib" ], unusedImportsIn result source))
 
 [<Fact>]

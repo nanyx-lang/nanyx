@@ -17,13 +17,13 @@ let private offerAt (modules: (string * string) list) (marked: string) =
             File.WriteAllText(Path.Combine(dir, fileName), normalized text)
         let main = Path.Combine(dir, "main.nyx")
         File.WriteAllText(main, source)
-        let result = Compiler.compileFile main
+        let result = compileInPackage main
         Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
         match WriteInferredType.at main source result offset with
         | Some (Available refactoring) ->
             let after = applyEdits source refactoring.Edits
             File.WriteAllText(main, after)
-            Some (Available refactoring), Some (after, Compiler.compileFile main)
+            Some (Available refactoring), Some (after, compileInPackage main)
         | offer -> offer, None)
 
 /// The text after the refactoring at `$$`, checked to compile as it did before.

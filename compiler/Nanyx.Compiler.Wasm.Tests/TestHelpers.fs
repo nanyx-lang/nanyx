@@ -508,6 +508,18 @@ type TempDirectory() =
     interface IDisposable with
         member _.Dispose() = try Directory.Delete(path, true) with _ -> ()
 
+/// Runs the script `main`, with its memory checked (see `runFile`), beside the package `lib` in the directory `lib`, whose
+/// source files are `modules` (each a file name and its source). The script starts `::install lib ./lib`, which this
+/// adds, so it imports a module the package declares with `export module shapes` as `lib/shapes`: a script imports
+/// another file's named module only from a package.
+let runWithLib (modules: (string * string) list) (main: string) : RunOutcome =
+    use directory = new TempDirectory()
+    directory.Write "lib/lib.nyxp" "(package = (name = \"lib\", version = \"0.1.0\"))\n"
+    for name, source in modules do
+        directory.Write ("lib/" + name) source
+    directory.Write "main.nyx" ("::install lib ./lib\n\n" + main)
+    runFile (Path.Combine(directory.Path, "main.nyx"))
+
 /// A process a test starts, which disposing kills with everything it started, if it is still running: when a test fails
 /// before its child exits, a child left running keeps the test host's output pipe open, which it inherited, and
 /// `dotnet test` never finishes.

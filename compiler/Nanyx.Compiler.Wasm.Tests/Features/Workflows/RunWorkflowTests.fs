@@ -363,7 +363,7 @@ let ``Run - a builder imported from another module gives its keywords their own 
     // The context's members are numbered by the module that declares it; here they are fresh, so `try` binds an `int`
     // and then a `string`, and isn't the prelude's `try` for results.
     let lib =
-        """module box
+        """export module box
 
 export type Box(a) = private (v: a)
 
@@ -381,7 +381,7 @@ export def boxed: [c] ([Boxed, c] () -> Box(b)) -> Box(b) = { block ->
 }
 """
     let main =
-        """import box
+        """import lib/box
 
 def r = boxed {
   def n = try box(1)
@@ -391,11 +391,7 @@ def r = boxed {
 
 println(unbox(r))
 """
-    use directory = new TempDirectory()
-    File.WriteAllText(Path.Combine(directory.Path, "box.nyx"), lib.ReplaceLineEndings "\n")
-    let mainPath = Path.Combine(directory.Path, "main.nyx")
-    File.WriteAllText(mainPath, main.ReplaceLineEndings "\n")
-    runFile mainPath |> assertRan "a1\n"
+    runWithLib [ "box.nyx", lib ] main |> assertRan "a1\n"
 
 [<Fact>]
 let ``Run - a try in each argument of a call binds it, on one line or one per line`` () =

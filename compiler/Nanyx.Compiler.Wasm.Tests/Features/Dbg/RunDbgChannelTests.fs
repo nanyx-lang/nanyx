@@ -51,13 +51,14 @@ let ``Without --dbg-to, the program writes each dbg to its stderr, and nothing t
 [<Fact>]
 let ``A dbg in a module the script imports names that module's file, in a package names its own`` () =
     use directory = new TempDirectory()
+    directory.Write "lib/lib.nyxp" "(package = (name = \"lib\", version = \"0.1.0\"))\n"
     directory.Write "lib/shapes.nyx" "export module shapes\n\nexport def area: int -> int = { side -> dbg(side * side) }\n"
-    directory.Write "main.nyx" "import lib/shapes as shapes\n\ndbg(shapes.area(3))\n"
+    directory.Write "main.nyx" "::install lib ./lib\n\nimport lib/shapes as shapes\n\ndbg(shapes.area(3))\n"
     let outcome = nanyxIn directory.Path [ "run"; "--dbg-to"; "hits.jsonl"; "main.nyx" ]
     Assert.Equal(0, outcome.ExitCode)
     Assert.Equal<(string * int * string) list>(
         [ Path.GetFullPath(Path.Combine(directory.Path, "lib", "shapes.nyx")), 3, "9"
-          Path.GetFullPath(Path.Combine(directory.Path, "main.nyx")), 3, "9" ],
+          Path.GetFullPath(Path.Combine(directory.Path, "main.nyx")), 5, "9" ],
         hitsIn (Path.Combine(directory.Path, "hits.jsonl")) |> List.map (fun hit -> hit.File, hit.Line, hit.Value))
 
 [<Fact>]

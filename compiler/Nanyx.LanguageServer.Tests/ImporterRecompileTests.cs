@@ -50,6 +50,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task A_change_to_an_open_imported_file_compiles_its_importer_again()
     {
+        WritePackageManifest();
         await OpenMainWithAnError();
         Open(_mod, Broken.ReplaceLineEndings("\n"));
         await NextPublished(_mod);
@@ -63,6 +64,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task Closing_an_imported_file_without_saving_compiles_its_importer_against_the_file_on_disk()
     {
+        WritePackageManifest();
         await OpenMainWithAnError();
         Open(_mod, Broken.ReplaceLineEndings("\n"));
         await NextPublished(_mod);
@@ -77,6 +79,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task Saving_an_imported_file_compiles_its_importer_again()
     {
+        WritePackageManifest();
         await OpenMainWithAnError();
         Open(_mod, Broken.ReplaceLineEndings("\n"));
         await NextPublished(_mod);
@@ -92,6 +95,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task A_file_changed_on_disk_compiles_its_importer_again()
     {
+        WritePackageManifest();
         await OpenMainWithAnError();
 
         File.WriteAllText(_modPath, Fixed.ReplaceLineEndings("\n"));
@@ -106,6 +110,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task A_file_imported_through_another_compiles_its_importer_again()
     {
+        WritePackageManifest();
         var subPath = TempPath("sub.nyx");
         File.WriteAllText(subPath, "module sub\nexport def other = missing\n");
         File.WriteAllText(TempPath("mod.nyx"), "module mod\nimport sub\nexport def value = 1\n");
@@ -125,6 +130,7 @@ public sealed class ImporterRecompileTests : LanguageServerTestBase
     [Fact]
     public async Task A_document_that_does_not_import_the_changed_file_is_not_compiled_again()
     {
+        WritePackageManifest();
         var compiled = new List<DocumentUri>();
         await RestartWithAsync(TestSettings with
         {

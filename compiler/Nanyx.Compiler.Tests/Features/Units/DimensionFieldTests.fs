@@ -23,7 +23,7 @@ let private compiledWithOpts (main: string) =
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(Path.Combine(dir, "opts.nyx"), opts)
         File.WriteAllText(mainPath, main)
-        result <- (Compiler.compileFile mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
+        result <- (compileInPackage mainPath).Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, diagnostic.Message))
     result
 
 /// The type of each top-level def of `source`, as `nanyx check` writes it, with the contexts it requires.

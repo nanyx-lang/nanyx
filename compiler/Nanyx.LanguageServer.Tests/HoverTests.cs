@@ -341,6 +341,7 @@ public sealed class HoverTests : LanguageServerTestBase
     [Fact]
     public async Task Hover_on_a_nominal_types_name_says_its_kind_and_where_it_is_declared()
     {
+        WritePackageManifest();
         var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
         File.WriteAllText(TempPath("ids.nyx"), "module ids\nexport type UserId = private int\nexport def first: UserId = UserId(1)\n");
         Open(uri, "module main\nimport ids\ntype Email = protected string\ndef e: Email = Email(\"a\")\ndef u: UserId = first\ntype Token = private int\ndef t: Token = Token(1)\n");

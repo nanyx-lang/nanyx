@@ -316,7 +316,7 @@ def price: Money = Money.new(250)
 println(price \toString)
 ```
 
-This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../language-guide/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. Moving the block to a file of its own later, `money.nyx` beside this one and starting `module money`, changes nothing that uses it: `import money` then finds the file.
+This gives a single file the encapsulation of a separate module: only `money` can build a `Money` (see [Nominal types](../language-guide/nominal-and-protected-types)), so the rest of the file has to go through `Money.new`. In a [package](../getting-started/files-and-projects#packages-and-module-imports), moving the block to a file of its own later, one that starts `module money`, changes nothing that uses it: `import money` then finds the module among the package's files, by the name it declares. A module import never looks for a file by its name, so a script with no manifest can't import a named module from another file.
 
 A block is imported exactly as a file module is:
 

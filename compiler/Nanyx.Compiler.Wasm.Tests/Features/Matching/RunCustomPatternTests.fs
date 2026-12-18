@@ -318,14 +318,15 @@ println(fizz(4))
 
 [<Fact>]
 let ``Run - an imported pattern runs as the module's own does`` () =
-    use directory = new TempDirectory()
-    directory.Write "parity.nyx" """
-module parity
+    runWithLib
+        [ "parity.nyx",
+          """
+export module parity
 
 export pattern int -> #Even | #Odd = { n -> if n % 2 == 0 then #Even else #Odd }
-"""
-    directory.Write "main.nyx" """
-import parity
+""" ]
+        """
+import lib/parity
 
 def parityOf = { n: int ->
   match n
@@ -335,7 +336,7 @@ def parityOf = { n: int ->
 
 println(parityOf(3))
 """
-    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "odd\n"
+    |> assertRan "odd\n"
 
 [<Fact>]
 let ``Run - a use may leave out the payload of a tag that carries one, with or without arguments`` () =

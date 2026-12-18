@@ -76,7 +76,7 @@ As in a manifest, only the linters a script's `::linter` lines name run, so a sc
 
 # Importing by file path
 
-Files can import each other by file path. An import by file path needs an alias, and the file it names must be a script: one without a `module name` declaration. The rule is explained in [Importing modules by file path](../tour/modules#importing-modules-by-file-path).
+Files can import each other by file path. An import by file path needs an alias, and the file it names must be a script: one without a `module name` declaration. The rule is explained in [Importing modules by file path](../tour/modules#importing-modules-by-file-path). The two kinds of import are written differently: a quoted path names a file, and a bare name such as `import utils` names a module, never a file, so in a script it doesn't find `utils.nyx` (see [Packages and module imports](#packages-and-module-imports)).
 
 ```nanyx fragment
 -- utils.nyx

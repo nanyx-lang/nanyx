@@ -1542,7 +1542,7 @@ module Compiler =
             compileFrom options (SourceFile (Path.GetFullPath filePath)) (SharedFiles.readText filePath)
 
     /// Compiles the file at `filePath` up to the typed module, resolving its imports (standard-library modules
-    /// from the embedded library, everything else relative to the file). It runs no linters: `compileFileWith` runs those it is given.
+    /// from the embedded library, and file paths relative to the file). It runs no linters: `compileFileWith` runs those it is given.
     let compileFile (filePath: string) : CompileResult =
         compileFileWith Linters.none filePath
 

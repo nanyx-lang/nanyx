@@ -274,7 +274,7 @@ import shows
 type Point = (x: int, y: int)
 def Point.show: Point -> string = { p -> "{p.x}" }
 def s = describe(Point(x = 1, y = 2))""")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
         Assert.Contains(Some (InstanceSynthesized [ "show", "Point.show" ]), result.Typed.Value.ContextInstances |> Map.values |> Seq.concat))
 

@@ -43,7 +43,7 @@ let ``A cause written in another module is quoted only where it is in the module
         File.WriteAllText(Path.Combine(dir, "shapes.nyx"), "module shapes\n\nexport def twice: int -> int = { n -> n * 2 }\n")
         let mainPath = Path.Combine(dir, "main.nyx")
         File.WriteAllText(mainPath, "module main\n\nimport shapes\n\ndef f: a -> a = { x -> twice(x) }\n")
-        let result = Compiler.compileFile mainPath
+        let result = compileInPackage mainPath
         let diagnostic = Assert.Single(result.Diagnostics)
         Assert.Equal(DiagnosticCodes.AnnotationTooGeneral.Code, diagnostic.Code)
         // The call is in this file, so it is quoted; nothing from `shapes.nyx` is.

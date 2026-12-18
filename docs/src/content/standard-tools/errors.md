@@ -120,6 +120,10 @@ import "./helpers" as helpers  -- error NYX0003: There is no file at this path, 
 def total = 1
 ```
 
+A module import names a module by the name it declares, never a file: outside a package, as in a script, it finds only
+the standard library's modules and those of the packages the script's `::install` lines name, so `import helpers` there
+is this error even with `helpers.nyx` beside the script. The message says how to import that file instead.
+
 To fix it, correct the path or the module's name, or create the file. An import of a shipped package's module by the
 package's old name, from before the shipped packages were renamed ([`NYX0054`](#nyx0054)), says what to import now:
 `import nanyx.console.core/env` is `nanyx.cli/env`.
@@ -277,7 +281,7 @@ name.
 
 ```nanyx
 -- file: main.nyx
-import "./helpers" as h  -- error NYX0015: './helpers' declares the module name 'helpers', so it is imported by its name, not by file path: write `import helpers`
+import "./helpers" as h  -- error NYX0015: './helpers' declares the module name 'helpers', so it is imported by its name, with `import helpers` in a file of its package, not by file path
 
 def total = h.one
 -- file: helpers.nyx
@@ -286,7 +290,9 @@ module helpers
 export def one = 1
 ```
 
-To fix it, import the module by its name, as the message suggests.
+To fix it, import the module by its name from a file of the same package. A script has no package, so it can't import
+a named module by its name either: give the files a [package manifest](../getting-started/files-and-projects#packages-and-module-imports),
+or take the `module` line out of `helpers.nyx` to make it a script module, which is imported by its path.
 
 # NYX0016: Entrypoint imported
 
@@ -1168,6 +1174,8 @@ A name is exported by more than one of the modules a file imports, so the compil
 
 ```nanyx
 -- file: main.nyx
+module main
+
 import english
 import french
 
@@ -1180,6 +1188,8 @@ export def hello = "hello"
 module french
 
 export def hello = "bonjour"
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, import all but one of the modules with `as`, and reach their names through the alias.
@@ -1191,6 +1201,8 @@ A value is piped to a name that more than one imported module attaches to its ty
 
 ```nanyx
 -- file: main.nyx
+module main
+
 import loud
 import louder
 
@@ -1203,6 +1215,8 @@ export def string.shout: string -> string = { s -> s ++ "!" }
 module louder
 
 export def string.shout: string -> string = { s -> s ++ "!!" }
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 A bare name that two contexts in scope attach a definition by is ambiguous too
@@ -1414,6 +1428,8 @@ module shapes
 
 export def area: int -> int = { n -> n * n }
 export def perimeter: int -> int = { n -> 4 * n }
+-- file: app.nyxp
+package = (name = "app", version = "0.1.0", sources = ["*.nyx"])
 ```
 
 To fix it, re-export only the rest of what the module gives: the fix rewrites `export shapes` as
