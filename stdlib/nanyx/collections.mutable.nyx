@@ -1,4 +1,4 @@
---| Collections that change in place: `MList`, `MStack`, `MArray`, `MSlice` and `MUnionFind`.
+--| Collections that change in place: `MList`, `MStack`, `MArray`, `MVector`, `MSlice` and `MUnionFind`.
 
   Each lives in a memory block, so a function that makes or changes one requires `Memory`; see
   [`nanyx/memory`](memory). For the immutable collections, see [`nanyx/collections`](collections).
@@ -9,3 +9,4 @@ export nanyx/mstack
 export nanyx/marray
 export nanyx/mslice
 export nanyx/munionfind
+export nanyx/mvector

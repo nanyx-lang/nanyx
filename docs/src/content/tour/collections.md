@@ -4,7 +4,7 @@ description: Lists, maps, sets, and mutability
 order: 15
 ---
 
-Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../language-guide/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and they are imported from [`nanyx/collections.mutable`](../stdlib/collections-mutable): [`MList`](../stdlib/mlist), [`MStack`](../stdlib/mstack), [`MArray`](../stdlib/marray) and [`MSlice`](../stdlib/mslice), and a single cell, [`MRef`](../stdlib/mref), from [`nanyx/memory`](../stdlib/memory).
+Collections are typically immutable in Nanyx, although [it is possible to use and create mutable versions](../language-guide/memory). Mutable versions have an `M` prefix in their name (for example, `MList` vs `list`), and they are imported from [`nanyx/collections.mutable`](../stdlib/collections-mutable): [`MList`](../stdlib/mlist), [`MStack`](../stdlib/mstack), [`MArray`](../stdlib/marray), [`MVector`](../stdlib/mvector) and [`MSlice`](../stdlib/mslice), and a single cell, [`MRef`](../stdlib/mref), from [`nanyx/memory`](../stdlib/memory).
 
 # Immutable vs mutable
 

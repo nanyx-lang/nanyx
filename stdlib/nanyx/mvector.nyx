@@ -1,0 +1,311 @@
+--| Mutable vectors: arrays that grow at the end, changed in place.
+
+  An `MVector(a)` holds its elements in an [`MArray`](marray) with room to spare, so [`MVector.add`]
+  puts an element at the end in constant time but when the room runs out, when it moves them to an
+  array twice as long: adding `n` elements copies fewer than `2 * n` of them in all.
+  [`MVector.at`] and [`MVector.set`] reach any element in the same time, as an `MArray`'s do. It
+  belongs to the `memory` block it was made in: every operation requires that block's `Memory`, and
+  the vector can't leave the block, so give back [`MVector.toList`] or [`MVector.toArray`] of it.
+
+  An `MArray` keeps the length it was made with, and an [`MSlice`](mslice) of one views its storage
+  directly; an `MVector` is the one to use when the length isn't known up front. An
+  [`MList`](mlist) grows at the end too, but walks to the element it reads or changes by index. An
+  index out of range is `#notFound` or `#outOfRange`, never a trap.
+
+  Each function is attached to `MVector`, so with `import nanyx/collections.mutable` it is called as
+  `MVector.add(items, 5)`, or as `items \add(5)`, and `items += 5` adds too.
+module mvector
+
+import (
+  nanyx/marray
+  nanyx/mref
+  nanyx/mslice
+)
+
+-- The array the elements are in, and how many of its first elements are the vector's. The rest of the
+-- array is room to grow into: each of its slots holds a copy of an element that was added, so that
+-- every slot holds a value of the element type, and none is read.
+export type MVector(a) = [Memory] private (items: MRef(MArray(a)), count: MRef(int))
+
+--| A new vector with nothing in it.
+export def MVector.empty: [Memory] () -> MVector(a) = {
+  MVector(items = MRef.new(MArray.fromList([])), count = MRef.new(0))
+}
+
+--| A new vector holding `xs`, in order.
+export def MVector.fromList: [Memory] list(a) -> MVector(a) = { xs ->
+  def items = MArray.fromList(xs)
+  MVector(items = MRef.new(items), count = MRef.new(MArray.length(items)))
+}
+
+--| A new vector holding a copy of the elements of `xs`, in order. What a literal builds a vector
+  with, `MVector[1, 2, 3]`, or `[1, 2, 3]` where an `MVector` is expected.
+export def MVector.fromArray: [Memory] Array(a) -> MVector(a) = { xs ->
+  def items = MArray.fromArray(xs)
+  MVector(items = MRef.new(items), count = MRef.new(MArray.length(items)))
+}
+
+--| A new vector holding the elements of `s`, pulled now, in order. It requires the contexts the
+  sequence's steps do.
+export def MVector.fromSeq: [Memory, c] ([c] seq(a)) -> MVector(a) = { s ->
+  MVector.fromList(seq.toList(s))
+}
+
+--| A new vector of what `block` emits, through [`Emit`]: each value is added at the end as it
+  comes.
+export def MVector.build: [Memory, c] ([c, Emit(a)] () -> ()) -> MVector(a) = { block ->
+  def items = MVector.empty()
+  use Emit(emit = { x -> MVector.add(items, x) }) in block()
+  items
+}
+
+--| Adds `value` at the end of `items`. When the array the elements are in is full, they move to one
+  twice as long first, so adding takes constant time on average.
+
+  ```nanyx test
+  import nanyx/collections.mutable
+
+  def v = memory {
+    def items = MVector.empty()
+    for 1..5 | i -> items += i * i
+    (MVector.length(items), MVector.at(items, 4))
+  }
+
+  assert(v == (5, #some(25)))
+  ```
+export def MVector.add: [Memory] MVector(a), a -> () = { MVector(state), value ->
+  def count = MRef.get(state.count)
+  def items = MRef.get(state.items)
+
+  if count < MArray.length(items) then ignore(MArray.set(items, count, value)) else
+    MRef.set(state.items, grown(items, count, value))
+
+  MRef.set(state.count, count + 1)
+}
+
+-- A new array twice as long as `items`, or 4 long when `items` is empty, holding the first `count` of
+-- `items`, then `value`, with `value` in each slot after it too.
+def grown: [Memory] MArray(a), int, a -> MArray(a) = { items, count, value ->
+  def length = if count == 0 then 4 else count * 2
+
+  MArray.init(
+    length
+    { i ->
+      if i < count then
+        match MArray.at(items, i)
+          | #some(x) -> x
+          | #notFound -> value
+      else value
+    }
+  )
+}
+
+--| Adds `value` at the end of `items`, as [`MVector.add`] does: `items += 5`.
+export def MVector.`+=`: [Memory] MVector(a), a -> () = { items, value ->
+  MVector.add(items, value)
+}
+
+--| Takes the last element of `items` off it, or `#empty` when it has none.
+export def MVector.pop: [Memory] MVector(a) -> #some(a) | #empty = { MVector(state) ->
+  def count = MRef.get(state.count)
+  def items = MRef.get(state.items)
+
+  match (if count > 0 then MArray.at(items, count - 1) else #notFound)
+    | #notFound -> #empty
+    | #some(last) ->
+      MRef.set(state.count, count - 1)
+      release(state.items, count - 1)
+      #some(last)
+}
+
+-- Lets go of the element that was at `index`, now past the end: the slot is given the first element,
+-- or, when nothing is left, the vector lets go of its array.
+def release: [Memory] MRef(MArray(a)), int -> () = { items, index ->
+  def array = MRef.get(items)
+
+  match (if index > 0 then MArray.at(array, 0) else #notFound)
+    | #some(first) -> ignore(MArray.set(array, index, first))
+    | #notFound -> MRef.set(items, MArray.fromList([]))
+}
+
+--| The last element of `items`, left where it is, or `#empty` when it has none.
+export def MVector.last: [Memory] MVector(a) -> #some(a) | #empty = { MVector(state) ->
+  def count = MRef.get(state.count)
+
+  match (if count > 0 then MArray.at(MRef.get(state.items), count - 1) else #notFound)
+    | #some(x) -> #some(x)
+    | #notFound -> #empty
+}
+
+--| Takes every element off `items`, letting go of the array they were in.
+export def MVector.clear: [Memory] MVector(a) -> () = { MVector(state) ->
+  MRef.set(state.items, MArray.fromList([]))
+  MRef.set(state.count, 0)
+}
+
+--| The element of `items` at `index`, counting from 0, or `#notFound` when `index` is negative or
+  past the end. It takes the same time for any `index`.
+export def MVector.at: [Memory] MVector(a), int -> #some(a) | #notFound = { MVector(state), index ->
+  if index >= 0 and index < MRef.get(state.count)
+    then MArray.at(MRef.get(state.items), index)
+    else #notFound
+}
+
+--| Changes the element of `items` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+  when `index` is negative or past the end, and `items` is left as it was.
+export def MVector.set
+  : [Memory] MVector(a), int, a -> #ok | #outOfRange
+  = { MVector(state), index, value ->
+    if index >= 0 and index < MRef.get(state.count)
+      then MArray.set(MRef.get(state.items), index, value)
+      else #outOfRange
+  }
+
+--| Swaps the elements of `items` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or
+  past the end, and `items` is left as it was.
+export def MVector.swap
+  : [Memory] MVector(a), int, int -> #ok | #outOfRange
+  = { MVector(state), i, j ->
+    def count = MRef.get(state.count)
+
+    if i >= 0 and i < count and j >= 0 and j < count
+      then MArray.swap(MRef.get(state.items), i, j)
+      else #outOfRange
+  }
+
+--| How many elements `items` holds.
+export def MVector.length: [Memory] MVector(a) -> int = { MVector(state) ->
+  MRef.get(state.count)
+}
+
+--| Whether `items` holds no elements.
+export def MVector.isEmpty: [Memory] MVector(a) -> bool = { MVector(state) ->
+  MRef.get(state.count) == 0
+}
+
+-- The vector's elements, as a slice of the array they are in. It views the array they are in now, so
+-- it is for reading or rearranging them at once, not for keeping: adding can move them to another.
+def elements: [Memory] MVector(a) -> MSlice(a) = { MVector(state) ->
+  MArray.slice(MRef.get(state.items), 0..<MRef.get(state.count))
+}
+
+--| `step` applied to `initial` and the first element of `items`, then to that and the second, and
+  so on to the last. It reads the elements where they are, copying none.
+export def MVector.fold: [Memory, c] MVector(a), b, ([c] b, a -> b) -> b = { items, initial, step ->
+  MSlice.fold(elements(items), initial, step)
+}
+
+--| The elements of `xs` combined with `f`, in order, starting from the first: an `MVector` of `1`
+  to `5` reduced with `{ * }` is `#some(120)`, and an empty one, having no first element, gives
+  `#empty`. To start from another value, use [`MVector.fold`].
+export def MVector.reduce: [Memory, c] MVector(a), ([c] a, a -> a) -> #some(a) | #empty = { xs, f ->
+  MSlice.reduce(elements(xs), f)
+}
+
+--| The first element of `items` that `matches` holds for, or `#notFound`.
+export def MVector.find
+  : [Memory, c] MVector(a), ([c] a -> bool) -> #some(a) | #notFound
+  = { items, matches ->
+    MSlice.find(elements(items), matches)
+  }
+
+--| The position of the first element of `items` that `matches` holds for, counting from 0, as
+  [`MVector.at`] does, or `#notFound`.
+export def MVector.findIndex
+  : [Memory, c] MVector(a), ([c] a -> bool) -> #some(int) | #notFound
+  = { items, matches ->
+    MSlice.findIndex(elements(items), matches)
+  }
+
+--| The first value `f` yields, running it on the elements of `items` in turn, or `#notFound` when
+  it yields none. `f` gives a lazy sequence, as `{ x -> seq { ... } }` does (see [`Yield`]), so this
+  stops at the first yield: `f` runs on no element after the one it yields for.
+export def MVector.selectOne
+  : [Memory, c, d] MVector(a), ([c] a -> [d] seq(b)) -> #some(b) | #notFound
+  = { items, f ->
+    MSlice.selectOne(elements(items), f)
+  }
+
+--| Whether `test` holds for any element of `items` (so `false` for an empty vector).
+export def MVector.any: [Memory, c] MVector(a), ([c] a -> bool) -> bool = { items, test ->
+  MSlice.any(elements(items), test)
+}
+
+--| Whether `test` holds for every element of `items` (so `true` for an empty vector).
+export def MVector.all: [Memory, c] MVector(a), ([c] a -> bool) -> bool = { items, test ->
+  MSlice.all(elements(items), test)
+}
+
+--| Whether an element of `items` is equal to `x`. Elements are compared with `==`, by their
+  structure.
+export def MVector.contains: [Memory, Eq(a)] MVector(a), a -> bool = { items, x ->
+  MSlice.contains(elements(items), x)
+}
+
+--| Sets every element of `items` to `value`, in place.
+export def MVector.fill: [Memory] MVector(a), a -> () = { items, value ->
+  MSlice.fill(elements(items), value)
+}
+
+--| Reverses the order of the elements of `items`, in place.
+export def MVector.reverse: [Memory] MVector(a) -> () = { items ->
+  MSlice.reverse(elements(items))
+}
+
+--| Sorts the elements of `items` in the order `order` gives, in place: `order(x, y)` is `#less` when
+  `x` goes before `y`. The sort is stable, as [`MArray.sortWith`] is.
+export def MVector.sortWith
+  : [Memory, c] MVector(a), ([c] a, a -> #less | #equal | #greater) -> ()
+  = { items, order ->
+    MSlice.sortWith(elements(items), order)
+  }
+
+--| Sorts the elements of `items` from least to greatest by their `Ord`, in place. The sort is
+  stable, as [`MVector.sortWith`] is.
+export def MVector.sort: [Memory, Ord(a)] MVector(a) -> () = { items ->
+  MSlice.sort(elements(items))
+}
+
+--| Sorts the elements of `items` in ascending order of `key`, in place. The sort is stable: elements
+  with the same key keep their order.
+export def MVector.sortBy: [Memory, Ord(b), c] MVector(a), ([c] a -> b) -> () = { items, key ->
+  MSlice.sortBy(elements(items), key)
+}
+
+--| The elements of `items` now, in order, as a list, which later changes to `items` leave as it is.
+export def MVector.toList: [Memory] MVector(a) -> list(a) = { items ->
+  MSlice.toList(elements(items))
+}
+
+--| A copy of the elements of `items` now, in order, as an `Array`, which later changes to `items`
+  leave as it is.
+export def MVector.toArray: [Memory] MVector(a) -> Array(a) = { items ->
+  MSlice.toArray(elements(items))
+}
+
+--| The elements of `items` now, in order, as a sequence: changing `items` later doesn't change it.
+export def MVector.toSeq: [Memory] MVector(a) -> seq(a) = { items ->
+  list.toSeq(MVector.toList(items))
+}
+
+--| The elements of `items` as they are now, as [`MVector.toList`] gives them, where a walk of it
+  through its [`Iterable`] starts: a walk doesn't see what is changed after it starts.
+export def MVector.begin: [Memory] MVector(a) -> list(a) = { items ->
+  MVector.toList(items)
+}
+
+--| The first of the elements in `cursor` and the rest, or `#done` when there are none left. A
+  mutable vector is [`Iterable`] by [`MVector.begin`] and it, with `Memory` as its `effect`, so a
+  `for` loop walks one.
+export def MVector.step: MVector(a), list(a) -> #next(a, list(a)) | #done = { _, cursor ->
+  list.step(cursor, cursor)
+}
+
+--| `f` called on each element `items` holds now, in order, until it gives something other than
+  `#continue`, which is the result; `#done` when it reaches the end. Adding to `items` in `f`
+  doesn't change which elements it is called on.
+export def MVector.loop
+  : [Memory, k] MVector(a), ([k] a -> #continue | r) -> #done | r
+  = { items, f ->
+    list.loop(MVector.toList(items), f)
+  }

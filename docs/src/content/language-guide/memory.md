@@ -293,7 +293,19 @@ def sorted = memory {
 
 An index out of range never traps: `set` gives `#outOfRange` and leaves the array as it was, and `at` gives `#notFound`.
 
-Each of the four has the functions every collection has that only read, `fold`, `find`, `findIndex`, `selectOne`, `any`, `all`, `contains` and `isEmpty`, which read the elements where they are, copying none, and changes in place with `sort`, `sortBy`, `sortWith`, `reverse` and `fill`. A stack reads from its top down, so its `findIndex` counts from the top, and `sort` leaves the least value on top. For `map`, `filter` and the rest, which make a new collection, take a snapshot with `toList` or `toArray` first.
+An `MArray` keeps the length it was made with. An [`MVector`](../stdlib/mvector) is the array that grows: it keeps its elements in an `MArray` with room to spare, so `add`, or `+=`, puts one at the end in constant time on average, moving them to an array twice as long when the room runs out, and `pop` takes the last one off. It reads and sets by index in constant time, as an `MArray` does.
+
+```nanyx
+import nanyx/collections.mutable
+
+def evens = memory {
+  def items: MVector(int) = MVector.empty()
+  for 1..10 | n -> if n % 2 == 0 then items += n
+  MVector.at(items, 2) -- #some(6)
+}
+```
+
+Each of the five has the functions every collection has that only read, `fold`, `find`, `findIndex`, `selectOne`, `any`, `all`, `contains` and `isEmpty`, which read the elements where they are, copying none, and changes in place with `sort`, `sortBy`, `sortWith`, `reverse` and `fill`. A stack reads from its top down, so its `findIndex` counts from the top, and `sort` leaves the least value on top. For `map`, `filter` and the rest, which make a new collection, take a snapshot with `toList` or `toArray` first.
 
 A mutable array or slice has no `==`, order, hash or `toString`, as a reference has none: compare or write the `Array` that `MArray.toArray` gives back.
 
@@ -306,5 +318,6 @@ A mutable array or slice has no `==`, order, hash or `toString`, as a reference 
 | A record field that changes, or a cell held in a list or shared | `MRef` |
 | A stack, or a list that grows at the end | `MStack`, `MList` |
 | Elements changed by index | `MArray`, and `MSlice` for part of one |
+| An array that grows at the end | `MVector` |
 
 Each belongs to the `memory` block it was made in, so a function that uses any of them inside a `memory` block can still be pure from the outside: give back an immutable value, a list, an [`Array`](../stdlib/array) or what a cell holds.

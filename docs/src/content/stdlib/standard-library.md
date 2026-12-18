@@ -28,6 +28,7 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
   - [mlist](./mlist) — mutable lists that grow at the end
   - [mstack](./mstack) — mutable stacks
   - [marray](./marray) — mutable arrays, fixed-length and changed in place
+  - [mvector](./mvector) — mutable arrays that grow at the end
   - [mslice](./mslice) — views of part of a mutable array, changed in place
   - [munionfind](./munionfind) — union-find: which elements are joined into one group
 - [memory](./memory) — [mref](./mref), mutable references, cells that are values (`nanyx/memory`)
@@ -132,6 +133,7 @@ These exist today:
 - `MRef(a)` for a cell that is a value, inside a `memory` block ([mref](./mref))
 - `MStack(a)` and `MList(a)` for a stack and a list changed in place, inside a `memory` block ([mstack](./mstack), [mlist](./mlist))
 - `MArray(a)` for a fixed-length array changed in place, inside a `memory` block ([marray](./marray))
+- `MVector(a)` for an array that grows at the end, changed in place, inside a `memory` block ([mvector](./mvector))
 - `MUnionFind` for joining elements into groups and asking which are together, inside a `memory` block ([munionfind](./munionfind))
 - `Slice(a)`, `MSlice(a)` and `StringSlice` for views of part of an array, a mutable array or a string, which share its storage ([slice](./slice), [mslice](./mslice), [string](./string#stringslice))
 - `Task(a)` for a computation started with `start!`, which runs while its starter does other things until it is awaited ([async](./async#task))

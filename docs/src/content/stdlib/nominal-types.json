@@ -30,6 +30,7 @@
     "MSlice",
     "MStack",
     "MUnionFind",
+    "MVector",
     "Member",
     "Slice",
     "StringSlice",
