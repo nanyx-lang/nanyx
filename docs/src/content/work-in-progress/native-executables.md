@@ -5,9 +5,8 @@ order: 47
 ---
 
 `nanyx build --native` writes a program as a native executable: one file that runs without `nanyx`, .NET or Wasmtime
-installed, and starts at once. The first step is built: the runner, the flag, and a CI check on Linux. A release
-doesn't ship the runner yet, so only a `nanyx` built from source with it can write one. This page says how it works and
-what is left.
+installed, and starts at once. The runner and the flag are built, and each release ships the runner beside `nanyx`
+for all five platforms ([Releases](../deep-dives/releases#the-binaries)). This page says how it works and what is left.
 
 # How it works
 
@@ -58,19 +57,17 @@ program.
 
 # What is left
 
-1. **Ship the runner.** Build `nanyx-native-runner` for each of the five platforms a release publishes for
-   (`win-x64`, `linux-x64`, `linux-arm64`, `osx-x64`, `osx-arm64`), on a runner of each, and put it beside `nanyx` in
-   the release archives. Until then, `--native` says this `nanyx` has no runner.
-2. **macOS signing.** An Apple Silicon executable must be signed, and appending bytes after a signed one may break its
-   signature. Either sign the executable ad hoc once written, or put the program in a section of its own, as
-   `deno compile` moved to. To be tried on a Mac.
-3. **A smaller runner, and other platforms' executables.** The runner carries Cranelift so that it can compile. A
+1. **macOS signing, for an executable passed on.** CI writes and runs an executable on Apple silicon, and on Intel
+   under Rosetta, so appending the program after the runner's ad hoc signature doesn't stop it running where it was
+   written. A downloaded one is quarantined by Gatekeeper, as `nanyx` itself is, and `codesign --verify` may reject
+   it: signing it once written, or putting the program in a section of its own, as `deno compile` moved to, is open.
+2. **A smaller runner, and other platforms' executables.** The runner carries Cranelift so that it can compile. A
    runner that only loads compiled components is much smaller ([Wasmtime's minimal
    build](https://docs.wasmtime.dev/examples-minimal.html)). With one such runner per platform shipped, the compiling
    runner could compile for any of them (`--target`), so one machine builds every platform's executable.
-4. **Servers.** A program under the HTTP host is a component of `wasi:http/service`, which has no `wasi:cli/run`, and
+3. **Servers.** A program under the HTTP host is a component of `wasi:http/service`, which has no `wasi:cli/run`, and
    `--native` refuses it. The runner could serve it as `wasmtime serve` does.
-5. **More directories.** `nanyx run --allow-dir` lets a program reach other directories. A native executable has no
+4. **More directories.** `nanyx run --allow-dir` lets a program reach other directories. A native executable has no
    flags of its own, since its arguments are the program's: the directories could be fixed when it is built, or named
    in an environment variable.
 
