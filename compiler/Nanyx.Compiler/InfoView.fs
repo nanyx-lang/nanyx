@@ -352,10 +352,10 @@ let rec private splitAs (groups: 'a list list) (written: string list) : string l
         here :: splitAs rest after
 
 /// The type of `symbol`, a definition attached to a type in the compiled root module, compiled as `file`: a def's as
-/// `topLevelType` writes it, and a type's definition as hover writes it.
-let private attachedType (names: TypeNotation) (rename: Ty -> Ty) (file: string) (typed: TypedModule) (symbol: Symbol) : string option =
+/// `topLevelType` writes it, and a type's definition as hover writes it at `offset` in `syntax`.
+let private attachedType (names: TypeNotation) (rename: Ty -> Ty) (file: string) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol) : string option =
     match symbol.Kind with
-    | TypeDefinition -> Definition.typeDefinitionOf typed symbol |> Option.map (Definition.typeDefinitionWritten names file typed symbol >> fst)
+    | TypeDefinition -> Definition.typeDefinitionOf typed symbol |> Option.map (Definition.typeDefinitionWritten names file syntax offset typed symbol >> fst)
     | _ -> topLevelType names rename typed symbol
 
 /// The heading of the def named `name`: `def greet`, or a custom pattern's by its tags, `pattern #Even | #Odd`.
@@ -495,7 +495,7 @@ let at (names: TypeNotation) (file: string) (source: string) (result: CompileRes
                      Note = declaration.Note
                      Symbol = declaration.Symbol
                      Parameters = declaration.Parameters
-                     Names = declaration.Attached |> List.map (fun symbol -> scoped symbol (attachedType names rename file typed symbol))
+                     Names = declaration.Attached |> List.map (fun symbol -> scoped symbol (attachedType names rename file syntax offset typed symbol))
                      Types = []
                      Contexts = [] },
                    declaration.Span))

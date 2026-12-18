@@ -43,9 +43,9 @@ let internal keyword (info: TypeDefInfo) =
 
 /// The definition of the type `symbol` names, `info`, as hover writes it, and what hover says after it: a dimension's
 /// with its units (see `DimensionHover`), and any other's as `Definition.typeDefinitionWritten` writes it.
-let private definitionOf (names: TypeNotation) (file: string) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) =
+let private definitionOf (names: TypeNotation) (file: string) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol) (info: TypeDefInfo) =
     if info.IsDimension then DimensionHover.ofDimension typed info
-    else Definition.typeDefinitionWritten names file typed symbol info
+    else Definition.typeDefinitionWritten names file syntax offset typed symbol info
 
 /// The definitions attached to the type `symbol` declares, the defs and types named `Type.name`, in the order they are
 /// declared: those in the file that declares it, beside it or anywhere else in the module.
@@ -86,14 +86,14 @@ let internal declarationsAround (names: TypeNotation) (file: string) (source: st
             declaredIn span
             |> Option.bind (fun symbol -> Definition.typeDefinitionOf typed symbol |> Option.map (fun info -> symbol, info))
             |> Option.map (fun (symbol, info) ->
-                let definition, note = definitionOf names file typed symbol info
+                let definition, note = definitionOf names file syntax offset typed symbol info
                 let written = parameters |> List.map fst
                 let bounds (bound: TypeExpr option) =
                     match bound with
                     | Some { Kind = TypeContext contexts } -> contexts |> List.map (textOf source)
                     | Some bound -> [ textOf source bound ]
                     | None -> []
-                { Heading = $"""{keyword info} {symbol.Name}{if written.IsEmpty then "" else "(" + String.concat ", " written + ")"}"""
+                { Heading = $"""{keyword info} {Signatures.declaredName syntax symbol}{if written.IsEmpty then "" else "(" + String.concat ", " written + ")"}"""
                   Name = symbol.Declaration
                   Span = span
                   Definition = definition
@@ -179,8 +179,8 @@ let internal typeAt (names: TypeNotation) (file: string) (source: string) (resul
             | None, Some (symbol, span) when symbol.Kind = TypeDefinition ->
                 Definition.typeDefinitionOf typed symbol
                 |> Option.map (fun info ->
-                    let definition, note = definitionOf names file typed symbol info
-                    NamedType($"{keyword info} {symbol.Name}", definition, note, Some symbol, span))
+                    let definition, note = definitionOf names file syntax offset typed symbol info
+                    NamedType($"{keyword info} {Signatures.declaredName syntax symbol}", definition, note, Some symbol, span))
             | _ -> None
         match Hover.typeExprsAt offset syntax with
         | { Kind = TypeVar name } :: _ as around ->

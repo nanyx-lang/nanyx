@@ -110,12 +110,13 @@ let private withContextsAt (typed: TypedModule) (symbol: Symbol) (ty: Ty) : Ty *
     | _ -> ty, []
 
 /// What a hover on a name shows, `typeWritten` being its type as written for a reader: a top-level def as its
-/// declaration would write it, `def name: type`, a custom pattern's def as the pattern's declaration,
-/// `pattern int -> #Even | #Odd` (see `Signatures.patternDeclaration`), any other value as `name: type`.
-let private declared (symbol: Symbol) (typeWritten: string) =
+/// declaration would write it, by the name it is declared under, `topLevelName` (see `Signatures.declaredName`),
+/// `def name: type`, a custom pattern's def as the pattern's declaration, `pattern int -> #Even | #Odd` (see
+/// `Signatures.patternDeclaration`), any other value as `name: type`.
+let private declared (topLevelName: string) (symbol: Symbol) (typeWritten: string) =
     match Signatures.patternDeclaration symbol.Name typeWritten, symbol.Kind with
     | Some pattern, _ -> pattern
-    | None, TopLevelValue -> $"def {CodeNames.written symbol.Name}: {typeWritten}"
+    | None, TopLevelValue -> $"def {CodeNames.written topLevelName}: {typeWritten}"
     | None, LocalValue
     | None, Parameter
     | None, PatternVariable
@@ -313,25 +314,29 @@ let internal typeWrittenAt (names: TypeNotation) (rename: Ty -> Ty) (typed: Type
 /// How many characters of a default hover writes before it cuts it to `…`.
 let defaultCut = 24
 
-/// `ty`, the type `symbol` has where it is hovered, as hover writes it: after the contexts it requires there (see
-/// `withContextsAt`) and the name (see `declared`). A def's parameters' defaults and `?` are written in it, but where the
-/// def is a value (`asValue`), which nothing fills in (see `FieldDefaults.shownWithDefaults`).
-let private writtenAt (names: TypeNotation) (typed: TypedModule) (symbol: Symbol option) (asValue: bool) (ty: Ty) =
+/// `ty`, the type `symbol` has where it is hovered, at `offset` in `syntax`, as hover writes it: after the contexts it
+/// requires there (see `withContextsAt`) and the name (see `declared`), with the types and contexts written as the code
+/// there writes them (see `Signatures.relativeAt`): `Tx`, not `transactions.Tx`, after `import transactions` of a `module
+/// transactions =` block. A def's parameters' defaults and `?` are written in it, but where
+/// the def is a value (`asValue`), which nothing fills in (see `FieldDefaults.shownWithDefaults`).
+let private writtenAt (names: TypeNotation) (syntax: Module) (offset: int) (typed: TypedModule) (symbol: Symbol option) (asValue: bool) (ty: Ty) =
     let ty, spliced =
         match symbol |> Option.bind (fun symbol -> typed.ParameterDefaults |> Map.tryFind symbol.Id) with
         | Some defaults when not asValue -> FieldDefaults.shownWithDefaults defaults.Texts defaults.Optional (Some defaultCut) ty
         | _ -> ty, id
-    let typeWritten = spliced (typeWrittenAt names id typed symbol ty)
-    symbol |> Option.map (fun symbol -> declared symbol typeWritten) |> Option.defaultValue typeWritten
+    let typeWritten = spliced (typeWrittenAt names (Signatures.relativeAt typed.TypeDefs syntax offset) typed symbol ty)
+    symbol
+    |> Option.map (fun symbol -> declared (Signatures.declaredName syntax symbol) symbol typeWritten)
+    |> Option.defaultValue typeWritten
 
-/// The hover for what `hoveredAt` found (see `typeAt`), a name used as a value if `asValue`. A measured value's says what
-/// units make values of its dimension (see `DimensionHover`).
-let private hoverOf (names: TypeNotation) (typed: TypedModule) (asValue: bool) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
+/// The hover for what `hoveredAt` found at `offset` in `syntax` (see `typeAt`), a name used as a value if `asValue`. A
+/// measured value's says what units make values of its dimension (see `DimensionHover`).
+let private hoverOf (names: TypeNotation) (syntax: Module) (offset: int) (typed: TypedModule) (asValue: bool) (ty: Ty, symbol: Symbol option, span: SourceSpan) : HoverInfo =
     let note =
         match Unifier.unalias ty with
         | TyMeasure(dimension, _) -> DimensionHover.unitsNote typed dimension
         | _ -> None
-    { Type = writtenAt names typed symbol asValue ty; Span = span; Note = note }
+    { Type = writtenAt names syntax offset typed symbol asValue ty; Span = span; Note = note }
 
 /// The hover for the expression at `offset` in the compiled root module: the type of the narrowest expression
 /// there that has one, or of the function itself on a call's function name or an operator, where it is
@@ -353,7 +358,7 @@ let typeAt (names: TypeNotation) (result: CompileResult) (offset: int) : HoverIn
         |> Option.map (fun ((_, _, span) as hovered) ->
             // A name written alone, not called, is the def as a value.
             let asValue = expressionsAt offset syntax |> List.exists (fun expr -> expr.Span = span && (match expr.Kind with IdentifierExpr _ -> true | _ -> false))
-            hoverOf names typed asValue hovered)
+            hoverOf names syntax offset typed asValue hovered)
     | _ -> None
 
 /// The hover on a def an import lists at `offset`, `area` in `import shapes as (area)`, as on a use of it: its
@@ -366,7 +371,7 @@ let importedValueAt (names: TypeNotation) (file: string) (result: CompileResult)
         |> Option.filter (fun (symbol, _) -> symbol.Kind <> TypeDefinition)
         |> Option.bind (fun (symbol, span) ->
             declaredType typed symbol
-            |> Option.map (fun (ty, _) -> { Type = writtenAt names typed (Some symbol) false ty; Span = span; Note = None }))
+            |> Option.map (fun (ty, _) -> { Type = writtenAt names syntax offset typed (Some symbol) false ty; Span = span; Note = None }))
     | _ -> None
 
 /// The hover on a unit or a dimension at `offset` in the compiled root module (see `DimensionHover`): the unit of a number
@@ -477,12 +482,24 @@ let moduleAt (file: string) (result: CompileResult) (offset: int) : ModuleHover 
             typed.ImportedFiles
             |> Map.tryFind import
             |> Option.map (fun found -> { File = found.File; Name = found.Name |> Option.defaultValue typed.Symbols[import].Name; Span = span })
+        // A `module name =` block is left as a `module` declaration over the block's text, of the block's qualified name,
+        // before the block's items (see `Signatures.declaredName`), so it names the block only where none of them is, and
+        // by the name the block declares.
         let ownModule () =
-            syntax
-            |> List.tryPick (fun item ->
-                match item.Kind with
-                | ModuleDecl(_, name) when contains offset item.Span -> Some { File = file; Name = name; Span = item.Span }
-                | _ -> None)
+            let isDeclaration (item: TopLevelItem) = match item.Kind with ModuleDecl _ -> true | _ -> false
+            let others = syntax |> List.filter (isDeclaration >> not)
+            if others |> List.exists (fun item -> contains offset item.Span) then None
+            else
+                syntax
+                |> List.filter (fun item -> isDeclaration item && contains offset item.Span)
+                |> List.sortBy (fun item -> item.Span.End - item.Span.Start)
+                |> List.tryHead
+                |> Option.bind (fun item ->
+                    match item.Kind with
+                    | ModuleDecl(_, name) ->
+                        let isBlock = others |> List.exists (fun other -> SourceSpan.contains item.Span other.Span)
+                        Some { File = file; Name = (if isBlock then Names.ownPart name else name); Span = item.Span }
+                    | _ -> None)
         // A name the import lists is what it names, not the module (see `importedNameAt`).
         let import () =
             if (selectedNameAt syntax offset).IsSome then None
