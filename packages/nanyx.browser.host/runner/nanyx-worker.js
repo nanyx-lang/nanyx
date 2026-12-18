@@ -19,7 +19,7 @@
 //
 // In development it also keeps what the host's effects answered with while `update` runs, as JSON, a list of
 // `["random", bits]`, `["now", milliseconds]`, `["ticks", milliseconds]` and `["http", "METHOD url", kind, answer]`,
-// which the host keeps with the step. A reload that replays the timeline gives each step's back (`replayBegin`), and the
+// the answer's bytes in base64, which the host keeps with the step. A reload that replays the timeline gives each step's back (`replayBegin`), and the
 // effects are answered from it, in order, until one asks for what the next isn't, from which they go on live; the host
 // reads where that was (`replayEnd`).
 
@@ -35,6 +35,18 @@ class Exit {
 }
 
 const decoder = new TextDecoder();
+
+/** `bytes` in base64, as a recorded answer keeps them. */
+function base64Of(bytes) {
+  let binary = "";
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
+
+/** The bytes `text`, base64, holds. */
+function bytesOfBase64(text) {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
 
 function imports(memory, shared, development, carried) {
   const numbers = new Int32Array(shared, 0, 5);
@@ -125,12 +137,13 @@ function imports(memory, shared, development, carried) {
       // A request a replay answers is never sent: its answer is there at once.
       fetchStart: (address, length) => {
         const request = nextRequest++;
-        const wire = text(address, length);
-        const [method, url] = wire.split("\n");
+        // The request's bytes, its body among them, which the page sends as they are; its first lines are its method and URL.
+        const wire = bytes(address, length).slice();
+        const [method, url] = decoder.decode(wire).split("\n");
         const line = `${method} ${url}`;
         requestLines.set(request, line);
         const answer = replayed("http", `Http ${line}`, (next) => next[1] === line);
-        if (answer !== undefined) replayedRequests.set(request, { kind: answer[2], bytes: new TextEncoder().encode(answer[3]) });
+        if (answer !== undefined) replayedRequests.set(request, { kind: answer[2], bytes: bytesOfBase64(answer[3]) });
         else postMessage({ kind: "fetch", request, wire });
         return request;
       },
@@ -165,7 +178,7 @@ function imports(memory, shared, development, carried) {
           }
           postMessage({ kind: "received" });
         }
-        if (answering) raw.push(["http", requestLines.get(polled.request), polled.kind, text(address, offset)]);
+        if (answering) raw.push(["http", requestLines.get(polled.request), polled.kind, base64Of(bytes(address, offset))]);
         requestLines.delete(polled.request);
       },
       development: () => (development ? 1 : 0),

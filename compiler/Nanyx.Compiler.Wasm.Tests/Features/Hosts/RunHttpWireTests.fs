@@ -22,9 +22,9 @@ def main = {{
   def body = string.repeat("0123456789abcdef", {bodyBytes / 16})
   def response = "200\n{headers}\n{{headerText({headers}, "")}}{{body}}"
 
-  match wire.readResponse(response)
+  match wire.readResponse(string.toUtf8(response))
     | #malformed -> println("malformed")
-    | #some(read) -> println("{{read.status}} {{read.headers \length}} {{string.length(read.body)}}")
+    | #some(read) -> println("{{read.status}} {{read.headers \length}} {{array.length(read.body)}}")
 }}
 """
 

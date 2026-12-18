@@ -49,10 +49,13 @@ def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
 def answered: (#some(Response) | HttpError), Type(a), (a -> Msg) -> Msg = { response, t, then ->
   match response
     | #some(answer) ->
-      if answer.status >= 300 then #failed(answer.body) else
-        json.decode(t, answer.body) \match
-          | #some(value) -> then(value)
-          | failure -> #failed(json.describe(failure))
+      match Response.bodyText(answer)
+        | #invalidUtf8 -> #failed("The server's answer isn't UTF-8")
+        | #some(text) ->
+          if answer.status >= 300 then #failed(text) else
+            json.decode(t, text) \match
+              | #some(value) -> then(value)
+              | failure -> #failed(json.describe(failure))
     | e -> #failed("The server gave no answer: {e}")
 }
 

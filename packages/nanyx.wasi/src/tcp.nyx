@@ -8,7 +8,6 @@ import (
   nanyx/host as (cancelled, waitOnHost)
   nanyx/host
   nanyx/tcp as (Connection, TcpError)
-  files as (bytesAt)
   runtime as (runtimeWait)
 )
 
@@ -108,17 +107,7 @@ export def writeOnRuntime
     if cancelled() then #cancelled else
       def count = array.length(bytes)
       def buffer = allocate(Int32.fromInt(count + 1))
-
-      ignore(
-        array.fold(
-          bytes
-          buffer
-          { at, byte ->
-            writeByte(at, UInt8.toInt32(byte))
-            at + 1
-          }
-        )
-      )
+      writeBytes(buffer, bytes)
 
       def handle = tcpWrite(Int32.fromInt(connection.id), buffer, Int32.fromInt(count))
       free(buffer)

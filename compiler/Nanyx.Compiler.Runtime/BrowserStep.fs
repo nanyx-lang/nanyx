@@ -20,7 +20,8 @@ module BrowserStep =
     let carriedFor (step: string) = $"(mode=#debug,step={step.Trim()})"
 
     /// What the step recorded its effects answered with, in order, each a list of strings: `["random", bits]`,
-    /// `["now", milliseconds]`, `["ticks", milliseconds]` and `["http", "METHOD url", kind, answer]` (see the worker).
+    /// `["now", milliseconds]`, `["ticks", milliseconds]` and `["http", "METHOD url", kind, answer]`, the answer's bytes in
+    /// base64 (see the worker).
     let private parseAnswers (json: string) : string list list =
         try Text.Json.JsonSerializer.Deserialize<string list list> json |> Option.ofObj |> Option.defaultValue [] with _ -> []
 
@@ -46,9 +47,9 @@ module BrowserStep =
                 raise (Recording.ReplayDiverged($"{call} is not what the step recorded next, {recorded}", None))
             | None -> raise (Recording.ReplayDiverged($"{call} is outside the step's update", None))
         // The requests the program sent, by number, each with its answer and its kind, and the one it is reading.
-        let requests = Collections.Generic.Dictionary<int, int * string>()
+        let requests = Collections.Generic.Dictionary<int, int * byte array>()
         let mutable sent = 0
-        let mutable reading = ""
+        let mutable reading: byte array = [||]
         let ignore2 = Action<int, int>(fun _ _ -> ())
         linker.DefineFunction(browser, "render", ignore2)
         // Nothing comes from a page: a wait gives back at once, and there is no event, task or command.
@@ -68,7 +69,8 @@ module BrowserStep =
                 let answer = replayed "http" $"Http {line}" (fun next -> next.Length >= 4 && next.[1] = line)
                 let request = sent
                 sent <- sent + 1
-                requests[request] <- ((match Int32.TryParse answer.[2] with | true, kind -> kind | _ -> 0), answer.[3])
+                let bytes = try Convert.FromBase64String answer.[3] with :? FormatException -> [||]
+                requests[request] <- ((match Int32.TryParse answer.[2] with | true, kind -> kind | _ -> 0), bytes)
                 request)
         )
         linker.DefineFunction(
@@ -80,11 +82,11 @@ module BrowserStep =
                     reading <- answer
                     requests.Remove request |> ignore
                     write (caller.GetMemory "memory") kindAt (BitConverter.GetBytes kind)
-                    Encoding.UTF8.GetByteCount answer
+                    answer.Length
                 | _ -> -1)
         )
         linker.DefineFunction(browser, "fetchForget", Action<int>(requests.Remove >> ignore))
-        linker.DefineFunction(browser, "fetchReceive", CallerAction<int>(fun caller address -> write (caller.GetMemory "memory") address (Encoding.UTF8.GetBytes reading)))
+        linker.DefineFunction(browser, "fetchReceive", CallerAction<int>(fun caller address -> write (caller.GetMemory "memory") address reading))
         // In development, so that the host reads what it is carried: the step to debug.
         linker.DefineFunction(browser, "development", Func<int>(fun () -> 1))
         linker.DefineFunction(browser, "nextCommand", Func<int>(fun () -> -1))

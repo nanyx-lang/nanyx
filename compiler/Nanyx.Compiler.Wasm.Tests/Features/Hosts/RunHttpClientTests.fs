@@ -56,21 +56,21 @@ let ``A GET and a POST read the status, the headers and the body`` () =
   | #some(response) ->
     println(response.status)
     println(Response.header(response, "X-Greeting"))
-    println(response.body)
+    println(Response.bodyText(response) ?? "")
   | _ -> println("error")
 
 match client.post("{server.Url}/echo", "the body")
-  | #some(response) -> println("{{response.status}} {{response.body}}")
+  | #some(response) -> println("{{response.status}} {{Response.bodyText(response) ?? ""}}")
   | _ -> println("error")
 
 def request = Request.of(#put, "{server.Url}/echo") with (headers = [("X-Sent", "yes")])
 
-match client.send(request with (body = "é"))
-  | #some(response) -> println(response.body)
+match client.send(request \withText("é"))
+  | #some(response) -> println(Response.bodyText(response) ?? "")
   | _ -> println("error")
 
 match client.get("{server.Url}/missing")
-  | #some(response) -> println("{{response.status}} {{response.body}}")
+  | #some(response) -> println("{{response.status}} {{Response.bodyText(response) ?? ""}}")
   | _ -> println("error")
 """
     |> assertPrinted
@@ -106,7 +106,7 @@ let ``A request with no answer in its timeout is #timeout`` () =
 let ``A request's timeout is a time, and a plain number is not one`` () =
     use server = new TestServer(echo)
     run $"""match client.send(Request.of(#get, "{server.Url}/hello") with (timeout = 1min))
-  | #some(response) -> println(response.body)
+  | #some(response) -> println(Response.bodyText(response) ?? "")
   | _ -> println("no answer")
 """
     |> assertPrinted "Hello!\n"
@@ -135,7 +135,7 @@ let ``A function that waits on a request is called from the top level, which has
     use server = new TestServer(fun _ _ _ _ -> 200, [], "Ada")
     run $"""def fetchName: [Async, Http] string -> string = {{ url ->
   def response = client.get(url) \orCrash("no name")
-  response.body
+  Response.bodyText(response) ?? ""
 }}
 
 def greetings = {{ urls: list(string) -> urls \list.map {{ url -> "Hello, {{fetchName(url)}}" }} }}
@@ -161,7 +161,7 @@ let ``Requests started as tasks are in flight at once`` () =
             | _ ->
                 second.Set()
                 200, [], "second")
-    run $"""def body: [Async, Http] string -> string = {{ url -> (client.get(url) \orCrash("failed")).body }}
+    run $"""def body: [Async, Http] string -> string = {{ url -> Response.bodyText(client.get(url) \orCrash("failed")) ?? "" }}
 
 def both = {{ _ ->
   def first = start! body("{server.Url}/first")

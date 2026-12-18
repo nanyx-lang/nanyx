@@ -80,7 +80,7 @@ def get = {{ url: string -> client.send(Request.of(#get, url) with (timeout = 10
 
 def fetch: [Async, Console, Http] string -> #some(string) | #cancelled | #failed = {{ url ->
   match get(url)
-    | #some(response) -> #some(response.body)
+    | #some(response) -> #some(Response.bodyText(response) ?? "")
     | #cancelled ->
       println("the request was cancelled")
       #cancelled

@@ -28,7 +28,7 @@ A script names it in an `::install nanyx.http` line.
 import nanyx.http/client as client
 
 match client.get("https://example.com")
-  | #some(response) -> println("{response.status}: {response.body}")
+  | #some(response) -> println("{response.status}: {Response.bodyText(response) ?? ""}")
   | #timeout -> println("No answer in time")
   | _ -> println("The request failed")
 ```

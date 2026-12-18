@@ -8,7 +8,7 @@ def main: [Async, Clock] Request -> Response = { request ->
 
   match (request.method, path)
     | (#get, "/") -> Response.text(200, "Welcome!")
-    | (#post, "/echo") -> Response.text(200, request.body)
+    | (#post, "/echo") -> Response(status = 200, headers = [], body = request.body)
     | (#get, "/race") -> Response.text(200, "{winner()} wins")
     | (#get, { p -> p \startsWith("/hello/") }) ->
       Response.text(200, "Hello, {path \skip(7)}!")

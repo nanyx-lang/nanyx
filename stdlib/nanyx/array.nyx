@@ -612,6 +612,18 @@ export def array.skip: array(a), int -> array(a) = { xs, count ->
   array.init(__nanyx_array_length(xs) - start, { index -> __nanyx_array_get(xs, start + index) })
 }
 
+--| An array of the elements of `xs`, then those of `ys`: what `xs ++ ys` gives for two arrays.
+export def array.`++`: array(a), array(a) -> array(a) = { xs, ys ->
+  def count = __nanyx_array_length(xs)
+
+  array.init(
+    count + __nanyx_array_length(ys)
+    { index ->
+      if index < count then __nanyx_array_get(xs, index) else __nanyx_array_get(ys, index - count)
+    }
+  )
+}
+
 --| An array of pairs of the elements of `xs` and `ys` at the same position, as long as the shorter.
 export def array.zip: array(a), array(b) -> array((a, b)) = { xs, ys ->
   array.init(

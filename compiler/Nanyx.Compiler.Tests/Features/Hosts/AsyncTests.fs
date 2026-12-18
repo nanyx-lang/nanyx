@@ -47,7 +47,7 @@ let ``A function that calls http.get is inferred to require Async and Http`` () 
             withHttp
                 """def fetchName = { url: string ->
   def response = client.get(url) \orCrash("no name")
-  response.body
+  Response.bodyText(response) ?? ""
 }"""
         )
     Assert.Equal(Some "[Async, Http] string -> string", ty)
@@ -58,7 +58,7 @@ let ``list.map takes a lambda that requires Async, and the function calling it r
         hoveredTypeOf "bodies" (
             withHttp
                 """def bodies = { urls: list(string) ->
-  urls \list.map { url -> client.get(url) \orCrash("no answer") } \list.map { response -> response.body }
+  urls \list.map { url -> client.get(url) \orCrash("no answer") } \list.map { response -> Response.bodyText(response) ?? "" }
 }"""
         )
     Assert.Equal(Some "[Async, Http] list(string) -> list(string)", ty)
@@ -70,7 +70,7 @@ let ``The host provides Async to the entry point`` () =
             withHttp
                 """def fetchName: [Async, Http] string -> string = { url ->
   def response = client.get(url) \orCrash("no name")
-  response.body
+  Response.bodyText(response) ?? ""
 }
 
 @entry
@@ -84,7 +84,7 @@ let ``client.get in a def whose type doesn't declare Async is the missing-contex
         withHttp
             """def fetchName: [Http] string -> string = { url ->
   def response = client.get(url) \orCrash("no name")
-  response.body
+  Response.bodyText(response) ?? ""
 }"""
     let code, message, text = onlyDiagnosticIn source (compiledFile source)
     Assert.Equal(DiagnosticCodes.UndeclaredContext.Code, code)

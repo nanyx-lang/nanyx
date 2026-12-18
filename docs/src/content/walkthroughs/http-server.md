@@ -65,7 +65,7 @@ requires it gets it: here `POST /notes` keeps the request's body as a note, and 
 def main: [KeyValue] Request -> Response = { request ->
   match request.method, Request.segments(request)
     | #post, ["notes"] ->
-      set("notes", notes() ++ request.body ++ "\n")
+      set("notes", notes() ++ (Request.bodyText(request) ?? "") ++ "\n")
       Response.text(201, "Noted")
     | #get, ["notes"] -> Response.text(200, notes())
     | _ -> Response.text(404, "Not Found")
@@ -152,7 +152,7 @@ def respond: [Async, Tcp] redis.Client, Request -> Response = { client, request 
 
 --| What `main` answers for a GET of `path`.
 def get: [Async, Tcp] string -> string = { path ->
-  main(Request.of(#get, "http://localhost{path}")).body
+  Response.bodyText(main(Request.of(#get, "http://localhost{path}"))) ?? ""
 }
 
 @test

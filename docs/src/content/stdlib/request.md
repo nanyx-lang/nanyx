@@ -17,9 +17,10 @@ def request = Request.of(#get, "https://example.com/report") with (timeout = 5s)
 
 HTTP requests.
 
-A [`Request`](#request) is a record: its [`Method`](#method), its URL, its headers, its body and how long to wait
-for an answer. [`Request.of`](#requestof) makes one with no headers and no body, and `with` changes the rest:
-`Request.of(#post, url) with (body = text)`. Send one with `client.send`, from `nanyx.http/client`.
+A [`Request`](#request) is a record: its [`Method`](#method), its URL, its headers, its body, as bytes, and how long
+to wait for an answer. [`Request.of`](#requestof) makes one with no headers and no body, and `with` changes the
+rest: `Request.of(#put, url) with (timeout = 5s)`. [`Request.withText`](#requestwithtext) gives it a body of text,
+and [`Request.bodyText`](#requestbodytext) reads one. Send one with `client.send`, from `nanyx.http/client`.
 
 ## `Method`
 
@@ -32,12 +33,14 @@ What a request asks the server to do.
 ## `Request`
 
 ```nanyx fragment
-type Request = (method: Method, url: string, headers: list((string, string)), body: string, timeout: Time(int))
+type Request = (method: Method, url: string, headers: list((string, string)), body: array(UInt8), timeout: Time(int))
 ```
 
 An HTTP request: what it asks (`method`) of which resource (`url`), with its headers, each a name
-and a value, in the order they are sent, and its body, as text. `timeout` is how long to wait for
-the answer before giving up: `5s`.
+and a value, in the order they are sent, and its body, the bytes sent after them, which may be
+text, CBOR or an image. [`Request.withText`](#requestwithtext) writes text into the body, as UTF-8, and
+[`Request.bodyText`](#requestbodytext) reads it back. `timeout` is how long to wait for the answer before giving
+up: `5s`.
 
 ## `Request.of`
 
@@ -47,6 +50,23 @@ def Request.of: Method, string -> Request
 
 A request asking `method` of `url`, with no headers and an empty body, that waits 30 seconds for
 its answer.
+
+## `Request.withText`
+
+```nanyx fragment
+def Request.withText: Request, string -> Request
+```
+
+`request` with the body `text`, in UTF-8: `Request.of(#post, url) \withText("{\"a\": 1}")`. It
+sets no header: add a `Content-Type` that says what the text is.
+
+## `Request.bodyText`
+
+```nanyx fragment
+def Request.bodyText: Request -> #some(string) | #invalidUtf8
+```
+
+The body of `request` as text, read as UTF-8, or `#invalidUtf8` when its bytes aren't UTF-8.
 
 ## `Request.path`
 

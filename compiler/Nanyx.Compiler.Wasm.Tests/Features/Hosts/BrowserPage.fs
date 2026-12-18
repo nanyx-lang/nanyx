@@ -153,7 +153,7 @@ let runPageCarrying (carried: string option) (events: PageEvent list) (commands:
                 let request = sent
                 sent <- sent + 1
                 match replayed "http" $"Http {line}" (fun next -> next.[1] = line) with
-                | Some next -> requests[request] <- (now, next.[3])
+                | Some next -> requests[request] <- (now, Encoding.UTF8.GetString(Convert.FromBase64String next.[3]))
                 | None ->
                     let answer = answers lines.[1]
                     requests[request] <- (now + answer.After, $"{answer.Status}\n0\n{answer.Body}")
@@ -181,7 +181,7 @@ let runPageCarrying (carried: string option) (events: PageEvent list) (commands:
                 bytes.CopyTo((caller.GetMemory "memory").GetSpan(int64 address, bytes.Length))
                 // The answer goes with the request it was the answer to, whose line was kept when it was sent.
                 match raw |> Seq.tryFindIndexBack (fun entry -> entry.Head = "http" && entry.Length = 3) with
-                | Some index when answering -> raw[index] <- raw[index] @ [ reading ]
+                | Some index when answering -> raw[index] <- raw[index] @ [ Convert.ToBase64String bytes ]
                 | _ -> ())
         )
         linker.DefineFunction(browser, "development", Func<int>(fun () -> if commands.IsEmpty && carried.IsNone then 0 else 1))

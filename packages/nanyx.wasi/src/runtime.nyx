@@ -55,9 +55,7 @@ export def sendThroughRuntime
   : [Async, HostRuntime] Request -> #some(Response) | HttpError
   = { request ->
     if cancelled() then #cancelled else
-      def wire = writeRequest(request)
-      def handle = httpStart(addressOf(wire), byteLength(wire))
-      keepAlive(wire)
+      def handle = sentToRuntime(writeRequest(request))
       def kind = allocate(4)
       def length = answerOf(handle, kind)
 
@@ -69,11 +67,29 @@ export def sendThroughRuntime
         answered(kind, length)
   }
 
+--| Starts sending `wire`, a request as `nanyx.http/wire` writes it, through `nanyx:http`, and gives
+  its handle.
+def sentToRuntime: [HostRuntime] Array(UInt8) -> Int32 = { wire ->
+  def count = Int32.fromInt(array.length(wire))
+  def buffer = allocate(count + 1)
+  writeBytes(buffer, wire)
+  def handle = httpStart(buffer, count)
+  free(buffer)
+  handle
+}
+
+--| `bytes`, a message the runtime gave, as text.
+def messageIn: Array(UInt8) -> string = { bytes ->
+  match string.fromUtf8(bytes)
+    | #some(text) -> text
+    | #invalidUtf8 -> "the runtime's message was malformed"
+}
+
 --| The answer `nanyx:http` kept, `length` bytes long, of the kind written at `kind`, which it frees.
 def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind, length ->
   def buffer = allocate(length + 1)
   httpReceive(buffer)
-  def answer = stringAt(buffer, length)
+  def answer = bytesAt(buffer, length)
   free(buffer)
   def answeredKind = readI32(kind)
   free(kind)
@@ -84,9 +100,9 @@ def answered: [HostRuntime] Int32, Int32 -> #some(Response) | HttpError = { kind
         | #some(response) -> #some(response)
         | #malformed -> #other("the runtime's answer to the request was malformed")
     | 1 -> #timeout
-    | 2 -> #connectionFailed(answer)
+    | 2 -> #connectionFailed(messageIn(answer))
     | 3 -> #invalidUrl
-    | _ -> #other(answer)
+    | _ -> #other(messageIn(answer))
 }
 
 --| Waits until `time` has passed on the monotonic clock, while the program's other tasks run:

@@ -33,7 +33,7 @@ import (
   nanyx.wasi/abi as (Output, aligned8, freeOptionalString, listFrom, readableEnd, settled, takeString, writableEnd, writeOut, writeTo)
   nanyx.wasi/cli as (stderr, stdout)
   nanyx.wasi/clocks as clocks
-  nanyx.wasi/files as (bytesAt, within)
+  nanyx.wasi/files as (within)
   nanyx.wasi/http as (sendThroughWasi)
   nanyx.wasi/random as wasiRandom
   nanyx.wasi/stdin as (bufferOffset, bufferSize, readLineAfter, readToEndAfter, stateAt)

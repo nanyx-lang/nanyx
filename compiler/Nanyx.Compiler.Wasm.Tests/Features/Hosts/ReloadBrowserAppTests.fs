@@ -190,7 +190,7 @@ def update: [Async, Http, Random] int, Msg -> int = { total, msg ->
     | #roll -> total + random.between(1, 100)
     | #fetch ->
       match http.get("https://example.test/word")
-        | #some(response) -> total + string.length(response.body)
+        | #some(response) -> total + array.length(response.body)
         | _ -> total
 }
 

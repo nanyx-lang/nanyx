@@ -50,6 +50,36 @@ export def writeI64: [HostRuntime] Int32, Int64 -> () = { address, value ->
   __nanyx_memory_write_i64(address, value)
 }
 
+--| The `count` bytes from `address` on, copied into a new array.
+export def bytesAt: [HostRuntime] Int32, Int32 -> Array(UInt8) = { address, count ->
+  readBytesFrom(address, __nanyx_array_new(Int32.toInt(count)), 0)
+}
+
+--| `bytes`, a new array, once each of its bytes from `index` on is read from `address` on.
+def readBytesFrom
+  : [HostRuntime] Int32, Array(UInt8), int -> Array(UInt8)
+  = { address, bytes, index ->
+    if index < __nanyx_array_length(bytes) then
+      def at = Int32.wrappingAdd(address, Int32.fromInt(index))
+      __nanyx_array_write(bytes, index, UInt8.fromInt(Int32.toInt(readByte(at))))
+      readBytesFrom(address, bytes, index + 1)
+    else bytes
+  }
+
+--| Writes `bytes` from `address` on, one after another.
+export def writeBytes: [HostRuntime] Int32, Array(UInt8) -> () = { address, bytes ->
+  writeBytesFrom(address, bytes, 0)
+}
+
+--| Writes the bytes of `bytes` from `index` on, each at `address` and as far past it as it is.
+def writeBytesFrom: [HostRuntime] Int32, Array(UInt8), int -> () = { address, bytes, index ->
+  if index < __nanyx_array_length(bytes) then
+    def at = Int32.wrappingAdd(address, Int32.fromInt(index))
+    writeByte(at, UInt8.toInt32(__nanyx_array_get(bytes, index)))
+    writeBytesFrom(address, bytes, index + 1)
+  else ()
+}
+
 --| Where the bytes of `text` are, in UTF-8. When `text` is held in a name, a parameter or a def, it is kept alive
   for as long as the code uses the address, or a value made from it, such as `addressOf(text) + 4`. A string made in
   the argument itself, as in `addressOf(a ++ b)`, is not: give it a name first. Writing at the address changes

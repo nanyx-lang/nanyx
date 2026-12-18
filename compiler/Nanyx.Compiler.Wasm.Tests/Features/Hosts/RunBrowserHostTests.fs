@@ -135,7 +135,7 @@ def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg 
     | #load ->
       later({
         match http.get("https://example.test/slow")
-          | #some(response) -> #loaded(response.body)
+          | #some(response) -> #loaded(Response.bodyText(response) ?? "")
           | _ -> #loaded("failed")
       })
 
@@ -185,7 +185,7 @@ let ``The messages of tasks later started come in the order the tasks finish, no
         #tick
       })""", """later({
         match http.get("https://example.test/quick")
-          | #some(response) -> #loaded(response.body)
+          | #some(response) -> #loaded(Response.bodyText(response) ?? "")
           | _ -> #loaded("failed")
       })""")
     let views =
