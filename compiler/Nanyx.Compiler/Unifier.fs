@@ -1139,7 +1139,9 @@ module Unifier =
                     match lPayload, rPayload with
                     | None, None -> loop subst rest
                     | Some lTy, Some rTy -> loop subst (into (PayloadStep lName) (lTy, rTy, Equal, origin) :: rest)
-                    | _ -> fail (fun tyToString -> $"Tag payload mismatch: '{tyToString l}' vs '{tyToString r}', where only one of them gives #{lName} a payload") origin TypesDiffer
+                    // A tag without a payload is the tag with the unit payload: `#ok` is `#ok()`.
+                    | Some payload, None
+                    | None, Some payload -> loop subst (into (PayloadStep lName) (payload, TyPrimitive "unit", Equal, origin) :: rest)
                 | TyUnion lItems, TyUnion rItems ->
                     match parseTagUnion lItems, parseTagUnion rItems with
                     | Ok (lMap, lRest), Ok (rMap, rRest) ->

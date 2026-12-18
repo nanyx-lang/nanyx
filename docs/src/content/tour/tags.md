@@ -71,6 +71,14 @@ A tag that carries the unit value `()` is written with empty brackets, in values
 def saved: #some() | #rejected(string) = #some()
 ```
 
+A tag without a payload is the same tag with the unit payload: `#some` is `#some()`, as a type, a value and a pattern. So a tag without a payload fits wherever the tag with any payload is expected, its payload `()`: a function that gives `#some | #failed(string)` can be used with `try` and the other helpers written for `#some(a) | r`, which take it as `#some(())`. At run time the two are one value, the tag's code, and neither is ever on the heap.
+
+```nanyx fragment
+def write: int -> #some | #failed(string) = { n -> if n > 0 then #some else #failed("bad {n}") }
+
+def done: #some() | #failed(string) = write(1)
+```
+
 # Tags for function flags
 
 Tag unions are great for readable flags and mode parameters. They make legal options explicit in the function type:
