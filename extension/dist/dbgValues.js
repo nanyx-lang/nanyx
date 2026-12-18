@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.hoverLimit = exports.keptValues = exports.HitReader = void 0;
+exports.hoverLimit = exports.defaultDbgMarker = exports.keptValues = exports.HitReader = void 0;
 exports.parseHit = parseHit;
 exports.addHits = addHits;
 exports.inOrder = inOrder;
@@ -149,12 +149,14 @@ function oneLine(value, length = shownLength) {
     const flat = value.replace(/\r?\n/g, " ⏎ ");
     return flat.length > length ? flat.slice(0, length - 1) + "…" : flat;
 }
+/** What starts a `dbg`'s value at the end of its line unless `nanyx.live.dbgMarker` says otherwise. */
+exports.defaultDbgMarker = "⦚";
 /**
- * What a `dbg` shows at the end of its line: `▸ 84`, or, for one reached several times, `▸ ×3, last #shipped`; a shown
- * value, `= 84` or `= ×3, last #shipped`.
+ * What a `dbg` shows at the end of its line: `⦚ 84`, or, for one reached several times, `⦚ ×3, last #shipped`, starting
+ * with `dbgMarker`; a shown value, `= 84` or `= ×3, last #shipped`.
  */
-function ghostText(site) {
-    const mark = site.kind === "value" ? "=" : "▸";
+function ghostText(site, dbgMarker = exports.defaultDbgMarker) {
+    const mark = site.kind === "value" ? "=" : dbgMarker;
     const last = oneLine(site.values[site.values.length - 1]);
     return site.count === 1 ? `${mark} ${last}` : `${mark} ×${site.count}, last ${last}`;
 }

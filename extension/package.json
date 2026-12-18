@@ -523,11 +523,16 @@
             "every"
           ],
           "enumDescriptions": [
-            "What each `dbg` writes, as `▸ 84` at the end of its line.",
+            "What each `dbg` writes, as `⦚ 84` at the end of its line (`nanyx.live.dbgMarker` sets the `⦚`).",
             "Every value the program's code binds or gives, each `def` that isn't a function and each statement that gives more than `()`, as `= 84` at the end of its line, and what each `dbg` writes."
           ],
           "default": "dbg",
           "markdownDescription": "What a live run shows in the editor. **Live mode** in the Nanyx sidebar and **Nanyx: Toggle showing every value** switch it."
+        },
+        "nanyx.live.dbgMarker": {
+          "type": "string",
+          "default": "⦚",
+          "markdownDescription": "What starts each `dbg`'s value at the end of its line, as in `⦚ 84`. A blank one means `⦚`. A shown value starts with `=` whatever this is."
         },
         "nanyx.timeline.address": {
           "type": "string",

@@ -14,7 +14,7 @@ let private commit = "1f8ae8b3c9d04e5f6a7b8c9d0e1f2a3b4c5d6e7f"
 /// The repositories: a file of snippets, and a package, each at `commit`. Their tag `v1.0` points at `commit`.
 let private repositories =
     [ $"github/acme/snippets/{commit}/retry.nyx", withFinalNewline """export def twice = { n: int -> n * 2 }"""
-      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """module named
+      $"github/acme/snippets/{commit}/named.nyx", withFinalNewline """export module named
 
 export def three = 3"""
       $"github/acme/snippets/{commit}/importing.nyx",
@@ -146,13 +146,33 @@ let ``A package from GitHub is imported as a path dependency is`` () =
     Assert.Empty((Package.build found).Diagnostics)
 
 [<Fact>]
-let ``A file from GitHub must declare no module name`` () =
-    let entry = $"""(name = "named", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
-    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "named" "ignore(three)" ])
-    let errors = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
-    let error = errors |> List.exactlyOne
+let ``A file from GitHub that declares a module name is a package of one file, which its entry names`` () =
+    let entry = $"""(name = "snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "snippets/named" "ignore(three)" ])
+    let found = okOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp"))
+    Assert.Empty((Package.build found).Diagnostics)
+
+[<Fact>]
+let ``A file from GitHub that declares a module name is named as a package is`` () =
+    let entry = $"""(name = "Snippets", from = #github(repo = "acme/snippets/named.nyx", commit = "{commit}"))"""
+    use package = new TempPackage(repositories @ [ app [ entry ]; mainImporting "Snippets/named" "ignore(three)" ])
+    let error = errorsOf (Package.ofManifestFrom (storeFor package) (package.Path "app/app.nyxp")) |> List.exactlyOne
     Assert.Contains(DiagnosticCodes.InvalidReferencedFile.Code, error)
-    Assert.Contains("declares the module name 'named', but a file from GitHub declares none", error)
+    Assert.Contains("so it is a package of one file, named 'Snippets', but a package's name must be lower case", error)
+
+[<Fact>]
+let ``A script imports a file from GitHub that declares a module name from the package its install names`` () =
+    let source = withFinalNewline $"""::install snippets github:acme/snippets/named.nyx@{commit}
+
+import snippets/named
+
+println(three)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let directives = Script.readFrom (storeFor package) (package.Path "script.nyx") source
+    Assert.Empty(directives.Diagnostics)
+    let result =
+        Script.compileSourceReading (SeededPackages.user ()) CompileListener.none System.IO.File.ReadAllText directives Linters.none (package.Path "script.nyx") source
+    Assert.Empty(result.Diagnostics)
 
 [<Fact>]
 let ``A file from GitHub imports only the standard library`` () =
@@ -287,3 +307,70 @@ println(twice(2))"""
     let directives = Script.readFrom (SeededPackages.user ()) "script.nyx" source
     let error = directives.Diagnostics |> List.exactlyOne
     Assert.Equal(DiagnosticCodes.GitHubReferenceNotPinned.Code, error.Code)
+
+/// A script that installs `retry` and `acme.web` from GitHub, pinned to `commit`.
+let private scriptOnGitHub =
+    withFinalNewline $"""::install retry github:acme/snippets/retry.nyx@{commit}
+::install acme.web github:acme/web@{commit}
+
+import retry
+
+println(twice(2))"""
+
+[<Fact>]
+let ``Pulling a script fetches the file and the package it installs from GitHub, and lists them`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    let pull () =
+        okOf (Script.pull (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (downloaded)"; "acme.web github:acme/web@1f8ae8b (downloaded)" ],
+        (pull ()).Lines
+    )
+    Assert.True(System.IO.File.Exists(GitHub.fileIn cache { Owner = "acme"; Name = "snippets" } commit "retry.nyx"))
+    Assert.True(System.IO.Directory.Exists(GitHub.treeIn cache { Owner = "acme"; Name = "web" } commit))
+    let fetched = asked.Count
+    Assert.Equal<string list>(
+        [ "retry github:acme/snippets/retry.nyx@1f8ae8b (in the cache)"; "acme.web github:acme/web@1f8ae8b (in the cache)" ],
+        (pull ()).Lines
+    )
+    Assert.Equal(fetched, asked.Count)
+
+[<Fact>]
+let ``Running a script fetches what it installs from GitHub first, so its build finds it`` () =
+    use package = new TempPackage(repositories @ [ "script.nyx", scriptOnGitHub ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    okOf (Script.pullForRun (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "script.nyx") scriptOnGitHub)
+    |> ignore
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Script.readFrom store (package.Path "script.nyx") scriptOnGitHub).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script says which file from GitHub can't be fetched`` () =
+    let source = withFinalNewline $"""::install gone github:acme/snippets/gone.nyx@{commit}
+
+println(1)"""
+    use package = new TempPackage(repositories @ [ "script.nyx", source ])
+    let store = storeWith package (GitHub.downloadingWith (fakeGitHub package (Collections.Generic.List<string>())) (package.Path "cache"))
+    let errors = errorsOf (Script.pull store (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ $"'gone', 'acme/snippets/gone.nyx', can't be fetched from GitHub: 'acme/snippets' has no file 'gone.nyx' at {commit}" ], errors)
+
+[<Fact>]
+let ``Bringing a package's lockfile up to date fetches what it reads from GitHub, as a run of it does`` () =
+    use package = new TempPackage(repositories @ [ app [ retry; web ]; mainImporting "retry" "ignore(twice(2))" ])
+    let asked = Collections.Generic.List<string>()
+    let cache = package.Path "cache"
+    match PackageDependencies.update (storeWith package (GitHub.downloadingWith (fakeGitHub package asked) cache)) (package.Path "app/app.nyxp") false with
+    | Result.Ok _ -> ()
+    | Result.Error failure -> failwith $"{failure}"
+    let store = storeWith package (GitHub.cachedWith (fun _ _ -> failwith "a build doesn't download") cache)
+    Assert.Empty((Package.build (okOf (Package.ofManifestFrom store (package.Path "app/app.nyxp")))).Diagnostics)
+
+[<Fact>]
+let ``Pulling a script with nothing to pull says so`` () =
+    let source = withFinalNewline "println(1)"
+    use package = new TempPackage([ "script.nyx", source ])
+    let pulled = okOf (Script.pull (storeWith package GitHub.unsupported) (package.Path "script.nyx") source)
+    Assert.Equal<string list>([ "script.nyx has no dependencies to pull" ], pulled.Lines)

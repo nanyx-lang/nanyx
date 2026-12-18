@@ -148,12 +148,15 @@ export function oneLine(value: string, length = shownLength): string {
   return flat.length > length ? flat.slice(0, length - 1) + "…" : flat;
 }
 
+/** What starts a `dbg`'s value at the end of its line unless `nanyx.live.dbgMarker` says otherwise. */
+export const defaultDbgMarker = "⦚";
+
 /**
- * What a `dbg` shows at the end of its line: `▸ 84`, or, for one reached several times, `▸ ×3, last #shipped`; a shown
- * value, `= 84` or `= ×3, last #shipped`.
+ * What a `dbg` shows at the end of its line: `⦚ 84`, or, for one reached several times, `⦚ ×3, last #shipped`, starting
+ * with `dbgMarker`; a shown value, `= 84` or `= ×3, last #shipped`.
  */
-export function ghostText(site: DbgSite): string {
-  const mark = site.kind === "value" ? "=" : "▸";
+export function ghostText(site: DbgSite, dbgMarker = defaultDbgMarker): string {
+  const mark = site.kind === "value" ? "=" : dbgMarker;
   const last = oneLine(site.values[site.values.length - 1]);
   return site.count === 1 ? `${mark} ${last}` : `${mark} ×${site.count}, last ${last}`;
 }

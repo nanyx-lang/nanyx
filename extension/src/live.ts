@@ -165,7 +165,7 @@ export interface Row {
 export function showRow(show: LiveShow): Row {
   return show === "every"
     ? { label: "Shows every value", description: "each def and statement", tooltip: "A live run shows every value its code binds or gives, as = 84 at the end of its line (nanyx run --show-values). Switch to show only what dbg writes." }
-    : { label: "Shows dbg values", description: "what dbg writes", tooltip: "A live run shows what each dbg writes, as ▸ 84 at the end of its line. Switch to show every value its code binds or gives." };
+    : { label: "Shows dbg values", description: "what dbg writes", tooltip: "A live run shows what each dbg writes, as ⦚ 84 at the end of its line. Switch to show every value its code binds or gives." };
 }
 
 /**

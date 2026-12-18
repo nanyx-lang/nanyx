@@ -34,12 +34,24 @@ var __importStar = (this && this.__importStar) || (function () {
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.LineSplitter = void 0;
+exports.isRow = isRow;
+exports.caseTestOf = caseTestOf;
+exports.rowLabel = rowLabel;
+exports.chosenNames = chosenNames;
 exports.parseLine = parseLine;
+exports.failureShownAs = failureShownAs;
 exports.modulesOf = modulesOf;
 exports.rootId = rootId;
 exports.moduleId = moduleId;
 exports.testId = testId;
+exports.reportedTests = reportedTests;
+exports.isUnder = isUnder;
+exports.vscodeTestId = vscodeTestId;
 exports.runArguments = runArguments;
+exports.runEnvironment = runEnvironment;
+exports.debugRunArguments = debugRunArguments;
+exports.hasEntry = hasEntry;
+exports.debugFailure = debugFailure;
 exports.selectionOf = selectionOf;
 exports.resultOf = resultOf;
 exports.buildFailureMessage = buildFailureMessage;
@@ -47,7 +59,32 @@ exports.positionOf = positionOf;
 exports.isListed = isListed;
 exports.ownerOf = ownerOf;
 exports.mapLimited = mapLimited;
+exports.liveTestLine = liveTestLine;
 const path = __importStar(require("path"));
+const runTarget_1 = require("./runTarget");
+/** Whether `test` is a row of a test marked `@test(#cases(rows))`: whether it has a number, not none or `null`. */
+function isRow(test) {
+    return test.row != null;
+}
+/**
+ * The full name of the test `test` is a row of, which `--test` runs every row of, as geometry.`doubles each` for
+ * geometry.`doubles each` [2]; any other test's own.
+ */
+function caseTestOf(test) {
+    const suffix = ` [${test.row}]`;
+    return isRow(test) && test.name.endsWith(suffix) ? test.name.slice(0, -suffix.length) : test.name;
+}
+/** How the Testing view labels a row of a test marked `#cases`, under its test: its number, `[2]`. */
+function rowLabel(row) {
+    return `[${row}]`;
+}
+/**
+ * The names of `tests` that `isChosen` chooses, by the test's full name: a test's own, and each row of a test marked
+ * `#cases` whose own name or whose test's is chosen.
+ */
+function chosenNames(tests, isChosen) {
+    return tests.filter((test) => isChosen(test.name) || (isRow(test) && isChosen(caseTestOf(test)))).map((test) => test.name);
+}
 /** One line of `nanyx test --format json` as an event; none for a line that isn't one, such as a blank one. */
 function parseLine(line) {
     const trimmed = line.trim();
@@ -67,6 +104,10 @@ function parseLine(line) {
                 return parsed;
             case "functions":
                 return Array.isArray(parsed.functions) ? parsed : undefined;
+            case "points":
+                return Array.isArray(parsed.files) ? parsed : undefined;
+            case "coverage":
+                return Array.isArray(parsed.tests) ? parsed : undefined;
             default:
                 return undefined;
         }
@@ -95,7 +136,30 @@ class LineSplitter {
     }
 }
 exports.LineSplitter = LineSplitter;
-/** `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are written. */
+/**
+ * What the Testing view shows for a package whose tests couldn't be listed: its first error as the item's description,
+ * every error in its message, and the place clicking the item opens, the first error's, or else the manifest's top.
+ */
+function failureShownAs(failure) {
+    const described = (error) => `error ${error.code}: ${error.message}`;
+    const first = failure.errors[0];
+    const placed = failure.errors.find((error) => error.file !== undefined && error.line !== undefined);
+    const lines = failure.errors.map((error) => error.file !== undefined && error.line !== undefined ? `${error.file}:${error.line}:${error.column ?? 1}: ${described(error)}` : described(error));
+    const place = placed
+        ? positionOf(path.dirname(placed.file), placed.file, placed.line, placed.column)
+        : failure.manifest !== undefined
+            ? positionOf(path.dirname(failure.manifest), failure.manifest, 1)
+            : undefined;
+    return {
+        description: first ? described(first) : failure.error.split(/\r?\n/)[0],
+        message: lines.length > 0 ? `The tests can't be listed:\n${lines.join("\n")}` : `The tests can't be listed: ${failure.error}`,
+        place
+    };
+}
+/**
+ * `tests` by module, the modules in the order their first tests are listed, and each module's tests by where they are
+ * written, the rows of a test marked `#cases` by their numbers.
+ */
 function modulesOf(tests) {
     const byModule = new Map();
     for (const test of tests) {
@@ -105,7 +169,7 @@ function modulesOf(tests) {
     }
     return [...byModule].map(([module, moduleTests]) => ({
         module,
-        tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column)
+        tests: [...moduleTests].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.column - b.column || (a.row ?? 0) - (b.row ?? 0))
     }));
 }
 /** The ID of the test item of a package's root (its manifest's directory, or a script's path). */
@@ -124,11 +188,41 @@ function testId(root, name) {
     return `${root}|test|${name}`;
 }
 /**
- * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
- * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests.
+ * The tests a run of a whole script's or package's watch reports, by full name: those its `start` says a change reaches,
+ * `impacted`, or, from a compiler without `--impacted` or when the tests didn't build, all of them, `all`; and of those,
+ * with `included`, as a continuous run on a test or a file asks, only the ones it includes.
  */
-function runArguments(target, selection, filesInMemory = false) {
-    const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : [])];
+function reportedTests(impacted, all, included) {
+    return (impacted ?? all).filter((name) => included === undefined || included(name));
+}
+/**
+ * Whether `item` is one of the items whose IDs are `chosen`, or is under one, by its parents: as an item a run's request
+ * includes is. It goes by IDs, which stay the same when the tests are listed again, not by the request's items, which
+ * a listing replaces, so that a run asked for before a listing still includes the tests it lists.
+ */
+function isUnder(item, chosen) {
+    for (let at = item; at; at = at.parent) {
+        if (chosen.has(at.id)) {
+            return true;
+        }
+    }
+    return false;
+}
+/**
+ * The ID VS Code itself gives a test item, which its own commands name items by: the controller's ID, then the IDs of
+ * the item's parents and its own, `path`, from the top, each after a NUL. It isn't part of VS Code's API, so a command
+ * that takes it may not find the item in a later version, and is used where that only means falling back.
+ */
+function vscodeTestId(controllerId, path) {
+    return [controllerId, ...path].join("\0");
+}
+/**
+ * The arguments of `nanyx test` that run `selection` of `target`, a package's directory or a script, reporting as JSON,
+ * with an `#io` test's files in memory when `filesInMemory`, as live mode runs tests, and recording which places each
+ * test runs when `coverage` (see `testCoverage.ts`).
+ */
+function runArguments(target, selection, filesInMemory = false, coverage = false) {
+    const args = ["test", target, "--format", "json", ...(filesInMemory ? ["--files-in-memory"] : []), ...(coverage ? ["--coverage"] : [])];
     switch (selection.kind) {
         case "all":
             return args;
@@ -138,6 +232,37 @@ function runArguments(target, selection, filesInMemory = false) {
             // Several names go in one `--test`, one on each line.
             return [...args, "--test", selection.names.join("\n")];
     }
+}
+/**
+ * The environment of a `nanyx test` that `runArguments` runs: `environment`, with `NANYX_SERVER` set to `1` unless the
+ * user has set it, so that the run is sent to the compile server, which has the compiler warm, though its standard error
+ * is a pipe and not a terminal (see "The compile server" on the docs' Command line page).
+ */
+function runEnvironment(environment) {
+    return { ...environment, NANYX_SERVER: environment.NANYX_SERVER ?? "1" };
+}
+/**
+ * The arguments of `nanyx test` that debug `selection` of `target`, as `runArguments` runs it, under a debugger that
+ * listens on a port of 127.0.0.1 the system chooses, which `nanyx` writes to `portFile`.
+ */
+function debugRunArguments(target, selection, portFile) {
+    return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
+}
+/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+function hasEntry(text) {
+    return (0, runTarget_1.entryLines)(text).length > 0;
+}
+/**
+ * Why a debug run of tests ended before its debugger listened, in a line: the first error its build reported, as
+ * `diagnostics`, or else why `nanyx` wrote it wouldn't start, `refused`, or else the first line it wrote to its standard
+ * error, `errors`.
+ */
+function debugFailure(diagnostics, refused, errors) {
+    const error = diagnostics.find((diagnostic) => diagnostic.severity === "error");
+    if (error) {
+        return `error ${error.code}: ${error.headline}: ${error.message}`;
+    }
+    return refused ?? (errors.split(/\r?\n/).find((line) => line.trim() !== "") || "nanyx ended before the debugger started");
 }
 /**
  * What one run of `target` runs, for the items chosen: all its tests if its root is chosen, a module's if that module
@@ -158,6 +283,10 @@ function selectionOf(root, modules, chosenModules, chosenTests) {
     }
     return { kind: "tests", names: [...names] };
 }
+/** What `failure` expected and what came back, when it has both, as a failed `assert(a == b)` from compiler 0.73.0 does. */
+function diffOf(failure) {
+    return typeof failure?.expected === "string" && typeof failure.actual === "string" ? { expected: failure.expected, actual: failure.actual } : undefined;
+}
 /** The text of `failure`: the message it has, or else what the test wrote, or else what kind of failure it was. */
 function failureText(failure, errors) {
     if (failure?.message) {
@@ -177,8 +306,13 @@ function failureText(failure, errors) {
             return "It failed";
     }
 }
-/** The result of the test `event` (see `Result`). */
+/** The result of the test `event` (see `Result`): a row's failure starts with the row's values. */
 function resultOf(event) {
+    const result = outcomeOf(event);
+    return event.values != null && result.message !== undefined ? { ...result, message: `${event.values}\n${result.message}` } : result;
+}
+/** The result of the test `event`, whichever test it is. */
+function outcomeOf(event) {
     const output = event.output ?? "";
     const stack = event.failure?.stack ?? [];
     const place = event.failure?.place;
@@ -203,7 +337,7 @@ function resultOf(event) {
                 output
             };
         default:
-            return { state: "failed", message: failureText(event.failure, event.errors), place, stack, output };
+            return { state: "failed", message: failureText(event.failure, event.errors), place, stack, output, diff: diffOf(event.failure) };
     }
 }
 /** What a build that failed says, for each test it would have run: its errors, each with where it is. */
@@ -264,5 +398,32 @@ async function mapLimited(items, limit, work) {
     };
     await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     return results;
+}
+/**
+ * What a terminal shows of a line of `nanyx test --format json`, as live mode's task for a file's tests writes it: a
+ * diagnostic as the compiler writes one, a test's outcome and name, and how many passed; none for an event a person
+ * needn't see, and a line that is no event as it is.
+ */
+function liveTestLine(line) {
+    const event = parseLine(line);
+    switch (event?.type) {
+        case undefined:
+            return line.trim() === "" ? undefined : line;
+        case "diagnostic": {
+            const place = event.file ? `${event.file}${event.line ? `:${event.line}${event.column ? `:${event.column}` : ""}` : ""}: ` : "";
+            return `${place}${event.severity} ${event.code}: ${event.headline}`;
+        }
+        case "start":
+            return `Running ${event.tests} test${event.tests === 1 ? "" : "s"} in ${event.name}`;
+        case "test": {
+            const result = resultOf(event);
+            const why = result.state === "passed" || result.message === undefined ? "" : `: ${result.message.split("\n")[0]}`;
+            return `${result.state === "passed" ? "PASS" : "FAIL"} ${event.name}${why}`;
+        }
+        case "summary":
+            return event.built ? `${event.passed} passed, ${event.failed} failed` : "The tests didn't build";
+        default:
+            return undefined;
+    }
 }
 //# sourceMappingURL=tests.js.map

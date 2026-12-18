@@ -52,7 +52,7 @@ exports.COMMAND_REFRESH_TRACES = "nanyx.traces.refresh";
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
  * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
  * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
- * Unpicking it stops the fading. Pin and unpin are on each trace's row.
+ * Unpicking it clears its values and its mark and stops the fading. Pin and unpin are on each trace's row.
  */
 class TracesView {
     constructor(compiler, dbg, entered) {
@@ -130,6 +130,10 @@ class TracesView {
         this.stopped = undefined;
         this.renderStopped();
         this.entered.clear("trace");
+        if (this.replayRun !== undefined) {
+            this.dbg.forgetRun(this.replayRun);
+            this.replayRun = undefined;
+        }
         this.changed.fire(undefined);
     }
     /** Replays the picked trace again when a file of its project is saved. */
@@ -149,6 +153,7 @@ class TracesView {
         this.output.clear();
         this.output.appendLine(`▶ replaying ${trace.function}, ${(0, traces_1.traceLabel)(trace)}`);
         const dbgRun = this.dbg.beginRun();
+        this.replayRun = dbgRun;
         this.stopped = undefined;
         const lines = new tests_1.LineSplitter();
         let functions = [];
@@ -157,14 +162,12 @@ class TracesView {
             if (event?.type === "functions") {
                 functions = event.functions;
             }
-            if (event?.type !== "test") {
+            // A replay shows its values only while it is the picked trace's latest: unpicking, or a replay since, replaces it.
+            if (event?.type !== "test" || this.replayRun !== dbgRun) {
                 return;
             }
             this.dbg.add(dbgRun, (0, dbgValues_1.testHits)(root, event.dbg ?? []));
-            // A replay is still picked if this one is its: one picked since replaces it.
-            if (this.picked === trace) {
-                this.entered.show("trace", (0, entered_1.replayReport)(root, functions, event.entered ?? []));
-            }
+            this.entered.show("trace", (0, entered_1.replayReport)(root, functions, event.entered ?? []));
             this.stopped = (0, traces_1.stoppedAt)(event, root, (file) => file.startsWith(root + path.sep) && fs.existsSync(file));
             // What it printed, with a request's response, then how it ended.
             this.output.append(event.output ?? "");

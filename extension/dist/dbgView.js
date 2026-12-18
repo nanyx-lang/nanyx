@@ -50,8 +50,14 @@ class DbgView {
     constructor(client) {
         this.client = client;
         this.files = new Map();
+        // In colours of their own, an inlay hint's unless a theme or the user says otherwise, so that values stand apart from
+        // comments, which a theme often draws in the same grey italics.
         this.fresh = vscode.window.createTextEditorDecorationType({
-            after: { color: new vscode.ThemeColor("editorCodeLens.foreground"), margin: "0 0 0 2em", fontStyle: "italic" },
+            after: {
+                color: new vscode.ThemeColor("nanyx.valueForeground"),
+                backgroundColor: new vscode.ThemeColor("nanyx.valueBackground"),
+                margin: "0 0 0 2em"
+            },
             rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
         });
         this.faded = vscode.window.createTextEditorDecorationType({
@@ -61,7 +67,7 @@ class DbgView {
         this.disposables = [];
         this.remapTimers = new Map();
         this.runs = 0;
-        this.disposables.push(this.fresh, this.faded, vscode.window.onDidChangeVisibleTextEditors(() => this.renderAll()), vscode.workspace.onDidChangeTextDocument((event) => this.edited(event.document)), vscode.workspace.onDidCloseTextDocument((document) => this.clear(document.uri.fsPath)), vscode.commands.registerCommand(exports.COMMAND_SHOW_DBG_VALUES, () => this.showValues()));
+        this.disposables.push(this.fresh, this.faded, vscode.window.onDidChangeVisibleTextEditors(() => this.renderAll()), vscode.workspace.onDidChangeTextDocument((event) => this.edited(event.document)), vscode.workspace.onDidCloseTextDocument((document) => this.clear(document.uri.fsPath)), vscode.workspace.onDidChangeConfiguration((event) => event.affectsConfiguration("nanyx.live.dbgMarker") && this.renderAll()), vscode.commands.registerCommand(exports.COMMAND_SHOW_DBG_VALUES, () => this.showValues()));
     }
     dispose() {
         this.remapTimers.forEach((timer) => clearTimeout(timer));
@@ -99,6 +105,14 @@ class DbgView {
         }
         catch {
             return "";
+        }
+    }
+    /** Stops showing the values the run `run` gave, in every file where they are still its. */
+    forgetRun(run) {
+        const files = [...this.files].filter(([, values]) => values.run === run).map(([file]) => file);
+        files.forEach((file) => this.files.delete(file));
+        if (files.length > 0) {
+            this.renderAll();
         }
     }
     clear(file) {
@@ -149,6 +163,7 @@ class DbgView {
     render(editor) {
         const values = this.files.get(editor.document.uri.fsPath);
         const decorations = [];
+        const marker = dbgMarker();
         values?.sites.forEach((site, index) => {
             const place = values.places[index];
             if (!place || place.line - 1 >= editor.document.lineCount) {
@@ -159,7 +174,7 @@ class DbgView {
             decorations.push({
                 range: new vscode.Range(line.lineNumber, start, line.lineNumber, line.range.end.character),
                 hoverMessage: new vscode.MarkdownString((0, dbgValues_1.hoverMarkdown)(site)),
-                renderOptions: { after: { contentText: (0, dbgValues_1.ghostText)(site) } }
+                renderOptions: { after: { contentText: (0, dbgValues_1.ghostText)(site, marker) } }
             });
         });
         editor.setDecorations(values?.faded ? this.faded : this.fresh, decorations);
@@ -186,4 +201,9 @@ class DbgView {
     }
 }
 exports.DbgView = DbgView;
+/** What starts a `dbg`'s value at the end of its line: `nanyx.live.dbgMarker`, or `⦚` when that is blank. */
+function dbgMarker() {
+    const configured = vscode.workspace.getConfiguration("nanyx").get("live.dbgMarker", dbgValues_1.defaultDbgMarker).trim();
+    return configured === "" ? dbgValues_1.defaultDbgMarker : configured;
+}
 //# sourceMappingURL=dbgView.js.map
