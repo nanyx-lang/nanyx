@@ -1,5 +1,5 @@
 import * as path from "path";
-import { TestRunEvent } from "./tests";
+import { isListed, TestRunEvent } from "./tests";
 
 /**
  * The Traces view's model, apart from VS Code (`tracesView.ts` shows it): the traces a project keeps of its functions'
@@ -22,9 +22,10 @@ export interface StoredTrace {
   start: TraceStart;
 }
 
-/** A traced function and its traces, newest first. */
+/** A traced function, the root of the project that keeps its traces, and its traces, newest first. */
 export interface TracedFunction {
   function: string;
+  project: string;
   traces: StoredTrace[];
 }
 
@@ -56,18 +57,37 @@ export function parseTraceLine(line: string): StoredTrace | undefined {
   }
 }
 
-/** The traces of a listing's lines, by function, in the order the listing names them, each function's newest first. */
+/**
+ * The traces of a listing's lines, by function and the project that keeps them, in the order the listing names them,
+ * each function's newest first. A trace listed twice, by two listings of one project, is kept once.
+ */
 export function tracedFunctions(lines: string[]): TracedFunction[] {
-  const functions = new Map<string, StoredTrace[]>();
+  const functions = new Map<string, TracedFunction>();
+  const seen = new Set<string>();
   for (const trace of lines.map(parseTraceLine)) {
-    if (trace) {
-      functions.set(trace.function, [...(functions.get(trace.function) ?? []), trace]);
+    if (trace && !seen.has(trace.path)) {
+      seen.add(trace.path);
+      const project = projectOf(trace.path);
+      const key = JSON.stringify([project, trace.function]);
+      const traced = functions.get(key) ?? { function: trace.function, project, traces: [] };
+      traced.traces.push(trace);
+      functions.set(key, traced);
     }
   }
-  return [...functions].map(([name, traces]) => ({
-    function: name,
-    traces: [...traces].sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : 0))
+  return [...functions.values()].map((traced) => ({
+    ...traced,
+    traces: [...traced.traces].sort((a, b) => (a.madeAt < b.madeAt ? 1 : a.madeAt > b.madeAt ? -1 : 0))
   }));
+}
+
+/**
+ * The roots of the projects that keep the traces at `traces`, each once, in the order first found, leaving out those
+ * the Testing view doesn't list, as one under `.claude` or `node_modules` of the workspace's folders (`folders`): a
+ * package or a script below a workspace folder keeps its traces in its own directory, not the folder's.
+ */
+export function traceProjects(traces: string[], folders: string[]): string[] {
+  const projects = [...new Set(traces.map(projectOf))];
+  return projects.filter((project) => isListed(path.join(project, ".nanyx"), folders));
 }
 
 /** The arguments of `nanyx` that list a project's traces, run in its directory. */

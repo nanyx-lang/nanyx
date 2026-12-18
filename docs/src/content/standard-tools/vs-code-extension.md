@@ -689,9 +689,11 @@ button and live mode. Needs compiler 0.79.0 or later; with an older one, tests r
 
 ## Traces
 
-The **Traces** view, in the Nanyx sidebar, lists the traces each workspace folder's project keeps of its functions'
+The **Traces** view, in the Nanyx sidebar, lists the traces each project in the workspace keeps of its functions'
 calls, as [`nanyx traces list`](./command-line#nanyx-traces) lists them: each function, then its traces, newest first,
-each by what made it, a test's run or a request, and when. Each test that runs keeps one, and so does each request a
+each by what made it, a test's run or a request, and when. A project is a package, or a script's directory, at any depth
+of the workspace's folders, but not in a hidden directory or `node_modules`, as for the [Testing](#testing) view; with
+more than one, each function says which project's it is. Each test that runs keeps one, and so does each request a
 program `nanyx run` serves answers, so the view fills as you run your tests and use your server; it is listed again as
 traces are made and deleted, and by its refresh button.
 
