@@ -79,7 +79,8 @@ is safe, what is built of tasks, and what is still open.
 
 The test host provides `Async` too, and could provide a deterministic one ([Testing](./testing#left-for-later)),
 with simulated time and a fixed task order, so a test of `timeout` or `race` runs instantly and the same way every
-time.
+time. Once `Async`'s waits are capturing members (below), that is a handler of `Async`, which a library can write
+rather than a host.
 
 ## Rules that make hidden suspension safe
 
@@ -87,16 +88,16 @@ Explicit `await` exists to mark where other code can run in between, so that a r
 change. Direct style hides those points, which is safe in Nanyx under two rules:
 
 - **Values are immutable,** so another task can never change a value you hold, only make its own.
-- **A task can't capture scoped mutable state.** Starting a task refuses a function that captures anything with a
-  scoped context (an `MRef`, an `MList`), as `isolate` does. Within one task, code runs in order and nothing else
-  can touch its cells; between tasks, only immutable values are shared.
+- **A task can't capture scoped mutable state.** Starting a task with a function that uses a cell or a reference
+  (an `MRef`, an `MList`) is an error ([NYX0279](../standard-tools/errors#nyx0279), built). Within one task, code runs
+  in order and nothing else can touch its cells; between tasks, only immutable values are shared.
 
-And one rule that keeps the feature small:
-
-- **Only the host's `Async` can suspend.** A context whose member suspends the caller and resumes it later is an
-  algebraic effect. Letting any user context do that (generators, backtracking, a user-written scheduler) would make
-  contexts a full effect system, as in Koka and OCaml 5. That can be added later without breaking anything; it isn't
-  needed for async.
+Suspending is no longer the host's alone. A context's member marked `@resumes` captures the rest of the code that
+called it and gives it to its handler, as Koka's and OCaml 5's effects do: `#once` and `#never` are built, on the
+same state machines as tasks ([Resuming handlers](../deep-dives/resuming-handlers)), and `#many` is next
+([Effect handlers](./effect-handlers)). `Async`'s waits are hard-wired today and are planned to become `#once` members
+of it, with nothing changing for the code that waits. The two rules above still hold for every capture: what a handler
+resumes is the code of one task, and a `#many` member can't capture across a scoped context.
 
 ## Structured concurrency
 
@@ -224,9 +225,10 @@ isolated: each has memory of its own, possibly on another machine, and a crash i
 Tasks crashing together is what a structured scope does anyway: Trio cancels a nursery's other tasks when one fails.
 Isolation is opt-in and visible in the code, because it costs an instance and copying.
 
-The rest of this section is the design as discussed with the maintainer on 2026-11-27: proposals, not filed. Erlang-style
-processes and Orleans-style actors, which may run on other machines, are where it is meant to go, so it is designed from
-that case down, and the local cases are the smallest ones.
+The rest of this section is the design as discussed with the maintainer on 2026-11-27, and revised on 2026-12-18 for
+capturing members: proposals, not filed. Erlang-style processes and Orleans-style actors, which may run on other
+machines, are where it is meant to go, so it is designed from that case down, and the local cases are the smallest
+ones.
 
 ## Three shapes
 
@@ -325,6 +327,52 @@ case per member, each with a reply address of its member's type, and that union 
 calls, the runtime one simple message format to send over the wire, and a router or a supervisor can still handle the
 messages themselves. A server's loop is a tail-recursive function, as in Erlang, its state its argument.
 
+## A process's waits are a handler's
+
+`receive` in the loop above waits for a message, and a wait is a capture: the rest of the loop is kept until a message
+comes. So `Process(m)` is a context with a capturing member, and the process runtime is its handler:
+
+```nanyx fragment
+context Process(m) = (
+  answer: type
+  @resumes(#once)
+  receive: [c] ((), ([c] m -> answer)) -> answer
+)
+```
+
+The runtime's handler keeps the continuation while the mailbox is empty and resumes it with the next message, as the
+scheduler does with a task that waits on a request. Nothing about it is special to processes, which gives three
+things:
+
+- **A process's code can be tested without a process.** A handler that resumes each `receive` with the next item of a
+  list runs a server's loop in the test's own instance, in order, with nothing to start or stop. It is library code, as
+  the scripted handlers of [Tidy](https://github.com/nanyx-lang/nanyx/tree/main/examples/tidy) are:
+
+  ```nanyx fragment
+  type Message = #add(int) | #stop
+
+  def summer: [Process(Message)] int -> int = { total ->
+    match receive()
+      | #add(n) -> summer(total + n)
+      | #stop -> total
+  }
+
+  @test
+  def `sums what it is sent` = {
+    assert(process.feed([#add(1), #add(2), #stop]) { summer(0) } == 3)
+  }
+  ```
+
+- **One loop serves every shape.** A stage's `receive` reads its input channel, and a server's reads its mailbox; the
+  loop is written the same way for both, and the shape is which handler runs it.
+- **A continuation never leaves its instance.** Its frames are in the instance's memory, so a process can't be moved to
+  another machine while it waits, and a supervisor restarts a child by calling its function again, never by resuming
+  where it crashed. A process's waits are `#once`, as a task's are, so they can move to stack switching
+  ([#2164](https://github.com/nanyx-lang/nanyx/issues/2164)) with the rest.
+
+This needs `Async`'s waits to be capturing members first, so that a `receive` and a request can wait in the same
+process.
+
 # 4. What crosses a boundary
 
 What tasks and every shape of process need from the runtime is the same: memory of their own, values sent between
@@ -347,7 +395,14 @@ as it works out what can leave a scope:
   meet a serialization requirement (`Codable`).
 
 The copy and the bytes are generated code, as `==` and `dbg` are: the module knows its own layouts. A protected type's
-invariants survive, since its value is copied as it is, never rebuilt.
+invariants survive, since its value is copied as it is, never rebuilt. Which values can't be sent is the check tasks
+already make: what uses a `memory` block's cells can't reach a task ([NYX0279](../standard-tools/errors#nyx0279)), and
+the same rule keeps it from a process.
+
+Writing a value as bytes from its type is library code now: `nanyx.json` and `nanyx.cbor` encode any value from its
+type's description, `Typed(a)` ([JSON reflection](../stdlib/json-reflection)). Between machines a message could be
+CBOR, whose deterministic encoding gives equal values equal bytes. What is sendable stays the compiler's to decide,
+since a library walking a type can't tell a value that holds a scoped context.
 
 ## Failing remotely
 
@@ -419,7 +474,8 @@ cross to another module, whose code doesn't have its function.
   function and its arguments. Or closures are sendable only within one build, which the type would have to say.
 - **Is an actor reference a context?** An interface is a record of functions someone else provides, which is close to
   what a context is: a function that requires `[Counter]` could be given a local, a remote or a fake one, as the test
-  host loads fakes. It doesn't fit a program that holds many counters, rather than one in scope.
+  host loads fakes, and [Tidy](https://github.com/nanyx-lang/nanyx/tree/main/examples/tidy) gives its contexts a real, a
+  dry-run and an in-memory handler. It doesn't fit a program that holds many counters, rather than one in scope.
 - **Is `Isolate` a context?** It reaches nothing outside the program, but costs an instance, and not every host can
   give it, as not every host can suspend for `Async`. The alternative is a built-in every host supports, with only its
   limits the host's choice.
@@ -447,6 +503,8 @@ The rest of async is filed in stages. The process steps are proposals, not filed
 | Tasks on stack switching, once it's standard and widely supported | [#2164](https://github.com/nanyx-lang/nanyx/issues/2164) | Planning |
 | Crash reports: `Crash` with message, span and stack, used by the console, HTTP and test hosts | [#2933](https://github.com/nanyx-lang/nanyx/issues/2933) | Built ([Crash stacks](../deep-dives/crash-stacks#the-runtime)) |
 | Sendable types, process outcomes and addressing, designed for processes on other machines | | proposed |
+| `Async`'s waits as `#once` capturing members | [#2426](https://github.com/nanyx-lang/nanyx/issues/2426) | Planning ([Effect handlers](./effect-handlers#plan)) |
 | Processes in the host, and run-and-stop processes as tasks in other instances | | proposed |
+| `Process(m)` with `receive` as a capturing member, and `process.feed` for tests | | proposed |
 | Stages on channels, servers and actors on interfaces, and supervisors | | proposed |
 | `isolate`, as library code over processes, once a playground or REPL needs it | | proposed |
