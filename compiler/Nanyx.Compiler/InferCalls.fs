@@ -244,9 +244,13 @@ let rec internal inferCall
             | None -> state
         inferExpr env (Loops.rangeAsSequence range state) read
         |> Result.map (fun (typed, next) -> typed, { next with ReadAs = next.ReadAs |> Map.add expr.Id read })
-    // `T[...]` of a type with no `fromArray`, reported at the type's name.
+    // `T[...]` of a type with no `fromArray`, reported at the type's name, or of a name that is no type in scope, which
+    // is reported as a type annotation's would be, so that the language server offers to import it.
     | CollectionSyntax.Construct(typeName, _, _) when (TypeEnv.tryFind name env).IsNone ->
-        Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
+        if isBuiltInTypeName typeName || (tryFindTypeDef typeName state).IsSome then
+            Error [ CollectionLiterals.noFromArray calleeSpan typeName ]
+        else
+            Error [ unknownTypeError state calleeSpan typeName ]
     | _ ->
     // A conversion marked `@keepsDimension` of a measured value keeps its dimension (see `MeasuredConversions`).
     match MeasuredConversions.tryInfer inferExpr env state expr name spanOpt args with
