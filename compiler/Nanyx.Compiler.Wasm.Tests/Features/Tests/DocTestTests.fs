@@ -81,9 +81,9 @@ let ``A doc test sees only what its module exports, and a private name is an err
     let exitCode, output, errors = testing [] [ "src/secretive.nyx", secretive ]
     Assert.Equal(1, exitCode)
     Assert.Contains("FAIL secretive.one.`example 1`  src/secretive.nyx:5:3", output)
-    Assert.Contains("src/secretive.nyx:6:17: error NYX0101: Unknown identifier 'secret'", output)
+    Assert.Contains("src/secretive.nyx:6:17: error NYX0104: Not exported 'secret'", output)
     // The file is named as any diagnostic's is, with the system's separators.
-    assertDiagnostic "NYX0101" "Unknown identifier 'secret'" "secretive.nyx:6:17" "'secret' is not in scope" errors
+    assertDiagnostic "NYX0104" "Not exported 'secret'" "secretive.nyx:6:17" "'secretive' defines 'secret' but does not export it" errors
     Assert.DoesNotContain("#docs", errors)
 
 [<Fact>]

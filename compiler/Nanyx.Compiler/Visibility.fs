@@ -233,3 +233,15 @@ let internal referenceErrors (name: string) (expr: Expression) (scheme: TypeSche
     | (_ :: _ as errors), _ -> errors
     | [], [] -> blockIsolation name expr scheme state @ ambiguousReference name expr scheme state
     | [], errors -> errors @ ambiguousReference name expr scheme state
+
+/// The error for `name`, written at `span` and not in scope, if it is how an import would bring in a definition its
+/// module keeps private, as `sub.sayHello` is for `import "sub.nyx" as sub` where `sub.nyx` writes `def sayHello`
+/// without `export`: that, rather than that it is unknown, is what is wrong.
+let internal unexportedImport (state: InferState) (span: SourceSpan) (name: string) : Diagnostic option =
+    state.UnexportedImports
+    |> Map.tryFind name
+    |> Option.map (fun unexported ->
+        Diagnostics.at DiagnosticCodes.NotExported span
+            $"'{unexported.Module}' defines '{unexported.Name}' but does not export it: mark its definition `export` to use it here"
+        |> Diagnostics.about name
+        |> Diagnostics.withRelated unexported.Declaration $"'{unexported.Name}' is declared here")

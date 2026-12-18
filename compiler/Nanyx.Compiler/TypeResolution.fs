@@ -583,9 +583,12 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
                     $"'{typeName}' is not a type: a type's name starts with a capital letter, and a lowercase name longer than one letter is reserved for associated types"
                 |> Diagnostics.about typeName
             else
-                Diagnostics.at DiagnosticCodes.UnknownType span
-                    ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
-                |> Diagnostics.about typeName)
+                match Visibility.unexportedImport state span typeName with
+                | Some error -> error
+                | None ->
+                    Diagnostics.at DiagnosticCodes.UnknownType span
+                        ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
+                    |> Diagnostics.about typeName)
     let outside =
         named
         |> List.choose (fun (name, span) -> tryFindTypeDef name state |> Option.map (fun info -> name, info, span))
