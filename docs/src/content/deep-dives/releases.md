@@ -29,8 +29,16 @@ files the compiler reads from there: the checked standard library and `packages/
 [packages the compiler ships](../standard-tools/hosts#packages-the-compiler-ships) as source directories
 ([Shipped packages](./shipped-packages)).
 
+Each archive also holds the native runner, `nanyx-native-runner.exe` or `nanyx-native-runner`, which
+`nanyx build --native` appends a program to ([Native executables](../work-in-progress/native-executables)). It is Rust,
+not .NET, so the publish jobs can't build it: the `Native runner` jobs build it on a machine of each platform, and each
+publish job puts its platform's beside `nanyx`. Each of those jobs first checks its runner, by writing the greeter
+example as an executable and running it, with the component and what `nanyx run` prints for it from the
+`Native runner sample` job. `osx-x64`'s is built on an Apple silicon machine for Intel, and run under Rosetta.
+
 The workflow smoke-tests the `linux-x64` binary: it runs `--help`, a one-line script, and a package `nanyx new` made,
-so an archive without its packages, or whose embedded Wasmtime library didn't survive single-file publishing, fails.
+and the package again as a native executable, so an archive without its packages or its runner, or whose embedded
+Wasmtime library didn't survive single-file publishing, fails.
 
 # The release
 
@@ -40,6 +48,7 @@ What a push to `main` with a new version runs. The tests (`Test`, `Wasm tests`) 
 ```mermaid
 flowchart TD
   bump["New version merged to main<br/>(Directory.Build.props)"] --> version["Version untagged, notes from the changelog<br/>(Version)"]
+  runner["The native runner, built on each platform<br/>(Native runner)"] --> publish
   version --> publish["Five archives and the shipped .nyxpkg files<br/>(Publish)"]
   publish --> wait["Wait for the tests and the browser test<br/>(Release)"]
   wait --> check["Stop if the tag exists<br/>(Release)"]
