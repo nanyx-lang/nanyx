@@ -36,15 +36,21 @@ module TestChecks =
            | TyFunc(input, output, _) -> Unifier.unalias input <> TyPrimitive "unit" && isResult (Unifier.unalias output)
            | _ -> false
 
-    /// The error for `test` requiring `context`, which the test host doesn't provide it (`NYX0312`): one that
-    /// `@test(#io)` provides comes with that advice, when every context the test lacks is one, and a fix that marks the
-    /// test so, after its attribute.
-    let private contextNotProvided (test: Attributes.MarkedTest) (missing: string list) (context: string) =
+    /// The error for `test` requiring `context`, which the test host doesn't provide it (`NYX0312`), at the test, or at
+    /// `call`, a call in its body that needs it, with what it is ("'args' requires"): one that `@test(#io)` provides
+    /// comes with that advice, when every context the test lacks is one, and a fix that marks the test so, after its
+    /// attribute.
+    let private contextNotProvided (test: Attributes.MarkedTest) (missing: string list) (context: string) (call: (string * SourceSpan) option) =
         let ioWouldDo = not test.Io && missing |> List.forall ioContexts.Contains
         let advice = if ioWouldDo then $", or mark the test `@test(#{Attributes.ioTestArgument})` to use the real one" else ""
         let diagnostic =
-            Diagnostics.at DiagnosticCodes.TestContextNotProvided test.Span
-                $"The test '{test.Name}' requires the context '{context}', which the test host does not provide: load an instance of it, such as a fake, with `use` in the test{advice}"
+            match call with
+            | Some (what, span) ->
+                Diagnostics.at DiagnosticCodes.TestContextNotProvided span
+                    $"{what} the context '{context}', which the test host does not provide to the test '{test.Name}': load an instance of it, such as a fake, with `use` in the test{advice}"
+            | None ->
+                Diagnostics.at DiagnosticCodes.TestContextNotProvided test.Span
+                    $"The test '{test.Name}' requires the context '{context}', which the test host does not provide: load an instance of it, such as a fake, with `use` in the test{advice}"
             |> Diagnostics.about test.Name
         if ioWouldDo then
             let after = { test.Attribute with Start = test.Attribute.End; StartColumn = test.Attribute.StartColumn + (test.Attribute.End - test.Attribute.Start) }
@@ -56,12 +62,15 @@ module TestChecks =
     /// The errors about the module's tests, `tests`: a test whose type `typeOf` gives is not a test's, or for one marked
     /// `#cases`, not a function of its row (`NYX0310`); one
     /// that requires a context, as `contextsOf` gives them, that the test host doesn't provide it, which for one marked
-    /// `@test(#io)` are `Hosts.ioTestContexts` (`NYX0312`); and each reference to a test, by the module's `references` to
-    /// its `symbols`, from code that isn't a test, among the module's `items` (`NYX0311`). A test may refer to another.
+    /// `@test(#io)` are `Hosts.ioTestContexts` (`NYX0312`), at each call that needs it where `needs` knows them all (see
+    /// `ContextNeeds`), given the test, the contexts provided and those missing; and each reference to a test, by the
+    /// module's `references` to its `symbols`, from code that isn't a test, among the module's `items` (`NYX0311`). A
+    /// test may refer to another.
     let errors
         (tests: Attributes.MarkedTest list)
         (typeOf: string -> Ty option)
         (contextsOf: string -> Ty list)
+        (needs: string -> Set<string> -> string list -> (string * (string * SourceSpan) list) list option)
         (references: Map<NodeId, SymbolId>)
         (symbols: Map<SymbolId, Symbol>)
         (items: TopLevelItem list)
@@ -104,7 +113,9 @@ module TestChecks =
                 // as `Eq` of a field's: what it requires is what the def that runs it with them does.
                 let runs = match test.Cases with Some cases -> cases.Helper | None -> test.Name
                 let missing = contextsOf runs |> List.choose contextName |> List.distinct |> List.filter (provided.Contains >> not)
-                missing |> List.map (contextNotProvided test missing))
+                match needs runs provided missing with
+                | Some calls -> calls |> List.collect (fun (context, calls) -> calls |> List.map (Some >> contextNotProvided test missing context))
+                | None -> missing |> List.map (fun context -> contextNotProvided test missing context None))
         // The code that isn't a test: the top-level expressions, and the defs not marked `@test`, a block's among them,
         // but the dispatcher a test build gives the module to run them (see `Attributes.testDispatcher`), and the def that
         // runs a test with its rows (see `TestCases.helper`).

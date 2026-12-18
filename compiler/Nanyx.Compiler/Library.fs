@@ -531,28 +531,23 @@ module Compiler =
                     |> List.ofSeq
                 let contextTypes = RequiredContexts.ofDefs state subst ownTopLevel
                 // A mismatch where an entry point is passed to its host's `run` is the entry point not fitting the host.
-                let entryMismatch (entry: EntryPoint) =
-                    let expected =
-                        TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env
-                        |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
-                    let required =
-                        ownTopLevel
-                        |> List.tryFind (fun symbol -> symbol.Name = entry.Name)
-                        |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
-                        |> Option.defaultValue []
-                    Hosts.entryMismatch entry (types |> Map.tryFind entry.Name |> Option.map (Unifier.apply subst)) required expected
+                let entryExpected =
+                    TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.runFunction}" env
+                    |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
+                let entryFound (entry: EntryPoint) = types |> Map.tryFind entry.Name |> Option.map (Unifier.apply subst)
+                let requiredBy (entry: EntryPoint) =
+                    ownTopLevel
+                    |> List.tryFind (fun symbol -> symbol.Name = entry.Name)
+                    |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
+                    |> Option.defaultValue []
+                let entryMismatch (entry: EntryPoint) = Hosts.entryMismatch entry (entryFound entry) (requiredBy entry) entryExpected
                 // A mismatch where an export is passed to its host's `provide` is a context it requires that the host
                 // doesn't provide.
                 let exportMismatch (export: EntryPoint) =
                     let provides =
                         TypeEnv.tryFind $"{Hosts.importAlias}.{Hosts.provideFunction}" env
                         |> Option.bind (fun scheme -> match Unifier.unalias scheme.Type with TyFunc(parameter, _, _) -> Some parameter | _ -> None)
-                    let required =
-                        ownTopLevel
-                        |> List.tryFind (fun symbol -> symbol.Name = export.Name)
-                        |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
-                        |> Option.defaultValue []
-                    Hosts.exportMismatch export required provides
+                    Hosts.exportMismatch export (requiredBy export) provides
                 // As is a context missing where an export is called through `provide`, which is at the attribute.
                 let inferErrors =
                     inferErrors
@@ -701,6 +696,8 @@ module Compiler =
                     | Some _ when not runtimeErrors.IsEmpty || not state.EscapedContexts.IsEmpty || not taskErrors.IsEmpty ->
                         mismatchErrors |> List.filter (fun diagnostic -> not (diagnostic.Code = DiagnosticCodes.ContextsNotAllowed.Code && diagnostic.Span.IsNone))
                     | _ -> mismatchErrors
+                let mismatchErrors =
+                    mismatchErrors |> Hosts.withUnprovidedAtCalls entries (fun entry -> Hosts.unprovidedAtCalls state entry (entryFound entry) (requiredBy entry) entryExpected)
                 // A renamed context is named as a reader knows it (see `ShadowedContexts`).
                 let mismatchErrors = mismatchErrors |> List.map ShadowedContexts.writtenIn
                 // A literal field of a record entry point that doesn't fit says which field it is (see `EntryRecords`).
@@ -772,6 +769,7 @@ module Compiler =
                             |> List.tryFind (fun symbol -> symbol.Name = name)
                             |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
                             |> Option.defaultValue [])
+                        (ContextNeeds.ofMissing state)
                         state.References
                         state.Symbols
                         desugared

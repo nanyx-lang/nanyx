@@ -1,6 +1,7 @@
 namespace NyxCompiler
 
 open Parser.Program
+open NyxCompiler.InferState
 
 /// The root module a host builds a WASI 0.3 component from, beside the root it runs core modules from, and the world it
 /// is written against (see the Components page of the docs).
@@ -222,6 +223,51 @@ module Hosts =
             entry.Argument
             $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
         |> Diagnostics.about entry.Name
+
+    /// The errors for `entry`, whose def writes no type, at each call in its body that needs a context its host doesn't
+    /// provide it (see `InferState.ContextNeeds`), as a def whose type is written is told at each call that needs one
+    /// it doesn't declare: the host fixes the contexts an entry point has, as such a type does. `found` is the entry
+    /// point's type, `required` the contexts it requires, and `expected` the type of `run`'s parameter. None where the
+    /// entry point has another shape than `expected`, or requires a context no call is known to need, which the error at
+    /// `@entry` then says (see `entryMismatch`).
+    let unprovidedAtCalls (state: InferState) (entry: EntryPoint) (found: Ty option) (required: Ty list) (expected: Ty option) =
+        match found |> Option.map Unifier.unalias, expected |> Option.map Unifier.unalias with
+        | Some(TyFunc(input, output, contexts)), Some(TyFunc(_, _, providedContexts) as expected) ->
+            let provided = providedContexts |> List.choose ContextNeeds.contextName
+            let isProvided name = provided |> List.exists (ContextNeeds.sameContext state name)
+            let needs = ContextNeeds.unprovided state entry.Name isProvided
+            let shapeFits = Solving.unify [ TyFunc(input, output, providedContexts), expected, Assignable, entry.Argument ] |> Result.isOk
+            if needs.IsEmpty || not shapeFits || not (ContextNeeds.covers state needs isProvided (contexts @ required)) then None
+            else
+                let providedText = Unifier.tysToDisplayStrings Source providedContexts |> String.concat ", "
+                needs
+                |> List.collect (fun (context, calls) ->
+                    // A context the host's core root provides, as `Tcp` is, may only be missing from a component build.
+                    let advice =
+                        if entry.Host.IsComponent && state.HostContexts |> Set.exists (ContextNeeds.sameContext state context) then
+                            $"a component build of '{entry.Host.Package}' can't provide it yet, though `nanyx run` may"
+                        else ContextNeeds.howToSupply state context
+                    calls
+                    |> List.map (fun (what, span) ->
+                        Diagnostics.at
+                            DiagnosticCodes.EntryDoesNotFitHost
+                            span
+                            $"{what} the context '{context}', which the host '{entry.Host.Import}' doesn't provide to the entry point '{entry.Name}': {advice}"
+                        |> Diagnostics.about entry.Name
+                        |> Diagnostics.withRelated entry.Argument $"'{entry.Name}' is the entry point, which the host runs with [{providedText}]"))
+                |> Some
+        | _ -> None
+
+    /// `errors` with the error that an entry point among `entries` doesn't fit its host replaced by what `atCalls` says
+    /// of it: the errors at the calls in its body that need contexts the host doesn't provide, where it fits but for
+    /// those (see `unprovidedAtCalls`).
+    let withUnprovidedAtCalls (entries: EntryPoint list) (atCalls: EntryPoint -> Diagnostic list option) (errors: Diagnostic list) =
+        errors
+        |> List.collect (fun diagnostic ->
+            let unfit (entry: EntryPoint) = diagnostic.Code = DiagnosticCodes.EntryDoesNotFitHost.Code && diagnostic.Span = Some entry.Argument
+            match entries |> List.tryFind unfit |> Option.bind atCalls with
+            | Some calls -> calls
+            | None -> [ diagnostic ])
 
     /// `errors` without a `Typed` said to be missing where an entry point doesn't fit its host, as `mismatches` says: the
     /// variables of the host's `run` are then unsettled, and the browser host's `run` requires the `Typed` of its model

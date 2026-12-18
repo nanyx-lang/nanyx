@@ -665,6 +665,15 @@ let inferModuleWithEnv (initialEnv: TypeEnv) (initialState: InferState) (module'
                 for ctxName in neededAt required used do
                     errors <- errors @ [ contextInValue caller ctxName $"'{used.Callee}' requires" used.Span ]
             | _ -> ()
+        // A local def's body needs what it needs where the def around it does, so a call to one says nothing more.
+        let isTopLevel name =
+            state.UnannotatedDefs |> Map.tryFind name |> Option.exists (fun symbol -> state.Symbols.[symbol].Kind = TopLevelValue)
+        for used in uses do
+            match used.Caller with
+            | DefScope(caller, true) when required.ContainsKey caller && isTopLevel used.Callee ->
+                for ctxName in neededAt required used do
+                    state <- recordContextNeed caller ctxName $"'{used.Callee}' requires" used.Span state
+            | _ -> ()
         state <- recordDeferredProviders required uses state |> recordInstanceProviders
         // A lambda that calls a def in a cycle with its own requires the plain ambient contexts that def does: its
         // variable for them takes them, or, where it was given since for a function type, fits them in there, as a

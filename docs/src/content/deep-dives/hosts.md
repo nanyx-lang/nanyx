@@ -63,6 +63,16 @@ flowchart TD
   (`__host`), so that it can't clash with the program's names, and appends `__host.run(main)` to the module as its
   start. The entry point passed to `run` is at the attribute's span, so a mismatch there is the entry not fitting the
   host: `NYX0237`, reported at `@entry`, with the type the host expects and the one the entry has.
+- **The host fixes an unannotated entry's contexts.** A def that writes no type is inferred to require what its body
+  needs, so an entry point is too, but the host decides which contexts it has, as a written type would. Inference records
+  where each unannotated def comes to need each context (`InferState.ContextNeeds`): a call needing an ambient context
+  (`Contexts.needAmbientContext`) or a scoped one that nothing in the body supplies, and, once the module's requirements
+  are worked out, a call to another unannotated top-level def that needs one. A call to a local def that writes no type
+  isn't recorded for an ambient context, since the def's body is in the entry's and its calls are recorded already. Where
+  the entry fits `run` but for contexts, and every context `run` doesn't provide is needed at a recorded call,
+  `Hosts.unprovidedAtCalls` reports `NYX0237` at each of those calls, with `@entry` as a related location, instead of at
+  `@entry` (`ContextNeeds`). The test host's `NYX0312` moves to the calls in a test the same way (`TestChecks`). An
+  `@component` export writes its type, so its `NYX0237` stays at the export.
 - **A record entry is checked from the outside in.** `Library` gives inference the type of `run` for each `@entry` def
   (`InferState.EntryRuns`). For an unannotated def whose value is a record literal, `EntryRecords.expect` settles the
   variables of `run`'s parameter by the fields whose values name defs of known types, as the browser host's `update`

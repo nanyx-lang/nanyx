@@ -239,6 +239,10 @@ type InferState =
             CarriedFrom: Identifier option;
             /// The ambient contexts each unannotated top-level def uses itself, by the def's name.
             InferredContexts: Map<Identifier, Set<Identifier>>;
+            /// Where each unannotated def comes to need each ambient context that nothing in its body supplies, by the
+            /// def's name and then the context's: each call that needs it, with what the call is ("'f' requires"). A
+            /// host that doesn't provide one to its entry point says so there (see `Hosts.unprovidedAtCalls`).
+            ContextNeeds: Map<Identifier, Map<Identifier, (string * SourceSpan) list>>;
             /// The module's unannotated top-level functions, by name, with their symbols.
             UnannotatedDefs: Map<Identifier, SymbolId>;
             /// The lambda a script's statements are, its entry point, if the module is a script (see `Scripts`).
@@ -671,6 +675,7 @@ let emptyState =
             ContextScope = AmbientScope;
             CarriedFrom = None;
             InferredContexts = Map.empty;
+            ContextNeeds = Map.empty;
             UnannotatedDefs = Map.empty;
             ScriptEntry = None;
             ScriptValues = Map.empty;

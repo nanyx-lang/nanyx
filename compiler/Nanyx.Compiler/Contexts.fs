@@ -684,6 +684,14 @@ let internal asCarriedArgument (ownContexts: Ty list) (resultTy: Ty) (paramTy: T
     | DefScope(_, false) as scope, TyFunc(_, _, []) -> inferCarried scope infer state
     | _ -> infer state
 
+/// `state` with the call at `span`, which is `what` ("'f' requires"), recorded as where the unannotated def `defName`
+/// needs the ambient context `ctxName` (see `InferState.ContextNeeds`).
+let internal recordContextNeed (defName: Identifier) (ctxName: Identifier) (what: string) (span: SourceSpan) (state: InferState) =
+    let needs = state.ContextNeeds |> Map.tryFind defName |> Option.defaultValue Map.empty
+    let calls = needs |> Map.tryFind ctxName |> Option.defaultValue []
+    if calls |> List.exists (fun (_, at) -> at = span) then state
+    else { state with ContextNeeds = state.ContextNeeds |> Map.add defName (needs |> Map.add ctxName (calls @ [ what, span ])) }
+
 /// `what` needs the ambient context `ctxName` where nothing nearer supplies it: fine at the top level, inferred for
 /// an unannotated def or a script's value, and an error in a def whose type does not declare it or in a named module's
 /// value.
@@ -693,7 +701,7 @@ let private needAmbientContext (state: InferState) (ctxName: Identifier) (what: 
     | DefScope(defName, true)
     | ScriptValueScope defName ->
         let contexts = state.InferredContexts |> Map.tryFind defName |> Option.defaultValue Set.empty
-        Ok { state with InferredContexts = state.InferredContexts |> Map.add defName (contexts.Add ctxName) }
+        Ok ({ state with InferredContexts = state.InferredContexts |> Map.add defName (contexts.Add ctxName) } |> recordContextNeed defName ctxName what span)
     | DefScope(defName, false) -> Error [ undeclaredContext state defName ctxName what span |> ContextFixes.withAddToType state defName ctxName ]
     | ValueScope valueName -> Error [ contextInValue valueName ctxName what span ]
 
@@ -963,6 +971,29 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
             | TypeName ctxName when WrittenContexts.isScoped state ctxName && not (isSupplied env state ctxName) ->
                 ScopedCalls.unsupplied state name ctxName span
             | _ -> None)
+    // A local def that writes no type needs the ambient contexts it needs in the body of the def around it, where it is
+    // written, so a call to it is not recorded as needing them too (see `InferState.ContextNeeds`).
+    let callsUnwrittenLocal =
+        TypeEnv.tryFind name env
+        |> Option.bind _.Symbol
+        |> Option.exists (fun symbol ->
+            not (state.AnnotatedSymbols.Contains symbol) && state.Symbols |> Map.tryFind symbol |> Option.exists (fun symbol -> symbol.Kind = LocalValue))
+    let needAt (current: InferState) ctxName =
+        needAmbientContext current ctxName $"'{name}' requires" span
+        |> Result.map (fun next -> if callsUnwrittenLocal then { next with ContextNeeds = current.ContextNeeds } else next)
+    // An unannotated def needs each scoped context a call in its body requires that nothing there supplies (see
+    // `ScopedCalls.unsupplied`), as it does an ambient one. A lambda requires one where it is called, so a call to a
+    // local def that writes no type needs those its body does.
+    let recordScopedNeeds (current: InferState) =
+        match current.ContextScope with
+        | DefScope(defName, true) when not (LambdaContexts.withinLambda current) ->
+            contexts
+            |> List.fold (fun current ctx ->
+                match ctx.Kind with
+                | TypeName ctxName when WrittenContexts.isScoped current ctxName && not (isSupplied env current ctxName) ->
+                    recordContextNeed defName ctxName $"'{name}' requires" span current
+                | _ -> current) current
+        | _ -> current
     // The contexts only the host could provide, which it does not (see `InferState.UnprovidedContexts`).
     let unprovided =
         contexts
@@ -998,11 +1029,11 @@ let internal ensureContextAvailable (call: NodeId option) (reportMissing: bool) 
             |> Result.bind (fun current ->
                 match ctx.Kind, members |> List.exists (isAmbientMember env current) with
                 | (TypeName ctxName | TypeApply(ctxName, _)), _ when isCarried ctx && not (suppliedNearer env current members) ->
-                    needAmbientContext current ctxName $"'{name}' requires" span
-                | TypeName ctxName, _ when fromHost ctx -> needAmbientContext current ctxName $"'{name}' requires" span
-                | (TypeName ctxName | TypeApply(ctxName, _)), true -> needAmbientContext current ctxName $"'{name}' requires" span
+                    needAt current ctxName
+                | TypeName ctxName, _ when fromHost ctx -> needAt current ctxName
+                | (TypeName ctxName | TypeApply(ctxName, _)), true -> needAt current ctxName
                 | _ -> Ok current)) (Ok state)
-        |> Result.map recordProviders
+        |> Result.map (recordProviders >> recordScopedNeeds)
     else
         // A context is named as it is written, as a type alias is; only one written out as a record has nothing to
         // name it by but its members.
