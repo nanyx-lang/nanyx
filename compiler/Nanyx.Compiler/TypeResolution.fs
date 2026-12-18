@@ -568,6 +568,17 @@ let rec internal typeNamesIn (typeExpr: TypeExpr) : (Identifier * SourceSpan) li
     | TypeWhere(payload, _) -> ofType payload
     | _ -> []
 
+/// The error for the type name `typeName`, written at `span`, that names no type in scope: that the module it is written
+/// in imports it from one that doesn't export it, or that it is not in scope, with the standard-library module that
+/// defines it if one does. The language server offers to import it (see `ImportFixes`).
+let internal unknownTypeError (state: InferState) (span: SourceSpan) (typeName: string) : Diagnostic =
+    match Visibility.unexportedImport state span typeName with
+    | Some error -> error
+    | None ->
+        Diagnostics.at DiagnosticCodes.UnknownType span
+            ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
+        |> Diagnostics.about typeName
+
 /// The error for each type name written in `typeExprs` that names no type, once per name, and for each that names a
 /// type the `module name =` block it is written in cannot see.
 let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) (typeExprs: TypeExpr list) : Diagnostic list =
@@ -583,12 +594,7 @@ let private unknownTypeErrors (state: InferState) (parameters: Set<Identifier>) 
                     $"'{typeName}' is not a type: a type's name starts with a capital letter, and a lowercase name longer than one letter is reserved for associated types"
                 |> Diagnostics.about typeName
             else
-                match Visibility.unexportedImport state span typeName with
-                | Some error -> error
-                | None ->
-                    Diagnostics.at DiagnosticCodes.UnknownType span
-                        ($"'{typeName}' is not in scope" + StandardLibraryImports.hint state.StandardLibraryImports.Value typeName)
-                    |> Diagnostics.about typeName)
+                unknownTypeError state span typeName)
     let outside =
         named
         |> List.choose (fun (name, span) -> tryFindTypeDef name state |> Option.map (fun info -> name, info, span))

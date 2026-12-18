@@ -55,6 +55,12 @@ let ``The edit is an insertion where the import goes`` () =
     Assert.Equal((18, 18, 1, 0, "import nanyx/math\n"), (edit.Span.Start, edit.Span.End, edit.Span.StartLine, edit.Span.StartColumn, edit.NewText))
 
 [<Fact>]
+let ``A type named before a square-bracket literal offers its import`` () =
+    let diagnostic = single (Compiler.compile "def items = MArray[0]\n")
+    Assert.Equal(DiagnosticCodes.UnknownType.Code, diagnostic.Code)
+    Assert.Equal<string list>([ "Add `import nanyx/collections.mutable`" ], diagnostic.Fixes |> List.map _.Title)
+
+[<Fact>]
 let ``A name qualified by a module's name offers that module imported under its name`` () =
     let source = "def n = math.abs(1)\n"
     Assert.Equal<(string * string) list>(

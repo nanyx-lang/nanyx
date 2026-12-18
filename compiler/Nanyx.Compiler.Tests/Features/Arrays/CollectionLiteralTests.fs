@@ -5,7 +5,7 @@ open NyxCompiler
 open Nanyx.Compiler.Tests.TestSupport
 
 // Square-bracket literals of any type with a `fromArray` (#1543): `[1, 2]` where an `Array(int)` is expected, and
-// `Array[1, 2]`. NYX0257 for a type with none, NYX0258 for a spread of something that can't be iterated (#1869).
+// `Array[1, 2]`. NYX0257 for a type with none (NYX0109 for a name that is no type in scope), NYX0258 for a spread of something that can't be iterated (#1869).
 // A literal of a type variable with `FromArray` is built through it (#1867).
 
 let private codes (source: string) =
@@ -87,6 +87,15 @@ def bag = Bag[1, 2]
     Assert.Equal(DiagnosticCodes.NoFromArray.Code, diagnostic.Code)
     Assert.Equal(source.IndexOf "Bag[", diagnostic.Span.Value.Start)
     Assert.Equal(source.IndexOf "Bag[" + 3, diagnostic.Span.Value.End)
+
+[<Fact>]
+let ``A name before the brackets that is no type in scope is an unknown type, not one with no fromArray`` () =
+    let source = normalized "def items = MArray[0]\n"
+    let diagnostic = Assert.Single (Compiler.compile source).Diagnostics
+    Assert.Equal(DiagnosticCodes.UnknownType.Code, diagnostic.Code)
+    Assert.StartsWith("'MArray' is not in scope, and 'MArray' is defined in", diagnostic.Message)
+    Assert.Equal(source.IndexOf "MArray[", diagnostic.Span.Value.Start)
+    Assert.Equal(source.IndexOf "MArray[" + 6, diagnostic.Span.Value.End)
 
 [<Fact>]
 let ``A spread of a record is an error at the record`` () =
