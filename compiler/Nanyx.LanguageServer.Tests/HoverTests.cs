@@ -360,6 +360,42 @@ public sealed class HoverTests : LanguageServerTestBase
     }
 
     [Fact]
+    public async Task Hover_names_a_module_blocks_definitions_as_they_are_declared()
+    {
+        WritePackageManifest();
+        var uri = DocumentUri.FromFileSystemPath(TempPath("main.nyx"));
+        Open(uri,
+            "module main\n" +
+            "module transactions =\n" +
+            "  export scoped context Tx = private ()\n" +
+            "  export def transaction: [c] ([Tx, c] () -> a) -> a = { block -> use Tx() in block() }\n" +
+            "\n" +
+            "import transactions\n" +
+            "\n" +
+            "def main: () -> int = {\n" +
+            "  def writeToDb: [Tx] a -> int = { item -> 1 }\n" +
+            "  transaction { writeToDb(\"Hi\") }\n" +
+            "}\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        // The compiler knows the block's definitions as `main.transactions.Tx` and `main.transactions.transaction`.
+        var tx = await HoverAt(uri, 8, 18);
+        Assert.Equal(
+            "```nanyx\nscoped context Tx = private ...\n```\n\nA private scoped context, declared in module 'transactions' in this file.",
+            tx?.Contents.MarkupContent?.Value);
+        var call = await HoverAt(uri, 9, 4);
+        Assert.Equal("```nanyx\ndef transaction: ([Tx] () -> int) -> int\n```", call?.Contents.MarkupContent?.Value);
+        // Inside the block, at the declaration, the context the def requires is named as the block writes it.
+        var declaration = await HoverAt(uri, 3, 14);
+        Assert.Equal("```nanyx\ndef transaction: [c] ([Tx, c] () -> a) -> a\n```", declaration?.Contents.MarkupContent?.Value);
+        // What is in the block is hovered as it is anywhere else, and the block's name as the block.
+        var inBlock = await HoverAt(uri, 3, 79);
+        Assert.Equal("```nanyx\nblock: [Tx, c] () -> a\n```", inBlock?.Contents.MarkupContent?.Value);
+        var block = await HoverAt(uri, 1, 9);
+        Assert.Equal("```nanyx\nmodule transactions\n```", block?.Contents.MarkupContent?.Value);
+    }
+
+    [Fact]
     public async Task Hover_shows_a_custom_pattern_as_it_was_declared()
     {
         var uri = DocumentUri.FromFileSystemPath(TempPath("patterns.nyx"));

@@ -118,7 +118,7 @@ let private typeSignature (typed: TypedModule) (symbol: Symbol) (info: TypeDefIn
             let lines = associated @ List.map2 (fun (name, _) ty -> $"  {Names.written name}: {ty}") written types
             "(\n" + String.concat "\n" lines + "\n)"
         | _ -> Unifier.tyToDisplayStringIn typeDefs Source shape
-    fst (Definition.writtenTypeDefinition None writeShape symbol info true false)
+    fst (Definition.writtenTypeDefinition None writeShape symbol.Name info true false)
 
 /// The compile of the standard-library module `moduleName`, as an import of it checks it: from the checked library (see
 /// `Compiler.compileStandardLibraryModuleReporting`).
