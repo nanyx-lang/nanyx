@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
 import * as path from "path";
-import { listArguments, parseTraceLine, pinArguments, projectOf, replayArguments, stoppedAt, traceLabel, tracedFunctions } from "../traces";
+import { listArguments, parseTraceLine, pinArguments, projectOf, replayArguments, stoppedAt, traceLabel, tracedFunctions, traceProjects } from "../traces";
 import { testHits } from "../dbgValues";
 import { parseLine, TestRunEvent } from "../tests";
 
@@ -26,6 +26,31 @@ test("a listing's traces are grouped by function, each function's newest first",
   ]);
   assert.equal(functions[0].traces[0].pinned, true);
   assert.equal(parseTraceLine("{\"function\": \"f\"}"), undefined);
+});
+
+test("the same function's traces in two projects are listed apart, and a trace listed twice once", () => {
+  const other = path.join("/work", "examples", "shop");
+  const elsewhere = line({ module: "shapes", name: "measure", function: "shapes.measure", path: path.join(other, ".nanyx", "traces", "shapes", "measure", "b.nyxtrace"), madeAt: "2026-11-28T12:09:00.0000000+00:00", pinned: false, start: { kind: "test", name: "shapes.measure" } });
+  const functions = tracedFunctions([...listing, elsewhere, listing[0]]);
+  assert.deepEqual(
+    functions.map((traced) => [traced.project, traced.function, traced.traces.length]),
+    [
+      [root, "shapes.measure", 2],
+      [root, "geometry.`adds points`", 1],
+      [other, "shapes.measure", 1]
+    ]
+  );
+});
+
+test("traces are listed from the project of each, at any depth, but not from a hidden directory's", () => {
+  const workspace = path.join("/work");
+  const nested = path.join(workspace, "examples", "shop");
+  const traceIn = (project: string, name: string) => path.join(project, ".nanyx", "traces", "shop", "pays", name);
+  const worktree = path.join(workspace, ".claude", "worktrees", "a");
+  assert.deepEqual(
+    traceProjects([traceIn(nested, "a.nyxtrace"), traceIn(workspace, "b.nyxtrace"), traceIn(nested, "c.nyxtrace"), traceIn(worktree, "d.nyxtrace")], [workspace]),
+    [nested, workspace]
+  );
 });
 
 test("a trace is listed by what made it and when", () => {

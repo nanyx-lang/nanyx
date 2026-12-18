@@ -7,7 +7,7 @@ import { DbgView } from "./dbgView";
 import { replayReport } from "./entered";
 import { EnteredView } from "./enteredView";
 import { FunctionsEvent, LineSplitter, parseLine } from "./tests";
-import { listArguments, pinArguments, projectOf, replayArguments, StoredTrace, stoppedAt, Stopped, traceLabel, TracedFunction, tracedFunctions } from "./traces";
+import { listArguments, pinArguments, projectOf, replayArguments, StoredTrace, stoppedAt, Stopped, traceLabel, TracedFunction, tracedFunctions, traceProjects } from "./traces";
 
 export const COMMAND_PICK_TRACE = "nanyx.traces.pick";
 export const COMMAND_UNPICK_TRACE = "nanyx.traces.unpick";
@@ -19,7 +19,8 @@ export const COMMAND_REFRESH_TRACES = "nanyx.traces.refresh";
 type Item = { kind: "function"; traced: TracedFunction } | { kind: "trace"; trace: StoredTrace };
 
 /**
- * The Traces view (#3199): the traces each workspace folder's project keeps, by function, newest first. Picking one
+ * The Traces view (#3199): the traces each project in the workspace keeps, a package's or a script's directory's at any
+ * depth of its folders, by function, newest first. Picking one
  * replays it through the code as it is now (`nanyx traces replay`), showing every value it binds at the end of its line
  * as live mode does, and fading every function of the project's own files it didn't enter (see `enteredView.ts`), and
  * again at every save while it is picked; a call the trace doesn't have, where the replay stopped, is marked at its line.
@@ -73,7 +74,10 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
   getTreeItem(item: Item): vscode.TreeItem {
     if (item.kind === "function") {
       const row = new vscode.TreeItem(item.traced.function, vscode.TreeItemCollapsibleState.Expanded);
-      row.description = `${item.traced.traces.length}`;
+      // With traces of more than one project, each function says whose it is, from its workspace folder.
+      const projects = new Set(this.functions.map((traced) => traced.project));
+      row.description =
+        projects.size > 1 ? `${item.traced.traces.length} · ${vscode.workspace.asRelativePath(item.traced.project)}` : `${item.traced.traces.length}`;
       row.iconPath = new vscode.ThemeIcon("symbol-function");
       return row;
     }
@@ -94,14 +98,17 @@ export class TracesView implements vscode.TreeDataProvider<Item>, vscode.Disposa
     return item.kind === "function" ? item.traced.traces.map((trace) => ({ kind: "trace", trace })) : [];
   }
 
-  /** Lists each workspace folder's traces again. */
+  /** Lists again the traces of each project in the workspace that keeps any, at any depth of its folders. */
   private async refresh(): Promise<void> {
     const executable = this.compiler();
-    const folders = vscode.workspace.workspaceFolders ?? [];
     if (!executable) {
       return;
     }
-    const lines = await Promise.all(folders.map((folder) => this.run(executable, listArguments(), folder.uri.fsPath)));
+    const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
+    // Without an exclude of its own, `findFiles` leaves out what `files.exclude` does.
+    const traces = await vscode.workspace.findFiles("**/.nanyx/traces/**/*.nyxtrace");
+    const projects = traceProjects(traces.map((trace) => trace.fsPath), folders);
+    const lines = await Promise.all(projects.map((project) => this.run(executable, listArguments(), project)));
     this.functions = tracedFunctions(lines.flatMap((output) => output.split(/\r?\n/)));
     this.changed.fire(undefined);
   }
