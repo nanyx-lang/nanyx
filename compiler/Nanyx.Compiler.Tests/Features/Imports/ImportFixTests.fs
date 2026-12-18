@@ -61,6 +61,14 @@ let ``A type named before a square-bracket literal offers its import`` () =
     Assert.Equal<string list>([ "Add `import nanyx/collections.mutable`" ], diagnostic.Fixes |> List.map _.Title)
 
 [<Fact>]
+let ``A type written with arguments offers its import, and is reported at its name`` () =
+    let source = "def b: MArray(int) = MArray.create(5)\n"
+    let diagnostic = single (Compiler.compile source)
+    Assert.Equal(DiagnosticCodes.UnknownType.Code, diagnostic.Code)
+    Assert.Equal((source.IndexOf "MArray(", source.IndexOf "MArray(" + 6), (diagnostic.Span.Value.Start, diagnostic.Span.Value.End))
+    Assert.Equal<string list>([ "Add `import nanyx/collections.mutable`" ], diagnostic.Fixes |> List.map _.Title)
+
+[<Fact>]
 let ``A name qualified by a module's name offers that module imported under its name`` () =
     let source = "def n = math.abs(1)\n"
     Assert.Equal<(string * string) list>(
