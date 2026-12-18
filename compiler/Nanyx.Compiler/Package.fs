@@ -253,7 +253,7 @@ module Package =
                 $"""'{name}' can't be read, since the packages the compiler ships can't be seeded into the package cache, '{lookup.Store.Cache}': {String.concat "; " messages}"""
         | Result.Ok _, None ->
             match seeded with
-            | Some copy when VersionRequirement.accepts requirement copy.Version -> Result.Ok(Seeded copy)
+            | Some copy when VersionRequirement.acceptsOf name requirement copy.Version -> Result.Ok(Seeded copy)
             | _ ->
                 match what with
                 | ADependency ->
@@ -268,12 +268,12 @@ module Package =
                     error
                         DiagnosticCodes.DependencyNotLocked
                         $"The linter '{name}' {requirement} is not locked in '{Lockfile.fileName}': run `nanyx pull` to choose its version from the package index and lock it, or give the directory it is in, as in `(package = \"{name}\", from = #path(\"../{name}\"))`"
-        | Result.Ok _, Some locked when not (VersionRequirement.accepts requirement locked.Version) ->
+        | Result.Ok _, Some locked when not (VersionRequirement.acceptsOf name requirement locked.Version) ->
             match seeded with
             // A package the compiler ships, which the manifest now asks for at the compiler's version, as an entry that
             // names none does, though a lockfile written by an earlier compiler locks that compiler's: the copy this one
             // seeded, as if it weren't locked yet, and the next lockfile it writes locks it.
-            | Some copy when VersionRequirement.accepts requirement copy.Version -> Result.Ok(Seeded copy)
+            | Some copy when VersionRequirement.acceptsOf name requirement copy.Version -> Result.Ok(Seeded copy)
             | _ ->
                 error
                     DiagnosticCodes.InvalidManifestValue

@@ -86,6 +86,15 @@ with the compiler of its own version, and a manifest it shows writes `<the compi
   version, until the next resolution locks it, which `nanyx pull`, `build` and `run` do without a line for it. A script
   names one with no version, `::install nanyx.fs`, at the version the compiler seeded, and a script with no `::host`
   runs under the console host at it.
+- **A requirement on a shipped package accepts the compiler's own copy.** Any version a dependency or a host on a
+  shipped package asks for, but one for exactly one version, also accepts the version the compiler ships, if it is of
+  the same major version and no older (`VersionRequirement.acceptsOf`): the resolver, the lockfile's checks and the
+  build all read a requirement on a package so. A shipped package's version moves with the compiler's at every
+  release, changed or not, and below 1.0.0 `0.84` would otherwise accept 0.84.x only. A library published for 0.84
+  that asks for `nanyx.http` `0.84`, as `nanyx.surrealdb` 0.1.1 does, then locked the index's 0.84.0 under compiler
+  0.85.0, beside the 0.85.0 the console host runs against, and the build reached `nanyx.http` by two paths
+  (`NYX0028`). This bends semantic versioning while Nanyx is below 1.0.0; from 1.0.0 a later minor version is
+  compatible anyway, and a major one isn't.
 - **A seeded package takes the others at their seeded versions.** The shipped packages are built and released together,
   and a host runs its program against the copies of the libraries it was built with, which define the types, such as
   `Console`, the two share. So the seeded version of a shipped package depends on each other shipped package it names

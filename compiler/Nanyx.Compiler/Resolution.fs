@@ -208,7 +208,7 @@ module Resolution =
             |> List.choose (fun requirement ->
                 match Lockfile.tryFind requirement.Package lockfile with
                 | None -> Some $"'{requirement.From}' depends on '{requirement.Package}' {requirement.Requirement}, which it doesn't lock"
-                | Some locked when not (VersionRequirement.accepts requirement.Requirement locked.Version) ->
+                | Some locked when not (VersionRequirement.acceptsOf requirement.Package requirement.Requirement locked.Version) ->
                     Some $"'{requirement.From}' depends on '{requirement.Package}' {requirement.Requirement}, which it locks at {locked.Version}"
                 | Some _ -> None)
         let reached =
