@@ -6,18 +6,21 @@ module internal Transpiler.Wasm.StaticTags
 open System
 open Transpiler.Wasm.CoreIr
 
-/// Whether a tag made with `payload` is static: the payload is an int, a sized integer or `char`, a `bool`, a string
+/// Whether a tag made with `payload` is static: the payload is an int, a wider sized integer or `char`, a string
 /// literal or a tag without a payload. A unit payload is not one: such a tag is its code (see `CoreIrUnitPayloads`).
+/// Nor is a payload a tag's value packs, a `bool` or a small integer: such a tag is a value (see `CoreIrLayout.packs`).
 let isStatic (payload: Atom) =
-    match payload with
-    | AInt _
-    | ASized _
-    | ABool _
-    | AString _
-    | ATag _ -> true
-    | AVar _
-    | AUnit
-    | AStaticClosure _ -> false
+    let constant =
+        match payload with
+        | AInt _
+        | ASized _
+        | ABool _
+        | AString _
+        | ATag _ -> true
+        | AVar _
+        | AUnit
+        | AStaticClosure _ -> false
+    constant && not (CoreIrLayout.packs (atomType payload))
 
 /// How many bytes the static cell of a tag with `payload` takes: its count, its code and its payload.
 let private bytesFor (payload: Atom) = 4 + CoreIrLayout.tagCellSize (atomType payload)

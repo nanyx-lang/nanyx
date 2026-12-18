@@ -130,8 +130,12 @@ let private tagHole (valueCode: string) cases (renderText: string -> string) (re
             match payloadKind with
             | None -> renderText (tagText name)
             | Some kind ->
-                let load = if kind = IntPayload then "i64.load" else "i32.load"
-                let payloadCode = $"{valueCode}\n    {load} offset={tagPayloadOffset}"
+                // A `bool` is packed above the tag's code (see `CoreIrLayout.packs`); an int and a string are in its cell.
+                let payloadCode =
+                    match kind with
+                    | BoolPayload -> $"{valueCode}\n    i32.const {packedShift}\n    i32.shr_u"
+                    | IntPayload -> $"{valueCode}\n    i64.load offset={tagPayloadOffset}"
+                    | StringPayload -> $"{valueCode}\n    i32.load offset={tagPayloadOffset}"
                 let opening = renderText (tagOpening name)
                 let closing = renderText tagClosing
                 $"{opening}\n    {renderPayload kind payloadCode}\n    {closing}"

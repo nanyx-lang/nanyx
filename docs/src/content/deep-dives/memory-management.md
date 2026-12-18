@@ -37,6 +37,15 @@ too, the same value `#some` would be: its payload has only one value, so there i
 payload (`IrType.heldPayload`), and once a function is lowered, the tags it makes with a unit payload are made as codes
 and the patterns on such a payload are taken off, the names they bind bound to unit (`CoreIrUnitPayloads`).
 
+A tag whose payload has few enough values packs it into its value, above its code: a `bool`, an `Int8`, `UInt8`,
+`Int16` or `UInt16`. Such a tag is `code | payload << 16`, odd as a code is, so it is never on the heap either:
+`#some(true)` (`CoreIrLayout.packs`). A tag of a union without payloads would fit too, but isn't packed: a payload's
+union can be given where a wider one is expected, `#error(#notFound)` where `#error(#notFound | #some(int))` is, and a
+tag must be held the same whichever union it is seen as. A tag's code is a value's low 16 bits when the value is odd, which `__nanyx_tag_code` and a
+match on a union of codes mask off, so a module numbers at most 32,767 tags; the payload is the value shifted down
+16, with its sign for an `Int8` or an `Int16`. Two packed tags are equal, and hash alike, exactly when their values
+are the same, as two codes are. A union whose tags are all codes or packed is never on the heap, so nothing counts it.
+
 Code generation goes from the typed module through the [core IR](#core-ir) to WebAssembly text.
 
 # Design
@@ -168,8 +177,9 @@ one block per lifted function in the data segment, after the string literals, la
 (the count, the info word, the table slot), with an info word of 0, since nothing drops it. In the core IR it is an
 atom, `AStaticClosure`, so reference counting gives it no dup or drop, and making one is an `i32.const`.
 
-A tag whose payload is a constant, an int, a sized integer or `char`, a `bool`, a string literal or a tag without a
-payload, is the same cell every time it is made too: `#some(0)`, `#error("not found")` or `#error(#notFound)`. So it is
+A tag whose payload is a constant its value doesn't pack, an int, a wider sized integer or `char`, a string literal
+or a tag without a payload, is the same cell every time it is made too: `#some(0)`, `#error("not found")` or
+`#error(#notFound)`. So it is
 static data as well (`StaticTags`), after the static closures, laid out as a tag's cell on the heap is (the count, the
 code and the payload, a string as its literal's address), padded to 4 bytes. In the core IR it is still a `MakeTag`,
 which the emitter writes as an `i32.const` of the cell's address, and which reuse never writes into a block it holds

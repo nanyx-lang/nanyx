@@ -70,7 +70,7 @@ let rec takenApart (fresh: IrType -> Var) (ty: IrType) (pattern: Pattern) : (Pat
                 | _ -> PList([ parts[0] ], Some parts[1]))
     | IrTags tags, PTag(name, Some inner) ->
         match tags |> List.tryFind (fst >> (=) name) with
-        | Some(_, Some payloadTy) ->
+        | Some(_, Some payloadTy) when not (CoreIrLayout.packs payloadTy) ->
             build
                 [ CoreIrLayout.payloadOffset, payloadTy, inner ]
                 (CoreIrLayout.headerSize ty + CoreIrLayout.tagCellSize payloadTy)
@@ -89,7 +89,7 @@ let private allocationSize (value: Expr) =
     match value.Kind with
     | CallRuntime(name, [ head; _ ], _) when Helpers.reusingVariant name = Some Helpers.listConsAt -> Some(Header.countOnly + CoreIrLayout.listCellSize (atomType head))
     // A tag with a constant payload is static, and allocates nothing (see `StaticTags`).
-    | MakeTag(_, payload) when StaticTags.isStatic payload -> None
+    | MakeTag(_, payload) when StaticTags.isStatic payload || CoreIrLayout.packs (atomType payload) -> None
     | MakeTag(_, payload) -> Some(Header.countOnly + CoreIrLayout.tagCellSize (atomType payload))
     | MakeRecord fields -> Some(Header.withInfo + CoreIrLayout.totalSize (fields |> List.map (snd >> atomType)))
     | _ -> None

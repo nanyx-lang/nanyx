@@ -719,6 +719,9 @@ type private FunctionEmitter(context: EmitContext) =
                 | resultConversion -> join "\n    " [ yield! arguments; $"call ${name}"; resultConversion ]
             | _ -> join "\n    " [ atoms args; $"""{(if tail then "return_call" else "call")} ${name}""" ]
         | MakeTag(name, payload) when StaticTags.isStatic payload -> $"i32.const {context.StaticTagAddress(name, payload)}"
+        // A payload the tag's value packs above its code (see `CoreIrLayout.packs`).
+        | MakeTag(name, payload) when CoreIrLayout.packs (atomType payload) ->
+            join "\n    " [ atoms [ payload ]; CoreIrLayout.pack (tagCode (context.TagId name)) ]
         | MakeTag(name, payload) ->
             join "\n    " [
                 $"i32.const {tagCode (context.TagId name)}"
@@ -1365,8 +1368,13 @@ type private FunctionEmitter(context: EmitContext) =
         // The code of the tag the value `valueCode` leaves, of type `ty`, is: a value of a union with no payloads is its
         // own code.
         let tagCodeOf (valueCode: string) (ty: IrType) =
+            let packsSome =
+                match IrType.unfold ty with
+                | IrTags tags -> tags |> List.exists (snd >> Option.exists CoreIrLayout.packs)
+                | _ -> false
             match codeLocals.TryGetValue valueCode with
             | true, local -> $"local.get ${local}"
+            | _ when CoreIrDrop.tagIsCode ty && packsSome -> $"{valueCode}\n      i32.const {codeMask}\n      i32.and"
             | _ when CoreIrDrop.tagIsCode ty -> valueCode
             | _ -> $"{valueCode}\n      call ${helper Helpers.tagCode}"
         // The payload of the tag `name` of a value of `ty`, with its type.
@@ -1376,6 +1384,7 @@ type private FunctionEmitter(context: EmitContext) =
                 | IrTags tags -> tags |> List.tryPick (fun (tag, payload) -> if tag = name then payload else None)
                 | _ -> None
             match payloadTy with
+            | Some payloadTy when CoreIrLayout.packs payloadTy -> $"{valueCode}\n      {CoreIrLayout.unpack payloadTy}", payloadTy
             | Some payloadTy -> $"{valueCode}\n      {load payloadTy CoreIrLayout.payloadOffset}", payloadTy
             | None -> internalError $"a pattern on the payload of `#{name}`, which '{IrType.show ty}' does not give one"
         // The field in `slot` of a record of `ty`, with its type.
