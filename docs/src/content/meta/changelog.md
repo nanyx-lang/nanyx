@@ -8,6 +8,43 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.87.0
+
+*19 December 2026*
+
+Success with nothing to give is now one thing, `ok`, which the result helpers and `try` take as they take any
+`#some`. Tags got cheaper too: a tag without a payload, one with a constant payload and one with a small payload are
+never put on the heap.
+
+**Language**
+
+- `ok` is a reserved word for `#some()`, success with nothing to give, in a value, a type and a pattern. The formatter
+  writes `#some()` as `ok` ([Payloads](../tour/tags#payloads)).
+- **This breaks code** that names something `ok`: rename it.
+- A tag without a payload is the same tag with the unit payload, so `#some` is `#some()` and fits wherever a `#some(a)`
+  is expected. A function that gives `#some | #failed(string)` works with `try`, `??` and the other result helpers
+  ([Payloads](../tour/tags#payloads)).
+
+**Standard library**
+
+- **This breaks code** that matches `#ok`: `set` and `swap` on `MArray`, `MList`, `MVector` and `MSlice`, nanyx.fs's
+  `file.write`, `file.append`, `file.delete` and `dir.create`, and the `FileSystem` context give `ok` in place of
+  `#ok`, so `try` goes on past them ([Error handling](../tour/error-handling#the-try-keyword)).
+
+**Performance**
+
+- A tag whose payload is unit is held as its code, a tag whose payload is a constant, such as `#error("not found")`,
+  is laid out once in the program's data, and a tag whose payload is a `bool` or a small integer is packed into its
+  value. None of them is allocated
+  ([Memory management](../deep-dives/memory-management#summary)).
+- `array.build`, `array.fromSeq` and `array.select` build an array in an `MVector` and hand it over, rather than
+  collecting a list and copying it ([array](../stdlib/array)).
+
+**Fixes**
+
+- A replay that stops at a call its trace doesn't have names the call's arguments as the program wrote them, such as
+  a file's name, rather than raw numbers ([`NYX0321`](../standard-tools/errors#nyx0321-replay-that-diverged)).
+
 # 0.86.0
 
 *18 December 2026*

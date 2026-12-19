@@ -1,11 +1,11 @@
 -- Written by nanyx, which keeps it up to date: don't edit it by hand.
 version = 1
 packages = [
-  (package = "nanyx.cli", version = "0.86.0", sha256 = "f8489db5dfd708f6eef55f4e35b494c68955eab1acb93ac7c7a2b5d1df228844", dependencies = [])
-  (package = "nanyx.fs", version = "0.86.0", sha256 = "861cfb9a2f50d815180cb90ea55dc3562defff3eb3b5fdb97f4a6727080941b1", dependencies = [])
-  (package = "nanyx.http", version = "0.86.0", sha256 = "e17b11dd44282294c62c04a92a887c5cfd496e52586d644a27ed28dbb35f0b40", dependencies = [])
-  (package = "nanyx.http.host", version = "0.86.0", sha256 = "083c59e715f304f01205121d81dabc085ba37a891d786cc1a087257548f06d18", dependencies = ["nanyx.http", "nanyx.wasi"])
+  (package = "nanyx.cli", version = "0.87.0", sha256 = "f8489db5dfd708f6eef55f4e35b494c68955eab1acb93ac7c7a2b5d1df228844", dependencies = [])
+  (package = "nanyx.fs", version = "0.87.0", sha256 = "861cfb9a2f50d815180cb90ea55dc3562defff3eb3b5fdb97f4a6727080941b1", dependencies = [])
+  (package = "nanyx.http", version = "0.87.0", sha256 = "e17b11dd44282294c62c04a92a887c5cfd496e52586d644a27ed28dbb35f0b40", dependencies = [])
+  (package = "nanyx.http.host", version = "0.87.0", sha256 = "083c59e715f304f01205121d81dabc085ba37a891d786cc1a087257548f06d18", dependencies = ["nanyx.http", "nanyx.wasi"])
   (package = "nanyx.json", version = "0.8.0", sha256 = "125359875abcd12ef29a98f00d96c9a33551e027dd912001ba7e92fc38be190a", dependencies = [])
-  (package = "nanyx.redis", version = "0.3.0", sha256 = "c94dbd55c39336b088c9479202d81d4cc7394a40f9b603f4be3bdb6ebc348d38", dependencies = [])
-  (package = "nanyx.wasi", version = "0.86.0", sha256 = "37002ee7e979bc0843d69809ac565f53221808b44dc846bd07807b6947034de6", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
+  (package = "nanyx.redis", version = "0.3.1", sha256 = "6fd9806bea9b92ad02c1852425c36debd380d9b2579976081f1683648353af9b", dependencies = [])
+  (package = "nanyx.wasi", version = "0.87.0", sha256 = "37002ee7e979bc0843d69809ac565f53221808b44dc846bd07807b6947034de6", dependencies = ["nanyx.cli", "nanyx.fs", "nanyx.http"])
 ]
