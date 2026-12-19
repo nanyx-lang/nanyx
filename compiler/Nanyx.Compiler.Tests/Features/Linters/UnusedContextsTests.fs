@@ -80,7 +80,7 @@ let ``An unused context among others is removed with its comma`` () =
 
 [<Fact>]
 let ``An exported def is not reported`` () =
-    Assert.Empty(reported "scoped context Foo = protected ()\n\nexport def f: [Foo] () -> () = { }\n")
+    Assert.Empty(reported "export scoped context Foo = protected ()\n\nexport def f: [Foo] () -> () = { }\n")
 
 [<Fact>]
 let ``A context variable is not a context`` () =

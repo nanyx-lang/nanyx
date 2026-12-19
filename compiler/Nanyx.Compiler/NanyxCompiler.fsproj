@@ -196,6 +196,7 @@
     <Compile Include="DeferredErrors.fs" />
     <Compile Include="Asserts.fs" />
     <Compile Include="FormatSpecChecks.fs" />
+    <Compile Include="ExposedTypes.fs" />
     <Compile Include="LookAlikes.fs" />
     <Compile Include="CheckedModule.fs" />
     <Compile Include="ShadowedContexts.fs" />

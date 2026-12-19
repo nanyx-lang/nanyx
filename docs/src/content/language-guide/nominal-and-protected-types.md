@@ -166,6 +166,9 @@ export def UserId.new: int -> #some(UserId) | #invalidUserId = { value ->
 }
 ```
 
+`UserId` is exported along with `UserId.new`: an exported definition whose type names a type its module doesn't export is
+an error ([NYX0122](../standard-tools/errors#nyx0122)). Exporting it gives other modules its name only.
+
 Outside the `ids` module, callers can pass `UserId` values around and store them in records, but they cannot construct one directly, pattern-match on `UserId(n)` to get at the integer, or treat the value as an `int`:
 
 ```nanyx fragment

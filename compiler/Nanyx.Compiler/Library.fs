@@ -687,6 +687,9 @@ module Compiler =
                 // Each spec written in a hole that its value's type rejects (see `FormatSpecChecks`).
                 let formatSpecErrors =
                     FormatSpecChecks.errors state.TypeDefs (Units.seenOf state >> List.map _.Name) (fun node -> state.ExprTypes |> Map.tryFind node |> Option.map (Unifier.apply subst)) desugared
+                // What the module exports whose type names a nominal type or context it keeps to itself.
+                let exposedErrors =
+                    ExposedTypes.errors origin (fun name -> types |> Map.tryFind name |> Option.map (Unifier.apply subst)) desugared
                 // A script whose statements need `HostRuntime` is told so where they need it, one whose statements use
                 // what escaped a scoped call is told of the escape (NYX0233), and one that calls a def that starts a task
                 // it can't keep is told where (see `TaskCaptures`): that its entry point, which has no span, then doesn't
@@ -773,7 +776,7 @@ module Compiler =
                         state.References
                         state.Symbols
                         desugared
-                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
+                let moduleDiagnostics = testErrors @ componentRootErrors @ componentErrors @ Hosts.reservedExternErrors isHost origin desugared @ blockReExportErrors @ nameErrors @ patternErrors @ associatedErrors @ CustomPatterns.withoutUnknownNoMatch patternErrors (FieldDefaults.contextErrors defaultSpans (Hosts.withoutUnsettledTyped mismatchErrors inferErrors)) @ mismatchErrors @ runtimeErrors @ formatSpecErrors @ exposedErrors @ taskErrors @ (if key = preludeKey then OperatorContexts.ambiguityErrors state else [])
                 let moduleDiagnostics = moduleDiagnostics |> List.map ShadowedContexts.writtenIn |> FieldDefaults.withFillFixes (normalizeSource source) state.MissingFields
                 // A warning doesn't stop the module running or being imported (see `CheckedModule.Warnings`).
                 let moduleErrors, moduleWarnings = moduleDiagnostics |> List.partition Diagnostics.isError

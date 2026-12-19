@@ -219,9 +219,13 @@ def transform: Data -> Data = { data ->
 }
 ```
 
-An exported definition's type can name a type the module doesn't export, as a private type of its own or one it
-imports: a module that imports it can use the values it gives, print them and compare them, but can't write the type's
-name unless some module exports it.
+An exported definition's type, and an exported type's definition, can't name a protected or private type, or a
+protected or private context, that the module declares without exporting: a module that imports it would be given
+values of a type it couldn't write in a signature of its own. That is error [NYX0122](../standard-tools/errors#nyx0122),
+whose fix exports the type. Exporting a private type shows its name and nothing else (see
+[Private types](../language-guide/nominal-and-protected-types#private-opaque-types)). A structural type the module
+keeps to itself, such as `type Point = (x: int, y: int)`, can be named, since it stands for what it is made of, and so
+can a type the module imports.
 
 A module need not be exported to be imported by the other modules of its own package; it is available to them as long as it contains at least one exported definition. To make it importable by other packages too, declare it with `export module`, as `export module http` (see [Public modules](./packages#public-modules)). Re-exports, below, then decide what it offers them.
 

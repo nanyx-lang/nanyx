@@ -1468,6 +1468,26 @@ def half = { (x: float) -> sqrt(x) / 2.0 }  -- error NYX0121: 'sqrt' is imported
 
 To fix it, import the module in this block too, or once at the top of the module.
 
+# NYX0122: Export that names an unexported type
+
+An exported definition's type, or an exported type's definition, names a protected or private type, or context, that
+its module declares without exporting. A module that imports the definition would be given values of a type it
+couldn't name in a signature of its own.
+
+```nanyx
+module counters =
+  type Counter = private int
+
+  export def Counter.zero: Counter = Counter(0)  -- error NYX0122: 'Counter.zero' is exported, but its type names 'Counter', a type the module doesn't export: ...
+```
+
+A definition with no signature is checked by the type inferred for it. An exported private type's definition is not
+checked, since nothing of it shows outside its module. A structural type, such as `type Point = (x: int, y: int)`, can
+be named whether it is exported or not, since it stands for what it is made of.
+
+To fix it, mark the type `export`, which gives other modules its name and, for a private type, nothing more; or don't
+export the definition.
+
 # NYX0201: Type mismatch
 
 A value's type is not the type its place needs: an argument is not what the function takes, a definition's value is
