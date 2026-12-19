@@ -113,7 +113,7 @@ let ``A type the module does not export, a structural type and a context are not
 
   export context Tx = private (commit: () -> ())
 
-  export def Hidden.toString: Hidden -> string = { h -> "hidden" }"""
+  def Hidden.toString: Hidden -> string = { h -> "hidden" }"""
     Assert.Empty(reported source)
 
 [<Fact>]
