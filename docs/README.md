@@ -21,7 +21,7 @@ npm run check    # type-check .astro and .ts files
 - `site/sections.mjs` — the ordered list of sections, their directories and
   sidebar icons. Add a section here and create the matching content directory.
 - `site/shiki-themes.mjs` — the light and dark code themes. The Nanyx grammar
-  comes from `../extension/syntaxes/nanyx.tmLanguage.json`, the same file the
+  comes from `../editors/vscode/syntaxes/nanyx.tmLanguage.json`, the same file the
   VS Code extension ships.
 - `site/rehype-plugins.mjs` — heading level shift, heading anchor links, and
   the names of nominal types in code blocks, in italics as the editor shows
@@ -43,7 +43,7 @@ npm run check    # type-check .astro and .ts files
 
 The [Docs workflow](../.github/workflows/docs.yml) deploys `main` to
 production whenever a merge changes `docs/` (other than this README),
-`examples/` or `extension/syntaxes/`. To deploy at any other time, run it from
+`examples/` or `editors/vscode/syntaxes/`. To deploy at any other time, run it from
 the Actions tab or with:
 
 ```sh
@@ -61,7 +61,7 @@ vercel --prod    # production, nanyx.dev
 vercel           # a preview deployment
 ```
 
-The site is built from `docs/`, `extension/syntaxes/` and `examples/`. A new
+The site is built from `docs/`, `editors/vscode/syntaxes/` and `examples/`. A new
 input outside those directories needs adding to the workflow's `paths`.
 
 ## Machine-readable output

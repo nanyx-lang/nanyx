@@ -60,7 +60,7 @@ isolated says that its programs can't read input.
 
 **The editor.** CodeMirror 6, with a highlighter of its own (`StreamLanguage`) for comments, strings, numbers, tags,
 attributes, directives and type names, whose keywords are the TextMate grammar's
-(`extension/syntaxes/nanyx.tmLanguage.json`): `editor.ts` imports the grammar and reads its `keywords` patterns. Its colours are the
+(`editors/vscode/syntaxes/nanyx.tmLanguage.json`): `editor.ts` imports the grammar and reads its `keywords` patterns. Its colours are the
 docs' code blocks' (`site/shiki-themes.mjs`). Ctrl+Enter, or ⌘+Enter, runs the program.
 
 **Files.** A program is one file, `main.nyx`, or a package of several: its manifest at the top, such as

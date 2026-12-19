@@ -140,7 +140,7 @@ agents alike.
 | `packages/` | The packages the compiler ships, such as the hosts and `nanyx.http` |
 | `docs/` | The documentation site, built with Astro |
 | `examples/` | Example programs and packages |
-| `extension/` | The VS Code extension |
+| `editors/vscode/` | The VS Code extension |
 | `editors/zed/` | The Zed extension |
 | `tree-sitter-nanyx/` | The Tree-sitter grammar, which the Zed extension colours code with |
 

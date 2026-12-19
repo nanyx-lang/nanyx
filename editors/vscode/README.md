@@ -113,12 +113,12 @@ are deleted once nothing runs from them. In development mode the server is also 
 ## Developing the extension
 
 ```bash
-cd extension
+cd editors/vscode
 npm install
 npm run compile
 ```
 
-Press F5 in VS Code with the `extension` folder open to launch an Extension Development Host, or
+Press F5 in VS Code with the `editors/vscode` folder open to launch an Extension Development Host, or
 package it with `npx @vscode/vsce package` and install the `.vsix`. The server's log, and anything the
 extension does to find or download it, is in the **Nanyx** output channel.
 

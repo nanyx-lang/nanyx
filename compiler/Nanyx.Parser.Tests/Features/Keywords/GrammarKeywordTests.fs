@@ -8,7 +8,7 @@ open Parser.Program
 
 /// The VS Code extension's TextMate grammar, which highlights `.nyx` files.
 let private grammarPath =
-    Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "..", "extension", "syntaxes", "nanyx.tmLanguage.json"))
+    Path.GetFullPath(Path.Combine(__SOURCE_DIRECTORY__, "..", "..", "..", "..", "editors", "vscode", "syntaxes", "nanyx.tmLanguage.json"))
 
 /// The words the grammar's `keywords` rules highlight: each rule's `match` is an alternation, `\b(a|b|c)\b`.
 let private highlightedKeywords () =

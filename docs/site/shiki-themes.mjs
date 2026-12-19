@@ -1,9 +1,9 @@
 // Shiki themes for the docs. These mirror the light and dark palettes used
 // across the site and target the scopes emitted by the Nanyx TextMate grammar
-// in ../../extension/syntaxes/nanyx.tmLanguage.json, which `nanyxLanguage` registers with Shiki. The docs' Markdown and
+// in ../../editors/vscode/syntaxes/nanyx.tmLanguage.json, which `nanyxLanguage` registers with Shiki. The docs' Markdown and
 // the home page's `<Code>` blocks both highlight with these.
 
-import nyxGrammar from "../../extension/syntaxes/nanyx.tmLanguage.json";
+import nyxGrammar from "../../editors/vscode/syntaxes/nanyx.tmLanguage.json";
 
 /** The Nanyx grammar, as Shiki takes a language: ```nanyx and ```nyx blocks use it. */
 export const nanyxLanguage = {

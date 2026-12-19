@@ -6,8 +6,8 @@
 docs/src/content/standard-tools/errors.md 7
 docs/src/content/standard-tools/debugger.md 1 # words |> list.map(...), an operator Nanyx doesn't have
 docs/src/content/standard-tools/formatter.md 1 # the formatter's input, arms out of line
-extension/tests/syntax/doc-comments.nyx 1
-extension/tests/syntax/strings.nyx 1
+editors/vscode/tests/syntax/doc-comments.nyx 1
+editors/vscode/tests/syntax/strings.nyx 1
 scratch/eleven.nyx 1
 scratch/four.1.nyx 1
 scratch/four.nyx 1
