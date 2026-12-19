@@ -139,20 +139,42 @@ let typeCheckedIn (action: unit -> 'T) : 'T * string list =
     finally
         typeChecks.Value <- None
 
-/// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`: each a diagnostic at
-/// where the manifest writes what it is about. None when it is a `Manifest` as `nanyx/manifest` declares it.
-let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
-    let cache = ownCache.Value |> Option.defaultValue checked
-    match cache.TryGetValue(struct (path, text)) with
-    | true, errors -> errors
-    | false, _ ->
-        typeChecks.Value |> Option.iter (fun paths -> paths.Enqueue path)
-        let errors = typeCheck path text value
-        if cache.Count >= kept then cache.Clear()
-        cache[struct (path, text)] <- errors
-        errors
+/// The manifests this build of the compiler found no type error in, each an empty file in the package cache's
+/// `.manifests` directory, named by a hash of the compiler's build and the manifest's path and text, which are all its
+/// check depends on: a new process's first check takes about half a second, whatever it checks, and every command reads
+/// the manifests of its package, its host and its linters, which seldom change. A manifest with an error is checked
+/// each time, for its diagnostics.
+module private Clean =
+    let private directory () = IO.Path.Combine(PackageStore.defaultCache (), ".manifests")
 
-/// The check `warm` makes: of a manifest of the fewest fields, at a path no package has.
+    /// How many files the directory holds before it is emptied.
+    let private kept = 1024
+
+    let private file (path: string) (text: string) =
+        let key = String.concat "\u0000" [ CheckedLibrary.build; path; text ]
+        let hash = Security.Cryptography.SHA256.HashData(Text.Encoding.UTF8.GetBytes key)
+        IO.Path.Combine(directory (), Convert.ToHexString(hash).Substring(0, 40))
+
+    /// Whether the manifest at `path`, whose text is `text`, is known to have no type error.
+    let known (path: string) (text: string) : bool =
+        try IO.File.Exists(file path text)
+        with _ -> false
+
+    /// Keeps that the manifest at `path`, whose text is `text`, has no type error. A directory that can't be written
+    /// keeps nothing, and the manifest is checked again.
+    let keep (path: string) (text: string) =
+        try
+            let directory = directory ()
+            IO.Directory.CreateDirectory directory |> ignore
+            if IO.Directory.GetFiles(directory).Length >= kept then
+                for old in IO.Directory.GetFiles directory do
+                    IO.File.Delete old
+            IO.File.WriteAllBytes(file path text, [||])
+        with _ -> ()
+
+/// A check of a manifest of the fewest fields, at a path no package has, made once: a new process spends about half a
+/// second on the first check it makes, whatever it checks, loading the prelude and `nanyx/manifest` and running the
+/// type checker for the first time.
 let private warming =
     lazy
         (let path = IO.Path.Combine(IO.Path.GetTempPath(), "nanyx-warm", "warm.nyxp")
@@ -161,13 +183,33 @@ let private warming =
          | Result.Ok value -> typeCheck path text value |> ignore
          | Result.Error _ -> ())
 
-/// Checks a manifest of the fewest fields, as `check` checks one, if this process hasn't yet: whether it did. A new
-/// process spends about a second on the first check it makes, whatever it checks, loading the prelude and
-/// `nanyx/manifest` and running the type checker for the first time; `nanyx test` makes it a step it times on its own,
-/// rather than a part of reading the package's manifest, whose own check then takes a few milliseconds.
-let warm () : bool =
-    if warming.IsValueCreated then
-        false
-    else
-        warming.Force()
-        true
+/// Starts `warming` on a thread of its own, if this process hasn't made it: a manifest known to be clean
+/// is not compiled, but the check of the package's files that follows is this process's first then, and pays for
+/// starting the type checker; started now, that is paid while the command reads its lockfile and its packages.
+let private warmBehind =
+    let started = ref 0
+    fun () ->
+        if not warming.IsValueCreated && Threading.Interlocked.Exchange(&started.contents, 1) = 0 then
+            Nanyx.LargeStack.start (fun () -> try warming.Force() with _ -> ()) |> ignore
+/// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`: each a diagnostic at
+/// where the manifest writes what it is about. None when it is a `Manifest` as `nanyx/manifest` declares it. One an
+/// earlier process found none in is not compiled again (see `Clean`), but where a test counts the manifests compiled or
+/// has a cache of its own.
+let check (path: string) (text: string) (value: DataValue) : Diagnostic list =
+    let cache = ownCache.Value |> Option.defaultValue checked
+    match cache.TryGetValue(struct (path, text)) with
+    | true, errors -> errors
+    | false, _ ->
+        let acrossProcesses = ownCache.Value.IsNone && typeChecks.Value.IsNone
+        let errors =
+            if acrossProcesses && Clean.known path text then
+                warmBehind ()
+                []
+            else
+                typeChecks.Value |> Option.iter (fun paths -> paths.Enqueue path)
+                let errors = typeCheck path text value
+                if acrossProcesses && errors.IsEmpty then Clean.keep path text
+                errors
+        if cache.Count >= kept then cache.Clear()
+        cache[struct (path, text)] <- errors
+        errors

@@ -34,9 +34,11 @@ module Compiler =
     /// The source of the file at `filePath` parsed past its mistakes, with its doc comments and the diagnostics for the
     /// syntax errors found, which may be none (see `parseModuleFileWithDocsRecovering`), or the errors for contexts
     /// joined with `&` or `+` rather than separated by `,` (see `ContextSeparators`) and keywords written in an old
-    /// order (see `KeywordOrder`), after the syntax errors.
-    let private parseWithDocs (filePath: string) (source: string) =
-        let (items, _, _) as parsedModule, docComments, errors = parseModuleFileWithDocsRecovering filePath source
+    /// order (see `KeywordOrder`), after the syntax errors. It is as the build parsed it to read what it declares and
+    /// imports, if it did (see `ParsedFiles`), unless it is to be parsed `afresh`.
+    let private parseWithDocs (afresh: bool) (filePath: string) (source: string) =
+        let (items, _, _) as parsedModule, docComments, errors =
+            if afresh then ParsedFiles.afresh filePath source else ParsedFiles.take filePath source
         let parsed = parsedModule, docComments
         // An error at a character an earlier look-alike's fix rewrites, as the second of a pair of curly quotes
         // is, is that diagnostic's.
@@ -286,7 +288,7 @@ module Compiler =
         // parsed, or the errors it has (see `parseWithDocs`).
         let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
         let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
-            match parseWithDocs path text with
+            match parseWithDocs checkedModules.Writing.IsSome path text with
             | Ok ((parsed, docs), []) ->
                 fragmentDocs.Add((path, docs))
                 Ok parsed
@@ -295,7 +297,7 @@ module Compiler =
         let resolved =
             // A module with syntax errors is checked with the items that read, for the editor's features, and the errors
             // are its own: it cannot be run or imported.
-            parseWithDocs (checkedModules.FileName origin) source
+            parseWithDocs checkedModules.Writing.IsSome (checkedModules.FileName origin) source
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
@@ -1333,6 +1335,7 @@ module Compiler =
         CheckedLibrary.reading <- false
         NodeId.startAt CheckedLibrary.firstId
         SymbolId.startAt CheckedLibrary.firstId
+        ParsedFiles.clear ()
         Nanyx.LargeStack.run (fun () ->
             let checkedModules = CheckedModules(None)
             let libraryErrors =
