@@ -1,16 +1,30 @@
 name: Release timing
 
-# How long each of the last dozen compiler releases takes to run `nanyx hello`, downloaded as a user gets it, each on a
-# fresh runner of its own: nothing of the release is cached, so its first run is cold and seeds its shipped packages as
-# a new install does. It runs after a Compiler run on main that released (a release made with the Actions token fires
-# no `release` event), and on demand with `gh workflow run "Release timing"`. The run's summary has the table, and its
-# artifact the CSV (see docs/src/content/deep-dives/releases.md, "Release timing").
+# How fast each compiler release is, downloaded as a user gets it, each on a fresh runner of its own: how long its first
+# `nanyx hello` takes, cold, seeding its shipped packages as a new install does, and its second; and how long it takes
+# to check, build and test fixed programs, cold, kept and through the compile server (.github/scripts/release-benchmarks.sh).
+# It is informational: it gates nothing, and a release it can't time is only left out.
+#
+# It runs after a Compiler run on main that released (a release made with the Actions token fires no `release` event),
+# timing the new release and the three before it, so that each release has a comparison made on the same day. Every
+# time it records is appended to releases.csv on the perf-data branch, which the docs site's /performance page charts.
+# `gh workflow run "Release timing"` times the last four releases, `-f releases="0.80.0 0.70.0"` the ones given, and
+# `-f record=false` keeps the times out of the history. See docs/src/content/deep-dives/releases.md, "Release timing".
 on:
   workflow_run:
     workflows: [Compiler]
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      releases:
+        description: The compiler versions to time, separated by spaces (by default the last four releases)
+        required: false
+        default: ""
+      record:
+        description: Append the times to releases.csv on the perf-data branch
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -23,15 +37,20 @@ jobs:
     outputs:
       tags: ${{ steps.list.outputs.tags }}
     steps:
-      # The last dozen compiler releases, newest first. After a Compiler run, only if that run released: the newest
-      # release is of the commit it ran on.
+      # The releases to time, newest first. After a Compiler run, only if that run released: the newest release is of
+      # the commit it ran on.
       - name: List the releases to time
         id: list
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ASKED: ${{ inputs.releases }}
         run: |
-          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.tag_name | startswith("compiler/"))][:12]')
+          if [ -n "$ASKED" ]; then
+            echo "tags=$(printf 'compiler/%s\n' $ASKED | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=50" --jq '[.[] | select(.tag_name | startswith("compiler/"))][:4]')
           newest=$(echo "$releases" | jq -r '.[0].target_commitish')
           if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ "$newest" != "$HEAD_SHA" ]; then
             echo "The Compiler run on $HEAD_SHA released nothing."
@@ -45,11 +64,28 @@ jobs:
     needs: releases
     if: needs.releases.outputs.tags != '[]'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         tag: ${{ fromJson(needs.releases.outputs.tags) }}
     steps:
+      # The benchmark script as this workflow's commit has it.
+      - uses: actions/checkout@v4
+        with:
+          path: workflow
+          sparse-checkout: .github/scripts
+
+      # The programs as the release has them, which it can compile.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.tag }}
+          path: release
+          sparse-checkout: |
+            examples/shop.nyx
+            examples/thaw
+          sparse-checkout-cone-mode: false
+
       - name: Install the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +96,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/nanyx"
           tar -xzf "$RUNNER_TEMP/nanyx-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/nanyx"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "MEASURED=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
 
       # Two runs: the first is cold, and seeds the shipped packages; the second is warm, with the binary in the OS's
       # file cache and the packages seeded. And the sizes, in bytes, of the binary and of everything installed beside it.
@@ -79,11 +116,19 @@ jobs:
           echo "$VERSION: cold $cold ms, warm $warm ms, binary $binary bytes, installed $installed bytes"
           mkdir -p timing
           echo "$VERSION,$cold,$warm,$binary,$installed" > "timing/$VERSION.csv"
+          printf '%s,%s,hello,,hello,first,%s\n%s,%s,hello,,hello,second,%s\n' \
+            "$MEASURED" "$VERSION" "$cold" "$MEASURED" "$VERSION" "$warm" > "timing/$VERSION.programs.csv"
+
+      - name: Time check, build and test
+        run: |
+          bash workflow/.github/scripts/release-benchmarks.sh "$RUNNER_TEMP/nanyx/nanyx" "$VERSION" release "$RUNNER_TEMP/programs.csv" > "timing/$VERSION.md"
+          sed "s/^/$MEASURED,/" "$RUNNER_TEMP/programs.csv" >> "timing/$VERSION.programs.csv"
+          cat "timing/$VERSION.md"
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-timing-${{ env.VERSION }}
-          path: timing/*.csv
+          path: timing/*
           retention-days: 1
 
   summary:
@@ -102,8 +147,9 @@ jobs:
         run: |
           {
             echo "version,cold_ms,warm_ms,binary_bytes,installed_bytes"
-            cat timing/*.csv | sort -t, -k1,1Vr
+            ls timing/*.csv | grep -v programs | xargs cat | sort -t, -k1,1Vr
           } > release-timing.csv
+          cat timing/*.programs.csv > programs.csv
           {
             echo "### nanyx hello, by release"
             echo
@@ -112,10 +158,67 @@ jobs:
             echo "| Release | Cold (ms) | Warm (ms) | Binary (MB) | Installed (MB) |"
             echo "|---|---:|---:|---:|---:|"
             tail -n +2 release-timing.csv | awk -F, '{ printf "| %s | %s | %s | %.1f | %.1f |\n", $1, $2, $3, $4 / 1048576, $5 / 1048576 }'
+            echo
+            echo "## Check, build and test"
+            echo
+            for version in $(cut -d, -f1 < <(tail -n +2 release-timing.csv)); do
+              cat "timing/$version.md" 2>/dev/null
+              echo
+            done
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-timing
-          path: release-timing.csv
+          path: |
+            release-timing.csv
+            programs.csv
           retention-days: 90
+
+  # Appends the times to releases.csv on the perf-data branch, which holds nothing else, so that the history outlives
+  # the artifacts. The branch isn't main, so this commits to it directly; it is made the first time.
+  record:
+    name: Record
+    needs: summary
+    if: ${{ !cancelled() && needs.summary.result == 'success' && (github.event_name == 'workflow_run' || inputs.record) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: perf-data
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-timing
+
+      - name: Append to releases.csv on perf-data
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s programs.csv ] || { echo "Nothing was timed."; exit 0; }
+          git init -q data
+          cd data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git"
+          for attempt in 1 2 3 4; do
+            if git fetch -q --depth 1 origin perf-data; then
+              git checkout -q --detach FETCH_HEAD
+            else
+              git checkout -q --orphan "new-$attempt"
+              git rm -rfq --cached . 2>/dev/null || true
+              printf '%s\n' \
+                "The compiler's speed, release by release: what the Release timing workflow" \
+                "(.github/workflows/release-timing.yml on main) recorded. The docs site's /performance page charts" \
+                "releases.csv. Each row is a median of runs on a GitHub runner, in milliseconds." > README.md
+              echo "measured,version,program,lines,command,mode,ms" > releases.csv
+            fi
+            cat ../programs.csv >> releases.csv
+            git add README.md releases.csv
+            git commit -q -m "Record the times of $(cut -d, -f2 ../programs.csv | sort -uV | tr '\n' ' ')"
+            git push -q origin HEAD:refs/heads/perf-data && exit 0
+            echo "The push failed; trying again."
+            sleep $((attempt * 5))
+          done
+          exit 1

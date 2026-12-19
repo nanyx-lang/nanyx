@@ -1,0 +1,167 @@
+---
+// The compiler's speed, release by release: charts of the times the Release timing workflow records in releases.csv on
+// the perf-data branch, which the page reads when it loads (`src/lib/performance.ts`). How they are measured is in
+// deep-dives/releases.md, "Release timing".
+import Base from "@/layouts/Base.astro";
+import Header from "@/components/Header.astro";
+---
+
+<Base title="Performance · Nanyx" description="How fast each release of the Nanyx compiler checks, builds and tests.">
+  <Header sidebar={false} />
+  <main class="mx-auto max-w-3xl px-6 py-12" data-perf>
+    <h1 class="mb-4 text-4xl font-bold">Performance</h1>
+    <p class="mb-4">
+      How long each release of the compiler takes to check, build and test the same programs, on Linux, from the binary a
+      user downloads. Each release is timed on a fresh GitHub runner, so a few percent either way is noise: the charts are
+      for trends and for big changes. How it is measured is in{" "}
+      <a class="text-primary underline" href="/docs/deep-dives/releases#release-timing">Release timing</a>.
+    </p>
+    <p class="mb-8 text-sm text-muted-foreground">
+      Each program is the release's own copy of it, as the language changes from one release to the next; the tooltip
+      says how many lines it had.
+    </p>
+    <p data-perf-status class="text-muted-foreground">Reading the times…</p>
+    <div data-perf-filter class="perf-filter" role="group" aria-label="Program"></div>
+    <div data-perf-charts></div>
+  </main>
+</Base>
+
+<script>
+  import "@/lib/performance";
+</script>
+
+<style is:global>
+  .perf-filter {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+  }
+  .perf-filter-button {
+    border: 1px solid hsl(var(--border));
+    border-radius: 9999px;
+    padding: 0.25rem 0.875rem;
+    font-size: 0.875rem;
+  }
+  .perf-filter-button[aria-pressed="true"] {
+    background: hsl(var(--primary));
+    border-color: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+  }
+  .perf-muted {
+    color: hsl(var(--muted-foreground));
+    font-size: 0.875rem;
+  }
+  .perf-section {
+    margin-top: 2rem;
+  }
+  .perf-section h2 {
+    font-size: 1.25rem;
+    font-weight: 600;
+  }
+  .perf-legend {
+    display: flex;
+    gap: 1rem;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+  }
+  .perf-swatch {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 2px;
+    margin-right: 0.375rem;
+    vertical-align: -1px;
+    background: var(--perf-color);
+  }
+  .perf-frame {
+    position: relative;
+    margin-top: 0.5rem;
+  }
+  .perf-chart {
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+  .perf-grid {
+    stroke: hsl(var(--border));
+    stroke-width: 1;
+  }
+  .perf-axis {
+    fill: hsl(var(--muted-foreground));
+    font-size: 11px;
+  }
+  .perf-crosshair {
+    stroke: hsl(var(--muted-foreground));
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+  .perf-line {
+    fill: none;
+    stroke: var(--perf-color);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  .perf-dot {
+    fill: var(--perf-color);
+    stroke: hsl(var(--background));
+    stroke-width: 2;
+  }
+  .perf-series-0 {
+    --perf-color: #257de0;
+  }
+  .perf-series-1 {
+    --perf-color: #f47230;
+  }
+  .perf-series-2 {
+    --perf-color: #00b894;
+  }
+  .dark .perf-series-0 {
+    --perf-color: #338ced;
+  }
+  .dark .perf-series-1 {
+    --perf-color: #e76624;
+  }
+  .dark .perf-series-2 {
+    --perf-color: #00a888;
+  }
+  .perf-tooltip {
+    position: absolute;
+    pointer-events: none;
+    min-width: 12rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid hsl(var(--border));
+    border-radius: 0.5rem;
+    background: hsl(var(--background));
+    font-size: 0.8125rem;
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+    transform: translateY(-50%);
+  }
+  .perf-tooltip-title {
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+  .perf-table {
+    margin-top: 2rem;
+    font-size: 0.875rem;
+  }
+  .perf-table summary {
+    cursor: pointer;
+    color: hsl(var(--primary));
+  }
+  .perf-table table {
+    width: 100%;
+    margin-top: 0.5rem;
+    border-collapse: collapse;
+  }
+  .perf-table th,
+  .perf-table td {
+    border-bottom: 1px solid hsl(var(--border));
+    padding: 0.25rem 0.5rem;
+    text-align: left;
+  }
+  .perf-table .perf-number {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+</style>
