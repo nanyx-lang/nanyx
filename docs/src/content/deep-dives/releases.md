@@ -71,18 +71,44 @@ The binaries aren't signed, so macOS quarantines a browser download until the us
 
 ## Release timing
 
-The `Release timing` workflow (`.github/workflows/release-timing.yml`) times how long each of the last dozen compiler
-releases takes to run `nanyx hello`, as a user would get it: it downloads each release's `linux-x64` archive onto a
-fresh `ubuntu-latest` runner of its own, so nothing of the release is cached, and runs it twice: cold, seeding the
-shipped packages as a new install does, and then warm. It records both times, and the sizes of the binary and of the
-whole install beside it. Its summary has a table of the releases, newest first, and its artifact, `release-timing.csv`,
-the same as CSV. It runs after every Compiler run on
-`main` that released: a release made with the Actions token fires no `release` event, so it is started by the Compiler
-run, and goes on only if the newest release is of the commit that run built. `gh workflow run "Release timing"` runs it
-whenever.
+The `Release timing` workflow (`.github/workflows/release-timing.yml`) times compiler releases as a user gets them: it
+downloads each release's `linux-x64` archive onto a fresh `ubuntu-latest` runner of its own, so nothing of the release
+is cached. It is informational: no other workflow waits for it, and a release it can't time is only left out.
+
+On each runner it runs `nanyx hello` twice, cold, seeding the shipped packages as a new install does, and then warm, and
+records the sizes of the binary and of the whole install beside it. Then `.github/scripts/release-benchmarks.sh` times
+`check` and `build` (`nanyx wasm` for a script), and `test` for a package, on three programs, taking the median of five
+runs of each in three ways:
+
+- **cold**: a new process, with nothing kept from the last command (it deletes the package cache's `.runs` and the
+  package's `out` first), so the whole program is compiled;
+- **kept**: a new process after the same command with nothing changed, which a release that keeps runs answers from
+  what it kept ([The compile server](../standard-tools/command-line#the-compile-server));
+- **server**: after a one-line edit to the program, through the compile server, as a command run in a terminal while
+  working is. Only a release with `nanyx server` has these.
+
+The programs are `examples/shop.nyx`, a script; `examples/thaw`, a package of five modules; and `thaw-10k`, Thaw with
+its rules copied into more modules until it is 10,000 lines or more. Each is the release's own copy, taken from its
+tag, since the language changes from one release to the next and an older release can't read today's programs, so a
+program grows and changes a little over time: each time records how many lines the program had. A release older than a
+program, as Thaw is older than 0.83.0, has no times for it.
+
+It runs after every Compiler run on `main` that released: a release made with the Actions token fires no `release`
+event, so it is started by the Compiler run, and goes on only if the newest release is of the commit that run built. It
+then times the new release and the three before it, each on its own runner, so that each release is compared with the
+last few on the same day. `gh workflow run "Release timing"` runs it whenever, on the last four releases, or on those
+given with `-f releases="0.80.0 0.70.0"`.
+
+Its summary has the tables, and its artifact the same as CSV. Every time it takes is also appended to `releases.csv` on
+the `perf-data` branch, which holds nothing else and which the workflow commits to itself, so the history outlives the
+artifacts; `-f record=false` leaves a run out of it. Each row is one median: the day it was measured, the release, the
+program and its lines, the command, how it was run, and the milliseconds. The docs site's
+[Performance](/performance) page reads that file as it loads and charts it, release by release, with each point the
+median of every day that release was timed.
 
 Each release runs on a different runner, so the times carry the runners' noise. A change of a few percent between two
-releases is within it; what the table shows is the trend, and steps such as ReadyToRun's.
+releases is within it; what the charts show is the trend, and steps such as ReadyToRun's. The nightly Timing workflow
+times `main` between releases ([compiler/README.md](https://github.com/nanyx-lang/nanyx/blob/main/compiler/README.md#running-tests)).
 
 # The shipped packages
 
