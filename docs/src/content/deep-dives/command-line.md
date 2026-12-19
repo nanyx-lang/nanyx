@@ -80,11 +80,41 @@ own words: checking the package (`Package.testBuildReporting`), compiling the te
 WebAssembly (`TestBuild.assemble`). Reading the manifest and its dependencies writes lines of its own while it runs,
 over which a stopwatch would be drawn, so `CompileProgress.Took` writes its line once it is done.
 
+## Files checked several at once
+
+A package build compiles its files one after another (`Package.compileAll`), but checks them first, several at once
+(`ParallelChecks.fs`). It reads each file for the imports it writes, at its top level and in its module blocks, and
+gives a file to a thread, one of as many as the machine has processors, once every file of the package it imports has
+been checked; the first file is checked alone, since its check reads what every file imports without saying so, the
+prelude and the host's. Each check is the one the build would make of the file (`Compiler.typecheckPackageFile`), on a
+thread with the stack a check needs (`LargeStack.start`), with the modules checked so far to hand, so it finds its
+imports checked and checks none itself. The build then finds every such file checked, and compiles it with the modules
+its check had (`ParallelChecks.Ahead`), those the check never read among them, which compiling it may be the first to.
+
+What a check gives is taken only if it agrees with what was taken before it: each module it holds must be the very one
+the build has for that key, or one it has none for. Two threads can still check the same module at once, where a file
+imports one in a way the reading doesn't see, as inside a function; the second check to finish is dropped, forgotten
+(`Compiler.forgetCheck`), and its file is left to the build, so a program never has two checks of one module, whose
+symbols would be numbered apart. The build checks these files itself, in its own turn, as it checked every file before:
+
+- a file that doesn't parse, or one of whose imports is neither the standard library's nor a file of the package: a
+  module of another package is checked where it is first needed, and two files may need it at once;
+- a file that imports one of those, or that is in an import cycle, which is reported where the build enters it;
+- every file of a package that splits a module across files (`@partial`), and of a build of fewer than three files.
+
+Each thread's check tells a listener of its own, which keeps what it is told (`ParallelChecks.Recorded`), and the build
+tells its listener each file's when it reaches the file: a listener hears one check at a time. `NANYX_CHECK_THREADS`
+sets how many threads there are, and 1 checks nothing ahead. In the browser, which has one thread, nothing is. On a
+package of 10,000 lines, 39 source files and 38 of tests, on 24 processors, a `nanyx check` in a process of its own
+takes about 1.9 s, against 3.6 s with each file checked after the last, and a `nanyx test` 8.8 s against 12.5 s.
+
 ## Timings
 
 `--timings` records each module's check in `CompileTimings`, and `ModuleCheck.tree` writes the tree: self is the
 check's total less its imports' totals. Where a module is needed again, or is the library's, the compiler tells the
-listener `ModuleReused`, and the line is `(cached)`. Emitting the program to WebAssembly happens per file after
+listener `ModuleReused`, and the line is `(cached)`. A file of a package checked ahead of the build (above) is told as
+the build reaches it, so its check is a line of its own, and the files it imports, checked before it, are `(cached)`
+under it; a file the build checks itself has the checks it made of its imports under it. Emitting the program to WebAssembly happens per file after
 checking, not per module, so it is one line of its own after the tree.
 
 The live view is built by `ModuleCheck.live` from `CompileTimings.SoFar`, the checks finished and under way at a

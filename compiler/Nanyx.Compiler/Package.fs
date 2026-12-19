@@ -822,9 +822,13 @@ module Package =
     /// is needed, since an import cycle is reported where the file being compiled enters it. `listener` is told each
     /// file's path as its compile starts, each module's check as it starts and ends, and each module already checked
     /// where it is needed again, its own file's included. A file that is not among `files` is read by `readFile`.
+    /// The files that can be are checked first, several at once (see `ParallelChecks`): the build then finds each checked,
+    /// and tells `listener` what its check told, in the file's turn.
     let private compileAll (listener: CompileListener) (readFile: string -> string) (modules: PackageModules) (options: LinterOptions) (files: (string * string) list) : (string * CompileResult) list =
         let checkedOnce = Collections.Generic.Dictionary<string, CheckedModule>()
         Nanyx.LargeStack.run <| fun () ->
+        // The files that can be are checked ahead, several at once; the rest as the build reaches them.
+        let ahead = ParallelChecks.precheck readFile modules files checkedOnce
         files
         |> List.map (fun (file, source) ->
             listener.FileStarted file
@@ -836,7 +840,12 @@ module Package =
             let checkedModule =
                 match checkedOnce.TryGetValue key with
                 | true, checkedModule ->
-                    listener.ModuleReused key
+                    match ahead.TryGetValue key with
+                    | true, check ->
+                        check.Tell listener
+                        for importKey, imported in check.Imports do
+                            checkedModules.AddImported(importKey, imported)
+                    | false, _ -> listener.ModuleReused key
                     Result.Ok checkedModule
                 | false, _ -> Compiler.typecheckPackageFile checkedModules origin source
             for KeyValue(checkedKey, result) in Seq.append checkedModules [ Collections.Generic.KeyValuePair(key, checkedModule) ] do

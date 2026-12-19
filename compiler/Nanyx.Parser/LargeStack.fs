@@ -30,3 +30,11 @@ let runWithStack (stackSize: int) (action: unit -> 'T) : 'T =
 /// Runs `action` on a thread with a large stack, waiting for it, and gives its result or raises what it raised. In the
 /// browser, which runs .NET on one thread, it runs `action` on the calling thread, whose stack is the runtime's.
 let run (action: unit -> 'T) : 'T = if System.OperatingSystem.IsBrowser() then action () else runWithStack size action
+
+/// Starts `action` on a thread of its own with the stack `run` gives its work, without waiting for it: for work that
+/// recurses as deeply and runs several at once (see `ParallelChecks`). `action` must not raise.
+let start (action: unit -> unit) : System.Threading.Thread =
+    let thread = System.Threading.Thread(action, size)
+    thread.IsBackground <- true
+    thread.Start()
+    thread
