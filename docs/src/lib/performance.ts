@@ -103,7 +103,8 @@ function niceMax(value: number) {
 }
 
 function formatMs(ms: number) {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10000 ? 1 : 2)} s` : `${ms} ms`;
+  if (ms === 0) return "0";
+  return ms >= 1000 ? `${Number((ms / 1000).toFixed(2))} s` : `${Math.round(ms)} ms`;
 }
 
 /** One chart: a line per command, the releases along the bottom, milliseconds up the side. */
