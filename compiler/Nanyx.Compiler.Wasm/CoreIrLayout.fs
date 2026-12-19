@@ -82,6 +82,30 @@ let payloadOffset = tagPayloadOffset
 /// How many bytes a tag cell with a payload of `payload` takes: its code, then its payload.
 let tagCellSize (payload: IrType) = payloadOffset + size payload
 
+/// Whether a tag's payload of `payload` is packed into its value, above its code, rather than kept in a cell: a
+/// `bool`, an `Int8`, `UInt8`, `Int16` or `UInt16`. Such a tag is `code | payload << 16`, odd as a code is, and never
+/// on the heap: `#some(true)`. A tag of a union is never packed, though a code would fit: a payload's union can be
+/// given where a wider one is expected (`#error(#notFound)` where `#error(#notFound | #some(int))` is), whose tags are
+/// cells, and how a tag is held must not depend on which union it is seen as.
+let packs (payload: IrType) =
+    match payload with
+    | IrBool
+    | IrSized(SizedInteger.Int8 | SizedInteger.UInt8 | SizedInteger.Int16 | SizedInteger.UInt16) -> true
+    | _ -> false
+
+/// Whether a tag with `payload` is a cell on the heap: it has a payload, and the payload isn't packed (see `packs`).
+let inCell (payload: IrType option) = payload |> Option.exists (packs >> not)
+
+/// The code that leaves the payload of `payload`'s type of the packed tag value on the stack (see `packs`).
+let unpack (payload: IrType) =
+    let shift = match payload with IrSized(SizedInteger.Int8 | SizedInteger.Int16) -> "i32.shr_s" | _ -> "i32.shr_u"
+    $"i32.const {packedShift}\n    {shift}"
+
+/// The code that makes the packed tag value of the code `code` from the payload on the stack (see `packs`).
+let pack (code: int) =
+    if code > codeMask then internalError $"the tag code {code}, past the {codeMask} a packed payload leaves room for"
+    $"i32.const {packedShift}\n    i32.shl\n    i32.const {code}\n    i32.or"
+
 /// How many bytes the header in front of an object of `ty` on the heap takes, which is how far before its pointer its
 /// count is: an info word follows the count of a string, a record and a closure (see `Header`).
 let headerSize (ty: IrType) =

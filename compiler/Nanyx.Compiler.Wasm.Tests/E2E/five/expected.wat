@@ -219,6 +219,8 @@
     i32.and
     if (result i32)
       local.get $tag
+      i32.const 65535
+      i32.and
     else
       local.get $tag
       i32.load

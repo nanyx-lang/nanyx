@@ -189,29 +189,38 @@ let private compareBody (tagId: string -> int option) (ty: IrType) : string list
           "end"
           yield! sign [ "local.get $lena"; "local.get $lenb"; "i32.gt_s" ] [ "local.get $lena"; "local.get $lenb"; "i32.lt_s" ] ]
     | IrTags tags ->
-        // A tag without a payload is its code, which is odd; one with a payload is a pointer to a cell that holds its
-        // code and then its payload. Two tags are ordered by their codes, which follow the program's numbers of them,
-        // and two of the same tag by their payloads.
-        let code var = [ $"local.get ${var}"; "i32.const 1"; "i32.and"; "if (result i32)"; $"  local.get ${var}"; "else"; $"  local.get ${var}"; "  i32.load"; "end"; $"local.set $code{var}" ]
+        // A tag without a payload is its code, which is odd, and so is one whose payload is packed above its code (see
+        // `CoreIrLayout.packs`); one with any other payload is a pointer to a cell that holds its code and then its
+        // payload. Two tags are ordered by their codes, which follow the program's numbers of them, and two of the same
+        // tag by their payloads.
+        let code var =
+            [ $"local.get ${var}"; "i32.const 1"; "i32.and"; "if (result i32)"; $"  local.get ${var}"; $"  i32.const {codeMask}"; "  i32.and"
+              "else"; $"  local.get ${var}"; "  i32.load"; "end"; $"local.set $code{var}" ]
         let comparePayload payloadTy =
-            let payload var = [ $"local.get ${var}"; CoreIrLayout.load payloadTy CoreIrLayout.payloadOffset ]
+            let payload var =
+                if CoreIrLayout.packs payloadTy then [ $"local.get ${var}"; CoreIrLayout.unpack payloadTy ]
+                else [ $"local.get ${var}"; CoreIrLayout.load payloadTy CoreIrLayout.payloadOffset ]
             payload "a" @ payload "b" @ [ $"call ${compareName payloadTy}"; "return" ]
         let payloads = tags |> List.choose (fun (name, payloadTy) -> payloadTy |> Option.map (fun payloadTy -> name, payloadTy))
-        let comparePayloads =
+        let comparePayloadsWhere (held: IrType -> bool) =
             payloads
+            |> List.filter (snd >> held)
             |> List.choose (fun (name, payloadTy) -> tagId name |> Option.map (fun id -> id, payloadTy))
             |> List.collect (fun (id, payloadTy) ->
                 [ "local.get $codea"; $"i32.const {tagCode id}"; "i32.eq"; "if"; yield! indent (comparePayload payloadTy); "end" ])
+        let comparePacked = comparePayloadsWhere CoreIrLayout.packs
+        let comparePayloads = comparePayloadsWhere (CoreIrLayout.packs >> not)
         [ "(local $codea i32)"; "(local $codeb i32)"; "(local $order i32)" ],
         [ yield! code "a"
           yield! code "b"
           yield! sign [ "local.get $codea"; "local.get $codeb"; "i32.gt_s" ] [ "local.get $codea"; "local.get $codeb"; "i32.lt_s" ]
           yield! orReturnOrder
-          // The same tag: one without a payload is equal to itself.
+          // The same tag: one without a payload is equal to itself, and one whose payload is packed is ordered by it.
           "local.get $a"
           "i32.const 1"
           "i32.and"
           "if"
+          yield! indent comparePacked
           "  i32.const 0"
           "  return"
           "end"

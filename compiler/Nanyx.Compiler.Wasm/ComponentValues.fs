@@ -326,7 +326,9 @@ type Generator(tagCode: string -> int, recordLayout: string list -> int, useHelp
                     | None -> [ $"i32.const {tagCode tag}" ]
                     | Some item ->
                         let itemIr = payloadType ir tag
-                        [ $"i32.const {tagCode tag}"; yield! payload tag item itemIr; this.Storing Helpers.tagBox itemIr ]
+                        // A payload the tag's value packs above its code (see `CoreIrLayout.packs`), or a cell.
+                        if CoreIrLayout.packs itemIr then [ yield! payload tag item itemIr; CoreIrLayout.pack (tagCode tag) ]
+                        else [ $"i32.const {tagCode tag}"; yield! payload tag item itemIr; this.Storing Helpers.tagBox itemIr ]
                 [ $"local.get {discriminant}"
                   $"i32.const {index}"
                   "i32.eq"
@@ -524,7 +526,7 @@ type Generator(tagCode: string -> int, recordLayout: string list -> int, useHelp
                             let itemIr = payloadType ir tag
                             let held = this.Local(CoreIrLayout.valueType itemIr)
                             [ $"local.get {value}"
-                              CoreIrLayout.load itemIr CoreIrLayout.payloadOffset
+                              if CoreIrLayout.packs itemIr then CoreIrLayout.unpack itemIr else CoreIrLayout.load itemIr CoreIrLayout.payloadOffset
                               $"local.set {held}"
                               yield! this.LowerMemory item itemIr held address (offset + payloadOffset cases) ]
                     [ $"local.get {code}"

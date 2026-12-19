@@ -22,10 +22,10 @@ let partsName (name: string) = name + partsSuffix
 let isPartsName (name: string) = name.EndsWith partsSuffix
 
 /// The tags of `ty`, each with the type of its payload if it has one, when `ty` is a union of tags at least one of
-/// which has a payload.
+/// which is a cell: a tag whose payload is packed is a value already (see `CoreIrLayout.packs`).
 let private payloadTags (ty: IrType) : (string * IrType option) list option =
     match ty with
-    | IrTags tags when tags |> List.exists (snd >> Option.isSome) -> Some tags
+    | IrTags tags when tags |> List.exists (snd >> CoreIrLayout.inCell) -> Some tags
     | _ -> None
 
 /// The type the second version of a function that gives `tags` returns: the same tags without their payloads, which

@@ -68,6 +68,13 @@ type Storage =
 /// Where a tag cell's payload is: after its code (see the memory model at `runtimeHelpers`).
 let tagPayloadOffset = 4
 
+/// How far up a packed payload is in its tag's value (see `CoreIrLayout.packs`): a code is below it, so a module
+/// numbers at most 32,767 tags.
+let packedShift = 16
+
+/// The bits of a tag's value that are its code, below a packed payload.
+let codeMask = (1 <<< packedShift) - 1
+
 /// The header in front of an object on the heap, before its pointer (see the memory model at `runtimeHelpers`).
 module Header =
     /// A list cell's or a tag cell's: its count. `newCell` makes it.
@@ -976,7 +983,8 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             $"  call ${Helpers.copyBytes}"
             "  local.get $dst"
             ")" ]
-      // Which tag a tag value is: the value itself when it is a code (odd), else the code in its cell.
+      // Which tag a tag value is: the value's low bits when it is odd, a code or a tag with a packed payload above its
+      // code (see `CoreIrLayout.packs`), else the code in its cell.
       Helpers.tagCode,
       lines
           [ $"(func ${Helpers.tagCode} (param $tag i32) (result i32)"
@@ -985,6 +993,8 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
             "  i32.and"
             "  if (result i32)"
             "    local.get $tag"
+            $"    i32.const {codeMask}"
+            "    i32.and"
             "  else"
             "    local.get $tag"
             "    i32.load"

@@ -23,7 +23,8 @@ let rec isHeapType (ty: IrType) =
     | IrRecord _
     | IrFunction _
     | IrBox -> true
-    | IrTags tags -> tags |> List.exists (snd >> Option.isSome)
+    // A tag whose payload is packed is never a cell (see `CoreIrLayout.packs`).
+    | IrTags tags -> tags |> List.exists (snd >> CoreIrLayout.inCell)
     | IrInt
     | IrSized _
     | IrFloat
@@ -33,8 +34,9 @@ let rec isHeapType (ty: IrType) =
     | IrError
     | IrWord -> false
 
-/// Whether a value of `ty` is a tag of a union with no payloads, which is its own code: never a cell, so its code is read
-/// with no call of `Helpers.tagCode`.
+/// Whether a value of `ty` is a tag of a union with no payloads but packed ones, which is never a cell, so its code is
+/// read with no call of `Helpers.tagCode`: the value itself, or its low bits where a tag packs a payload (see
+/// `CoreIrLayout.packs`).
 let tagIsCode (ty: IrType) =
     match IrType.unfold ty with
     | IrTags _ -> not (isHeapType ty)
