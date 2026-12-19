@@ -21,7 +21,10 @@
   literal `Slice[1, 2, 3]` a slice of all of a new array.
 module slice
 
-import nanyx/array
+import (
+  nanyx/array
+  nanyx/mvector
+)
 
 export type Slice(a) = private (items: Array(a), start: int, length: int)
 
@@ -195,32 +198,40 @@ def foldBackFrom: [c] Slice(a), int, b, ([c] b, a -> b) -> b = { s, index, acc, 
 
 --| An array of the elements of `s` that `keep` holds for, in order.
 export def Slice.filter: [c] Slice(a), ([c] a -> bool) -> Array(a) = { s, keep ->
-  array.fromList(
-    foldBackFrom(s, s.length - 1, [], { acc, x -> if keep(x) then [x, ...acc] else acc })
-  )
+  array.filter(Slice.toArray(s), keep)
 }
 
 --| An array of the values `f` gives as `#some`, in order, leaving out the elements it gives `#skip`
   for: a `map` and a `filter` in one walk.
 export def Slice.filterMap: [c] Slice(a), ([c] a -> #some(b) | #skip) -> Array(b) = { s, f ->
-  array.fromList(
-    foldBackFrom(
-      s
-      s.length - 1
-      []
-      { acc, x ->
-        match f(x)
-          | #some(y) -> [y, ...acc]
-          | #skip -> acc
-      }
-    )
-  )
+  memory {
+    def items = MVector.empty()
+
+    for s | x ->
+      match f(x)
+        | #some(y) -> MVector.add(items, y)
+        | #skip -> ()
+
+    MVector.toArray(items)
+  }
 }
 
 --| An array of the values `f` emits for each element in turn, in the order it emits them, as
   [`list.select`] gives them: `f` calls [`Emit`]'s `emit` for each.
 export def Slice.select: [c] Slice(a), ([c, Emit(b)] a -> ()) -> Array(b) = { s, f ->
-  array.fromList(list.select(Slice.toList(s), f))
+  memory {
+    def items = MVector.empty()
+    use Emit(emit = { y -> MVector.add(items, y) }) in eachFrom(s, 0, f)
+    MVector.toArray(items)
+  }
+}
+
+-- `f` run on each element of `s` from `index` on, in turn.
+def eachFrom: [c] Slice(a), int, ([c] a -> ()) -> () = { s, index, f ->
+  if index < s.length then
+    f(__nanyx_array_get(s.items, s.start + index))
+    eachFrom(s, index + 1, f)
+  else ()
 }
 
 --| The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields

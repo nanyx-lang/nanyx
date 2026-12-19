@@ -231,7 +231,7 @@ def sources: [Analysis] MadeFrom, Expr -> Set(SymbolId) = { madeFrom, e ->
             | #none -> false
         | #unknown -> false
 
-    if isLocal and isEffectful then Set.fromList([held.id]) else Set.empty
+    if isLocal and isEffectful then Set[held.id] else Set.empty
   }
 
   def madeBy = { () ->
