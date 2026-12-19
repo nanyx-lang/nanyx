@@ -56,12 +56,12 @@ def `reads the fake's file` = {
     readFile = { _ -> #some("port = 8080") }
     readFileBytes = { _ -> #notFound }
     readFileChunk = { _, _, _ -> #notFound }
-    writeFile = { _, _ -> #ok }
-    appendFile = { _, _ -> #ok }
+    writeFile = { _, _ -> ok }
+    appendFile = { _, _ -> ok }
     pathExists = { _ -> true }
-    deleteFile = { _ -> #ok }
+    deleteFile = { _ -> ok }
     listDirectory = { _ -> #notFound }
-    createDirectory = { _ -> #ok }
+    createDirectory = { _ -> ok }
   )
 
   assert(port() == "port = 8080")

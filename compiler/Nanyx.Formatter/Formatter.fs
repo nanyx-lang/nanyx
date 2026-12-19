@@ -189,6 +189,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | ListExpr items when sourceText.IsTable e.Span -> tableDoc e.Span items
         | ListExpr items -> listDoc e.Span [ Choice1Of2 items ]
         | TagExpr(n, None) -> text ("#" + n)
+        | TagExpr(n, Some (Kind UnitExpr)) when n = OkSyntax.tag -> text OkSyntax.keyword
         | TagExpr(n, Some (Kind UnitExpr)) -> text $"#{n}()"
         | TagExpr(n, Some payload) -> cat [ text ("#" + n); parenFields payload (e.Span.Start + 1 + n.Length) e.Span.End ]
         | MemberAccess(target, field, _) ->

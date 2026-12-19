@@ -41,17 +41,17 @@ export context FileSystem = (
   readFileChunk: [Async] (Path, int, int) -> #some(string) | FsError
   --| Writes `text` to the file at `at` in UTF-8, in place of what it held, making it when there is
     none.
-  writeFile: [Async] (Path, string) -> #ok | FsError
+  writeFile: [Async] (Path, string) -> ok | FsError
   --| Writes `text` to the end of the file at `at` in UTF-8, making it when there is none.
-  appendFile: [Async] (Path, string) -> #ok | FsError
+  appendFile: [Async] (Path, string) -> ok | FsError
   --| Whether there is a file or a directory at `at` that the program may reach.
   pathExists: [Async] Path -> bool
   --| Deletes the file at `at`.
-  deleteFile: [Async] Path -> #ok | FsError
+  deleteFile: [Async] Path -> ok | FsError
   --| The names of what the directory at `at` holds, in no order, without `.` and `..`.
   listDirectory: [Async] Path -> #some(list(string)) | FsError
   --| Makes the directory `at`, in a directory that is there already.
-  createDirectory: [Async] Path -> #ok | FsError
+  createDirectory: [Async] Path -> ok | FsError
 )
 
 --| What a test's `body` gives, run with a `FileSystem` that holds its files in memory, starting with
@@ -92,14 +92,14 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
         match written(store, at, { _ -> text })
           | #some(held) ->
             store := held
-            #ok
+            ok
           | e -> e
       }
       appendFile = { at, text ->
         match written(store, at, { before -> before ++ text })
           | #some(held) ->
             store := held
-            #ok
+            ok
           | e -> e
       }
       pathExists = { at ->
@@ -112,7 +112,7 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
         match entryIn(store, at)
           | #file(_) ->
             store := Map.remove(store, Path.toString(at))
-            #ok
+            ok
           | #directory -> #isDirectory
           | e -> e
       }
@@ -128,9 +128,9 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
           | #directory -> #alreadyExists
           | #notFound ->
             match directoryAbove(store, at)
-              | #ok ->
+              | ok ->
                 store := Map.insert(store, Path.toString(at), #directory)
-                #ok
+                ok
               | e -> e
           | e -> e
       }
@@ -169,20 +169,20 @@ def entryIn: Map(string, Held), Path -> #file(string) | #directory | FsError = {
       | #some(#directory) -> #directory
       | #notFound ->
         match directoryAbove(held, at)
-          | #ok -> #notFound
+          | ok -> #notFound
           | e -> e
 }
 
---| Whether the directory `at` is in is there in `held`: `#ok`, or `#notFound`, or `#notDirectory`
+--| Whether the directory `at` is in is there in `held`: `ok`, or `#notFound`, or `#notDirectory`
   when it is a file.
-def directoryAbove: Map(string, Held), Path -> #ok | FsError = { held, at ->
+def directoryAbove: Map(string, Held), Path -> ok | FsError = { held, at ->
   match path.parent(at)
     | #some(up) ->
       match entryIn(held, up)
-        | #directory -> #ok
+        | #directory -> ok
         | #file(_) -> #notDirectory
         | e -> e
-    | #none -> #ok
+    | #none -> ok
 }
 
 --| The text of the file at `at` in `held`.
@@ -203,7 +203,7 @@ def written
       | #directory -> #isDirectory
       | #notFound ->
         match directoryAbove(held, at)
-          | #ok -> #some(Map.insert(held, Path.toString(at), #file(change(""))))
+          | ok -> #some(Map.insert(held, Path.toString(at), #file(change(""))))
           | e -> e
       | e -> e
   }
@@ -257,14 +257,14 @@ export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
         match overwritten(layers, at, { _ -> text })
           | #some(next) ->
             layers := next
-            #ok
+            ok
           | e -> e
       }
       appendFile = { at, text ->
         match overwritten(layers, at, { before -> before ++ text })
           | #some(next) ->
             layers := next
-            #ok
+            ok
           | e -> e
       }
       pathExists = { at ->
@@ -278,7 +278,7 @@ export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
         match kindOf(layers, at)
           | #file ->
             layers := Map.insert(layers, Path.toString(at), #deleted)
-            #ok
+            ok
           | #directory -> #isDirectory
           | #missing -> missingError(layers, at)
           | e -> e
@@ -296,7 +296,7 @@ export def overlay: [c, FileSystem] ([c, FileSystem] () -> a) -> a = { body ->
             match parentKind(layers, at)
               | #directory ->
                 layers := Map.insert(layers, Path.toString(at), #directory)
-                #ok
+                ok
               | #file -> #notDirectory
               | #missing -> #notFound
               | e -> e

@@ -369,6 +369,7 @@ and singlePattern (c: Cursor) : Pattern =
         c
         [ (fun () -> c.Expects(Keyword, "else")), (fun () -> elsePattern c)
           (fun () -> c.StartsWith Hash), (fun () -> tagPattern c)
+          (fun () -> c.Expects(Keyword, OkSyntax.keyword)), (fun () -> OkSyntax.pattern (c.SpanOf(c.Take())))
           guardNext, (fun () -> guardPattern c)
           literalNext, (fun () -> literalOrRangePattern c)
           (fun () -> nominalNext c), (fun () -> recordPatternByPosition c)

@@ -227,9 +227,9 @@ def isoDigitRun: string, int, int -> int = { text, at, counted ->
     else counted
 }
 
---| `#some()` if the byte of `text` at `at` is `byte`, which ISO 8601 writes as `written`.
-def isoExpect: string, int, int, string -> #some() | #notIso(NotIso) = { text, at, byte, written ->
-  if isoByte(text, at) == byte then #some() else #notIso(NotIso(at = at, expected = written))
+--| `ok` if the byte of `text` at `at` is `byte`, which ISO 8601 writes as `written`.
+def isoExpect: string, int, int, string -> ok | #notIso(NotIso) = { text, at, byte, written ->
+  if isoByte(text, at) == byte then ok else #notIso(NotIso(at = at, expected = written))
 }
 
 --| `n`, read at `at`, if it is from `low` to `high`, which ISO 8601 says as `what`.
@@ -400,7 +400,7 @@ export def Instant.fromIsoString
         def offset = try isoOffsetAt(text, fraction.next)
 
         try if offset.next == end
-          then #some()
+          then ok
           else #notIso(NotIso(at = offset.next, expected = "the end of the text"))
 
         def local = days * isoDay + hours * 3_600 + minutes * 60 + seconds

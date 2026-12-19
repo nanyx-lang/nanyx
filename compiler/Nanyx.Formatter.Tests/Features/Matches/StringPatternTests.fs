@@ -19,7 +19,7 @@ let ``A string pattern is kept as it is written`` () =
 
 [<Fact>]
 let ``The type a hole reads is written with one space after its colon`` () =
-    formatsTo """def ok = s is "#{(id: TodoId)}" """ """def ok = s is "#{(id:TodoId)}" """
+    formatsTo """def matches = s is "#{(id: TodoId)}" """ """def matches = s is "#{(id:TodoId)}" """
 
 [<Fact>]
 let ``A string pattern with a hole is kept when its def's layout breaks and moves it to a new indent`` () =

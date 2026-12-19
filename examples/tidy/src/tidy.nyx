@@ -99,19 +99,13 @@ def whyOf: Path, Why -> string = { folder, why ->
 def moved: [Async, FileSystem] Move -> #some(Path) | FsError = { move ->
   proc {
     def shelf = path.parent(move.to) \orCrash("a shelf is a folder")
-    if not file.exists(shelf) then (try done(dir.create(shelf))) else ()
+    if not file.exists(shelf) then (try dir.create(shelf)) else ()
     def text = try file.read(move.from)
     def to = freeName(move.to, 1)
-    try done(file.write(to, text))
-    try done(file.delete(move.from))
+    try file.write(to, text)
+    try file.delete(move.from)
     return to
   }
-}
-
---| `#ok` as `#some()`, for `try`, which goes on only from a `#some`.
-def done: (#ok | FsError) -> #some() | FsError = {
-  | #ok -> #some()
-  | e -> e
 }
 
 --| `at`, or, when something is there already, the first of `name (2).ext`, `name (3).ext` and on

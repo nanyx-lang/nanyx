@@ -237,7 +237,7 @@ let ``Type names refer to imported types in their own file`` () =
         let moduleSource = "module shapes\nexport type Shape = #circle(int) | #square(int)\n"
         File.WriteAllText(modulePath, moduleSource)
         let mainPath = Path.Combine(dir, "main.nyx")
-        let mainSource = "module main\nimport shapes\ndef unit: Shape = #circle(1)\ndef ok: Sequence(int) = seq.fromList([1])\n"
+        let mainSource = "module main\nimport shapes\ndef unit: Shape = #circle(1)\ndef numbers: Sequence(int) = seq.fromList([1])\n"
         File.WriteAllText(mainPath, mainSource)
         let result = compileInPackage mainPath
         Assert.True(result.Diagnostics.IsEmpty, sprintf "%A" result.Diagnostics)
@@ -361,7 +361,7 @@ def local = {
 
 [<Fact>]
 let ``Hovering an imported type's name shows its definition`` () =
-    let source = "def ok: Sequence(int) = seq.fromList([1])\n"
+    let source = "def numbers: Sequence(int) = seq.fromList([1])\n"
     Assert.Equal(
         Some ("type Sequence(a) = [k] protected (next: ([k] () -> #next(a, seq(a)) | #done))", "Sequence"),
         typeDefinitionHover "" (Compiler.compile source) source (offsetOf source "Sequence" 0 1))

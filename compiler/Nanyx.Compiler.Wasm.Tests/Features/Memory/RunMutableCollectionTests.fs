@@ -47,7 +47,7 @@ def apply: string, float, float -> #some(float) | #none = { op, a, b ->
 def evaluate: string -> #some(float) | #none = { text ->
   memory {
     def stack: MStack(float) = MStack.empty()
-    mut ok = true
+    mut valid = true
     for text \split(on = " ") | token ->
       match float.fromString(token)
         | #some(x) -> stack \push(x)
@@ -58,9 +58,9 @@ def evaluate: string -> #some(float) | #none = { text ->
             | (#some(x), #some(y)) ->
               match apply(token, x, y)
                 | #some(answer) -> stack \push(answer)
-                | #none -> ok := false
-            | _ -> ok := false
-    if ok and MStack.length(stack) == 1 then
+                | #none -> valid := false
+            | _ -> valid := false
+    if valid and MStack.length(stack) == 1 then
       match stack \pop
         | #some(answer) -> #some(answer)
         | #empty -> #none
@@ -100,7 +100,7 @@ def main = {
   println(empty)
 }
 """
-    runSource (source.ReplaceLineEndings "\n") |> assertRan "([a, B, c], 3, #some(a), #some(c), #notFound, #notFound, #ok, #outOfRange)\n(0, [])\n"
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "([a, B, c], 3, #some(a), #some(c), #notFound, #notFound, ok, #outOfRange)\n(0, [])\n"
 
 [<Fact>]
 let ``Run - += adds to a mutable list, and gives ()`` () =

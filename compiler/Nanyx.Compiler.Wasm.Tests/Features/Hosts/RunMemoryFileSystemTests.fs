@@ -145,14 +145,14 @@ import (
   nanyx.fs/path as path
 )
 
-def save: [Async, FileSystem] int -> #ok | FsError = { port ->
+def save: [Async, FileSystem] int -> ok | FsError = { port ->
   file.write(path.of("app.toml"), "port = {port}")
 }
 
 @test
 def `saves the port` = {
   filesystem.inMemory([("app.toml", "port = 8080")], {
-    assert(save(9090) == #ok)
+    assert(save(9090) == ok)
     assert(file.read(path.of("app.toml")) == #some("port = 9090"))
   })
 }
@@ -219,7 +219,7 @@ let ``A real file an overlay deletes is gone from its listing and its reads, and
   ]
 }), "\n"))"""
     Assert.Equal<string list>(
-        [ "#ok"; "#some([sub/c.txt])"; "#notFound"; "false"; "#ok"; "#some(again)"; "#some([sub/b.txt, sub/c.txt])" ],
+        [ "ok"; "#some([sub/c.txt])"; "#notFound"; "false"; "ok"; "#some(again)"; "#some([sub/b.txt, sub/c.txt])" ],
         lines)
     Assert.Equal("beta", File.ReadAllText(Path.Combine(real.Path, "sub", "b.txt")))
 
@@ -246,7 +246,7 @@ let ``nanyx run --files-in-memory reads the real files and keeps what the progra
     directory.Write "main.nyx" writing
     let outcome = nanyxIn directory.Path [ "run"; "--files-in-memory"; "main.nyx" ]
     Assert.Equal("", outcome.StandardError)
-    Assert.Equal("#some(alpha)\n#ok\n#ok\n#some(changed)\n#some(made)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
+    Assert.Equal("#some(alpha)\nok\nok\n#some(changed)\n#some(made)\n", outcome.StandardOutput.ReplaceLineEndings "\n")
     Assert.Equal("alpha", File.ReadAllText(Path.Combine(directory.Path, "a.txt")))
     Assert.False(File.Exists(Path.Combine(directory.Path, "made.txt")))
 

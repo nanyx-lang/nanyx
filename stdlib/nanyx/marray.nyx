@@ -220,26 +220,26 @@ export def MArray.at: [Memory] MArray(a), int -> #some(a) | #notFound = { MArray
     else #notFound
 }
 
---| Changes the element of `xs` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+--| Changes the element of `xs` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
   when `index` is negative or past the end, and `xs` is left as it was.
 export def MArray.set
-  : [Memory] MArray(a), int, a -> #ok | #outOfRange
+  : [Memory] MArray(a), int, a -> ok | #outOfRange
   = { MArray(xs), index, value ->
     if index >= 0 and index < __nanyx_marray_length(xs) then
       __nanyx_marray_set(xs, index, value)
-      #ok
+      ok
     else #outOfRange
   }
 
---| Swaps the elements of `xs` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or
+--| Swaps the elements of `xs` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or
   past the end, and `xs` is left as it was.
-export def MArray.swap: [Memory] MArray(a), int, int -> #ok | #outOfRange = { MArray(xs), i, j ->
+export def MArray.swap: [Memory] MArray(a), int, int -> ok | #outOfRange = { MArray(xs), i, j ->
   def length = __nanyx_marray_length(xs)
 
   if i >= 0 and i < length and j >= 0 and j < length then
     def first = __nanyx_marray_get(xs, i)
     __nanyx_marray_set(xs, i, __nanyx_marray_get(xs, j))
     __nanyx_marray_set(xs, j, first)
-    #ok
+    ok
   else #outOfRange
 }

@@ -62,7 +62,7 @@ let ``A unit quantity's spec is checked with the units its module sees, a derive
 unit km: Length = 1000m
 dimension Speed = Length / Time
 unit kmh: Speed = 1km / 1hr
-def ok = "{1500ms:.1f s} {2.5km:.0f m} {36.0km / 1hr:.1f kmh} {1500ms:+.2f}"
+def fine = "{1500ms:.1f s} {2.5km:.0f m} {36.0km / 1hr:.1f kmh} {1500ms:+.2f}"
 def s = "{2.5km:.1f parsec}"
 """
     let code, message, at = onlyDiagnostic source
@@ -76,7 +76,7 @@ let ``A composite unit in a hole's spec is checked, and one whose units make ano
         withFinalNewline """dimension Length(float)
 @baseUnit unit m: Length
 unit km: Length = 1000m
-def ok = "{36.0km / 1hr:.1f km/hr} {2.0m * 3.0m:.0f m*m}"
+def fine = "{36.0km / 1hr:.1f km/hr} {2.0m * 3.0m:.0f m*m}"
 def s = "{36.0km / 1hr:.1f km*hr}"
 """
     let code, message, at = onlyDiagnostic source

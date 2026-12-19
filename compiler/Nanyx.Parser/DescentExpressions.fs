@@ -488,6 +488,7 @@ and private primary (c: Cursor) : Expression =
     | Keyword when c.Text token <> WorkflowSyntax.returnKeyword && nextAdjacent && next |> Option.exists (fun next -> next.Kind = Operator && c.Text next = "!") ->
         Forward.keywordExpression.Value c
     | Keyword when constructKeywords.Contains(c.Text token) -> Forward.keywordExpression.Value c
+    | Keyword when c.Text token = OkSyntax.keyword -> OkSyntax.expression (c.SpanOf(c.Take()))
     | LeftBrace -> Forward.lambda.Value c
     | StringStart -> doubleQuoted c
     | StringLiteral when (c.Text token).StartsWith "\"" -> doubleQuoted c

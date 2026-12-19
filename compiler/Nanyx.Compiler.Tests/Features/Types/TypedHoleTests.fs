@@ -48,8 +48,8 @@ let ``A hole says the type the code around it expects`` (source: string, says: s
 [<InlineData("def sum = ??? + count", "an `int`")>]
 [<InlineData("def small = count < ???", "an `int`")>]
 [<InlineData("def same = ??? == count", "an `int`")>]
-[<InlineData("def ok = count > 1 and ???", "a `bool`")>]
-[<InlineData("def ok = ??? or count > 1", "a `bool`")>]
+[<InlineData("def enough = count > 1 and ???", "a `bool`")>]
+[<InlineData("def enough = ??? or count > 1", "a `bool`")>]
 let ``A hole as either operand of an operator is only the hole`` (line: string, expected: string) =
     let diagnostic = Assert.Single (Compiler.compile $"def count = 3\n{line}\n").Diagnostics
     Assert.Equal(DiagnosticCodes.NotImplemented.Code, diagnostic.Code)

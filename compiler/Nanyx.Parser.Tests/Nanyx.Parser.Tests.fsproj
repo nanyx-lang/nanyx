@@ -83,6 +83,7 @@
     <Compile Include="Features\Samples\SampleTests.fs" />
     <Compile Include="Features\Spans\SpanTests.fs" />
     <Compile Include="Features\Tags\TagTests.fs" />
+    <Compile Include="Features\Tags\OkKeywordTests.fs" />
     <Compile Include="Features\Trivia\TriviaTests.fs" />
     <Compile Include="Features\Tuples\TupleTests.fs" />
     <Compile Include="Features\Types\TypeTests.fs" />

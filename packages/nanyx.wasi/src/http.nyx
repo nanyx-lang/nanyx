@@ -199,15 +199,15 @@ export def fieldsOf: [HostRuntime] list((string, string)) -> #some(Int32) | Http
   def fields = newFields()
 
   match appendAll(fields, headers)
-    | #ok -> #some(fields)
+    | ok -> #some(fields)
     | e ->
       dropFields(fields)
       e
 }
 
 --| Appends each of `headers` to `fields`.
-def appendAll: [HostRuntime] Int32, list((string, string)) -> #ok | HttpError = {
-  | _, [] -> #ok
+def appendAll: [HostRuntime] Int32, list((string, string)) -> ok | HttpError = {
+  | _, [] -> ok
   | fields, [(name, value), ...rest] ->
     def block = allocate(24)
 

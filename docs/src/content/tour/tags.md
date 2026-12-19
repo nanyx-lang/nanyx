@@ -65,10 +65,18 @@ type AuthResult = #authenticated(username: string) | #rejected(#invalidCredentia
 A record payload shares the tag's brackets, positional fields and all, as a record type writes them:
 `#rect(string, width: float, height: float)` is `#rect((string, width: float, height: float))`.
 
-A tag that carries the unit value `()` is written with empty brackets, in values and in types alike, just as a function that takes nothing is called `f()`. `#some()` is `#some(())`:
+A tag that carries the unit value `()` is written with empty brackets, in values and in types alike, just as a function that takes nothing is called `f()`. `#done()` is `#done(())`:
 
 ```nanyx
-def saved: #some() | #rejected(string) = #some()
+def finished: #done() | #rejected(string) = #done()
+```
+
+One such tag has a name of its own: `ok` is `#some()`, success with nothing to give. It is a reserved word, written without a `#`, and it is the same in a value, a type and a pattern. A function that is run for what it does, such as one that writes a file or changes an array, gives `ok` or a failure, and because `ok` is a `#some`, `try` and the [option helpers](../stdlib/prelude-results) work on it as they do on any result:
+
+```nanyx
+def check: int -> ok | #negative = { n ->
+  if n < 0 then #negative else ok
+}
 ```
 
 A tag without a payload is the same tag with the unit payload: `#some` is `#some()`, as a type, a value and a pattern. So a tag without a payload fits wherever the tag with any payload is expected, its payload `()`: a function that gives `#some | #failed(string)` can be used with `try` and the other helpers written for `#some(a) | r`, which take it as `#some(())`. At run time the two are one value, the tag's code, and neither is ever on the heap.

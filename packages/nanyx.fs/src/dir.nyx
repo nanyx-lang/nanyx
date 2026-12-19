@@ -22,6 +22,6 @@ export def list: [Async, FileSystem] Path -> #some(list(Path)) | FsError = { at 
 
 --| Makes the directory `at`. Its parent must be there already, and `#alreadyExists` says
   something is at `at` already.
-export def create: [Async, FileSystem] Path -> #ok | FsError = { at ->
+export def create: [Async, FileSystem] Path -> ok | FsError = { at ->
   createDirectory(at)
 }

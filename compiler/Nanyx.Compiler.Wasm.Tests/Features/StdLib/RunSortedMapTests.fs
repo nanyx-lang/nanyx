@@ -222,7 +222,7 @@ def checked: int -> int = { n ->
   def kept = SortedSet.filter(s, { x -> x % 3 != 0 })
   def setMiddle = SortedSet.range(s, 2..<n)
 
-  def ok = mapBalanced(all) and mapBalanced(evens) and mapBalanced(doubled) and mapBalanced(middle) and
+  def allGood = mapBalanced(all) and mapBalanced(evens) and mapBalanced(doubled) and mapBalanced(middle) and
     setBalanced(kept) and setBalanced(setMiddle) and
     SortedMap.toList(all) == SortedMap.toList(m) and
     SortedMap.keys(evens) == list.filter(SortedMap.keys(m), { k -> k % 2 == 0 }) and
@@ -231,7 +231,7 @@ def checked: int -> int = { n ->
     SortedSet.toList(kept) == list.filter(SortedSet.toList(s), { x -> x % 3 != 0 }) and
     SortedSet.toList(setMiddle) == list.filter(SortedSet.toList(s), { x -> x >= 2 and x < n })
 
-  if ok then 1 else 0
+  if allGood then 1 else 0
 }
 """
     use program = instantiateWasm (normalized (source + check)) []

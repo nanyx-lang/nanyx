@@ -23,8 +23,8 @@ def optionalSwitch: Arguments, string -> bool = { args, name ->
   args \contains(name)
 }
 
-def checkHelp: Arguments -> #some() | #helpRequested = { args ->
-  if optionalSwitch(args, "--help") then #helpRequested else #some()
+def checkHelp: Arguments -> ok | #helpRequested = { args ->
+  if optionalSwitch(args, "--help") then #helpRequested else ok
 }
 
 -- `proc` short-circuits on the first failure, so the happy path reads top to bottom

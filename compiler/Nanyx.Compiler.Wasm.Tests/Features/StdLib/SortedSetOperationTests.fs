@@ -75,7 +75,7 @@ def checked: int -> int = { seed ->
   def a = SortedMap.fromList(list.map(randoms(n, seed, range, []), { x -> (x, x) }))
   def b = SortedMap.fromList(list.map(randoms(m, seed + 1000, range, []), { x -> (x, -x) }))
 
-  def ok = same(SortedSet.union(s, t), foldUnion(s, t)) and same(SortedSet.union(t, s), foldUnion(t, s)) and
+  def allGood = same(SortedSet.union(s, t), foldUnion(s, t)) and same(SortedSet.union(t, s), foldUnion(t, s)) and
     same(SortedSet.union(s, far), foldUnion(s, far)) and same(SortedSet.union(far, s), foldUnion(far, s)) and
     same(SortedSet.intersection(s, t), foldIntersection(s, t)) and same(SortedSet.intersection(t, s), foldIntersection(t, s)) and
     same(SortedSet.intersection(s, far), SortedSet.empty) and
@@ -83,7 +83,7 @@ def checked: int -> int = { seed ->
     same(SortedSet.difference(s, far), s) and same(SortedSet.difference(s, s), SortedSet.empty) and
     sameMap(SortedMap.union(a, b), foldMapUnion(a, b)) and sameMap(SortedMap.union(b, a), foldMapUnion(b, a))
 
-  if ok then 1 else 0
+  if allGood then 1 else 0
 }
 """
     use program = instantiateWasm (normalized (source + check)) []

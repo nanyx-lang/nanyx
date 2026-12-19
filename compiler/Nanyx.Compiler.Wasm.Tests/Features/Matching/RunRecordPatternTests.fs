@@ -52,13 +52,13 @@ def processRequests: list(Request) -> string = { requests ->
       "Other pattern"
 }
 
-def ok = { id -> (id = id, status = #some(id), tags = []) }
+def good = { id -> (id = id, status = #some(id), tags = []) }
 
 println(processRequests([]))
 println(processRequests([(id = 1, status = #some(7), tags = ["urgent"])]))
 println(processRequests([(id = 2, status = #error("bad"), tags = []), (id = 3, status = #some(4), tags = [])]))
-println(processRequests([ok(1), ok(2), ok(3), ok(4), ok(5), ok(6)]))
-println(processRequests([(id = 2, status = #error("bad"), tags = ["x"]), ok(3)]))
+println(processRequests([good(1), good(2), good(3), good(4), good(5), good(6)]))
+println(processRequests([(id = 2, status = #error("bad"), tags = ["x"]), good(3)]))
 """
     runSource source
     |> assertRan (

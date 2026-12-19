@@ -48,7 +48,7 @@ The [`??` operator](../tour/error-handling#falling-back-with-) is `someOrElse`: 
 context Proc = (
   try: [c] #some(a) | r, ([c] a -> #some(b) | r) -> #some(b) | r
   return: a -> #some(a) | r
-  zero: #some() | r
+  zero: ok | r
   for: [d] list(x), ([d] x -> #__nextItem | #some(y) | s), ([d] () -> #some(y) | s) -> #some(y) | s
 )
 ```
@@ -86,8 +86,9 @@ A workflow builder is a function that runs its block under a context. `proc { ..
 call `proc({ ... })`, and in the block each `try x` (and each `try x` nested inside an
 expression) is a call to the context's `try` member, with the rest of the block as its
 continuation, and each `return x` a call to its `return` member. A block that ends without
-`return` has `zero` as its value, `#some()`, so a `proc` that is only run for what it does
-needs no `return`.
+`return` has `zero` as its value, `ok`, so a `proc` that is only run for what it does
+needs no `return`, and a `try` on a function that gives `ok`, such as `file.write`, goes on
+with `()`.
 
 Every tag other than `#some` is a failure, and the block collects them: a `try` on a
 `#some(string) | #nil` and another on a `#some(int) | #notFound` make the block a

@@ -23,6 +23,8 @@
 
 (boolean) @boolean
 
+(ok) @constant.builtin
+
 (string) @string
 
 (raw_string) @string

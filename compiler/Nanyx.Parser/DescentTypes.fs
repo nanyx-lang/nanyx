@@ -469,6 +469,7 @@ and private typeAtom (c: Cursor) : TypeExpr =
         [ fun () -> c.AttemptIf(c.StartsWith(Keyword, "typeof"), fun () -> typeOf c)
           fun () -> c.AttemptIf(c.StartsWith(Keyword, "type"), fun () -> typeArgument c)
           fun () -> c.AttemptIf(c.StartsWith Hash, fun () -> typeTag c)
+          fun () -> c.AttemptIf(c.StartsWith(Keyword, OkSyntax.keyword), fun () -> OkSyntax.typeExpr (c.SpanOf(c.Take())))
           fun () -> c.AttemptIf(appliedNext c, fun () -> typeApplyOrAssociated c)
           fun () -> c.AttemptIf(c.StartsWith LeftBracket, fun () -> contextSet c)
           fun () ->

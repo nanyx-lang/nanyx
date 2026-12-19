@@ -25,7 +25,7 @@ def main = {
 }
 """
     runSource (normalized source)
-    |> assertRan "([100, 2, 3, 4, 5, 6, 7, 8, 9], #some(10), #ok, #outOfRange, #some(9), #notFound, #notFound, 9, #some(9))\n"
+    |> assertRan "([100, 2, 3, 4, 5, 6, 7, 8, 9], #some(10), ok, #outOfRange, #some(9), #notFound, #notFound, 9, #some(9))\n"
 
 [<Fact>]
 let ``Run - a vector of strings gives up what it pops and what it clears`` () =

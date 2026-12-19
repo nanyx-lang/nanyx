@@ -1397,9 +1397,7 @@ export def Set.map: [Eq(b), Hash(b), c] Set(a), ([c] a -> b) -> Set(b) = { s, f 
 
 --| The elements of `s` that pass `keep`, in the same order.
 export def Set.filter: [c] Set(a), ([c] a -> bool) -> Set(a) = { s, keep ->
-  __nanyx_set_of_store(
-    chosenStore(__nanyx_set_store(s), { x, _ -> if keep(x) then #some() else #skip })
-  )
+  __nanyx_set_of_store(chosenStore(__nanyx_set_store(s), { x, _ -> if keep(x) then ok else #skip }))
 }
 
 --| The set of the values `f` gives as `#some`, leaving out the elements it gives `#skip` for: a

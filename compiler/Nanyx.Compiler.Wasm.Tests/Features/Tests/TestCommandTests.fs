@@ -332,7 +332,7 @@ let ``A test that isn't #io has the test host's Async, and runs code that starts
 
 /// A script whose `#io` test reads a real file, writes another and reads it back.
 let private writingTest =
-    "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\n@test(#io)\ndef `writes and reads back` = {\n  assert(file.read(path.of(\"given.txt\")) == #some(\"real\"))\n  assert(file.write(path.of(\"out.txt\"), \"hello\") == #ok)\n  assert(file.read(path.of(\"out.txt\")) == #some(\"hello\"))\n}\n"
+    "::install nanyx.fs\n\nimport (\n  nanyx.fs/file as file\n  nanyx.fs/path as path\n)\n\n@test(#io)\ndef `writes and reads back` = {\n  assert(file.read(path.of(\"given.txt\")) == #some(\"real\"))\n  assert(file.write(path.of(\"out.txt\"), \"hello\") == ok)\n  assert(file.read(path.of(\"out.txt\")) == #some(\"hello\"))\n}\n"
 
 [<Fact>]
 let ``nanyx test --files-in-memory runs an #io test over the real files, and keeps what it writes off the disk (#3195)`` () =

@@ -167,6 +167,22 @@ module OptionalFieldSyntax =
         | FunctionCall(name, _, [ value ]) when name = builtIn -> Some value
         | _ -> None
 
+/// `ok` (see the tags page): the reserved word for `#some()`, success with nothing to give, which a function that is
+/// run for what it does gives so that `try`, `??` and the prelude's option helpers work on it. The parser reads it as
+/// `#some()` wherever it is written, a value, a pattern or a type, and the formatter and the type printer write
+/// `#some()` as `ok`.
+module OkSyntax =
+    let keyword = "ok"
+
+    /// The tag `ok` is, with `()` as its payload.
+    let tag = "some"
+
+    let expression (span: SourceSpan) = Expression.at span (TagExpr(tag, Some(Expression.at span UnitExpr)))
+
+    let pattern (span: SourceSpan) = Pattern.at span (TagPattern(tag, Some(Pattern.at span UnitPattern)))
+
+    let typeExpr (span: SourceSpan) = TypeExpr.at span (TypeTag(tag, Some(TypeExpr.at span TypeUnit)))
+
 /// `{ url, retries = 3, timeout? -> ... }`: a default, or `?`, on a parameter of a lambda (see the functions page). A def
 /// whose value the lambda is writes its defaults there when it has no signature, which makes those parameters named.
 /// The parser keeps one in the parameter's annotation, as a record of one field made up for it, `__default`, with the

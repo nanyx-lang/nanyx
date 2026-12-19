@@ -127,7 +127,7 @@ let ``A join and an interpolation whose operands come from inlining are one lite
     let source =
         normalized """def greet: string -> string = { name -> "Hello, " ++ name }
 
-def count: int, bool -> string = { n, ok -> "{n} items, ok: {ok}" }
+def count: int, bool -> string = { n, fine -> "{n} items, ok: {fine}" }
 
 println(greet("you"))
 println(count(3, true))

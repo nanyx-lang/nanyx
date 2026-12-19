@@ -117,10 +117,10 @@ let ``Float.fromString reads a decimal as .NET does, whatever its digits`` () =
     let source =
         normalized """def reads: [Console] string, float -> bool = { text, x ->
   def read = float.fromString(text)
-  def ok = read == #some(x)
+  def matches = read == #some(x)
 
-  if not ok then println("{text} is read as {read}, not {x}")
-  ok
+  if not matches then println("{text} is read as {read}, not {x}")
+  matches
 }
 
 @entry
@@ -131,7 +131,7 @@ def main = {
         + normalized """
   ]
 
-  println("{results \list.filter({ ok -> not ok }) \list.length} of {list.length(results)} misread")
+  println("{results \list.filter({ matched -> not matched }) \list.length} of {list.length(results)} misread")
 }
 """
     runSource source |> assertRan $"0 of {decimals.Length} misread\n"

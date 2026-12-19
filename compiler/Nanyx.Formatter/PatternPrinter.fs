@@ -92,6 +92,7 @@ type PatternPrinter(source: string, sourceText: SourceText, literal: SourceSpan 
         | AndPattern parts -> parts |> List.map pattern |> List.reduce (fun left right -> cat [ left; text " & "; right ])
         | StringTemplatePattern parts -> template p parts
         | TagPattern(n, None) -> text ("#" + n)
+        | TagPattern(n, Some (Kind UnitPattern)) when n = OkSyntax.tag -> text OkSyntax.keyword
         | TagPattern(n, Some (Kind UnitPattern)) -> text $"#{n}()"
         | TagPattern(n, Some payload) ->
             let afterName = p.Span.Start + 1 + n.Length

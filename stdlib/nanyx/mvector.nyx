@@ -154,20 +154,20 @@ export def MVector.at: [Memory] MVector(a), int -> #some(a) | #notFound = { MVec
     else #notFound
 }
 
---| Changes the element of `items` at `index`, counting from 0, to `value`: `#ok`, or `#outOfRange`
+--| Changes the element of `items` at `index`, counting from 0, to `value`: `ok`, or `#outOfRange`
   when `index` is negative or past the end, and `items` is left as it was.
 export def MVector.set
-  : [Memory] MVector(a), int, a -> #ok | #outOfRange
+  : [Memory] MVector(a), int, a -> ok | #outOfRange
   = { MVector(state), index, value ->
     if index >= 0 and index < MRef.get(state.count)
       then MArray.set(MRef.get(state.items), index, value)
       else #outOfRange
   }
 
---| Swaps the elements of `items` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or
+--| Swaps the elements of `items` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or
   past the end, and `items` is left as it was.
 export def MVector.swap
-  : [Memory] MVector(a), int, int -> #ok | #outOfRange
+  : [Memory] MVector(a), int, int -> ok | #outOfRange
   = { MVector(state), i, j ->
     def count = MRef.get(state.count)
 

@@ -162,20 +162,20 @@ The element of `s` at `index` now, counting from 0 at the start of `s`, or `#not
 ## `MSlice.set`
 
 ```nanyx fragment
-def MSlice.set: [Memory] MSlice(a), int, a -> #ok | #outOfRange
+def MSlice.set: [Memory] MSlice(a), int, a -> ok | #outOfRange
 ```
 
 Changes the element of `s` at `index`, counting from 0 at the start of `s`, to `value`, in the
-array `s` views: `#ok`, or `#outOfRange` when `index` is negative or past the end of `s`, and
+array `s` views: `ok`, or `#outOfRange` when `index` is negative or past the end of `s`, and
 nothing changes.
 
 ## `MSlice.swap`
 
 ```nanyx fragment
-def MSlice.swap: [Memory] MSlice(a), int, int -> #ok | #outOfRange
+def MSlice.swap: [Memory] MSlice(a), int, int -> ok | #outOfRange
 ```
 
-Swaps the elements of `s` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or past
+Swaps the elements of `s` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or past
 the end of `s`, and nothing changes.
 
 ## `MSlice.slice`

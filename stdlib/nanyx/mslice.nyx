@@ -146,17 +146,17 @@ export def MSlice.at: [Memory] MSlice(a), int -> #some(a) | #notFound = { s, ind
 }
 
 --| Changes the element of `s` at `index`, counting from 0 at the start of `s`, to `value`, in the
-  array `s` views: `#ok`, or `#outOfRange` when `index` is negative or past the end of `s`, and
+  array `s` views: `ok`, or `#outOfRange` when `index` is negative or past the end of `s`, and
   nothing changes.
-export def MSlice.set: [Memory] MSlice(a), int, a -> #ok | #outOfRange = { s, index, value ->
+export def MSlice.set: [Memory] MSlice(a), int, a -> ok | #outOfRange = { s, index, value ->
   if index >= 0 and index < s.length
     then MArray.set(s.items, s.start + index, value)
     else #outOfRange
 }
 
---| Swaps the elements of `s` at `i` and `j`: `#ok`, or `#outOfRange` when either is negative or past
+--| Swaps the elements of `s` at `i` and `j`: `ok`, or `#outOfRange` when either is negative or past
   the end of `s`, and nothing changes.
-export def MSlice.swap: [Memory] MSlice(a), int, int -> #ok | #outOfRange = { s, i, j ->
+export def MSlice.swap: [Memory] MSlice(a), int, int -> ok | #outOfRange = { s, i, j ->
   if i >= 0 and i < s.length and j >= 0 and j < s.length
     then MArray.swap(s.items, s.start + i, s.start + j)
     else #outOfRange

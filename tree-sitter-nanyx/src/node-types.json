@@ -84,6 +84,10 @@
         "named": true
       },
       {
+        "type": "ok",
+        "named": true
+      },
+      {
         "type": "operator_name",
         "named": true
       },
@@ -195,6 +199,10 @@
       },
       {
         "type": "number",
+        "named": true
+      },
+      {
+        "type": "ok",
         "named": true
       },
       {
@@ -936,6 +944,10 @@
           "named": true
         },
         {
+          "type": "ok",
+          "named": true
+        },
+        {
           "type": "record_type",
           "named": true
         },
@@ -1022,6 +1034,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "ok",
           "named": true
         },
         {
@@ -1381,6 +1397,10 @@
           },
           {
             "type": "number",
+            "named": true
+          },
+          {
+            "type": "ok",
             "named": true
           },
           {
@@ -1879,6 +1899,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "ok",
           "named": true
         },
         {
@@ -2973,6 +2997,10 @@
           "named": true
         },
         {
+          "type": "ok",
+          "named": true
+        },
+        {
           "type": "record_type",
           "named": true
         },
@@ -3081,6 +3109,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "ok",
           "named": true
         },
         {
@@ -3333,6 +3365,10 @@
           "named": true
         },
         {
+          "type": "ok",
+          "named": true
+        },
+        {
           "type": "record_type",
           "named": true
         },
@@ -3393,6 +3429,10 @@
         },
         {
           "type": "number",
+          "named": true
+        },
+        {
+          "type": "ok",
           "named": true
         },
         {
@@ -3879,6 +3919,10 @@
   },
   {
     "type": "number",
+    "named": true
+  },
+  {
+    "type": "ok",
     "named": true
   },
   {
