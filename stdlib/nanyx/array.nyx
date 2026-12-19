@@ -14,7 +14,7 @@
   makes a new collection gives an array, read and written by index, with no list made on the way.
 module array
 
-import nanyx/marray
+import nanyx/mvector
 
 --| An array of the elements of `xs`, in order.
 export def array.fromList: list(a) -> array(a) = { xs ->
@@ -25,27 +25,14 @@ export def array.fromList: list(a) -> array(a) = { xs ->
   `[1, 2, 3, 4, 5]`. It requires the contexts the sequence's steps do. An endless sequence never
   ends: cut it with [`seq.take`].
 export def array.fromSeq: [c] ([c] seq(a)) -> array(a) = { s ->
-  -- An array's length is fixed when it is made, so the elements are held, last first, until the
-  -- sequence ends, then written into an array of their number from the back.
-  def reversed = seq.fold(s, [], { acc, x -> [x, ...acc] })
-  def count = list.length(reversed)
-  writeBackFrom(__nanyx_array_new(count), count - 1, reversed)
+  memory { MVector.fromSeq(s) \MVector.toArray }
 }
 
 --| An array of what `block` emits, through [`Emit`]: `Array.build { emit(1); if more then emit(2) }`.
-  The same as `list.build(block) \array.fromList`.
+  Each value is added to an [`MVector`](mvector) as it comes, which is handed over as the array, with
+  no list made on the way.
 export def array.build: [c] ([c, Emit(a)] () -> ()) -> array(a) = { block ->
-  array.fromList(list.build(block))
-}
-
--- `made`, a new array, once each of `reversed` is written into it, the first at `index` and each
--- after it one index before.
-def writeBackFrom: array(a), int, list(a) -> array(a) = { made, index, reversed ->
-  match reversed
-    | [] -> made
-    | [x, ...rest] ->
-      __nanyx_array_write(made, index, x)
-      writeBackFrom(made, index - 1, rest)
+  memory { MVector.build(block) \MVector.toArray }
 }
 
 --| The elements of `xs`, in order, as a list.
@@ -232,28 +219,10 @@ def someFrom
 --| An array of the values `f` emits for each element in turn, in the order it emits them, as
   [`list.select`] gives them: `f` calls [`Emit`]'s `emit` for each.
 export def array.select: [c] array(a), ([c, Emit(b)] a -> ()) -> array(b) = { xs, f ->
-  -- What `f` emits is written into a mutable array that doubles in length when it fills, and the
-  -- array given back is made at the number emitted.
   memory {
-    mut buffer = MArray.fromList([])
-    mut count = 0
-
-    use Emit(
-      emit = { y ->
-        if count == MArray.length(buffer) then (buffer := grown(buffer, count, y)) else ()
-        ignore(MArray.set(buffer, count, y))
-        count := count + 1
-      }
-    ) in eachFrom(xs, 0, f)
-
-    array.init(
-      count
-      { index ->
-        match MArray.at(buffer, index)
-          | #some(y) -> y
-          | #notFound -> crash("array.select read past what was emitted")
-      }
-    )
+    def items = MVector.empty()
+    use Emit(emit = { y -> MVector.add(items, y) }) in eachFrom(xs, 0, f)
+    MVector.toArray(items)
   }
 }
 
@@ -263,19 +232,6 @@ def eachFrom: [c] array(a), int, ([c] a -> ()) -> () = { xs, index, f ->
     f(__nanyx_array_get(xs, index))
     eachFrom(xs, index + 1, f)
   else ()
-}
-
--- A new mutable array twice as long as `buffer`, which is full with `count` elements, holding them
--- first and `filler` in each slot after them.
-def grown: [Memory] MArray(a), int, a -> MArray(a) = { buffer, count, filler ->
-  MArray.init(
-    (if count < 4 then 4 else count * 2)
-    { index ->
-      match MArray.at(buffer, index)
-        | #some(x) -> x
-        | #notFound -> filler
-    }
-  )
 }
 
 --| The first value `f` yields, running it on the elements in turn, or `#notFound` when it yields

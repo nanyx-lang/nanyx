@@ -71,7 +71,8 @@ def array.build: [c] ([c, Emit(a)] () -> ()) -> array(a)
 ```
 
 An array of what `block` emits, through `Emit`: `Array.build { emit(1); if more then emit(2) }`.
-The same as `list.build(block) \array.fromList`.
+Each value is added to an [`MVector`](mvector) as it comes, which is handed over as the array, with
+no list made on the way.
 
 ## `array.toList`
 

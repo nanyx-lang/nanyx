@@ -49,7 +49,9 @@ export def MVector.fromArray: [Memory] Array(a) -> MVector(a) = { xs ->
 --| A new vector holding the elements of `s`, pulled now, in order. It requires the contexts the
   sequence's steps do.
 export def MVector.fromSeq: [Memory, c] ([c] seq(a)) -> MVector(a) = { s ->
-  MVector.fromList(seq.toList(s))
+  def items = MVector.empty()
+  for s | x -> MVector.add(items, x)
+  items
 }
 
 --| A new vector of what `block` emits, through [`Emit`]: each value is added at the end as it

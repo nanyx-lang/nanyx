@@ -204,7 +204,7 @@ def indexOf: Array(Chunk), list(int), int -> Index = { before, starts, end ->
   Index(
     chunks = (if __nanyx_array_length(before) == 0
       then array.fromList(chunks)
-      else array.fromList(array.toList(before) ++ chunks))
+      else before ++ array.fromList(chunks))
     length = __nanyx_wrapping_add(
       __nanyx_wrapping_mul(__nanyx_array_length(before), chunkSize)
       list.length(starts)
@@ -245,7 +245,7 @@ def startsOf: Index, int, int, int -> list(int) = { index, from, until, by ->
 
 --| The first `count` chunks of `index`, which are whole.
 def wholeChunks: Index, int -> Array(Chunk) = { index, count ->
-  array.fromList(list.take(array.toList(index.chunks), count))
+  array.take(index.chunks, count)
 }
 
 -- Texts -----------------------------------------------------------------------------------------
@@ -353,13 +353,13 @@ def slicedIndex: Index, int, int, int, int -> Index = { index, first, last, star
     then __nanyx_wrapping_sub(__nanyx_shift_right(last, 6), __nanyx_shift_right(first, 6))
     else 0
 
-  def chunks = list.map(
-    list.take(list.skip(array.toList(index.chunks), __nanyx_shift_right(first, 6)), shared)
-    { chunk -> rebased(chunk, 0 - start) }
-  )
+  def chunks = index.chunks
+    \array.skip(__nanyx_shift_right(first, 6))
+    \array.take(shared)
+    \array.map({ chunk -> rebased(chunk, 0 - start) })
 
   def from = __nanyx_wrapping_add(first, __nanyx_wrapping_mul(shared, chunkSize))
-  indexOf(array.fromList(chunks), startsOf(index, from, last, 0 - start), end - start)
+  indexOf(chunks, startsOf(index, from, last, 0 - start), end - start)
 }
 
 --| `chunk`, its graphemes moved `by` bytes. Its offsets are from its start, but for a wide one's, so
