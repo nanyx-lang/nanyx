@@ -173,11 +173,12 @@ let ``Transpile payload tag literal`` () =
     let source =
         normalized """module M
 
-def main = #some(42)"""
+def main: int -> #some(int) = { n -> #some(n + 1) }"""
 
     let wat = transpileWat source
 
-    Assert.Contains("i32.const 3\n    i64.const 42\n    call $__nanyx_tag_box_i64", wat)
+    // A payload made at run time goes in a cell; a constant one, `#some(42)`, would be static data (see `StaticTags`).
+    Assert.Contains("call $__nanyx_tag_box_i64", functionText "main" wat)
     Assert.Contains("(func $__nanyx_tag_box_i64", wat)
 
 [<Fact>]
