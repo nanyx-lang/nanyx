@@ -30,7 +30,7 @@ export type MVector(a) = [Memory] private (items: MRef(MArray(a)), count: MRef(i
 
 --| A new vector with nothing in it.
 export def MVector.empty: [Memory] () -> MVector(a) = {
-  MVector(items = MRef.new(MArray.fromList([])), count = MRef.new(0))
+  MVector(items = MRef.new(MArray[]), count = MRef.new(0))
 }
 
 --| A new vector holding `xs`, in order.
@@ -128,7 +128,7 @@ def release: [Memory] MRef(MArray(a)), int -> () = { items, index ->
 
   match (if index > 0 then MArray.at(array, 0) else #notFound)
     | #some(first) -> ignore(MArray.set(array, index, first))
-    | #notFound -> MRef.set(items, MArray.fromList([]))
+    | #notFound -> MRef.set(items, MArray[])
 }
 
 --| The last element of `items`, left where it is, or `#empty` when it has none.
@@ -142,7 +142,7 @@ export def MVector.last: [Memory] MVector(a) -> #some(a) | #empty = { MVector(st
 
 --| Takes every element off `items`, letting go of the array they were in.
 export def MVector.clear: [Memory] MVector(a) -> () = { MVector(state) ->
-  MRef.set(state.items, MArray.fromList([]))
+  MRef.set(state.items, MArray[])
   MRef.set(state.count, 0)
 }
 

@@ -184,5 +184,5 @@ def respondWith: [HostRuntime] int, Int32, Array(UInt8) -> () = { status, fields
 export def respond: [HostRuntime] Response -> () = { response ->
   match fieldsOf(response.headers)
     | #some(fields) -> respondWith(response.status, fields, response.body)
-    | _ -> respond(Response(status = 500, headers = [], body = array.fromList([])))
+    | _ -> respond(Response(status = 500, headers = [], body = Array[]))
 }

@@ -78,7 +78,7 @@ export def close: [Tcp] Connection -> () = { connection ->
   has closed the connection.
 export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a = { answer, body ->
   memory {
-    mut waiting: Map(int, Array(UInt8)) = Map.fromList([])
+    mut waiting: Map(int, Array(UInt8)) = Map[]
     mut opened = 0
 
     use Tcp(

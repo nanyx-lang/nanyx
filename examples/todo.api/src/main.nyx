@@ -103,7 +103,7 @@ def remove: [Async, TodoStore] int -> Answer = { id ->
   todoAt(id)
     \mapSome { t ->
       deleteTodo(t.id)
-      Response(status = 204, headers = [], body = array.fromList([]))
+      Response(status = 204, headers = [], body = Array[])
     }
 }
 

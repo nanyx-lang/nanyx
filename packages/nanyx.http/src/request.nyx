@@ -25,7 +25,7 @@ export type Request = (
 --| A request asking `method` of `url`, with no headers and an empty body, that waits 30 seconds for
   its answer.
 export def Request.of: Method, string -> Request = { method, url ->
-  Request(method = method, url = url, headers = [], body = array.fromList([]), timeout = 30s)
+  Request(method = method, url = url, headers = [], body = Array[], timeout = 30s)
 }
 
 --| `request` with the body `text`, in UTF-8: `Request.of(#post, url) \withText("{\"a\": 1}")`. It
