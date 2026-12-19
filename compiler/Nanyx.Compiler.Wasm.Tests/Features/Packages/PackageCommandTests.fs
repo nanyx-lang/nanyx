@@ -155,7 +155,7 @@ let ``Build --timings - writes each module's check and the program's emit to std
     Assert.True(lines |> List.exists (fun line -> line.StartsWith "Emitted the program in "), timed.StandardError)
 
 [<Fact>]
-let ``Check --timings - writes the modules' checks as a tree, with a module checked before shown as cached`` () =
+let ``Check --timings - writes each file's check, with the modules it imports shown as cached`` () =
     let outcome, _ =
         nanyxOnPackage
             [ "main.nyx", "module main\n\nimport a\nimport b\n\n@entry\ndef main = {\n  println(\"{one + two}\")\n}\n"
@@ -177,18 +177,19 @@ let ``Check --timings - writes the modules' checks as a tree, with a module chec
         |> String.concat "\n"
     let expected =
         """src/a.nyx
-├── src/c.nyx
+├── src/c.nyx (cached)
 src/b.nyx
 ├── src/c.nyx (cached)
-src/c.nyx (cached)
+src/c.nyx
 src/main.nyx
 ├── src/a.nyx (cached)
 ├── src/b.nyx (cached)"""
     Assert.Equal(expected.ReplaceLineEndings "\n", shape)
 
 [<Fact>]
-let ``Check --timings - a module checked as a file of the package is cached where an import beneath another imports it`` () =
-    // `a` is checked first, as a file of its own; `b` then imports `c`, which imports `a`, two imports down (#3326).
+let ``Check --timings - a module checked as a file of the package is cached wherever another file imports it`` () =
+    // `a` is checked first, then `c`, which imports it, then `b`, which imports `c`: each as a file of its own, ahead
+    // of the build, and none again where another imports it, however far down (#3326).
     let a =
         """module a
 
@@ -234,9 +235,9 @@ def main = {
     let expected =
         """src/a.nyx
 src/b.nyx
-├── src/c.nyx
-│   ├── src/a.nyx (cached)
-src/c.nyx (cached)
+├── src/c.nyx (cached)
+src/c.nyx
+├── src/a.nyx (cached)
 src/main.nyx
 ├── src/b.nyx (cached)"""
     Assert.Equal(expected.ReplaceLineEndings "\n", shape)

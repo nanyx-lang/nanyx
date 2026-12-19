@@ -527,10 +527,12 @@ command's other output is the same either way.
 compile's last line:
 
 ```text
-src/greetings.nyx (0.05s of 0.21s)
-└── src/format.nyx (0.16s)
-    └── nanyx/prelude (cached)
-src/main.nyx (0.20s of 0.25s)
+src/format.nyx (0.16s)
+└── nanyx/prelude (cached)
+src/greetings.nyx (0.05s)
+├── nanyx/prelude (cached)
+└── src/format.nyx (cached)
+src/main.nyx (0.20s)
 ├── nanyx/prelude (cached)
 ├── nanyx/string (cached)
 ├── src/format.nyx (cached)
@@ -538,15 +540,19 @@ src/main.nyx (0.20s of 0.25s)
 Emitted the program in 0.031s
 ```
 
-Each line is one module's check, as `name (self of total)`. A module's imports are checked as part of its own check,
-so they are under it: the total includes them, and the self time is what is left, the module's own parsing and type
-checking. Where the two are the same, the line has one time. Each module is checked once per build, and the standard
-library is checked when the compiler is built, so a module needed again, or one of the library's, is `(cached)`. The
-last line is how long the program took to write out as WebAssembly.
+Each line is one module's check, with how long it took, and the modules it imports are under it. Each module is
+checked once per build, and the standard library is checked when the compiler is built, so a module needed again, or
+one of the library's, is `(cached)`. A package's files are checked several at once, each once the files it imports
+are, so a file's line has its own time, and the files it imports are `(cached)` under it: their checks are lines of
+their own. The times then add up to more than the build took. Where a module is checked as part of another's check, as
+a script's imports are, it is under it with its time, and the importer's line is `name (self of total)`: the total
+includes its imports, and the self time is what is left, the module's own parsing and type checking. The last line is
+how long the program took to write out as WebAssembly.
 
 The tree is written whether or not standard error is a terminal. On a terminal, it is also drawn while the compile
 runs, in place of the `Compiling …` line: each check under way shows how long it has taken so far, `(0.1s…)`, and
-when it is taller than the terminal, the lines furthest from the check under way are folded into one, `… 12 more`.
+when it is taller than the terminal, the lines furthest from the check under way are folded into one, `… 12 more`. A
+package's files that are checked several at once are drawn once their checks are done, as the build reaches each.
 
 ## The run's box
 

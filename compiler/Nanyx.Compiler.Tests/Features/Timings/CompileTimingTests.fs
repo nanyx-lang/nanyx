@@ -56,7 +56,7 @@ let rec private ownChecks (root: string) (checks: ModuleCheck list) =
         | _ -> None)
 
 [<Fact>]
-let ``A build's timings are a tree of its files' checks, with a module imported again cached`` () =
+let ``A build's timings list each file's check, with the modules it imports cached under it`` () =
     use package =
         new TempPackage(
             [ "demo.nyxp", manifest
@@ -68,15 +68,16 @@ let ``A build's timings are a tree of its files' checks, with a module imported 
     let timings = CompileTimings()
     let build = Package.buildReporting timings found
     Assert.Empty(build.Diagnostics)
-    // The files are compiled in order of their paths, and each module is checked once.
+    // The files are listed in order of their paths, each with its own check: they are checked ahead, several at once,
+    // each once the files it imports are (see `ParallelChecks`), so a file's imports are checked already where it needs them.
     let tree = ModuleCheck.tree Path.GetFileName (ownChecks package.Root timings.Checks)
     let shape = Text.RegularExpressions.Regex.Replace(tree, @" \((\d+\.\d\ds of )?\d+\.\d\ds\)", "")
     let expected =
         """a.nyx
-└── c.nyx
+└── c.nyx (cached)
 b.nyx
 └── c.nyx (cached)
-c.nyx (cached)
+c.nyx
 main.nyx
 ├── a.nyx (cached)
 └── b.nyx (cached)"""

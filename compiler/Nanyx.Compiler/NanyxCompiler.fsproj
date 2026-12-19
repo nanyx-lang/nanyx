@@ -219,6 +219,7 @@
     <Compile Include="KeptCompiles.fs" />
     <Compile Include="ShippedHostChecks.fs" />
     <Compile Include="Library.fs" />
+    <Compile Include="ParallelChecks.fs" />
     <Compile Include="LiveMode.fs" />
     <Compile Include="ShapeHashes.fs" />
     <Compile Include="Downloads.fs" />

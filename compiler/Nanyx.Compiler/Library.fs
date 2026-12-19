@@ -1315,6 +1315,13 @@ module Compiler =
         | _ -> ()
         checkedModule
 
+    /// Forgets the check `checkedSourceFiles` keeps of the module `key`, if it is `checkedModule`: a check made ahead of
+    /// a build that the build did not take (see `ParallelChecks`), which a later compilation must not reuse.
+    let internal forgetCheck (key: string) (checkedModule: CheckedModule) =
+        match checkedSourceFiles.TryGetValue key with
+        | true, kept when obj.ReferenceEquals(kept.Module, checkedModule) -> checkedSourceFiles.TryRemove key |> ignore
+        | _ -> ()
+
     /// Checks every module of the standard library, and of the console host's package and the packages it depends on,
     /// as an import of it from a loose script does, and of each other host's the compiler ships and the packages it
     /// depends on, as a build under that host does (see `ShippedHostChecks`), and writes them to the file at `path` (see `CheckedLibrary`), with the
