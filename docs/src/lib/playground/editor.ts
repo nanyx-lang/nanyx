@@ -1,5 +1,5 @@
 // The playground's editor, which the tour's examples edit in too: CodeMirror 6, with a small Nanyx highlighter of its
-// own whose keywords are the TextMate grammar's (`extension/syntaxes/nanyx.tmLanguage.json`), coloured as the docs'
+// own whose keywords are the TextMate grammar's (`editors/vscode/syntaxes/nanyx.tmLanguage.json`), coloured as the docs'
 // code blocks are, in the site's light and dark themes.
 
 import { Compartment, EditorState, type Extension } from "@codemirror/state";
@@ -8,7 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirro
 import { HighlightStyle, StreamLanguage, bracketMatching, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { linter, type Diagnostic } from "@codemirror/lint";
 import { tags } from "@lezer/highlight";
-import grammar from "../../../../extension/syntaxes/nanyx.tmLanguage.json";
+import grammar from "../../../../editors/vscode/syntaxes/nanyx.tmLanguage.json";
 
 /** The words of the grammar's keyword pattern named `scope`, a `\b(a|b|c)\b`. */
 function keywordsOf(scope: string): string[] {

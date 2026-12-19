@@ -10,7 +10,7 @@ on:
       - "docs/**"
       - "!docs/README.md"
       - "examples/**"
-      - "extension/syntaxes/**"
+      - "editors/vscode/syntaxes/**"
   # To deploy at any other time: `gh workflow run Docs`.
   workflow_dispatch:
 

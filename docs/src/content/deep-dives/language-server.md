@@ -12,7 +12,7 @@ still open is tracked as issues under the [`lsp`](https://github.com/nanyx-lang/
 
 The language server is built into the `nanyx` binary (`nanyx lsp`), in `compiler/Nanyx.LanguageServer`, and calls the
 compiler as a library: each document is compiled after a pause in typing, and hover, completion, the type hints and
-the rest read that compile. The VS Code extension in `extension/` finds or downloads `nanyx` and starts it. Each
+the rest read that compile. The VS Code extension in `editors/vscode/` finds or downloads `nanyx` and starts it. Each
 feature is a handler class in `Nanyx.LanguageServer/Handlers/`, and the tests in `Nanyx.LanguageServer.Tests` talk to
 the server over the real wire protocol. How refactorings are built is in [Refactorings](./refactorings).
 
@@ -176,7 +176,7 @@ declared outside the files searched, as a standard library def is, has none look
 # The info view and the library browser
 
 The info view (`NyxCompiler.InfoView`, `NyxCompiler.ContextFlow`, the server's `nanyx/infoView` request and
-`extension/src/infoView.ts`) is modelled on the infoview in Lean 4's VS Code extension. Its Messages scope reads the
+`editors/vscode/src/infoView.ts`) is modelled on the infoview in Lean 4's VS Code extension. Its Messages scope reads the
 diagnostics published on the document, each beside the compiler's diagnostic it was made from
 (`ConvertedDiagnostics.Origins`), which gives the suggestions and the fixes. The expression at the top is found by
 `InfoView.expressionAt`: for a selection, by `SelectedExpression.at`, the finder Introduce local uses too; for none, by

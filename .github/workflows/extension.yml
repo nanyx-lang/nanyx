@@ -4,8 +4,8 @@ on:
   push:
     branches: [main]
     paths:
-      - "extension/**"
-      - "!extension/**/*.md"
+      - "editors/vscode/**"
+      - "!editors/vscode/**/*.md"
       - ".github/workflows/extension.yml"
       - ".github/scripts/changelog.sh"
   # Pull requests run nothing. Run the build on your branch before you merge, locally or with
@@ -17,7 +17,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: extension
+    working-directory: editors/vscode
 
 jobs:
   build:
@@ -34,7 +34,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: extension/package-lock.json
+          cache-dependency-path: editors/vscode/package-lock.json
 
       - name: Install dependencies
         run: npm ci
@@ -49,13 +49,15 @@ jobs:
         id: version
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
-      # The pull requests that changed extension/, release by release, from the extension/ tags: this version's are the
+      # The pull requests that changed the extension (in editors/vscode/, or extension/ before it moved), release by
+      # release, from the extension/ tags: this version's are the
       # GitHub release's notes, and every version's are the CHANGELOG.md the package ships, which the Marketplace's
       # Changelog tab shows. Nothing is written by hand.
       - name: Write the changelog
         run: |
-          ../.github/scripts/changelog.sh extension/ extension/ "${{ steps.version.outputs.version }}" notes \
-            "Errors, hovers and formatting come from the \`nanyx\` compiler the extension runs: see the [compiler's changelog](https://nanyx.dev/docs/meta/changelog)."
+          ../../.github/scripts/changelog.sh extension/ "${{ steps.version.outputs.version }}" notes \
+            "Errors, hovers and formatting come from the \`nanyx\` compiler the extension runs: see the [compiler's changelog](https://nanyx.dev/docs/meta/changelog)." \
+            editors/vscode/ extension/
           cp notes/CHANGELOG.md CHANGELOG.md
           cat notes/release-notes.md
 
@@ -65,13 +67,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: nanyx-vsix
-          path: extension/nanyx-*.vsix
+          path: editors/vscode/nanyx-*.vsix
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-notes
-          path: extension/notes/release-notes.md
+          path: editors/vscode/notes/release-notes.md
           if-no-files-found: error
 
   # Merging a version bump is the release: main publishes the package it just built as
@@ -113,7 +115,7 @@ jobs:
         if: steps.check.outputs.release == 'true'
         with:
           name: nanyx-vsix
-          path: extension
+          path: editors/vscode
 
       - uses: actions/download-artifact@v4
         if: steps.check.outputs.release == 'true'
@@ -142,5 +144,5 @@ jobs:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           name: VS Code extension ${{ needs.build.outputs.version }}
-          files: extension/nanyx-${{ needs.build.outputs.version }}.vsix
+          files: editors/vscode/nanyx-${{ needs.build.outputs.version }}.vsix
           body_path: notes/release-notes.md

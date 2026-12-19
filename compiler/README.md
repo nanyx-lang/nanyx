@@ -137,4 +137,4 @@ is the release's notes, and the workflow fails without it.
 When the workflow on `main` finds no `compiler/<version>` tag for that version, it creates the tag
 and attaches the binaries it just built and tested to a GitHub release; nothing is rebuilt. Pushes
 that leave the version unchanged release nothing. (The VS Code extension is released the same way:
-bump `version` in `extension/package.json` and merge.)
+bump `version` in `editors/vscode/package.json` and merge.)

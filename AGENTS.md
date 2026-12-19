@@ -58,7 +58,7 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   and start, and its status. When a change makes something it says wrong (a command, an install step, a path, what is
   built or what isn't, how CI or releases work), fix it in the same PR. A release checks its Status section. Keep it
   short and link to the docs rather than repeating them; its ` ```nanyx ` blocks are checked as the docs' are.
-- **Keep the VS Code extension page up to date.** A change to the extension in `extension/` (a setting, a
+- **Keep the VS Code extension page up to date.** A change to the extension in `editors/vscode/` (a setting, a
   command, a feature, how it finds `nanyx`) updates
   [VS Code extension](docs/src/content/standard-tools/vs-code-extension.md) in the same PR.
 - **The docs' examples are tests.** Every ` ```nanyx ` block on every page under `docs/src/content` is compiled and
@@ -116,7 +116,7 @@ those files workable. Problems with the code's structure are tracked as GitHub i
 - **Run the tests before you merge.** CI runs nothing on pull requests, only on `main` after a merge, so a broken
   PR merges unless you catch it. From `compiler/`, run `dotnet test Nyx.Compiler.slnx` and
   `dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- format --check ../stdlib`; for a change to
-  `extension/`, run `npm run compile` there. To run CI itself on your branch, use
+  `editors/vscode/`, run `npm run compile` there. To run CI itself on your branch, use
   `gh workflow run Compiler --ref <branch>` or `gh workflow run "VS Code extension" --ref <branch>`.
 - **One file per feature.** A test goes in the `Features/<Area>/` file for the feature it covers. If no such
   file exists, create one. Don't append to a catch-all file. Keep each project's `<Compile Include>` list
