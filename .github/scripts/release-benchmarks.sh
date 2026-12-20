@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Times a released nanyx on fixed programs, and writes the times as CSV rows to the file given and as a Markdown table
-# to standard output. Used by the Release timing workflow (.github/workflows/release-timing.yml), on a fresh runner for
-# each release; see docs/src/content/deep-dives/releases.md, "Release timing".
+# to standard output. Used by the Release timing workflow (.github/workflows/release-timing.yml), for each release in
+# turn on one runner; see docs/src/content/deep-dives/releases.md, "Release timing".
 #
 #   release-benchmarks.sh <nanyx> <version> <sources> <csv>
 #
@@ -31,7 +31,8 @@ sources=$(realpath "$3")
 csv=$4
 runs=5
 work=$(mktemp -d)
-export NANYX_PACKAGES="$work/packages"
+# The package cache the workflow gave this release, or one of this run's own.
+export NANYX_PACKAGES="${NANYX_PACKAGES:-$work/packages}"
 export NANYX_SERVER=0
 mkdir -p "$(dirname "$csv")"
 touch "$csv"
