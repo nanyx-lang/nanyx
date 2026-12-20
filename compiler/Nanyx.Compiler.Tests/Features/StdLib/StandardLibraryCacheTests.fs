@@ -172,11 +172,10 @@ let ``A node's type is found without reading the modules that couldn't have it``
     let node = prelude.RawExprTypes.Keys |> Seq.head
     let elsewhere = (file.Places |> List.find (fun place -> node < place.FirstNode || node > place.LastNode)).Key
     let unread: Lazy<CheckedResult> = lazy (failwith $"{elsewhere} was read")
-    let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
-    let found = InlinedTypes.ofNodes [ elsewhere, unread; preludeKey, lazy (Ok prelude) ] from _.RawExprTypes [ node ]
-    Assert.Equal<int64 list>([ node ], found.Keys |> List.ofSeq)
+    let found = InlinedTypes.ofModules [ elsewhere, unread; preludeKey, lazy (Ok prelude) ] (fun _ -> None) [ [ node ] ]
+    Assert.Equal<int64 list>([ node ], found.ExprTypes.Keys |> List.ofSeq)
     Assert.False(unread.IsValueCreated)
-    Assert.True(from.Contains prelude)
+    Assert.True(obj.ReferenceEquals(prelude, List.exactlyOne found.From))
 
 [<Fact>]
 let ``A node with no type reads only the modules it could be in, and a module the file doesn't place`` () =
@@ -184,12 +183,24 @@ let ``A node with no type reads only the modules it could be in, and a module th
     let none = (file.Places |> List.map _.LastNode |> List.max) + 1L
     let unread: Lazy<CheckedResult> = lazy (failwith "a module that couldn't have the node was read")
     let unplaced: Lazy<CheckedResult> = lazy (Error (Typed, []))
-    let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
-    let found = InlinedTypes.ofNodes [ preludeKey, unread; "no such module", unplaced ] from _.RawExprTypes [ none ]
-    Assert.Empty(found)
+    let found = InlinedTypes.ofModules [ preludeKey, unread; "no such module", unplaced ] (fun _ -> None) [ [ none ] ]
+    Assert.Empty(found.ExprTypes)
     Assert.False(unread.IsValueCreated)
     Assert.True(unplaced.IsValueCreated)
-    Assert.Empty(from)
+    Assert.Empty(found.From)
+
+[<Fact>]
+let ``A definition's nodes are looked up in its module alone, once that is found`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let prelude = preludeIn file
+    let node = prelude.RawExprTypes.Keys |> Seq.head
+    // A node of another module's, which a definition of the prelude's has no node of: looked for by itself, it would
+    // have that module read.
+    let other = file.Places |> List.find (fun place -> place.Key <> preludeKey && place.LastNode >= place.FirstNode && not (prelude.RawExprTypes.ContainsKey place.FirstNode))
+    let unread: Lazy<CheckedResult> = lazy (failwith $"{other.Key} was read")
+    let found = InlinedTypes.ofModules [ preludeKey, lazy (Ok prelude); other.Key, unread ] (fun _ -> None) [ [ node; other.FirstNode ] ]
+    Assert.Equal<int64 list>([ node ], found.ExprTypes.Keys |> List.ofSeq)
+    Assert.False(unread.IsValueCreated)
 
 [<Fact>]
 let ``A value read back from its part refers to what was written before the part, and shares what it holds twice`` () =

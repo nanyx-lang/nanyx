@@ -95,7 +95,7 @@ packages.
 
 It holds, too, a place for each module (`CheckedLibraryFile.Places`): the first and the last id of the syntax nodes the
 module has types for, and the contexts its types have, each with the module that declares it. A compile looks up the
-type of each node of the definitions it inlines (`InlinedTypes.ofNodes`), and some nodes have no type, so are in no
+type of each node of the definitions it inlines (`InlinedTypes.ofModules`), and some nodes have no type, so are in no
 module: looking for one in each module in turn read every module the compilation was offered, 40 for hello world, which
 inlines definitions from 17. A module not read yet is now read for a node only if the node's id is between its first
 and last (`CheckedLibrary.mayHold`). The ranges overlap, since a module is given more ids after the modules it imports

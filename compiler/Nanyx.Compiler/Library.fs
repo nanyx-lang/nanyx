@@ -1415,25 +1415,29 @@ module Compiler =
             // imported module (the standard library included) on every compile.
             let resolve = Map.map (fun _ ty -> Unifier.applySolved checkedModule.Subst ty)
             // Nor are an imported module's resolved but for the nodes of its definitions that are inlined here, each by the
-            // substitution of the module it came from.
+            // substitution of the module it came from. The nodes are kept a definition at a time, each node once.
             let inlinedNodes = System.Collections.Generic.HashSet<NodeId>()
+            let inlinedDefinitions = ResizeArray<NodeId seq>()
             for item in checkedModule.Inlined do
                 match item.Kind with
                 | Def (ValueDef(_, _, _, expr)) ->
+                    let ofDefinition = ResizeArray<NodeId>()
+                    let add (id: NodeId) = if inlinedNodes.Add id then ofDefinition.Add id
                     expr
                     |> mapExpressionKinds (fun node kind ->
-                        inlinedNodes.Add node.Id |> ignore
+                        add node.Id
                         // An arm of a match on a `Type` has the type it narrows `a` to at its pattern (see `TypeMatches`).
                         match kind with
-                        | Match(_, arms) -> for patterns, _ in arms do for pattern in patterns do inlinedNodes.Add pattern.Id |> ignore
+                        | Match(_, arms) -> for patterns, _ in arms do for pattern in patterns do add pattern.Id
                         | _ -> ()
                         kind)
                     |> ignore
+                    inlinedDefinitions.Add ofDefinition
                 | _ -> ()
             // Each module the compilation has is read only if a node inlined here could be its and is not in those
             // before it.
             let offered = checkedModules.Imported
-            let inlined = InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedNodes
+            let inlined = InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedDefinitions
             let imported = offered |> List.map snd
             let typed =
                 { checkedModule.Typed with
