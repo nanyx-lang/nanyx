@@ -1,5 +1,7 @@
 namespace NyxCompiler
 
+open Parser.Program
+
 /// The types of a module's nodes as the compiles of the modules that inline its definitions read them (see
 /// `Compiler.compileChecked`): each resolved by the module's own substitution, once, however many modules import it and
 /// however many builds compile them. A build after an edit compiles again each file the edit reached, and each of those
@@ -18,3 +20,25 @@ module internal InlinedTypes =
             let known = Unifier.apply from.Subst ty
             ofModule.[ty] <- known
             known
+
+    /// The types of `nodes`, those of the definitions a module inlines, each resolved by the first of `imported` whose
+    /// table `raw` has it. A node is one module's alone, and the nodes come a definition at a time, so one is nearly
+    /// always in the module the node before it was in: that is looked in first, before each module in turn, which is
+    /// read only if the node is in none before it.
+    let ofNodes (imported: Lazy<Result<CheckedModule, 'error>> list) (raw: CheckedModule -> Map<NodeId, Ty>) (nodes: NodeId seq) : Map<NodeId, Ty> =
+        let inModule (from: CheckedModule) id = raw from |> Map.tryFind id |> Option.map (fun ty -> id, resolve from ty)
+        let last = ref None
+        nodes
+        |> Seq.choose (fun id ->
+            match last.Value |> Option.bind (fun from -> inModule from id) with
+            | Some _ as found -> found
+            | None ->
+                imported
+                |> List.tryPick (fun read ->
+                    match read.Value with
+                    | Ok from ->
+                        let found = inModule from id
+                        if found.IsSome then last.Value <- Some from
+                        found
+                    | Error _ -> None))
+        |> Map.ofSeq

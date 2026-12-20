@@ -353,6 +353,27 @@ module internal ImportMerging =
             .GetValue(imported, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>())
             .GetOrAdd(key, fun _ -> contributionOf qualifies providesContexts item imported)
 
+    /// The types of a contribution that are not the prelude's, by the contribution's types, with the prelude's types they
+    /// were told apart from.
+    let private ownInlinedTypes =
+        System.Runtime.CompilerServices.ConditionalWeakTable<Map<string, Ty>, System.Tuple<Map<string, Ty>, (string * Ty)[]>>()
+
+    /// The types `contribution` gives an importer whose prelude's definitions have the types `preludeTypes`: those of
+    /// the definitions it inlines, and any other the prelude has no type of the name for. A module's types hold the
+    /// prelude's, a thousand or so, which every import of it would otherwise look through, so they are told apart
+    /// once for the contribution and the prelude, which every module of a program shares.
+    let private inlinedTypesBeside (preludeTypes: Map<string, Ty>) (contribution: ImportContribution) : (string * Ty)[] =
+        match ownInlinedTypes.TryGetValue contribution.InlinedTypes with
+        | true, known when obj.ReferenceEquals(known.Item1, preludeTypes) -> known.Item2
+        | _ ->
+            let own =
+                contribution.InlinedTypes
+                |> Seq.filter (fun (KeyValue(name, _)) -> contribution.InlinedValueNames.Contains name || not (preludeTypes.ContainsKey name))
+                |> Seq.map (fun (KeyValue(name, ty)) -> name, ty)
+                |> Array.ofSeq
+            ownInlinedTypes.AddOrUpdate(contribution.InlinedTypes, System.Tuple.Create(preludeTypes, own))
+            own
+
     /// `map` with each of `pairs` added, a later one taking the place of an earlier.
     let private addAll (pairs: ('k * 'v) list) (map: Map<'k, 'v>) =
         pairs |> List.fold (fun acc (key, value) -> acc |> Map.add key value) map
@@ -586,11 +607,8 @@ module internal ImportMerging =
             InlinedTypes =
                 if importedKey = preludeKey then merged.InlinedTypes
                 else
-                    contribution.InlinedTypes
-                    |> Map.fold (fun acc name ty ->
-                        if not (acc |> Map.containsKey name) && (contribution.InlinedValueNames.Contains name || not (merged.PreludeInlinedTypes.ContainsKey name)) then
-                            acc |> Map.add name ty
-                        else acc) merged.InlinedTypes
+                    inlinedTypesBeside merged.PreludeInlinedTypes contribution
+                    |> Array.fold (fun acc (name, ty) -> if acc |> Map.containsKey name then acc else acc |> Map.add name ty) merged.InlinedTypes
             PreludeInlinedTypes =
                 if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then contribution.InlinedTypes
                 else merged.PreludeInlinedTypes

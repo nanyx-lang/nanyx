@@ -1432,15 +1432,7 @@ module Compiler =
                 | _ -> ()
             // Each module the compilation has is read only if a node inlined here is not in those before it.
             let imported = checkedModules.Imported |> List.map snd
-            let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) =
-                inlinedNodes
-                |> Seq.choose (fun id ->
-                    imported
-                    |> List.tryPick (fun read ->
-                        match read.Value with
-                        | Result.Ok m -> raw m |> Map.tryFind id |> Option.map (fun ty -> id, InlinedTypes.resolve m ty)
-                        | Result.Error _ -> None))
-                |> Map.ofSeq
+            let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) = InlinedTypes.ofNodes imported raw inlinedNodes
             let typed =
                 { checkedModule.Typed with
                     ExprTypes = resolve checkedModule.RawExprTypes
