@@ -349,7 +349,14 @@ the emit cache and 1.75 s without the lowering's. The server stops when:
   terminal it was started from would send it with the client.
 - the command throws: the exception goes to the client as a process's own would, with the exit code a process gives,
   and the server exits, since a cache may be half-written.
-- it has been idle for 3 hours, or the command left its working set over 2 GB, or `nanyx server stop` asks.
+- it has been idle for 3 hours, or `nanyx server stop` asks.
+- the command left its working set over 2 GB, and it is still over once the server has given back what it can
+  (`CompileServer.HoldsTooMuch`). A command's peak is mostly memory nothing uses: a test run of a 10,000-line package
+  leaves 2.1 GB, of which 0.8 GB is the collector's, garbage and the room it keeps for the next command, and the
+  Wasmtime modules that garbage owns free their native memory only when their finalizers run. So after a command that
+  leaves over 1 GB the server collects aggressively, which hands the room back as an ordinary collection does not, in
+  a third of a second after the client has its answer, and is left with 1.3 GB. Before it did, every test run of such a
+  package ended the server, and two commands in three started cold.
 
 The client closes the connection, not the server (`ClientWatch`): once the server has sent a command's exit code, it
 shuts down its sending side and closes its end only when the client has closed its own, and a server that stops waits

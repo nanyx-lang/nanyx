@@ -843,7 +843,7 @@ that is served, one that runs in a web page, and a run given an option that watc
 A command runs in its own process, not the server, when it is given `--no-server`, when the environment variable
 `NANYX_SERVER` is `0`, when `CI` is set, as CI services set it, or when standard error isn't a terminal, as in a script
 or an editor's task, unless `NANYX_SERVER` is `1`, as the VS Code extension sets it for the Testing view's runs; and `--watch`, `--debug` and `--list` keep their own process. A server serves one compiler: it
-stops when it has been idle for 3 hours, after a command that leaves it using more than 2 GB, and when its binary is
+stops when it has been idle for 3 hours, after a command that leaves it using more than 2 GB that it can't give back, and when its binary is
 replaced, as an upgrade replaces it, and a build of a different version has a server of its own. A server that crashes
 writes why to `server.log`, beside its socket, in `%LOCALAPPDATA%\nanyx\server` on Windows, `$XDG_RUNTIME_DIR/nanyx`
 or else `~/.nanyx/server` elsewhere, and the command it was running says where.
