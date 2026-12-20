@@ -67,6 +67,7 @@
     <Compile Include="CoreIrLower.fs" />
     <Compile Include="LowerCache.fs" />
     <Compile Include="CoreIrLowerModule.fs" />
+    <Compile Include="FunctionMemo.fs" />
     <Compile Include="CoreIrDrop.fs" />
     <Compile Include="CoreIrPromotion.fs" />
     <Compile Include="CoreIrEquality.fs" />
@@ -76,7 +77,6 @@
     <Compile Include="CoreIrRewrite.fs" />
     <Compile Include="CoreIrUnitPayloads.fs" />
     <Compile Include="FunctionSnapshots.fs" />
-    <Compile Include="FunctionMemo.fs" />
     <Compile Include="CoreIrSimplify.fs" />
     <Compile Include="InlineCache.fs" />
     <Compile Include="CoreIrInline.fs" />

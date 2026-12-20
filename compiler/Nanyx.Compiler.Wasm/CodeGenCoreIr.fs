@@ -5,6 +5,11 @@ module Transpiler.Wasm.CodeGenCoreIr
 open Transpiler.Wasm.Backend
 open Transpiler.Wasm.FunctionTable
 
+/// Each function with its tags' unit payloads taken off (see `CoreIrUnitPayloads`), kept with the function: the passes
+/// after this one keep what they made of a function by the function itself (see `FunctionMemo`), so one that an edit
+/// didn't touch must come out of here as the object it came out as before.
+let private withoutUnitPayloads = FunctionMemo.Memo CoreIrUnitPayloads.eraseIn
+
 /// The module's functions inlined, cut down to what the program can run, and reference counted, with the names of the
 /// owning entries kept (see `CoreIrClosureEntries`).
 let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (exported: string list) (definitionFunctions: CoreIr.Function list) (startFunction: CoreIr.Function option) =
@@ -13,8 +18,8 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         CoreIrCheck.after pass (definitionFunctions @ Option.toList startFunction) |> ignore
         definitionFunctions, startFunction
     // A tag with a unit payload is its code (see `CoreIrUnitPayloads`).
-    let definitionFunctions = definitionFunctions |> List.map CoreIrUnitPayloads.eraseIn
-    let startFunction = startFunction |> Option.map CoreIrUnitPayloads.eraseIn
+    let definitionFunctions = definitionFunctions |> List.map withoutUnitPayloads.Of
+    let startFunction = startFunction |> Option.map withoutUnitPayloads.Of
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.

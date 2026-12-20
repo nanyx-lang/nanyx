@@ -317,6 +317,17 @@ other versions of a function of its name it holds. On a 10,000-line copy of exam
 edit of a file nothing imports, these passes take about 117 ms rather than 305, and emitting the functions about 33 ms
 rather than 41.
 
+The chain holds only while every pass keeps to it: one pass that makes a new object of a function it was given before
+has every pass after it make that function again, on every build, and nothing fails. It broke twice that way. Taking
+the unit payloads off tags (`CoreIrUnitPayloads`), which runs first, made every function anew, and splitting tag returns
+kept its functions by the candidates left once those whose second version can't be built are taken out, a map made
+anew each build, which is now the same object while it is equal as the candidates it starts from are. After a change
+to one function of a 10,000-line package of 77 files, two of the 1,248 functions the passes end with are new objects,
+where all of them were, and generating its test build takes about 0.7 s rather than 1.1. The scans for the support
+functions a module needs, the types it compares, orders, hashes and makes arrays of (`CoreIrEquality.collectFor`),
+keep what each function asks for with the function too. A test gives two functions to these passes twice and checks
+that they come back the same objects (`FunctionMemoTests.fs`).
+
 `nanyx test --watch` uses the same objects to run, after a change, only the tests it reaches
 ([Watching tests](../standard-tools/command-line#watching-tests)). A test build that is kept numbers itself, and gives
 each of its functions, as lowering made them, before any pass, the number of the first build that had the function as

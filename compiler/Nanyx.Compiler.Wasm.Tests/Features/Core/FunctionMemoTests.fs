@@ -88,3 +88,18 @@ def main = {{ -> println(describe(3)) }}
         LowerCache.Enabled <- false
         InlineCache.Enabled <- false
         EmitCache.Enabled <- false
+
+[<Fact>]
+let ``The passes after lowering give a function back as the object they gave before, for the same function`` () =
+    // Each pass keeps what it made of a function by the function itself, so one pass that makes a new object of a
+    // function it was given before has every pass after it make that function again, on every build.
+    // Without inlining, whose own cache finds a function by its value and so hides a pass before it that doesn't.
+    let functions = [ giving "f" 1L; giving "g" 2L ]
+    let optimised () =
+        let definitions, _, _, _ = CodeGenCoreIr.optimised { WasmOptions.Default with Inline = false } Set.empty [ "f"; "g" ] functions None
+        definitions
+    let first = optimised ()
+    let again = optimised ()
+    Assert.Equal<string list>([ "f"; "g" ], first |> List.map _.Name)
+    Assert.Equal(first.Length, again.Length)
+    List.iter2 (fun (before: CoreIr.Function) (after: CoreIr.Function) -> Assert.Same(before, after)) first again
