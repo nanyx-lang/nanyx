@@ -56,24 +56,21 @@ module internal ParallelChecks =
             | ModuleBlock(_, inner) -> importsOf inner
             | _ -> [])
 
-    /// Runs `job` on each of `count` threads with a large stack, and waits for them all.
-    let private onThreads (count: int) (job: unit -> unit) =
-        [ for _ in 1 .. count -> Nanyx.LargeStack.start job ] |> List.iter _.Join()
-
     /// The files of `sources` each file imports, by key, for the files this checks ahead; a file it leaves alone has
     /// none.
     let private importGraph (count: int) (modules: PackageModules) (sources: Dictionary<string, string * string>) : Dictionary<string, string list> =
         let keys = Collections.Concurrent.ConcurrentQueue<string>(sources.Keys)
         let read = Collections.Concurrent.ConcurrentDictionary<string, string list option>(sources.Comparer)
-        onThreads count (fun () ->
+        Nanyx.LargeStack.onThreads count (fun () ->
             let mutable key = null
             while keys.TryDequeue &key do
                 let _, source = sources[key]
                 let imports =
                     try
-                        match parseModuleFileWithNames key source with
-                        | Result.Error _ -> None
-                        | Result.Ok(syntax, _, _) ->
+                        // The parse is the one the file's check starts from (see `ParsedFiles`).
+                        match ParsedFiles.read key source with
+                        | _, _, _ :: _ -> None
+                        | (syntax, _, _), _, [] ->
                             importsOf syntax
                             |> List.filter (fun item -> (StandardLibrary.tryModuleName item).IsNone)
                             |> List.map (fun item ->
@@ -183,7 +180,7 @@ module internal ParallelChecks =
         match next () with
         | Some (key, seeds) -> checkOne key seeds
         | None -> ()
-        onThreads count (fun () ->
+        Nanyx.LargeStack.onThreads count (fun () ->
             let mutable more = true
             while more do
                 match next () with

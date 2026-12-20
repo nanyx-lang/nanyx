@@ -38,3 +38,7 @@ let start (action: unit -> unit) : System.Threading.Thread =
     thread.IsBackground <- true
     thread.Start()
     thread
+
+/// Runs `job` on each of `count` threads with a large stack, and waits for them all. `job` must not raise.
+let onThreads (count: int) (job: unit -> unit) =
+    [ for _ in 1 .. count -> start job ] |> List.iter _.Join()

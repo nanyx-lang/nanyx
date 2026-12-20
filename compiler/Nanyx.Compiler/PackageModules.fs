@@ -73,11 +73,12 @@ module PackageModules =
     let private declaredNames = ConcurrentDictionary<string, DateTime * int64 * FileDeclaration option>()
 
     /// The name the file at `filePath`, whose text is `source`, declares, with the span of its declaration, whether
-    /// it exports it, and the file as parsed; None if it does not parse, which compiling it reports.
+    /// it exports it, and the file as parsed; None if it does not parse, which compiling it reports. The parse is kept
+    /// for the file's check (see `ParsedFiles`).
     let private parse (filePath: string) (source: string) =
-        match parseModuleFileWithNames filePath source with
-        | Result.Ok (syntax, _, moduleBlocks) -> Some (FileImports.declaration moduleBlocks syntax, FileImports.exportsModule moduleBlocks syntax, syntax)
-        | Result.Error _ -> None
+        match ParsedFiles.read filePath source with
+        | (syntax, _, moduleBlocks), _, [] -> Some (FileImports.declaration moduleBlocks syntax, FileImports.exportsModule moduleBlocks syntax, syntax)
+        | _ -> None
 
     /// What the file at `filePath`, whose text is `source`, declares; None if it does not parse.
     let private declares (filePath: string) (source: string) : FileDeclaration option =
@@ -108,6 +109,21 @@ module PackageModules =
             try SharedFiles.readText filePath = text with _ -> false
         if info.Exists && not (declaredNames.ContainsKey filePath) && readsTheSame () then
             declaredNames.TryAdd(filePath, (info.LastWriteTimeUtc, info.Length, Some declared)) |> ignore
+
+    /// How many files are read at once by `readAhead`, and the fewest it reads so.
+    let private readers = min Environment.ProcessorCount 8
+
+    /// Reads what each of `files` declares, several at once, so that whoever asks next of one of them finds it read:
+    /// a build asks of every file of its package, one after another. Nothing is read ahead of a few files, or in the
+    /// browser, which has one thread.
+    let internal readAhead (files: string list) =
+        if files.Length >= 2 * readers && not (OperatingSystem.IsBrowser()) then
+            let waiting = ConcurrentQueue<string>(files)
+            Nanyx.LargeStack.onThreads readers (fun () ->
+                let mutable file = null
+                while waiting.TryDequeue &file do
+                    try readDeclaration file |> ignore
+                    with _ -> ())
 
     /// What the file at `filePath` declares as it is on disk; None if it does not parse.
     let internal declaration (filePath: string) = readDeclaration filePath
@@ -143,6 +159,7 @@ module PackageModules =
     /// `@entry` runs under `host`, with the modules it exports, without dependencies. A module split across files is
     /// public when one of them exports it.
     let ofFiles (name: string) (root: string) (host: Host option) (files: string list) : PackageModules =
+        readAhead files
         { Package = name
           Host = host
           HostPackage = None

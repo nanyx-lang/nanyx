@@ -108,6 +108,29 @@ sets how many threads there are, and 1 checks nothing ahead. In the browser, whi
 package of 10,000 lines, 39 source files and 38 of tests, on 24 processors, a `nanyx check` in a process of its own
 takes about 1.9 s, against 3.6 s with each file checked after the last, and a `nanyx test` 8.8 s against 12.5 s.
 
+## What a build reads before it checks
+
+A build reads every manifest of its package, its host and its linters, and each is checked against the type
+`nanyx/manifest` gives it (`ManifestTypes.check`). A process's first check takes about half a second whatever it
+checks, since it loads the prelude and runs the type checker for the first time, and manifests seldom change. So a
+manifest with no type error is kept as one between processes (`ManifestTypes.Clean`): an empty file in the package
+cache's `.manifests` directory, named by a hash of the compiler's build and the manifest's path and text, which are
+all the check depends on. One found there is not compiled. The check of the package's files that follows would then be
+the process's first, so the first manifest found there starts that first check on a thread of its own
+(`ManifestTypes.warmBehind`), and it is paid for while the command reads its lockfile and its packages. A manifest with
+an error is checked each time, for its diagnostics.
+
+A build then reads each source file for the module it declares and whether it has an `@entry`
+(`PackageModules.readDeclaration`), several files at once (`PackageModules.readAhead`), and for the files it imports
+(`ParallelChecks`), before it checks it. All three start from the file's syntax, so it is parsed once: `ParsedFiles`
+keeps what the first of them parsed, by the file's path with the text it was parsed from, and the file's check takes
+it away, since a module's check owns its syntax and a second check of the file must have nodes of its own. A check that
+writes a package's checked file parses the file itself (`ParsedFiles.afresh`): its nodes' ids must be given after it
+starts (`CheckedPackages`).
+
+On the same package of 10,000 lines, a `nanyx check` in a process of its own takes about 1.8 s with both, against
+2.15 s without.
+
 ## Timings
 
 `--timings` records each module's check in `CompileTimings`, and `ModuleCheck.tree` writes the tree: self is the

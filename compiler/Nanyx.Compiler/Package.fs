@@ -311,6 +311,7 @@ module Package =
             elif files.IsEmpty then
                 Result.Error [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"""'{manifest.Path}' selects its sources with {manifest.Sources |> List.map (sprintf "'%s'") |> Diagnostics.listed}, which match no file""") ]
             else
+                PackageModules.readAhead files
                 match files |> List.filter declaresEntry with
                 | [] -> Result.Ok None
                 | [ entry ] -> Result.Ok(Some entry)
