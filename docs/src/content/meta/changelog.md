@@ -36,6 +36,9 @@ clean is not checked again. `--timings` now says where a command's time went, ph
   build, not once to find its imports and again to check it
   ([What a build reads before it checks](../deep-dives/command-line#what-a-build-reads-before-it-checks)).
 - Importing a module no longer looks through the prelude's types for each import.
+- A small program starts about a fifth sooner: `nanyx hello` and a check or run of a one-line script read only the
+  standard-library modules they could need, 25 of 40, not all of them
+  ([The standard library's implementation](../deep-dives/standard-library-implementation)).
 - `Slice.filter`, `Slice.filterMap` and `Slice.select` build their arrays directly, rather than collecting a list and
   copying it ([Slice](../stdlib/slice)).
 
