@@ -12,7 +12,9 @@ const PROGRAMS: Record<string, string> = {
   "thaw-10k": "Thaw grown to 10,000 lines, by copying its rules into more modules",
   thaw: "examples/thaw, a browser game of five modules",
   shop: "examples/shop.nyx, a script",
-  hello: "nanyx hello on a new install: its first run, which seeds the shipped packages, and its second",
+  four: "A package of four small modules: what checking any package costs, whatever its size",
+  "one-line": "A one-line script: what any command costs, whatever the program",
+  hello: "nanyx hello: on a new install, its first run, which seeds the shipped packages, and its second; cold is the median of five runs after those",
 };
 
 /** The ways of running a command, in the order the charts show them. */

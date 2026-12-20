@@ -93,6 +93,11 @@ tag, since the language changes from one release to the next and an older releas
 program grows and changes a little over time: each time records how many lines the program had. A release older than a
 program, as Thaw is older than 0.83.0, has no times for it.
 
+Three small cases track what a command costs whatever the program: `nanyx hello` again, the median of five runs; and
+`check` of a one-line script and of a package of four files (`main` imports `a` and `b`, which import `c`), cold, kept
+and through the server as above. The script writes these itself, with the release's own `nanyx new` making the four-file
+package's manifest, so a release whose syntax or manifest they don't fit has no times for them.
+
 It runs after every Compiler run on `main` that released: a release made with the Actions token fires no `release`
 event, so it is started by the Compiler run, and goes on only if the newest release is of the commit that run built. It
 then times the new release and the three before it, each on its own runner, so that each release is compared with the
