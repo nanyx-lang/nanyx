@@ -1,12 +1,12 @@
 name: Release timing
 
-# How fast each compiler release is, downloaded as a user gets it, each on a fresh runner of its own: how long its first
+# How fast each compiler release is, downloaded as a user gets it, all on one fresh runner: how long its first
 # `nanyx hello` takes, cold, seeding its shipped packages as a new install does, and its second; and how long it takes
 # to check, build and test fixed programs, cold, kept and through the compile server (.github/scripts/release-benchmarks.sh).
 # It is informational: it gates nothing, and a release it can't time is only left out.
 #
 # It runs after a Compiler run on main that released (a release made with the Actions token fires no `release` event),
-# timing the new release and the three before it, so that each release has a comparison made on the same day. Every
+# timing the new release and the three before it, so that each release has a comparison made on the same machine. Every
 # time it records is appended to releases.csv on the perf-data branch, which the docs site's /performance page charts.
 # `gh workflow run "Release timing"` times the last four releases, `-f releases="0.80.0 0.70.0"` the ones given, and
 # `-f record=false` keeps the times out of the history. See docs/src/content/deep-dives/releases.md, "Release timing".
@@ -59,16 +59,15 @@ jobs:
             echo "tags=$(echo "$releases" | jq -c '[.[].tag_name]')" >> "$GITHUB_OUTPUT"
           fi
 
+  # One runner times every release, one after another: a hosted runner is whichever machine is free, and the same
+  # release's `nanyx hello` has taken 1.1 s on one and 1.6 s on another in the same hour, more than any release differs
+  # from the last. Each release has an install directory and a package cache of its own, so nothing of one is another's.
   time:
-    name: Time ${{ matrix.tag }}
+    name: Time the releases
     needs: releases
     if: needs.releases.outputs.tags != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        tag: ${{ fromJson(needs.releases.outputs.tags) }}
+    timeout-minutes: 120
     steps:
       # The benchmark script as this workflow's commit has it.
       - uses: actions/checkout@v4
@@ -76,61 +75,63 @@ jobs:
           path: workflow
           sparse-checkout: .github/scripts
 
-      # The programs as the release has them, which it can compile.
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.tag }}
-          path: release
-          sparse-checkout: |
-            examples/shop.nyx
-            examples/thaw
-          sparse-checkout-cone-mode: false
+      - name: Say what machine this is
+        run: |
+          mkdir -p timing
+          {
+            echo "$(nproc) cores, $(lscpu | sed -n 's/^Model name: *//p' | head -n 1)"
+          } > timing/machine.txt
+          cat timing/machine.txt
 
-      - name: Install the release
+      - name: Time each release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ matrix.tag }}
+          TAGS: ${{ needs.releases.outputs.tags }}
         run: |
-          version="${TAG#compiler/}"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "nanyx-$version-linux-x64.tar.gz" --dir "$RUNNER_TEMP"
-          mkdir -p "$RUNNER_TEMP/nanyx"
-          tar -xzf "$RUNNER_TEMP/nanyx-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/nanyx"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "MEASURED=$(date -u +%Y-%m-%d)" >> "$GITHUB_ENV"
-
-      # Two runs: the first is cold, and seeds the shipped packages; the second is warm, with the binary in the OS's
-      # file cache and the packages seeded. And the sizes, in bytes, of the binary and of everything installed beside it.
-      - name: Time nanyx hello
-        run: |
-          install="$RUNNER_TEMP/nanyx"
+          measured=$(date -u +%Y-%m-%d)
+          # The programs as each release has them, which it can compile: its tag's examples.
+          git clone -q --filter=blob:none --no-checkout "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" source
           ms() {
             local start
             start=$(date +%s%N)
-            "$install/nanyx" hello > /dev/null
+            "$1" hello > /dev/null
             echo $(( ($(date +%s%N) - start) / 1000000 ))
           }
-          cold=$(ms)
-          warm=$(ms)
-          binary=$(stat -c %s "$install/nanyx")
-          installed=$(du -sb "$install" | cut -f1)
-          echo "$VERSION: cold $cold ms, warm $warm ms, binary $binary bytes, installed $installed bytes"
-          mkdir -p timing
-          echo "$VERSION,$cold,$warm,$binary,$installed" > "timing/$VERSION.csv"
-          printf '%s,%s,hello,,hello,first,%s\n%s,%s,hello,,hello,second,%s\n' \
-            "$MEASURED" "$VERSION" "$cold" "$MEASURED" "$VERSION" "$warm" > "timing/$VERSION.programs.csv"
-
-      - name: Time check, build and test
-        run: |
-          bash workflow/.github/scripts/release-benchmarks.sh "$RUNNER_TEMP/nanyx/nanyx" "$VERSION" release "$RUNNER_TEMP/programs.csv" > "timing/$VERSION.md"
-          sed "s/^/$MEASURED,/" "$RUNNER_TEMP/programs.csv" >> "timing/$VERSION.programs.csv"
-          cat "timing/$VERSION.md"
+          for tag in $(echo "$TAGS" | jq -r '.[]'); do
+            version="${tag#compiler/}"
+            install="$RUNNER_TEMP/nanyx-$version"
+            release="$RUNNER_TEMP/release-$version"
+            mkdir -p "$install" "$release"
+            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "nanyx-$version-linux-x64.tar.gz" --dir "$RUNNER_TEMP" \
+              || ! tar -xzf "$RUNNER_TEMP/nanyx-$version-linux-x64.tar.gz" -C "$install" \
+              || ! git -C source archive "$tag" examples | tar -x -C "$release"; then
+              echo "$version could not be installed, and is left out."
+              continue
+            fi
+            # Two runs: the first is cold, and seeds the shipped packages; the second is warm, with the binary in the
+            # OS's file cache and the packages seeded. And the sizes, in bytes, of the binary and of the whole install.
+            export NANYX_PACKAGES="$RUNNER_TEMP/packages-$version"
+            if ! cold=$(ms "$install/nanyx") || ! warm=$(ms "$install/nanyx"); then
+              echo "$version could not run nanyx hello, and is left out."
+              continue
+            fi
+            binary=$(stat -c %s "$install/nanyx")
+            installed=$(du -sb "$install" | cut -f1)
+            echo "$version: cold $cold ms, warm $warm ms, binary $binary bytes, installed $installed bytes"
+            echo "$version,$cold,$warm,$binary,$installed" > "timing/$version.csv"
+            printf '%s,%s,hello,,hello,first,%s\n%s,%s,hello,,hello,second,%s\n' \
+              "$measured" "$version" "$cold" "$measured" "$version" "$warm" > "timing/$version.programs.csv"
+            bash workflow/.github/scripts/release-benchmarks.sh "$install/nanyx" "$version" "$release" "$RUNNER_TEMP/programs-$version.csv" > "timing/$version.md" \
+              || echo "$version: the benchmarks stopped early."
+            [ -s "$RUNNER_TEMP/programs-$version.csv" ] && sed "s/^/$measured,/" "$RUNNER_TEMP/programs-$version.csv" >> "timing/$version.programs.csv"
+            cat "timing/$version.md"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: release-timing-${{ env.VERSION }}
+          name: release-timing-runs
           path: timing/*
           retention-days: 1
-
   summary:
     name: Summary
     needs: time
@@ -153,7 +154,7 @@ jobs:
           {
             echo "### nanyx hello, by release"
             echo
-            echo "On a fresh ubuntu-latest runner each, from the release's linux-x64 archive: run once cold, then once warm."
+            echo "On one ubuntu-latest runner ($(cat timing/machine.txt)), each from its release's linux-x64 archive: run once cold, then once warm."
             echo
             echo "| Release | Cold (ms) | Warm (ms) | Binary (MB) | Installed (MB) |"
             echo "|---|---:|---:|---:|---:|"

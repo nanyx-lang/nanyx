@@ -72,10 +72,10 @@ The binaries aren't signed, so macOS quarantines a browser download until the us
 ## Release timing
 
 The `Release timing` workflow (`.github/workflows/release-timing.yml`) times compiler releases as a user gets them: it
-downloads each release's `linux-x64` archive onto a fresh `ubuntu-latest` runner of its own, so nothing of the release
-is cached. It is informational: no other workflow waits for it, and a release it can't time is only left out.
+downloads each release's `linux-x64` archive onto a fresh `ubuntu-latest` runner, so nothing of the release is cached,
+and gives each an install directory and a package cache of its own. It is informational: no other workflow waits for it, and a release it can't time is only left out.
 
-On each runner it runs `nanyx hello` twice, cold, seeding the shipped packages as a new install does, and then warm, and
+For each release it runs `nanyx hello` twice, cold, seeding the shipped packages as a new install does, and then warm, and
 records the sizes of the binary and of the whole install beside it. Then `.github/scripts/release-benchmarks.sh` times
 `check` and `build` (`nanyx wasm` for a script), and `test` for a package, on three programs, taking the median of five
 runs of each in three ways:
@@ -100,8 +100,8 @@ package's manifest, so a release whose syntax or manifest they don't fit has no 
 
 It runs after every Compiler run on `main` that released: a release made with the Actions token fires no `release`
 event, so it is started by the Compiler run, and goes on only if the newest release is of the commit that run built. It
-then times the new release and the three before it, each on its own runner, so that each release is compared with the
-last few on the same day. `gh workflow run "Release timing"` runs it whenever, on the last four releases, or on those
+then times the new release and the three before it, one after another on the one runner, so that each release is
+compared with the last few on the same machine. `gh workflow run "Release timing"` runs it whenever, on the last four releases, or on those
 given with `-f releases="0.80.0 0.70.0"`.
 
 Its summary has the tables, and its artifact the same as CSV. Every time it takes is also appended to `releases.csv` on
@@ -111,8 +111,12 @@ program and its lines, the command, how it was run, and the milliseconds. The do
 [Performance](/performance) page reads that file as it loads and charts it, release by release, with each point the
 median of every day that release was timed.
 
-Each release runs on a different runner, so the times carry the runners' noise. A change of a few percent between two
-releases is within it; what the charts show is the trend, and steps such as ReadyToRun's. The nightly Timing workflow
+The releases of one run are timed on one runner, because a hosted runner is whichever machine is free and they differ
+by more than releases do: timed each on a runner of its own, as they were at first, 0.87.0's `nanyx hello` took 1.14 s
+in one run and 1.61 s in the next, on an Intel Xeon and on an AMD EPYC, and 0.88.0, which is a fifth faster on one
+machine, came out level with it. The run's summary names the machine. Two runs are still two machines, so a release's
+times on different days carry that difference, and a change of a few percent is within the noise of one machine's
+other tenants; compare releases within a run, and read the charts for the trend and for steps such as ReadyToRun's. The nightly Timing workflow
 times `main` between releases ([compiler/README.md](https://github.com/nanyx-lang/nanyx/blob/main/compiler/README.md#running-tests)).
 
 # The shipped packages
