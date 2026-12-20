@@ -18,6 +18,7 @@ let internal runModuleParser (filePath: string) (normalized: string) : Result<To
 /// with a mistake in it is left out.
 let parseModuleFileWithDocsRecovering (filePath: string) (input: string)
     : (Module * DeclaredNames * (ModuleName * SourceSpan) list) * Lazy<FileDocComments> * ParseError list =
+    Nanyx.Phases.time Nanyx.Phases.Parsing <| fun () ->
     let normalized = normalizeSource input
     let items, state, errors = DescentTopLevel.readModuleRecovering filePath normalized
     (expandMidFileModules items, state.Declared, state.ModuleBlocks),
@@ -27,6 +28,7 @@ let parseModuleFileWithDocsRecovering (filePath: string) (input: string)
 /// Parses the source of the file at `filePath`, as `parseModuleFileWithNames` does, together with its doc comments,
 /// each attached to what it documents, which are found the first time they are asked for.
 let parseModuleFileWithDocs (filePath: string) (input: string) : Result<(Module * DeclaredNames * (ModuleName * SourceSpan) list) * Lazy<FileDocComments>, ParseError> =
+    Nanyx.Phases.time Nanyx.Phases.Parsing <| fun () ->
     let normalized = normalizeSource input
     runModuleParser filePath normalized
     |> Result.map (fun (items, state) ->

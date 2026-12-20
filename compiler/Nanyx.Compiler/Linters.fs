@@ -161,6 +161,7 @@ module Linters =
     /// The diagnostics of every linter `options` names over `model`, at their configured severities, in the order
     /// the linters are given and then the order each reported them, without those an `@allow` suppresses.
     let run (options: LinterOptions) (model: SemanticModel) : Diagnostic list =
+        Nanyx.Phases.time Nanyx.Phases.Linting <| fun () ->
         // A linter checks the code as it is written, not the defs a test build adds to run its tests (#3555).
         let written (item: TopLevelItem) =
             match item.Kind with

@@ -903,6 +903,7 @@ let mutable BodiesKept = 0
 /// It runs on a large stack (see `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if chain of 2,000
 /// branches is 2,000 `if`s, each in the `else` of the one before: more than a 1 MB stack holds.
 let assemble (wat: string) : byte array =
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     LastBuild.assembled wat <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
         let assembler = Assembler(if LastBuild.Enabled then readKeeping wat else read wat)

@@ -99,6 +99,7 @@ internal static partial class CliCommands
     /// </summary>
     private static bool TryUpdateLockfile(Shell shell, string? path, bool frozen, out int failed)
     {
+        using var reading = PhaseReport.Within(Nanyx.Phases.Phase.Packages);
         WarnOfCheckedLibrary(shell);
         failed = 0;
         var full = path is null ? shell.Directory : shell.FullPath(path);
@@ -156,6 +157,7 @@ internal static partial class CliCommands
     /// </summary>
     private static bool TryFindPackage(Shell shell, string? path, out Package package, out int failed)
     {
+        using var reading = PhaseReport.Within(Nanyx.Phases.Phase.Packages);
         package = null!;
         failed = UsageError;
         if (path is not null && !File.Exists(shell.FullPath(path)) && !Directory.Exists(shell.FullPath(path)))

@@ -260,6 +260,7 @@ module WasmTester =
     /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the
     /// test it interrupted isn't reported.
     let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (stop: CancellationToken) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+        Nanyx.Phases.time Nanyx.Phases.Running <| fun () ->
         // A kept engine and module outlive the run; one made for it alone is disposed of with it.
         let kept = keepModules
         use made = if kept then null else ProgramStack.engine (fun config -> config.WithEpochInterruption true)

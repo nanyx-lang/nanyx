@@ -218,6 +218,7 @@ module Compiler =
 
     /// `typecheckModuleAs`, unreported.
     and private checkModule (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
         let key = originKey origin
         let buildHost, hostModules = hostOf checkedModules origin
         // A file of the host's package, or of a package it depends on, such as the interface package it implements.
@@ -1396,6 +1397,7 @@ module Compiler =
     /// with type or name errors is typed all the same, with what did check, beside its errors. Only the module being
     /// compiled is analyzed: an import when it is compiled itself, and the standard library never (but by tests).
     let internal compileChecked (checkedModules: CheckedModules) (options: LinterOptions) (origin: ModuleOrigin) (source: string) checked : CompileResult =
+        Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
         KeptCompiles.orAfresh options source (checkedModules.FileName origin) checkedModules.Imported checked <| fun () ->
         match checked with
         | Result.Error (phase, diagnostics) ->

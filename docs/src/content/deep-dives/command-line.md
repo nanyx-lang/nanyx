@@ -140,6 +140,22 @@ the build reaches it, so its check is a line of its own, and the files it import
 under it; a file the build checks itself has the checks it made of its imports under it. Emitting the program to WebAssembly happens per file after
 checking, not per module, so it is one line of its own after the tree.
 
+When a command given `--timings` ends, `PhaseReport` writes how long it spent in each phase of its work, which
+`Nanyx.Phases` (`Phases.fs`, in the parser's project, below everything that is timed) keeps. A phase is timed where
+its work is done, with `Phases.time`: reading manifests and packages in `TryUpdateLockfile` and `TryFindPackage`,
+reading a checked module in `BinaryData.read` and in each `Lazy` it reads later, parsing in the parser's `Api`,
+checking in `Compiler.checkModule` and `compileChecked`, linting in `Linters.run`, generating WebAssembly in
+`CodeGen.tryTranspileTypedModuleWith` and `WasmBinary.assemble`, and running in the runner and the test runner.
+Nothing is timed until a command calls `Phases.start`, so a command without `--timings` pays one check of a flag at
+each.
+
+Each thread keeps the phase it is in, and a phase started inside another has its own time, taken off the other's. Work
+run on a thread with a large stack (`LargeStack.run`) is in the phase of the thread that waits for it, which isn't
+timed meanwhile. Threads started to work at once (`LargeStack.start`) aren't timed, and the thread that waits for them
+stays in its phase, so the phase's time is how long the command waited: the phases add up to the whole, and what is
+left is `everything else`. `starting the compiler` is from the process's start to the command's, which a command a
+compile server runs doesn't have. The phases are the process's, and one command is timed at a time: a command inside
+another, as a workspace's member's is, adds to the one around it.
 The live view is built by `ModuleCheck.live` from `CompileTimings.SoFar`, the checks finished and under way at a
 moment, and `CompileProgress` draws it with ANSI escapes (cursor up, clear line), cutting each line to the terminal's
 width so none wraps. A finished check is one line, without what it needed, so the live view is the chain of checks

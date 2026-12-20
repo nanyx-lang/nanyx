@@ -8,18 +8,24 @@ module Nanyx.LargeStack
 let private size = 1024 * 1024 * 1024
 
 /// Runs `action` on a thread with a stack of `stackSize` bytes, waiting for it, and gives its result or raises what it
-/// raised, with the stack it raised it with.
+/// raised, with the stack it raised it with. The thread is in the phase this one is in, which isn't timed while it waits
+/// (see `Nanyx.Phases`).
 let runWithStack (stackSize: int) (action: unit -> 'T) : 'T =
     let mutable result = Unchecked.defaultof<'T>
     let mutable error: exn option = None
+    let phase = Nanyx.Phases.pause ()
     let thread =
         System.Threading.Thread(
             (fun () ->
-                try result <- action ()
-                with ex -> error <- Some ex),
+                Nanyx.Phases.resume phase
+                try
+                    try result <- action ()
+                    with ex -> error <- Some ex
+                finally Nanyx.Phases.pause () |> ignore),
             stackSize)
     thread.Start()
     thread.Join()
+    Nanyx.Phases.resume phase
     match error with
     // Raised again with the stack it was thrown with, which names where in the work it failed.
     | Some ex ->
@@ -32,9 +38,13 @@ let runWithStack (stackSize: int) (action: unit -> 'T) : 'T =
 let run (action: unit -> 'T) : 'T = if System.OperatingSystem.IsBrowser() then action () else runWithStack size action
 
 /// Starts `action` on a thread of its own with the stack `run` gives its work, without waiting for it: for work that
-/// recurses as deeply and runs several at once (see `ParallelChecks`). `action` must not raise.
+/// recurses as deeply and runs several at once (see `ParallelChecks`). `action` must not raise. The thread isn't
+/// timed: the one that waits for it is (see `Nanyx.Phases`).
 let start (action: unit -> unit) : System.Threading.Thread =
-    let thread = System.Threading.Thread(action, size)
+    let untimed () =
+        Nanyx.Phases.untimed ()
+        action ()
+    let thread = System.Threading.Thread(untimed, size)
     thread.IsBackground <- true
     thread.Start()
     thread
