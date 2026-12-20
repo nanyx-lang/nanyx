@@ -10,6 +10,10 @@
 # row says how many lines its program has, so that a change in a program shows. thaw-10k is thaw with game.nyx copied
 # into more modules until the package is 10,000 lines or more.
 #
+# Three small cases track what every command costs whatever the program: `nanyx hello` (the median of five runs, mode
+# cold), and check of a one-line script and of a package of four files (main imports a and b, which import c), which
+# this script writes and which the release's `nanyx new` makes the manifest of.
+#
 # The commands are check and build (`wasm` for a script), and test for a package, each timed in three ways, the median of
 # five runs each:
 #   cold    a new process, with nothing kept from the last command (the package cache's .runs and the out directory
@@ -103,6 +107,29 @@ time_command() {
 }
 
 lines_of() { find "$@" -name '*.nyx' -print0 | xargs -0 cat | wc -l; }
+
+# A command's fixed cost: hello world, a one-line script and a package of four small modules.
+hello=$(once hello > /dev/null && for i in $(seq "$runs"); do once hello || break; done | median)
+if [ -n "$hello" ]; then
+  echo "$version,hello,,hello,cold,$hello" >> "$csv"
+  echo "| hello | | hello | $hello | | |"
+else
+  echo "| hello | | hello | failed | | |"
+fi
+
+mkdir -p "$work/one-line"
+printf 'println("Hello")\n' > "$work/one-line/hello.nyx"
+time_command one-line 1 "$work/one-line" "$work/one-line/hello.nyx" check check hello.nyx
+
+if (cd "$work" && "$nanyx" new four > /dev/null 2>&1) && [ -d "$work/four/src" ]; then
+  printf 'module c\n\nexport def greeting: string = "Hello"\n' > "$work/four/src/c.nyx"
+  printf 'module a\n\nimport c\n\nexport def first: string = greeting ++ ", "\n' > "$work/four/src/a.nyx"
+  printf 'module b\n\nimport c\n\nexport def second: string = greeting ++ "!"\n' > "$work/four/src/b.nyx"
+  printf 'module main\n\nimport (\n  a\n  b\n)\n\n@entry\ndef main = {\n  println(first ++ second)\n}\n' > "$work/four/src/main.nyx"
+  time_command four "$(lines_of "$work/four/src")" "$work/four" "$work/four/src/main.nyx" check check
+else
+  echo "| four | | check | failed | | |"
+fi
 
 # A script: examples/shop.nyx.
 if [ -f "$sources/examples/shop.nyx" ]; then
