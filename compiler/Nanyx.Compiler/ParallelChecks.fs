@@ -109,6 +109,7 @@ module internal ParallelChecks =
         // Reading the files for their imports is parsing them, and the rest is checking: this thread waits for both.
         let graph = Nanyx.Phases.time Nanyx.Phases.Parsing (fun () -> importGraph count modules sources)
         Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
+        Nanyx.Phases.step "checking files, several at once" <| fun () ->
         // Each file with how many of its imports it still waits for, and the files that wait for each.
         let waiting = Dictionary<string, int>(comparer)
         let dependents = Dictionary<string, ResizeArray<string>>(comparer)

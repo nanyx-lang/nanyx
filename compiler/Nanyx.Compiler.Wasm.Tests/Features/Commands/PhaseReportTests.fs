@@ -29,6 +29,9 @@ let ``Hello --timings - says how long each phase took, after the program's outpu
     for phase in [ "starting the compiler"; "loading the standard library"; "checking"; "generating WebAssembly"; "running" ] do
         Assert.Contains(phase, phases.Value)
     Assert.Matches(@"Time by phase, \d+\.\d\ds in all:", outcome.StandardError)
+    // Under a phase, its steps, indented further: a check infers types, and the code generator lowers each definition.
+    for step in [ "inferring types"; "lowering each definition" ] do
+        Assert.Matches($@"\n    {step} +\d+\.\d\ds", normalizeOutput outcome.StandardError)
 
 [<Fact>]
 let ``Hello - without --timings says nothing of phases`` () =

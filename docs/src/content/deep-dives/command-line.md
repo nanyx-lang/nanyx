@@ -156,6 +156,19 @@ stays in its phase, so the phase's time is how long the command waited: the phas
 left is `everything else`. `starting the compiler` is from the process's start to the command's, which a command a
 compile server runs doesn't have. The phases are the process's, and one command is timed at a time: a command inside
 another, as a workspace's member's is, adds to the one around it.
+
+A phase is made of steps, which the report writes under it. A step is named where its work is done, with
+`Phases.step`, which takes the work as a function, or, in a long function whose stages follow one another, as a module's
+check does, with `Phases.nextStep`, which lasts until the step or the phase around it ends. A thread is in one step at
+a time, the innermost, so a step's time is its own and a phase's steps add up to no more than the phase; entering
+another phase leaves the step, so the time a check spends reading a library module is no step's of the check. The
+steps are where the phases are: a module's check in `Compiler.checkModule` (its host and source, merging its imports,
+inferring its types, solving its constraints, the checks after, and writing it out), the compile of a checked file in
+`KeptCompiles.orAfresh` and `compileChecked`, the wait for the files checked several at once in `ParallelChecks`, the
+lowering in `CodeGenLowering.lowerTypedModule`, each pass over the lowered program in `CodeGenCoreIr.optimised`,
+writing and joining the text in `CodeGen.transpileTypedModuleWithOptions`, assembling it in `WasmBinary.assemble`, and
+compiling and running the tests in `WasmTester`. A new stage of the compiler's work that could take milliseconds gets
+a step, so that `the rest` under a phase stays small: a time nobody has named is a time nobody will look for.
 The live view is built by `ModuleCheck.live` from `CompileTimings.SoFar`, the checks finished and under way at a
 moment, and `CompileProgress` draws it with ANSI escapes (cursor up, clear line), cutting each line to the terminal's
 width so none wraps. A finished check is one line, without what it needed, so the live view is the chain of checks

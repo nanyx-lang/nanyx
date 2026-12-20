@@ -64,7 +64,7 @@ type private Prepared =
       ExportTargets: Map<string, string> }
 
 let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
-    let loweredModule = lowerTypedModule options typed
+    let loweredModule = Nanyx.Phases.step "laying out the module to lower" (fun () -> lowerTypedModule options typed)
     let defs = loweredModule.Definitions
     let lowered = loweredModule.Lowered
 
@@ -115,11 +115,14 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
 let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
     InlineCache.startBuild ()
     EmitCache.startBuild ()
+    // Each stage is a step of its own in `--timings` (see `Nanyx.Phases.step`).
+    let step = Nanyx.Phases.step
     let prepared = prepared options typed
     let functionContextRequirements = prepared.Lowered.ContextRequirements
     let lowered = prepared.Lowered.Lowered
     // Which tests this build's changes reach, for a test build that is built again and again (see `TestChanges`).
-    TestChanges.note options typed (fun name -> lowered.Roots |> Map.tryFind name |> Option.map fst) prepared.DefinitionFunctions prepared.StartFunction
+    step "finding the tests a change reaches" (fun () ->
+        TestChanges.note options typed (fun name -> lowered.Roots |> Map.tryFind name |> Option.map fst) prepared.DefinitionFunctions prepared.StartFunction)
     let cachedNames = prepared.CachedNames
     let exportTargets = prepared.ExportTargets
 
@@ -141,9 +144,10 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     let definitionFunctions, startFunction, owningEntries, ownership =
         optimised options cachedNames (exportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
     let all = definitionFunctions @ Option.toList startFunction
+    Nanyx.Phases.nextStep "the module's tables, imports and memory"
 
     // The tags, strings and dbg forms of exactly the functions emitted below.
-    let facts = CoreIrFacts.collect all
+    let facts = step "the module's tags, strings and layout" (fun () -> CoreIrFacts.collect all)
     let tagIdMap = tagIds options facts
     let layout = memoryLayout options facts
     let withOwningEntry = calledOwningEntries all
@@ -173,11 +177,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             renderFunction context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
-    let renderedFunctions = definitionFunctions |> List.map render |> String.concat "\n\n"
+    let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map render |> String.concat "\n\n")
     let renderedCachedGlobals = cachedValues |> List.collect CoreIrCachedValues.globals |> String.concat "\n"
     let renderedStartFunction, startDirective, startEntries = renderStart options context emission facts machines cachedValues startFunction
     let renderedTasks = renderTasks options context emission machines
-    let support = supportFunctions all tagIdMap functionTable usedHelpers
+    let support = step "support functions" (fun () -> supportFunctions all tagIdMap functionTable usedHelpers)
     let report = backendReport prepared.Lowered definitionFunctions startFunction
 
     let checksMemory = checksMemory options usedHelpers
@@ -210,12 +214,13 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
     // Everything that allocates does it through `$alloc`, and `$free` gives the top of the heap back to it.
     let moduleUsesHeap = usedHelperSet.Contains Helpers.alloc || usedHelperSet.Contains Helpers.free
     let renderedHelpers =
-        renderHelpers options layout usedHelperSet reportsCrashes checksMemory moduleUsesHeap [ synchronousExports; callbackFunctions; importFunctions ]
+        step "the runtime's helpers" (fun () ->
+            renderHelpers options layout usedHelperSet reportsCrashes checksMemory moduleUsesHeap [ synchronousExports; callbackFunctions; importFunctions ])
     let dbgPrelude = ioPrelude options facts layout moduleUsesIoHelpers runtimeImports exportReturns componentImports
 
     // Every function body has been rendered by now, so the function-value slots are final.
     let contextPrelude = contextPrelude functionTable
-    let staticData = renderStaticData facts layout tagIdMap functionTable withOwningEntry
+    let staticData = step "static data" (fun () -> renderStaticData facts layout tagIdMap functionTable withOwningEntry)
     let memorySection = memorySection facts layout emission.TouchesMemory usedHelperSet support moduleUsesIoHelpers
     // The heap's pointer, in a module that allocates.
     let heapSection =
@@ -244,7 +249,8 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           LibraryFiles = libraryFiles
           NameMarkers = nameMarkers }
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
-    assemble text |> DataAddresses.resolve (addressIn layout), report
+    let joined = step "joining the text and pruning it" (fun () -> assemble text)
+    step "placing data addresses" (fun () -> DataAddresses.resolve (addressIn layout) joined), report
 
 /// Keeps each function's lowering, what inlining makes of it and its emitted text from one compile to the next in this
 /// process (see `LowerCache`, `InlineCache` and `EmitCache`), and what the last build of each program gave (see

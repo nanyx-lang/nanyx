@@ -17,15 +17,19 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let checkedAfter (pass: string) (definitionFunctions: CoreIr.Function list, startFunction: CoreIr.Function option) =
         CoreIrCheck.after pass (definitionFunctions @ Option.toList startFunction) |> ignore
         definitionFunctions, startFunction
+    // Each pass is a step of its own in `--timings` (see `Nanyx.Phases.step`).
+    let step = Nanyx.Phases.step
     // A tag with a unit payload is its code (see `CoreIrUnitPayloads`).
-    let definitionFunctions = definitionFunctions |> List.map withoutUnitPayloads.Of
+    let definitionFunctions = step "taking unit payloads off tags" (fun () -> definitionFunctions |> List.map withoutUnitPayloads.Of)
     let startFunction = startFunction |> Option.map withoutUnitPayloads.Of
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
     let definitionFunctions, startFunction =
         if options.Inline then
-            let inlined = CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction)
+            let inlined =
+                step "inlining" (fun () ->
+                    CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction))
             checkedAfter "inlining" (List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined))
         else definitionFunctions, startFunction
 
@@ -33,34 +37,40 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     // `CoreIrTagReturns`), but not of a function that can stop, nor of a cached value's.
     let definitionFunctions, startFunction =
         if options.Inline then
-            let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
-            checkedAfter "splitting tag returns" (CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction)
+            step "splitting tag returns" (fun () ->
+                let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
+                checkedAfter "splitting tag returns" (CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction))
         else definitionFunctions, startFunction
 
     // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.
     let startFunction = startFunction |> Option.map CoreIrReach.withoutUnreadClosures
     let definitionFunctions =
-        definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported
+        step "finding what the program reaches" (fun () ->
+            definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported)
 
     // The regions of blocks that nothing can put an object on (see `CoreIrUnusedRegions`).
     let definitionFunctions, startFunction =
-        let all = CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction)
+        let all = step "leaving out unused regions" (fun () -> CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction))
         checkedAfter "pruning and regions" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
 
     // Reference counting, inserted over the whole module at once, since which parameters a function owns depends on
     // the functions it calls; then drop specialisation and reuse. Each function a closure is over gets its owning entry
     // first, and keeps it only if something can call it (see `CoreIrClosureEntries`).
-    let closureTargets = CoreIrClosureEntries.targets (definitionFunctions @ Option.toList startFunction)
+    let closureTargets = step "closures' owning entries" (fun () -> CoreIrClosureEntries.targets (definitionFunctions @ Option.toList startFunction))
     let owningEntries = closureTargets |> Set.map CoreIrClosureEntries.owningName
     // How each function uses its parameters, which a probe reads too (see `CoreIrEmit.EmitContext.TakesOver`).
     let definitions =
-        CoreIrClosureEntries.withOwningEntries closureTargets (CoreIrClosureEntries.memberCounts (definitionFunctions @ Option.toList startFunction)) definitionFunctions
+        step "closures' owning entries" (fun () ->
+            CoreIrClosureEntries.withOwningEntries closureTargets (CoreIrClosureEntries.memberCounts (definitionFunctions @ Option.toList startFunction)) definitionFunctions)
     // A record built from the fields of one that dies there takes the one apart, to reuse its block (#2209).
-    let all = CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction) |> CoreIrCheck.after "reusing fields"
-    let ownership = CoreIrCounting.inferOwnership all
-    let counted = CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting" |> CoreIrReuse.insert |> CoreIrCheck.after "reuse"
+    let all = step "reusing records' fields" (fun () -> CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction) |> CoreIrCheck.after "reusing fields")
+    let ownership = step "working out who owns each parameter" (fun () -> CoreIrCounting.inferOwnership all)
+    let counted =
+        step "reference counting" (fun () -> CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting")
+        |> fun counted -> step "reusing blocks" (fun () -> CoreIrReuse.insert counted |> CoreIrCheck.after "reuse")
     let start = startFunction |> Option.map (fun _ -> List.last counted)
-    let definitionFunctions = CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted)
+    let definitionFunctions =
+        step "closures' owning entries" (fun () -> CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted))
     definitionFunctions, start, owningEntries, ownership
 
 /// The functions the module's own functions need beside the runtime's, as WebAssembly text.

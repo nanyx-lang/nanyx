@@ -55,19 +55,40 @@ internal sealed class PhaseReport : IDisposable
 
     /// <summary>
     /// The report's lines: a heading with the time the command took in all, the process's start included, then each
-    /// phase that took 5 ms or more with how long, and what is left over, which no phase covers.
+    /// phase that took 5 ms or more with how long, and what is left over, which no phase covers. Under a phase are its
+    /// steps that took 5 ms or more, in the order they were first reached, and what of the phase no step covers.
     /// </summary>
-    internal static IReadOnlyList<string> Lines(IEnumerable<(string Name, TimeSpan Spent)> phases, TimeSpan starting, TimeSpan running)
+    internal static IReadOnlyList<string> Lines(
+        IEnumerable<(Phases.Phase Phase, TimeSpan Spent)> phases,
+        IEnumerable<(Phases.Phase Phase, string Name, TimeSpan Spent)> steps,
+        TimeSpan starting,
+        TimeSpan running)
     {
+        // Each row's name, written with its indent, and its time.
         var rows = new List<(string Name, TimeSpan Spent)>();
+        var accounted = TimeSpan.Zero;
         if (starting > TimeSpan.Zero)
         {
             rows.Add(("starting the compiler", starting));
+            accounted += starting;
         }
 
-        rows.AddRange(phases.Where(phase => phase.Spent >= Shown));
+        var stepsOf = steps.ToLookup(step => step.Phase);
+        foreach (var (phase, spent) in phases.Where(phase => phase.Spent >= Shown))
+        {
+            rows.Add((NameOf(phase), spent));
+            accounted += spent;
+            var shown = stepsOf[phase].Where(step => step.Spent >= Shown).ToList();
+            rows.AddRange(shown.Select(step => ("  " + step.Name, step.Spent)));
+            var uncovered = spent - stepsOf[phase].Aggregate(TimeSpan.Zero, (sum, step) => sum + step.Spent);
+            if (shown.Count > 0 && uncovered >= Shown)
+            {
+                rows.Add(("  the rest", uncovered));
+            }
+        }
+
         var total = starting + running;
-        var rest = total - rows.Aggregate(TimeSpan.Zero, (sum, row) => sum + row.Spent);
+        var rest = total - accounted;
         if (rest >= Shown)
         {
             rows.Add(("everything else", rest));
@@ -84,8 +105,9 @@ internal sealed class PhaseReport : IDisposable
 
     public void Dispose()
     {
-        var phases = Phases.stop().Select(phase => (NameOf(phase.Item1), phase.Item2));
-        foreach (var line in Lines(phases, _starting, _clock.Elapsed))
+        var phases = Phases.stop().Select(phase => (phase.Item1, phase.Item2));
+        var steps = Phases.steps().Select(step => (step.Item1, step.Item2, step.Item3));
+        foreach (var line in Lines(phases, steps, _starting, _clock.Elapsed))
         {
             _errors.WriteLine(line);
         }

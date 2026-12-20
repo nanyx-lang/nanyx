@@ -579,6 +579,31 @@ Time by phase, 1.12s in all:
 | running | Compiling the WebAssembly for this machine and running the program, or its tests. |
 | everything else | What no phase covers, such as writing diagnostics. |
 
+Under a phase are the steps it is made of, each that took 5 ms or more, in the order the command first reached them,
+and `the rest`, what of the phase no step covers. A second run of `nanyx test --watch --timings`, after an edit to one
+function of a large package, begins:
+
+```text
+Time by phase, 1.46s in all:
+  reading manifests and packages                 0.01s
+  checking                                       0.38s
+    a module's host and source                   0.02s
+    merging a module's imports                   0.02s
+    writing out the checked module               0.01s
+    compiling a checked file                     0.09s
+    the types of inlined definitions             0.09s
+    checking files, several at once              0.06s
+    finding a file's kept compile                0.05s
+    the rest                                     0.01s
+  generating WebAssembly                         0.71s
+    laying out the module to lower               0.06s
+    lowering each definition                     0.11s
+    inlining                                     0.05s
+```
+
+A step is named for what the compiler is doing, and the names change as the compiler does: they are for finding where
+a slow command's time goes, not for a script to read.
+
 A phase's time is its own: loading a library module for a check is the library's time, not the check's. A phase that
 took under 5 ms isn't listed. Where files are checked several at once, the phase's time is how long the command waited
 for them, so the phases add up to the whole.
