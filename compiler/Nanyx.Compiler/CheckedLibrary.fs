@@ -180,6 +180,7 @@ module internal CheckedLibrary =
     /// The checked library at `path`, if it is there and the build of the compiler `writtenBy` wrote it. Its modules are
     /// read from the file's bytes when they are first asked for.
     let read (path: string) (writtenBy: string) : CheckedLibraryFile option =
+        Nanyx.Phases.time Nanyx.Phases.Library <| fun () ->
         if not (File.Exists path) then
             None
         else

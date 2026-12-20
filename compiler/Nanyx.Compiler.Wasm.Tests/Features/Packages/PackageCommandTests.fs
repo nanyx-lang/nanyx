@@ -252,9 +252,15 @@ let ``Check --timings - to a pipe, writes only the finished tree, with no live v
     assertSucceeded outcome
     // No escape character: a culture-aware substring search would ignore it, so look for the character itself.
     Assert.False(outcome.StandardError.Contains '\u001b', outcome.StandardError)
-    // Every line is one of the tree's, as it is written at the end: no stopwatch, and no check's time so far.
-    for line in (normalizeOutput outcome.StandardError).TrimEnd('\n').Split('\n') do
+    // Every line is one of the tree's, as it is written at the end, or after it one of the phases' (see `PhaseReport`):
+    // no stopwatch, and no check's time so far. The phases are the process's, so a command another test runs here
+    // with --timings meanwhile has them, and this one has the tree alone.
+    let lines = (normalizeOutput outcome.StandardError).TrimEnd('\n').Split('\n')
+    let phases = lines |> Array.tryFindIndex (fun line -> line.StartsWith "Time by phase, ") |> Option.defaultValue lines.Length
+    for line in lines |> Array.take phases do
         Assert.Matches(@"^[│├└─ ]*\S+ \(((\d+\.\d\ds of )?\d+\.\d\ds|cached)\)$", line)
+    for line in lines |> Array.skip (min lines.Length (phases + 1)) do
+        Assert.Matches(@"^  \S.*  +\d+\.\d\ds$", line)
 
 [<Fact>]
 let ``Check - a package with an error fails, even one that a debug build would defer`` () =

@@ -34,6 +34,7 @@ internal static partial class CliCommands
     /// <summary>What <c>nanyx check</c> does, run in <paramref name="shell"/>.</summary>
     internal static int CheckIn(Shell shell, string[] path, bool timings = false, string? host = null)
     {
+        using var phases = PhaseReport.Start(shell.Error, timings);
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;

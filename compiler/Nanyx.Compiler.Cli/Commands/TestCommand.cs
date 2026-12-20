@@ -117,6 +117,7 @@ internal static partial class CliCommands
     /// <summary>What <c>nanyx test</c> does, run in <paramref name="shell"/>.</summary>
     internal static int TestIn(Shell shell, string[] path, string? filter = null, string? seed = null, string? timeout = null, bool release = false, bool timings = false, string? format = null, bool list = false, string? test = null, string? module = null, bool filesInMemory = false, bool showOutput = false, bool noTraces = false, Trace? replaying = null, string? dbgTo = null, DebugMode? debug = null, bool coverage = false, bool stdlib = false, bool impacted = false, LaterLints? lintsLater = null, TestProgram? kept = null, WatchedTests? watched = null)
     {
+        using var phases = PhaseReport.Start(shell.Error, timings);
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;

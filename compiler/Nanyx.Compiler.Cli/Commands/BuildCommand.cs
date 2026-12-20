@@ -55,6 +55,7 @@ internal static partial class CliCommands
     /// <summary>What <c>nanyx build</c> does, run in <paramref name="shell"/>.</summary>
     internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false, bool development = false, bool native = false)
     {
+        using var phases = PhaseReport.Start(shell.Error, timings);
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;

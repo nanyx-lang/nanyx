@@ -30,7 +30,7 @@ nanyx traces replay <trace> [--dbg-to <file> | --format json]
 nanyx search <query>
 nanyx lsp [<options>]
 nanyx server start | stop | status
-nanyx hello
+nanyx hello [--timings]
 nanyx --version
 ```
 
@@ -554,6 +554,35 @@ runs, in place of the `Compiling …` line: each check under way shows how long 
 when it is taller than the terminal, the lines furthest from the check under way are folded into one, `… 12 more`. A
 package's files that are checked several at once are drawn once their checks are done, as the build reaches each.
 
+When the command ends, `--timings` also writes how long it spent in each phase of its work, so that where its time went
+can be read without a profiler. `nanyx hello --timings` and `nanyx test --timings` write it too:
+
+```text
+Time by phase, 1.12s in all:
+  starting the compiler         0.07s
+  loading the standard library  0.48s
+  parsing                       0.01s
+  checking                      0.31s
+  generating WebAssembly        0.18s
+  running                       0.02s
+  everything else               0.05s
+```
+
+| Phase | What it is |
+|---|---|
+| starting the compiler | From the process starting to the command starting. A command a [compile server](#the-compile-server) runs has none. |
+| reading manifests and packages | Bringing the lockfile up to date, and reading the manifests of the package, its host, its dependencies and its linters. |
+| loading the standard library | Reading the modules a program imports from the library checked when the compiler was built, and from the checks kept of packages in the package cache. |
+| parsing | Reading the program's own files. |
+| checking | Resolving imports and names and inferring types. |
+| linting | Running the linters. |
+| generating WebAssembly | Lowering the program and writing it out. |
+| running | Compiling the WebAssembly for this machine and running the program, or its tests. |
+| everything else | What no phase covers, such as writing diagnostics. |
+
+A phase's time is its own: loading a library module for a check is the library's time, not the check's. A phase that
+took under 5 ms isn't listed. Where files are checked several at once, the phase's time is how long the command waited
+for them, so the phases add up to the whole.
 ## The run's box
 
 `nanyx run` writes the compiler's output and the program's to the same terminal. When the compiler has more to say
@@ -848,7 +877,8 @@ starts it for you, passing these options from its settings; any other editor wit
 # Checking the installation
 
 `nanyx --version` prints the compiler's version, such as `0.28.0`. `nanyx hello` compiles and runs a "Hello, World!"
-program built into the CLI, to check that the compiler and the runtime work.
+program built into the CLI, to check that the compiler and the runtime work. With `--timings` it writes how long
+each phase of that took (see [Timings](#timings)): what a command costs before it reaches any code of yours.
 
 # For working on the compiler
 

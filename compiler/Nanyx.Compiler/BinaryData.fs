@@ -519,7 +519,7 @@ module internal BinaryData =
             let partAt = position
             position <- position + length
             let outerObjects, outerStrings = Seen(Some objects, objects.Count), Seen(Some strings, strings.Count)
-            Lazy<'T>(fun () -> item.Invoke(ReadState(bytes, partAt, text, outerObjects, outerStrings)))
+            Lazy<'T>(fun () -> Nanyx.Phases.time Nanyx.Phases.Library (fun () -> item.Invoke(ReadState(bytes, partAt, text, outerObjects, outerStrings))))
 
     /// The reader of values of type `'T`, which `build` makes the first time a read meets the type.
     [<AbstractClass; Sealed>]
@@ -651,6 +651,7 @@ module internal BinaryData =
     /// Reads a value of type `ty` that `write` wrote, from `bytes` at `start`, each string as `text` gives the one read.
     /// A `Lazy` in it reads its value from `bytes` when it is first asked for, so `bytes` must not change after.
     let read (bytes: byte[]) (start: int) (text: string -> string) (ty: Type) : obj =
+        Nanyx.Phases.time Nanyx.Phases.Library <| fun () ->
         lock built (fun () -> build ty)
         let reader = (readerField ty).GetValue null :?> Delegate
         reader.DynamicInvoke(ReadState(bytes, start, text, Seen(None, 0), Seen(None, 0)))

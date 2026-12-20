@@ -269,6 +269,7 @@ let transpileTypedModuleToWat (typed: TypedModule) : string =
 /// chain of operators and once per branch of an `else if` chain. A process that keeps builds gives what it gave before
 /// for the same module and options (see `LastBuild`).
 let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Result<string, Diagnostic> =
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     LastBuild.transpiled options typed <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
     try

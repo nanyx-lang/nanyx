@@ -396,6 +396,7 @@ module WasmRunner =
         (dbg: DbgHit -> bool)
         (recording: (RecordingMode * RecordingWatch) option)
         : Result<'a, RunError> * 'b option =
+        Nanyx.Phases.time Nanyx.Phases.Running <| fun () ->
         let mutable finish = ignore
         try
             executeIn stop (fun store -> finish <- configureIo io arguments directories store) ignore program start read inspect listener profiled dbg recording
