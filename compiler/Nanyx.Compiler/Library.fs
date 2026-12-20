@@ -1430,9 +1430,11 @@ module Compiler =
                         kind)
                     |> ignore
                 | _ -> ()
-            // Each module the compilation has is read only if a node inlined here is not in those before it.
-            let imported = checkedModules.Imported |> List.map snd
-            let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) = InlinedTypes.ofNodes imported raw inlinedNodes
+            // Each module the compilation has is read only if a node inlined here could be its and is not in those
+            // before it.
+            let offered = checkedModules.Imported
+            let inlined = InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedNodes
+            let imported = offered |> List.map snd
             let typed =
                 { checkedModule.Typed with
                     ExprTypes = resolve checkedModule.RawExprTypes
@@ -1441,14 +1443,11 @@ module Compiler =
                     InferredContextTypes =
                         checkedModule.Typed.InferredContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
                     ContextTypes = checkedModule.Typed.ContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
-                    InlinedExprTypes = resolveInlined _.RawExprTypes
-                    InlinedCalleeTypes = resolveInlined _.RawCalleeTypes
+                    InlinedExprTypes = inlined.ExprTypes
+                    InlinedCalleeTypes = inlined.CalleeTypes
                     InlinedTypeDefs =
-                        imported
-                        |> List.collect (fun read ->
-                            match read.Value with
-                            | Result.Ok m -> m.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext)
-                            | Result.Error _ -> [])
+                        inlined.From
+                        |> List.collect (fun m -> m.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext))
                         |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
                         |> List.distinctBy fst
                         |> Map.ofList
@@ -1469,9 +1468,7 @@ module Compiler =
                                      | Result.Error _ -> names)
                                  checkedModule.Typed.ParameterNames.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
-                |> ShadowedContexts.ofInlined
-                    (imported |> List.choose (fun read -> match read.Value with Result.Ok m -> Some m | Result.Error _ -> None))
-                    checkedModule.Own.Length
+                |> ShadowedContexts.ofInlined inlined.Renaming checkedModule.Own.Length
             // Callers that stop at errors (`nanyx run`, say) look at the diagnostics, and the typed module is still
             // there for the editor's features. The linters only look at a module that type-checked; a rule
             // configured as an error fails the compile as a compiler error does.

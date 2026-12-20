@@ -68,17 +68,31 @@ type internal CheckedShippedFile =
       Text: string
       Declares: FileDeclaration }
 
+/// What the checked library says of a module without reading it, by the module's key: the ids of the syntax nodes it
+/// has types for, from `FirstNode` to `LastNode`, and the contexts its types have, each with the module that declares
+/// it. A compile asks a module only for the nodes of the definitions it inlines and for the contexts the program gives
+/// another's name to (see `CheckedLibrary.mayHold`, `CheckedLibrary.mayRename`), so it reads the module only if a
+/// node could be its, or a context is one of those.
+type internal CheckedModulePlace =
+    { Key: string
+      FirstNode: int64
+      LastNode: int64
+      Contexts: (string * ModuleOrigin) list }
+
 /// The checked library as it is written: its modules and the modules of the packages the compiler ships, each with the
 /// keys of what it imports, and what checking each of them and of their imports gave, by key, each read only when it is
 /// first asked for; with the standard-library modules that export each name, and the module each source file of the
-/// shipped packages declares, which every compile needs and would otherwise parse every library file for.
+/// shipped packages declares, which every compile needs and would otherwise parse every library file for; and where
+/// each module's nodes and contexts are, which a compile would otherwise read every module to learn.
 type internal CheckedLibraryFile =
     { Modules: CheckedLibraryEntry list
       Shipped: CheckedShippedEntry list
       Checked: Map<string, Lazy<CheckedResult>>
       /// The standard-library modules that export each name, as `ImportFixes.standardLibraryExports` has them.
       Exports: Map<string, string list>
-      Files: CheckedShippedFile list }
+      Files: CheckedShippedFile list
+      /// A place for each module that was checked (see `CheckedModulePlace`).
+      Places: CheckedModulePlace list }
 
 /// The standard library checked once, when the compiler is built, so that a compile does not check the prelude and the
 /// modules it imports again (#837), with the modules of the packages the compiler ships, which a loose script imports
@@ -138,6 +152,15 @@ module internal CheckedLibrary =
         else
             text
 
+    /// What the file says of the module `key` without its being read (see `CheckedModulePlace`). A module with no node
+    /// is placed where no node is.
+    let private placeOf (key: string) (checkedModule: CheckedModule) : CheckedModulePlace =
+        let nodes = Seq.append checkedModule.RawExprTypes.Keys checkedModule.RawCalleeTypes.Keys
+        { Key = key
+          FirstNode = if Seq.isEmpty nodes then 0L else Seq.min nodes
+          LastNode = if Seq.isEmpty nodes then -1L else Seq.max nodes
+          Contexts = checkedModule.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext) |> List.map (fun (name, info) -> name, info.Home) }
+
     /// Writes the library's `modules`, the shipped packages' `shipped`, the library's `exports` and the shipped packages'
     /// source `files` to the file at `path`.
     let write
@@ -167,7 +190,11 @@ module internal CheckedLibrary =
                 |> List.map (fun entry -> { CheckedShippedEntry.Key = entry.Key; Read = entry.Read; Imports = List.map fst entry.Imports })
               Checked = checkedResults
               Exports = exports
-              Files = files |> List.sortBy _.Path }
+              Files = files |> List.sortBy _.Path
+              Places =
+                checkedResults
+                |> Map.toList
+                |> List.choose (fun (key, result) -> match result.Value with Ok checkedModule -> Some (placeOf key checkedModule) | Error _ -> None) }
         use stream = File.Create path
         use writer = new BinaryWriter(stream)
         writer.Write magic
@@ -252,6 +279,30 @@ module internal CheckedLibrary =
     /// checked library's (see `CheckedFileOrigins`), by key.
     let private checkedResults =
         lazy (file.Value.Value.Checked |> Map.map (fun _ result -> CheckedFileOrigins.record build result))
+
+    let private places =
+        lazy
+            (let places = System.Collections.Generic.Dictionary<string, CheckedModulePlace>()
+             match file.Value with
+             | Some file -> for place in file.Places do places[place.Key] <- place
+             | None -> ()
+             places)
+
+    /// Whether the module `key`, not read yet, could have a type for the node `id`: not when `id` is one of the
+    /// checked library's and the file places the module's nodes elsewhere. A module the file doesn't place could.
+    let mayHold (key: string) (id: int64) : bool =
+        id < firstId
+        || match places.Value.TryGetValue key with
+           | true, place -> place.FirstNode <= id && id <= place.LastNode
+           | false, _ -> true
+
+    /// Whether the module `key`, not read yet, could have a context the program gives another's name to, as
+    /// `ShadowedContexts.renamesOf` finds them: one of a name `program` gives a home that is not the context's. A
+    /// module the file doesn't place could.
+    let mayRename (key: string) (program: string -> ModuleOrigin option) : bool =
+        match places.Value.TryGetValue key with
+        | true, place -> place.Contexts |> List.exists (fun (name, home) -> program name |> Option.exists (fun given -> given <> home))
+        | false, _ -> true
 
     /// What checking the module `key` gave, as the file has it, read when it is first asked for.
     let private checkedResult (key: string) = checkedResults.Value[key]
