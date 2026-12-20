@@ -36,6 +36,32 @@ let private needsFunction (ty: IrType) =
     | IrSelf _
     | IrWord -> false
 
+/// The types of the first operands of the calls to the runtime helper `helper` in `func`, in the order the calls are
+/// met, each object once.
+let private operandsOf (helper: string) (func: Function) : IrType[] =
+    let operands = ResizeArray<IrType>()
+    let met = HashSet<IrType>(HashIdentity.Reference)
+    // The expression's own call, then the expressions inside it (see `Expr.children`), the last in tail position, so
+    // that a chain as long as a function takes no stack to walk.
+    let rec expr (e: Expr) =
+        match e.Kind with
+        | CallRuntime(name, first :: _, _) when name = helper ->
+            let ty = atomType first
+            if met.Add ty then operands.Add ty
+        | _ -> ()
+        match Expr.children e with
+        | [] -> ()
+        | children ->
+            for child in List.take (children.Length - 1) children do
+                expr child
+            expr (List.last children)
+    expr func.Body
+    operands.ToArray()
+
+/// `operandsOf` each function, kept with the function, by the helper: a build after an edit is given most of its
+/// functions as the objects the build before had (see `FunctionMemo`), and reads the bodies of the others alone.
+let private operandsKept = System.Collections.Concurrent.ConcurrentDictionary<string, FunctionMemo.Memo<IrType[]>>()
+
 /// The types of the (first) operands of the calls to the runtime helper `helper` in `functions`, and the parts of those types
 /// (`parts` gives a type's own), each once, in the order they are first needed, where `needsFunction` holds: the types
 /// a module needs a function of its own of, each written by its operands' structure.
@@ -50,21 +76,11 @@ let collectFor (helper: string) (needsFunction: IrType -> bool) (parts: IrType -
             types.Add ty
             parts ty |> List.iter add
 
-    // The expression's own call, then the expressions inside it (see `Expr.children`), the last in tail position, so
-    // that a chain as long as a function takes no stack to walk.
-    let rec expr (e: Expr) =
-        match e.Kind with
-        | CallRuntime(name, first :: _, _) when name = helper -> add (atomType first)
-        | _ -> ()
-        match Expr.children e with
-        | [] -> ()
-        | children ->
-            for child in List.take (children.Length - 1) children do
-                expr child
-            expr (List.last children)
-
+    // A type a function asks for again changes nothing, so each function's operands, each once, ask as its calls did.
+    let operands = operandsKept.GetOrAdd(helper, fun helper -> FunctionMemo.Memo(operandsOf helper))
     for func in functions do
-        expr func.Body
+        for ty in operands.Of func do
+            add ty
     List.ofSeq types
 
 /// The types whose equality functions the functions of a module call, in the order they are first needed: each type

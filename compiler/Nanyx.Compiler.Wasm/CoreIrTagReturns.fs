@@ -228,6 +228,10 @@ let private wrapper (candidates: Candidates) (func: Function) =
 // nothing of again, and is the same object it was.
 let private seenCandidates = FunctionMemo.Interned<Candidates>()
 
+/// The candidates whose second versions can be built, as the object they were the build before: leaving one out makes
+/// a new map of the rest, which the functions' rewrites are kept by (see `rewritten`).
+let private seenBuildable = FunctionMemo.Interned<Candidates>()
+
 let private cannotBeBuilt =
     FunctionMemo.MemoFor(fun (candidates: Candidates) func ->
         try
@@ -260,6 +264,7 @@ let split (excluded: Set<string>) (definitions: Function list) (start: Function 
         |> Map.ofList
         |> seenCandidates.Of
         |> buildable
+        |> seenBuildable.Of
     if candidates.IsEmpty then definitions, start
     else
         let definitions = definitions |> List.map (fun func -> rewritten.Of(candidates, func))
