@@ -8,6 +8,37 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.88.0
+
+*20 December 2026*
+
+Checking a package got faster: its files are checked several at once, each is parsed once, and a manifest that was
+clean is not checked again. `--timings` now says where a command's time went, phase by phase.
+
+**Language**
+
+- **This breaks code** that exports a definition whose type names a type or context its module declares without
+  `export`: it is an error, `NYX0122`, whose fix exports the type
+  ([Exports](../tour/modules#exports),
+  [`NYX0122`](../standard-tools/errors#nyx0122-export-that-names-an-unexported-type)).
+
+**Tools**
+
+- `--timings` ends with how long the command spent in each phase: starting the compiler, loading the standard
+  library, parsing, checking, linting, generating WebAssembly and running. `nanyx hello` takes `--timings` too
+  ([Timings](../standard-tools/command-line#timings)).
+
+**Performance**
+
+- A package's files are checked several at once, each as soon as the files it imports are checked. `NANYX_CHECK_THREADS`
+  sets how many ([Files checked several at once](../deep-dives/command-line#files-checked-several-at-once)).
+- A manifest that checked clean is not checked again by the next command, and each source file is parsed once in a
+  build, not once to find its imports and again to check it
+  ([What a build reads before it checks](../deep-dives/command-line#what-a-build-reads-before-it-checks)).
+- Importing a module no longer looks through the prelude's types for each import.
+- `Slice.filter`, `Slice.filterMap` and `Slice.select` build their arrays directly, rather than collecting a list and
+  copying it ([Slice](../stdlib/slice)).
+
 # 0.87.0
 
 *19 December 2026*
