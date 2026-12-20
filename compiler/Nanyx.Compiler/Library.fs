@@ -1427,25 +1427,7 @@ module Compiler =
                 | _ -> ()
             // Each module the compilation has is read only if a node inlined here is not in those before it.
             let imported = checkedModules.Imported |> List.map snd
-            let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) =
-                let inModule (m: CheckedModule) id = raw m |> Map.tryFind id |> Option.map (fun ty -> id, InlinedTypes.resolve m ty)
-                // A node is one module's alone, and the nodes come a definition at a time, so one is nearly always in the
-                // module the node before it was in: that is looked in first, before each module in turn.
-                let mutable last = None
-                inlinedNodes
-                |> Seq.choose (fun id ->
-                    match last |> Option.bind (fun m -> inModule m id) with
-                    | Some _ as found -> found
-                    | None ->
-                        imported
-                        |> List.tryPick (fun read ->
-                            match read.Value with
-                            | Result.Ok m ->
-                                let found = inModule m id
-                                if found.IsSome then last <- Some m
-                                found
-                            | Result.Error _ -> None))
-                |> Map.ofSeq
+            let resolveInlined (raw: CheckedModule -> Map<NodeId, Ty>) = InlinedTypes.ofNodes imported raw inlinedNodes
             let typed =
                 { checkedModule.Typed with
                     ExprTypes = resolve checkedModule.RawExprTypes
