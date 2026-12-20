@@ -172,3 +172,25 @@ let ``Server - a run whose connection ends after the server gave it its program 
     Assert.True(ServerClient.Copy(frames, output, error, &exitCode, program))
     Assert.Equal(3, exitCode)
     Assert.Equal("", error.ToString())
+
+// A command's peak is mostly memory nothing uses, so a server it left over half its limit gives back what it can, and
+// exits only if it is over the limit still.
+
+/// Whether a server that holds `before`, and `after` once it has given memory back, exits, with whether it gave any back.
+let private holdsTooMuch (before: int64) (after: int64) =
+    let mutable gaveBack = false
+    let exits = CompileServer.HoldsTooMuch((fun () -> if gaveBack then after else before), (fun () -> gaveBack <- true), 1000L, 2000L)
+    exits, gaveBack
+
+[<Fact>]
+let ``Server - one a command left holding little goes on, and gives nothing back`` () =
+    Assert.Equal((false, false), holdsTooMuch 1000L 0L)
+
+[<Fact>]
+let ``Server - one a command left over its limit gives memory back, and goes on if that brings it under`` () =
+    Assert.Equal((false, true), holdsTooMuch 2100L 1300L)
+    Assert.Equal((false, true), holdsTooMuch 1001L 1001L)
+
+[<Fact>]
+let ``Server - one still over its limit once it has given memory back exits`` () =
+    Assert.Equal((true, true), holdsTooMuch 2500L 2001L)

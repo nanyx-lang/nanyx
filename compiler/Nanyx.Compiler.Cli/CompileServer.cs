@@ -28,8 +28,13 @@ internal static class CompileServer
     /// connections.</summary>
     internal static readonly TimeSpan ClosingLimit = TimeSpan.FromSeconds(10);
 
-    /// <summary>The working set past which the server exits after the command it ran, rather than keep a compile's peak.</summary>
+    /// <summary>The working set past which the server exits after the command it ran, if it can't give memory back
+    /// (see <see cref="HoldsTooMuch"/>), rather than keep a compile's peak.</summary>
     internal const long MemoryLimit = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>The working set past which the server gives back what a command left it holding for no reason, before
+    /// the next command: half the limit, which a check doesn't reach and a test run of a large package does.</summary>
+    internal const long GiveBackFrom = MemoryLimit / 2;
 
     /// <summary>Whether this process is the compile server, so that the commands it runs don't send themselves to one.</summary>
     internal static bool IsServing { get; private set; }
@@ -116,7 +121,7 @@ internal static class CompileServer
                         continue;
                 }
 
-                if (!Run(request, client, stream) || Process.GetCurrentProcess().WorkingSet64 > MemoryLimit)
+                if (!Run(request, client, stream) || HoldsTooMuch(WorkingSet, GiveBack, GiveBackFrom, MemoryLimit))
                 {
                     return 0;
                 }
@@ -132,6 +137,44 @@ internal static class CompileServer
             // The clients read what the server sent them before it goes.
             Task.WaitAll([.. open], ClosingLimit);
         }
+    }
+
+    private static long WorkingSet()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.WorkingSet64;
+    }
+
+    /// <summary>
+    /// Gives the memory a command's garbage took back to the system. Most of what a command leaves in the working set is
+    /// not in use: a test run of a 10,000-line package leaves 2.1 GB, of which the collector holds 0.8 GB of garbage
+    /// and of room it keeps for the next command, and the native memory of the Wasmtime modules that garbage owns is
+    /// freed only when their finalizers run. An aggressive collection is the one that hands the room back, so it is not
+    /// what the collector does by itself. It takes a third of a second, after the client has its answer.
+    /// </summary>
+    private static void GiveBack()
+    {
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        GC.WaitForPendingFinalizers();
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
+    /// <summary>
+    /// Whether the server, whose working set <paramref name="workingSet"/> reads, holds more than
+    /// <paramref name="limit"/> after the command it ran, and so exits. One that holds more than
+    /// <paramref name="giveBackFrom"/> first gives back what it can with <paramref name="giveBack"/>: a command's peak
+    /// is mostly memory nothing uses, and a server that exited for it would make the next command start cold, as every
+    /// test run of a large package once did.
+    /// </summary>
+    internal static bool HoldsTooMuch(Func<long> workingSet, Action giveBack, long giveBackFrom, long limit)
+    {
+        if (workingSet() <= giveBackFrom)
+        {
+            return false;
+        }
+
+        giveBack();
+        return workingSet() > limit;
     }
 
     /// <summary>Writes <paramref name="crash"/>, which ends the server, to <see cref="ServerSocket.CrashLog"/>, as the
