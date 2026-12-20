@@ -21,39 +21,6 @@ module internal InlinedTypes =
             ofModule.[ty] <- known
             known
 
-    /// The types of `nodes`, those of the definitions a module inlines, each resolved by the first of `imported`, the
-    /// modules the compilation has by key, whose table `raw` has it; each module a node is found in is added to
-    /// `from`. A node is one module's alone, and the nodes come a definition at a time, so one is nearly always in the
-    /// module the node before it was in: that is looked in first, before each module in turn. A module not read yet
-    /// is read only if the node is in none before it and could be its (see `CheckedLibrary.mayHold`): a node with no
-    /// type, which is in no module, would otherwise have every module of the standard library read.
-    let ofNodes
-        (imported: (string * Lazy<Result<CheckedModule, 'error>>) list)
-        (from: System.Collections.Generic.HashSet<CheckedModule>)
-        (raw: CheckedModule -> Map<NodeId, Ty>)
-        (nodes: NodeId seq)
-        : Map<NodeId, Ty> =
-        let inModule (home: CheckedModule) id = raw home |> Map.tryFind id |> Option.map (fun ty -> id, resolve home ty)
-        let last = ref None
-        nodes
-        |> Seq.choose (fun id ->
-            match last.Value |> Option.bind (fun home -> inModule home id) with
-            | Some _ as found -> found
-            | None ->
-                imported
-                |> List.tryPick (fun (key, read) ->
-                    if not read.IsValueCreated && not (CheckedLibrary.mayHold key id) then None
-                    else
-                        match read.Value with
-                        | Ok home ->
-                            let found = inModule home id
-                            if found.IsSome then
-                                last.Value <- Some home
-                                from.Add home |> ignore
-                            found
-                        | Error _ -> None))
-        |> Map.ofSeq
-
     /// What a compile takes from the modules its compilation has, for the definitions the module inlines.
     type Inlined =
         { ExprTypes: Map<NodeId, Ty>
@@ -66,12 +33,56 @@ module internal InlinedTypes =
           /// could have one (see `CheckedLibrary.mayRename`).
           Renaming: CheckedModule list }
 
-    /// What a compile of a module that inlines the definitions `nodes` are of takes from `imported`, the modules its
-    /// compilation has by key (see `Inlined`); `program` gives the home of the module's own type of a name.
-    let ofModules (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) (program: string -> ModuleOrigin option) (nodes: NodeId seq) : Inlined =
+    /// The types of the nodes of `definitions`, each the nodes of one definition a module inlines, in the two tables a
+    /// module keeps them in, each resolved by the module it is from, with each such module added to `from`. A
+    /// definition is one module's, so its module is found once, as the first of `imported`, the modules the
+    /// compilation has by key, with a type for a node of it, and every node after is looked up there alone: the
+    /// module of the definition before is tried first, since definitions come a module at a time. Most nodes have no
+    /// callee's type, and some no type at all: looked for one by one, each of those went through every module the
+    /// compilation has, which for a package's test build was three quarters of a second of every build. A module not
+    /// read yet is read only if the node could be its (see `CheckedLibrary.mayHold`), or a node with no type would
+    /// have every module of the standard library read.
+    let private ofDefinitions
+        (imported: (string * Lazy<Result<CheckedModule, 'error>>) list)
+        (from: System.Collections.Generic.HashSet<CheckedModule>)
+        (definitions: NodeId seq seq)
+        : Map<NodeId, Ty> * Map<NodeId, Ty> =
+        let exprTypes = ResizeArray<NodeId * Ty>()
+        let calleeTypes = ResizeArray<NodeId * Ty>()
+        let last = ref None
+        let homeOf (id: NodeId) =
+            let has (home: CheckedModule) = home.RawExprTypes.ContainsKey id
+            match last.Value with
+            | Some home when has home -> Some home
+            | _ ->
+                imported
+                |> List.tryPick (fun (key, read) ->
+                    if not read.IsValueCreated && not (CheckedLibrary.mayHold key id) then None
+                    else
+                        match read.Value with
+                        | Ok home when has home -> Some home
+                        | _ -> None)
+        for nodes in definitions do
+            let mutable home = None
+            for id in nodes do
+                if home.IsNone then
+                    home <- homeOf id
+                    home |> Option.iter (fun found ->
+                        last.Value <- Some found
+                        from.Add found |> ignore)
+                match home with
+                | Some found ->
+                    found.RawExprTypes |> Map.tryFind id |> Option.iter (fun ty -> exprTypes.Add((id, resolve found ty)))
+                    found.RawCalleeTypes |> Map.tryFind id |> Option.iter (fun ty -> calleeTypes.Add((id, resolve found ty)))
+                | None -> ()
+        Map.ofSeq exprTypes, Map.ofSeq calleeTypes
+
+    /// What a compile of a module that inlines `definitions`, each the nodes of one definition, takes from `imported`,
+    /// the modules its compilation has by key (see `Inlined`); `program` gives the home of the module's own type of a
+    /// name.
+    let ofModules (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) (program: string -> ModuleOrigin option) (definitions: NodeId seq seq) : Inlined =
         let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
-        let exprTypes = ofNodes imported from _.RawExprTypes nodes
-        let calleeTypes = ofNodes imported from _.RawCalleeTypes nodes
+        let exprTypes, calleeTypes = ofDefinitions imported from definitions
         let checkedOf (read: Lazy<Result<CheckedModule, 'error>>) = match read.Value with Ok home -> Some home | Error _ -> None
         { ExprTypes = exprTypes
           CalleeTypes = calleeTypes
