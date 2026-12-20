@@ -43,7 +43,7 @@ module internal KeptCompiles =
             | _ -> ()
         List.ofSeq from
 
-    /// The contexts a module's types have, which every compile of the compilation reads (`InlinedTypeDefs`).
+    /// The contexts a module's types have, which a compile that inlines a definition of the module reads (`InlinedTypeDefs`).
     let private contextsOf (check: obj) : (string * TypeDefInfo) list =
         match check with
         | :? CheckedModule as imported -> imported.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext)

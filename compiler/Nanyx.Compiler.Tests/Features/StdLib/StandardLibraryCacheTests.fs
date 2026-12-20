@@ -122,6 +122,75 @@ let ``Reading the checked library reads none of its modules until one is asked f
     | Error (phase, diagnostics) -> failwith $"the prelude stopped at {phase}: %A{diagnostics}"
     Assert.Equal<string list>([ preludeKey ], read ())
 
+// Nor does a compile read a module to learn that a node isn't its, or that it has no context the program renames: the
+// file says where each module's nodes and contexts are.
+
+let private preludeIn (file: CheckedLibraryFile) =
+    match file.Checked[preludeKey].Value with
+    | Ok prelude -> prelude
+    | Error (phase, diagnostics) -> failwith $"the prelude stopped at {phase}: %A{diagnostics}"
+
+[<Fact>]
+let ``The checked library places each module's nodes and contexts`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let place = file.Places |> List.find (fun place -> place.Key = preludeKey)
+    let prelude = preludeIn file
+    let nodes = Seq.append prelude.RawExprTypes.Keys prelude.RawCalleeTypes.Keys
+    Assert.Equal(Seq.min nodes, place.FirstNode)
+    Assert.Equal(Seq.max nodes, place.LastNode)
+    Assert.Equal<(string * ModuleOrigin) list>(
+        prelude.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext) |> List.map (fun (name, info) -> name, info.Home),
+        place.Contexts)
+    Assert.NotEmpty(place.Contexts)
+
+[<Fact>]
+let ``A module could have a node only if the node is between its first and its last`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let place = file.Places |> List.find (fun place -> place.Key = preludeKey)
+    Assert.True(CheckedLibrary.mayHold preludeKey place.FirstNode)
+    Assert.True(CheckedLibrary.mayHold preludeKey place.LastNode)
+    Assert.False(CheckedLibrary.mayHold preludeKey (place.LastNode + 1L))
+    Assert.False(CheckedLibrary.mayHold preludeKey (place.FirstNode - 1L))
+    // A node this process numbered is not the library's to place, and nor is a module the file doesn't have.
+    Assert.True(CheckedLibrary.mayHold preludeKey 1L)
+    Assert.True(CheckedLibrary.mayHold "no such module" (place.LastNode + 1L))
+
+[<Fact>]
+let ``A module could have a context the program renames only if the program gives one's name another home`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let place = file.Places |> List.find (fun place -> place.Key = preludeKey)
+    let name, home = place.Contexts.Head
+    Assert.False(CheckedLibrary.mayRename preludeKey (fun _ -> None))
+    Assert.False(CheckedLibrary.mayRename preludeKey (fun given -> if given = name then Some home else None))
+    Assert.True(CheckedLibrary.mayRename preludeKey (fun given -> if given = name then Some InMemory else None))
+    Assert.True(CheckedLibrary.mayRename "no such module" (fun _ -> None))
+
+[<Fact>]
+let ``A node's type is found without reading the modules that couldn't have it`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let prelude = preludeIn file
+    let node = prelude.RawExprTypes.Keys |> Seq.head
+    let elsewhere = (file.Places |> List.find (fun place -> node < place.FirstNode || node > place.LastNode)).Key
+    let unread: Lazy<CheckedResult> = lazy (failwith $"{elsewhere} was read")
+    let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
+    let found = InlinedTypes.ofNodes [ elsewhere, unread; preludeKey, lazy (Ok prelude) ] from _.RawExprTypes [ node ]
+    Assert.Equal<int64 list>([ node ], found.Keys |> List.ofSeq)
+    Assert.False(unread.IsValueCreated)
+    Assert.True(from.Contains prelude)
+
+[<Fact>]
+let ``A node with no type reads only the modules it could be in, and a module the file doesn't place`` () =
+    let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
+    let none = (file.Places |> List.map _.LastNode |> List.max) + 1L
+    let unread: Lazy<CheckedResult> = lazy (failwith "a module that couldn't have the node was read")
+    let unplaced: Lazy<CheckedResult> = lazy (Error (Typed, []))
+    let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
+    let found = InlinedTypes.ofNodes [ preludeKey, unread; "no such module", unplaced ] from _.RawExprTypes [ none ]
+    Assert.Empty(found)
+    Assert.False(unread.IsValueCreated)
+    Assert.True(unplaced.IsValueCreated)
+    Assert.Empty(from)
+
 [<Fact>]
 let ``A value read back from its part refers to what was written before the part, and shares what it holds twice`` () =
     let name = "shared"

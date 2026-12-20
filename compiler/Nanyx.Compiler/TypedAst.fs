@@ -776,9 +776,10 @@ module DocTable =
 /// inlined from the modules the module imports (see `Module`): each resolved as the module it came from resolved it, so
 /// that the backend can compile an imported generic definition from its types as it does one of the module's own.
 /// Filled in for the root module only, and kept apart from its own types so that what reads those sees only them.
-/// `InlinedTypeDefs` holds, the same way, the contexts the imported modules declare that the module's own `TypeDefs`
-/// lacks, by name: a context a module keeps private is carried in by no import, but a definition inlined from that
-/// module may require it, and the backend types the members it is passed from the context's definition.
+/// `InlinedTypeDefs` holds, the same way, the contexts of the modules those definitions are from that the module's own
+/// `TypeDefs` lacks, by name: a context a module keeps private is carried in by no import, but a definition inlined
+/// from that module may require it, and the backend types the members it is passed from the context's definition. A
+/// module nothing is inlined from gives none, and isn't read for them.
 ///
 /// `ContextInstances` says, by the node of each call (or pipe) to a function that requires a parameterised context,
 /// where the call finds each context the callee's type declares, in the order it declares them: `None` for one that is

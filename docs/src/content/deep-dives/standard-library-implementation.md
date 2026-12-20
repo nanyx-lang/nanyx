@@ -82,7 +82,7 @@ so a module that refers to another's types holds a copy of them, and the file is
 process reads the list the first time it imports a library module, and then only the modules it imports. The modules
 those import, all the way down, come into the compilation as pending (`CheckedModules.AddImported`), each read only when
 an import of it, or the type of a node inlined from it, first needs it: `def x = 1` under the console host reads only
-the modules it imports itself. A module's typed items (`TypedModule.Items`), about half of what the file holds of it,
+the modules it imports itself and those its inlined definitions are from. A module's typed items (`TypedModule.Items`), about half of what the file holds of it,
 are a `Lazy` too, since only tools ask for them.
 
 The file also holds what every compile needs that would otherwise take parsing many files: the standard-library modules
@@ -92,6 +92,19 @@ the shipped packages declares, with the file's text (`CheckedLibraryFile.Files`)
 `PackageModules.knowDeclaration` before it reads the console host's modules, so that a file that reads the same is not
 parsed for its name. So the first compile of `def x = 1` parses no library source and no file of the console host's
 packages.
+
+It holds, too, a place for each module (`CheckedLibraryFile.Places`): the first and the last id of the syntax nodes the
+module has types for, and the contexts its types have, each with the module that declares it. A compile looks up the
+type of each node of the definitions it inlines (`InlinedTypes.ofNodes`), and some nodes have no type, so are in no
+module: looking for one in each module in turn read every module the compilation was offered, 40 for hello world, which
+inlines definitions from 17. A module not read yet is now read for a node only if the node's id is between its first
+and last (`CheckedLibrary.mayHold`). The ranges overlap, since a module is given more ids after the modules it imports
+are checked, so hello world reads 25. The same compile renames a library context whose name the program gives to a
+context of its own (`ShadowedContexts.ofInlined`), which asked every module for its contexts: a module not read yet is
+now read for that only if the file says it has a context of a name the program gives another home
+(`CheckedLibrary.mayRename`). And the contexts a compile keeps for the backend (`TypedModule.InlinedTypeDefs`) are
+those of the modules its inlined definitions are from, not of every module offered, so they are the same whatever
+else the process has read.
 
 `BinaryData` reads each type with a reader of its own, which it emits as IL (a `DynamicMethod`) the first time a read
 meets the type, and keeps for the process: the reader reads each field straight from the file's bytes, a primitive
