@@ -95,7 +95,8 @@ question about the language, not about this design.
 
 # Names
 
-A name is written `package:module.path/definition`.
+A name is written `package/module.path:definition`: the package and module as an import writes them, then the
+definition.
 
 | Part | What it is | Example |
 |---|---|---|
@@ -104,7 +105,7 @@ A name is written `package:module.path/definition`.
 | Definition | The name as its module writes it. One attached to a type has the type's name before it. | `Money.+` |
 | Type arguments | For an instance, the types it is used at, written as the type notation writes them. | `map<int, string>` |
 
-So `warehouse:core.money/Money.+`, `nanyx:prelude/map<int, string>`.
+So `warehouse/core.money:Money.+`, `nanyx/prelude:map<int, string>`.
 
 A function the compiler makes up belongs to the definition it was made for: a lifted lambda is its definition's name
 and its place among that definition's lambdas, in source order; a specialisation, an owning entry and a second
@@ -207,7 +208,7 @@ Definitions are checked in dependency order, those that call each other together
 gets its type from its check, which is why `Signature` reads `Checked`.
 
 Importing a module puts names in scope, and that is all it does. Nothing of the module is copied into the importer:
-not its definitions, not their types, not its instances. A call to `core.money/Money.+` is a reference to that name,
+not its definitions, not their types, not its instances. A call to `warehouse/core.money:Money.+` is a reference to that name,
 and the check of the caller reads that one definition's signature.
 
 Diagnostics are part of an answer. A kept answer gives the diagnostics it gave. A command sorts what it reports by
@@ -311,6 +312,10 @@ and the new run side by side across the whole test suite first, and must agree.
 
 # Open questions
 
+- **A loose script's module.** A script has no package and often no module name. Its name must be the same each
+  time it is compiled, so it can't be made up afresh, and must not hold the machine's paths, which would be written
+  into what is built from it. The proposal is its file's path from the script that is run, `script/lib/util:helper`,
+  with the store keeping a script's answers by the folder it is in. What the path is taken from is not settled.
 - **Contexts.** Ambient contexts and a context's members are woven through import merging today. With one name
   each, the renaming of a context another shadows should not be needed, but that code has not been read closely
   enough to be sure.
