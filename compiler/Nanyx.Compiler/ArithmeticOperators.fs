@@ -119,6 +119,23 @@ module internal ArithmeticOperators =
         | Some result -> OperatorResults.resultOf result state expr.Span operandTy
         | None -> operandTy, state
 
+    /// Which of `Add`'s `zero` and `Num`'s `fromInt` the names in scope in `env` are, as a function that requires `Add`
+    /// or `Num` of a type variable binds them: a `zero` of a type variable, and a `fromInt` that gives one. Another of
+    /// the same name shadows the member, as `Proc`'s `zero`, of the type `ok | r`, does in a `proc` block, and a literal
+    /// is not read as that one.
+    let private numberMembers (env: TypeEnv) (state: InferState) : bool * bool =
+        let isVariable (ty: Ty) =
+            match Unifier.unalias (resolveSoFar state ty) with
+            | TyVar _ -> true
+            | _ -> false
+        let typeOf (name: Identifier) = TypeEnv.tryFind name env |> Option.map (fun scheme -> Unifier.unalias (resolveSoFar state scheme.Type))
+        let isZero = typeOf zero |> Option.exists isVariable
+        let isFromInt =
+            match typeOf fromInt with
+            | Some (TyFunc(_, result, _)) -> isVariable result
+            | _ -> false
+        isZero, isFromInt
+
     /// What a literal operand of an arithmetic operator or a comparison is, where it is not the literal it would be
     /// elsewhere.
     type private LiteralReading =
@@ -140,13 +157,13 @@ module internal ArithmeticOperators =
     /// One whose type is still a literal's own variable, as `1 + 2` is, is a number the literal takes the type of (see
     /// `NumericLiterals`).
     let private literalReading (env: TypeEnv) (state: InferState) (literal: Expression) (otherTy: Ty) : LiteralReading option =
-        let bound (name: Identifier) = (TypeEnv.tryFind name env).IsSome
+        let hasZero, hasFromInt = numberMembers env state
         match literal.Kind, Unifier.unalias (resolveSoFar state otherTy), state.ContextScope with
-        | LiteralExpr value, (TyVar v as var), DefScope(defName, false) when bound zero && not (NumericLiterals.isUnsettledVar state v) ->
+        | LiteralExpr value, (TyVar v as var), DefScope(defName, false) when (hasZero || hasFromInt) && not (NumericLiterals.isUnsettledVar state v) ->
             let tyText = Unifier.tyToDisplayString Ascii var
             match value with
-            | IntLit n when n.IsZero -> Some (AsMember { literal with Kind = IdentifierExpr zero })
-            | IntLit n when bound fromInt ->
+            | IntLit n when n.IsZero && hasZero -> Some (AsMember { literal with Kind = IdentifierExpr zero })
+            | IntLit n when hasFromInt ->
                 Some (AsMember { literal with Kind = FunctionCall(fromInt, None, [ Expression.at literal.Span (LiteralExpr(IntLit n)) ]) })
             | _ when v.Name.IsNone -> None
             | IntLit n ->
@@ -169,17 +186,17 @@ module internal ArithmeticOperators =
     /// type variable, `fromInt(500000000)` for `500ms`, or `zero`. A fraction of a default storage unit is no number of
     /// a storage that may be an integer type.
     let private measuredReading (env: TypeEnv) (state: InferState) (literal: Expression) (number: WrittenNumber) (unitName: Identifier) (storage: Ty) : LiteralReading option =
-        let bound (name: Identifier) = (TypeEnv.tryFind name env).IsSome
+        let hasZero, hasFromInt = numberMembers env state
         match Unifier.unalias (resolveSoFar state storage), state.ContextScope, state.Units |> Map.tryFind unitName with
-        | TyVar v, DefScope(_, false), Some info when bound zero && not (NumericLiterals.isUnsettledVar state v) ->
+        | TyVar v, DefScope(_, false), Some info when (hasZero || hasFromInt) && not (NumericLiterals.isUnsettledVar state v) ->
             let value = NumericLiterals.inStorageUnits state number unitName
             let dimension = info.Dimension
             if not (Rational.isWhole value) then
                 let written = UnitSyntax.written number unitName
                 Some (Wrong (Diagnostics.at DiagnosticCodes.TypeMismatch literal.Span
                                  $"'{written}' is {Rational.text value} of its default storage unit, which no number of '{Unifier.tyToDisplayString Ascii (TyVar v)}' may be, as an integer type can't: write a whole number of the default storage unit"))
-            elif value.Numerator.IsZero then Some (AsMeasured({ literal with Kind = IdentifierExpr zero }, dimension))
-            elif bound fromInt then
+            elif value.Numerator.IsZero && hasZero then Some (AsMeasured({ literal with Kind = IdentifierExpr zero }, dimension))
+            elif hasFromInt then
                 Some (AsMeasured({ literal with Kind = FunctionCall(fromInt, None, [ Expression.at literal.Span (LiteralExpr(IntLit value.Numerator)) ]) }, dimension))
             else None
         | _ -> None

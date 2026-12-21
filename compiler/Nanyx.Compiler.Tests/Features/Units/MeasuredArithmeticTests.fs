@@ -52,6 +52,18 @@ let ``Measured values compare as their storages do`` () =
     Assert.Equal<string list>([ "bool"; "bool" ], typesAfter dimensions "def a = 1s == 1_000ms\ndef b = 1s < 2s" [ "a"; "b" ])
 
 [<Fact>]
+let ``A number with a unit compares with a measured value of a generic storage inside a proc block`` () =
+    // The `0ms` was read as the `zero` in scope, and in a `proc` block that is `Proc`'s, an `ok | r`, so the time was
+    // stored as a tag and couldn't be ordered.
+    let source =
+        "type Request = (url: string, timeout: Time)\n"
+        + "def check: Request -> _ = { r ->\n  proc {\n    if r.timeout <= 0.0ms then try #noTimeout(r.url)\n    return r\n  }\n}\n"
+        + "def atMost: [Ord(a)] Time(a) -> _ = { t ->\n  proc {\n    if t <= 0ms then try #none\n    return t <= 2s\n  }\n}"
+    Assert.Equal<string list>(
+        [ "Request(int) -> #some(Request(int)) | #noTimeout(string)"; "Time(a) -> #some(bool) | #none" ],
+        typesAfter dimensions source [ "check"; "atMost" ])
+
+[<Fact>]
 let ``Adding two dimensions is an error naming both`` () =
     let code, message = only "def x = 1ms + 2m"
     Assert.Equal(DiagnosticCodes.TypeMismatch.Code, code)
