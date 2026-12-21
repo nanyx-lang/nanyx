@@ -54,7 +54,7 @@ faking each member, and nothing reaches the disk:
 @test
 def `saves the new port` = {
   filesystem.inMemory([("app.toml", "port = 8080")], {
-    assert(config.save("app.toml", Config(port = 9090)) == #ok)
+    assert(config.save("app.toml", Config(port = 9090)) == ok)
     assert(file.read(path.of("app.toml")) == #some("port = 9090"))
   })
 }

@@ -97,7 +97,7 @@ nanyx install nanyx.redis
 which adds it to the manifest's `dependencies` and locks its version in `nanyx.lock`:
 
 ```nanyx fragment
-dependencies = [(package = "nanyx.redis", from = #version("0.1.2"))]
+dependencies = [(package = "nanyx.redis", from = #version("0.4.0"))]
 ```
 
 Start a Redis server. With [Docker](https://www.docker.com):
@@ -140,7 +140,7 @@ def respond: [Async, Tcp] redis.Client, Request -> Response = { client, request 
         | e -> Response.text(500, "{e}")
     | ["hello", name] ->
       match redis.set(client, "last", name)
-        | #ok -> Response.text(200, "Hello, {name}!")
+        | ok -> Response.text(200, "Hello, {name}!")
         | e -> Response.text(500, "{e}")
     | ["last"] ->
       match redis.get(client, "last")
@@ -170,7 +170,7 @@ def `counts visits and remembers the last name greeted` = {
 The handler now requires `Tcp`, which the HTTP host provides under `nanyx run`, for the connection to Redis
 ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). Each of the client's functions gives its answer, or why
 there is none, such as `#connectionFailed` when Redis isn't running, and never crashes the program: `get` gives
-`#some(value)` or `#notFound`, `set` gives `#ok`, and `incr` gives `#some` and the new count. With `nanyx run`, every
+`#some(value)` or `#notFound`, `set` gives `ok`, and `incr` gives `#some` and the new count. With `nanyx run`, every
 visit to `http://localhost:3000/` counts one more, and the count is still there after the server restarts, for as long
 as Redis runs.
 
@@ -179,7 +179,7 @@ whose every connection is answered by a Redis kept in memory, starting empty, so
 same works in a script:
 
 ```nanyx
-::install nanyx.redis 0.3.1
+::install nanyx.redis 0.4.0
 
 import (
   nanyx.redis/fake as fake

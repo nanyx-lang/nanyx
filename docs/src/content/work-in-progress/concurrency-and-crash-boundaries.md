@@ -317,7 +317,7 @@ type:
 ```nanyx fragment
 type CallError = #crashed(Crash) | #unreachable | #timedOut
 
-type Counter = (increment: [Async] () -> #ok | CallError, get: [Async] () -> #some(int) | CallError)
+type Counter = (increment: [Async] () -> ok | CallError, get: [Async] () -> #some(int) | CallError)
 
 def c: Counter = actors.get("counter-42")
 ```
