@@ -25,7 +25,7 @@ module internal Units =
 
     /// The error for `unitName`, written at `span`, when two of the module's imports bring in a unit of that name.
     let private ambiguousUnit (span: SourceSpan) (unitName: Identifier) (each: UnitInfo list) : Diagnostic =
-        let dimensions = each |> List.map (fun info -> $"'{Dimension.text info.Dimension}'") |> List.distinct
+        let dimensions = each |> List.map (fun info -> $"'{Dimension.shown info.Dimension}'") |> List.distinct
         let ofWhat = if dimensions.Length > 1 then $" (of {Diagnostics.listed dimensions})" else ""
         Diagnostics.at DiagnosticCodes.AmbiguousName span
             $"Two imports bring in a unit '{unitName}'{ofWhat}: import it from only one of them, selecting the names the other's import brings in, as `import time as (Time, s)`"
@@ -300,10 +300,10 @@ module internal Units =
         let message =
             match value.Kind with
             | LiteralExpr(UnitLit(_, target)) when not (Dimension.isDerived dimension) ->
-                $"'{unit.Name}' is a unit of '{unit.DimensionName}', but '{target}' is a unit of '{Dimension.text found}': define it as a multiple of a unit of '{unit.DimensionName}'"
+                $"'{unit.Name}' is a unit of '{unit.DimensionName}', but '{target}' is a unit of '{Dimension.shown found}': define it as a multiple of a unit of '{unit.DimensionName}'"
             | _ ->
-                let named = if Dimension.text dimension = unit.DimensionName then "" else $", which is '{Dimension.text dimension}'"
-                $"'{unit.Name}' is a unit of '{unit.DimensionName}'{named}, but `{written value}` is a '{Dimension.text found}': define it from units of '{Dimension.text dimension}'"
+                let named = if Dimension.text dimension = unit.DimensionName then "" else $", which is '{Dimension.shown dimension}'"
+                $"'{unit.Name}' is a unit of '{unit.DimensionName}'{named}, but `{written value}` is a '{Dimension.shown found}': define it from units of '{Dimension.shown dimension}'"
         Diagnostics.at DiagnosticCodes.UnitOfAnotherDimension value.Span message |> Diagnostics.about unit.Name
 
     /// The error for `unit`, defined as `value`, whose part `nothing` is worth nothing: no multiple of it is a unit, and a

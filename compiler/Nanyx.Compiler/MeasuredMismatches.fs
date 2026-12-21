@@ -93,19 +93,19 @@ let diagnose (state: InferState) (module': Module) (textAt: SourceSpan -> string
         let text = textAt value.Span
         let operand = if binds value then text else $"({text})"
         // The measured type is written as its dimension, `GBP`, as the dimension is written in a type.
-        let written (ty: Ty) = match Unifier.unalias ty with TyMeasure(dimension, _) -> Dimension.text dimension | _ -> typeText ty
+        let written (ty: Ty) = match Unifier.unalias ty with TyMeasure(dimension, _) -> Dimension.shown dimension | _ -> typeText ty
         let expectedText, givenText = MeasuredHelp.withArticle (written expected), MeasuredHelp.withArticle (written given)
         let said =
             match place, isField with
             | Some place, true -> $"{place} is {expectedText}, but '{text}' is {givenText}"
             | Some callee, false -> $"{callee} takes {expectedText} here, but '{text}' is {givenText}"
             | None, _ -> $"'{text}' is {givenText}, where {expectedText} is expected"
-        let dimensionText = MeasuredHelp.withArticle (Dimension.text dimension)
+        let dimensionText = MeasuredHelp.withArticle (Dimension.shown dimension)
         let help, fix =
             match MeasuredHelp.unitOf state dimension, value.Kind with
             | None, _ -> [], []
             | Some unitName, LiteralExpr(IntLit _ | FloatLit _) when toMeasured ->
-                [ $"write it with a unit of '{Dimension.text dimension}': '{text}{unitName}'" ], [ $"Write `{text}{unitName}`", $"{text}{unitName}" ]
+                [ $"write it with a unit of '{Dimension.shown dimension}': '{text}{unitName}'" ], [ $"Write `{text}{unitName}`", $"{text}{unitName}" ]
             | Some unitName, _ when toMeasured ->
                 let fields =
                     readField value

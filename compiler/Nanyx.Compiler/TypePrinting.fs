@@ -69,13 +69,25 @@ module TypePrinting =
     /// them is written with its name (see `unionAliasesIn`).
     type internal UnionAlias = { Name: string; Tags: Ty list }
 
-    /// How `printTy` writes a type: an open record's or union's rest is spread with `Spread`, each scoped context of a
+    /// The marks a type is written with: `Spread` spreads an open record's or union's rest, and `Times` joins the parts
+    /// of a product of dimensions.
+    type internal Marks =
+        { Spread: string
+          Times: string }
+
+        /// As source writes them: `(name: a, ...)`, `Mass(float) * Time(float)`.
+        static member Source = { Spread = "..."; Times = Dimension.sourceTimes }
+
+        /// For a reader: `(name: α, …)`, `Mass(float) × Time(float)`.
+        static member Reader = { Spread = "…"; Times = Dimension.shownTimes }
+
+    /// How `printTy` writes a type: with `Marks`, each scoped context of a
     /// name `ty` requires at more than one scope is numbered by its scope's place in `Scopes`, `Associated` gives
     /// the names of the associated types of a context, its last arguments (see `AssociatedTypes`), and
     /// `AssociatedContexts` which of them are associated contexts, written as a list of contexts, and a union is
     /// written with the names of the `Unions` whose tags it holds (see `withUnionAliases`).
     type internal Printing =
-        { Spread: string
+        { Marks: Marks
           Scopes: Map<string, Ty list>
           Associated: string -> string list
           AssociatedContexts: string -> string list
@@ -203,14 +215,14 @@ module TypePrinting =
             else members) members
 
     /// `Printing` for `ty`: the scopes of each scoped context it requires at more than one, in order of first appearance.
-    let internal printingFor (spread: string) (associated: string -> string list) (associatedContexts: string -> string list) (unions: UnionAlias list) (written: string -> int option) (ty: Ty) : Printing =
+    let internal printingFor (marks: Marks) (associated: string -> string list) (associatedContexts: string -> string list) (unions: UnionAlias list) (written: string -> int option) (ty: Ty) : Printing =
         let scopes =
             scopedContextsInPrintOrder ty
             |> List.groupBy fst
             |> List.map (fun (name, found) -> name, found |> List.map snd |> List.distinct)
             |> List.filter (fun (_, scopes) -> scopes.Length > 1)
             |> Map.ofList
-        { Spread = spread
+        { Marks = marks
           Scopes = scopes
           Associated = associated
           AssociatedContexts = associatedContexts
@@ -255,7 +267,7 @@ module TypePrinting =
     /// and `|` binds tighter than both, so a function needs brackets only where it is an item of a comma list
     /// (`(int, (a -> b))`), the input of another function (`(a -> b) -> c`) or a member of a union; a union never
     /// does. At the top, `signature` writes a function's parameters bare, as a def's annotation would:
-    /// `int, (a -> b) -> a`. An open record's rest is spread with `spread`: `...` as in source, or `…` for a reader.
+    /// `int, (a -> b) -> a`. An open record's rest is spread with `p.Marks.Spread`: `...` as in source, or `…` for a reader.
     /// The name a built-in type whose name the compiler works with differs from is written and printed by: `Map` for
     /// the `map` of `Maps.typeName`, and `Set` for `Sets.typeName`'s `set` (#3920). Any other name is as it is.
     let private writtenName (name: string) =
@@ -400,7 +412,7 @@ module TypePrinting =
         // An open record's other fields are written as a spread of its row: `(name: string, ...ω)`. A row named
         // nothing (see `displayRenaming`) is written as a bare spread: `(name: string, ...)`.
         | TyOpenRecord(fields, row) ->
-            let rowText = $"{p.Spread}{printTy p false (TyVar row)}"
+            let rowText = $"{p.Marks.Spread}{printTy p false (TyVar row)}"
             match printTy p false (TyRecord(fields, FieldOrder.none)) with
             | "()" -> $"({rowText})"
             | closed -> $"{closed.Substring(0, closed.Length - 1)}, {rowText})"
@@ -438,7 +450,7 @@ module TypePrinting =
             let isNoMatch = function TyTag(name, None) -> name = PatternSyntax.noMatchTag | _ -> false
             let members = (members |> List.filter (isNoMatch >> not)) @ (members |> List.filter isNoMatch)
             withUnionAliases p.Unions members
-            |> List.map (function TyPrimitive "" -> p.Spread | item -> grouped item)
+            |> List.map (function TyPrimitive "" -> p.Marks.Spread | item -> grouped item)
             |> String.concat " | "
         // Only inside what a recursive alias stands for, which is written by the alias's name.
         | TyRecursive(body, _) -> printTy p signature body
@@ -454,21 +466,22 @@ module TypePrinting =
         // in front of the type.
         | TyContexts contexts -> $"""[{writtenContexts contexts |> List.map (contextAsPrinted p >> printTy p false) |> String.concat ", "}]"""
         // A measured value is written as its dimension applied to its storage, `Time(int)`, and one of a derived dimension
-        // as each part so, `Length(float) / Time(float)`, as an annotation writes it.
+        // as each part so, `Length(float) / Time(float)`, as an annotation writes it, but with a product joined by
+        // `p.Marks.Times`: `Mass(float) × Time(float)` for a reader.
         | TyMeasure(dimension, storage) when Dimension.isDerived dimension ->
             let stored = printTy p false storage
-            Dimension.writtenWith (fun id -> $"{id.Name}({stored})") " * " " / " dimension
+            Dimension.writtenWith (fun id -> $"{id.Name}({stored})") p.Marks.Times " / " dimension
         | TyMeasure(dimension, storage) -> $"{Dimension.text dimension}({printTy p false storage})"
 
     /// `ty` as it would be written in a def's annotation: see `printTy`.
-    let tyToString (ty: Ty) : string = printTy (printingFor "..." (fun _ -> []) (fun _ -> []) [] (fun _ -> None) ty) true ty
+    let tyToString (ty: Ty) : string = printTy (printingFor Marks.Source (fun _ -> []) (fun _ -> []) [] (fun _ -> None) ty) true ty
 
-    /// `ty` as `printTy` writes it, with a rest spread as `spread`, the associated types of the contexts of `typeDefs`
+    /// `ty` as `printTy` writes it, with `marks`, the associated types of the contexts of `typeDefs`
     /// written by name, a union that holds all the tags of a union alias of `typeDefs` written with its name, and a type's
     /// argument it doesn't write written only where a context names it, in `ty` or among `contextVars`, as one written
     /// beside it does (see `printedArguments`).
-    let internal printWithTypeDefs (typeDefs: Map<string, TypeDefInfo>) (spread: string) (contextVars: Set<string>) (ty: Ty) : string =
-        let printing = printingFor spread (associatedIn typeDefs) (associatedContextsIn typeDefs) (unionAliasesIn typeDefs) (writtenArgumentsIn typeDefs) ty
+    let internal printWithTypeDefs (typeDefs: Map<string, TypeDefInfo>) (marks: Marks) (contextVars: Set<string>) (ty: Ty) : string =
+        let printing = printingFor marks (associatedIn typeDefs) (associatedContextsIn typeDefs) (unionAliasesIn typeDefs) (writtenArgumentsIn typeDefs) ty
         printTy { printing with ContextVars = Set.union printing.ContextVars contextVars } true ty
 
     /// The variables the contexts of `typeDefs` among `tys`, types written together, name (see `namedByContexts`).

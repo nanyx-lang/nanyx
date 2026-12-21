@@ -36,7 +36,7 @@ module internal MeasuredArithmetic =
     /// The error for a power, at `at`, of a value of the dimension `dimension`.
     let powerError (at: SourceSpan) (dimension: Dimension) : Diagnostic =
         Diagnostics.at DiagnosticCodes.TypeMismatch at
-            $"A power of a '{Dimension.text dimension}' has no syntax yet: multiply it by itself, as `t * t` does, for a '{Dimension.text (Dimension.multiply dimension dimension)}'"
+            $"A power of a '{Dimension.shown dimension}' has no syntax yet: multiply it by itself, as `t * t` does, for a '{Dimension.shown (Dimension.multiply dimension dimension)}'"
 
     let private error (expr: Expression) (message: string) =
         let at = match expr.Kind with BinaryOp(_, Some opSpan, _, _) -> opSpan | _ -> expr.Span
@@ -47,7 +47,7 @@ module internal MeasuredArithmetic =
     let read (state: InferState) (expr: Expression) (op: string) (leftTy: Ty) (rightTy: Ty) : Result<Reading, Diagnostic> option =
         let measure dimension (result: Ty) = TyMeasure(dimension, result)
         let twoDimensions (l: Dimension) (r: Dimension) =
-            error expr $"`{op}` takes two values of one dimension, and '{Dimension.text l}' and '{Dimension.text r}' are two"
+            error expr $"`{op}` takes two values of one dimension, and '{Dimension.shown l}' and '{Dimension.shown r}' are two"
         // The other operand is a number with no unit, which a unit would make one of the dimension, or a value of another
         // type, which nothing does.
         let noUnit (dimension: Dimension) (other: Ty) =
@@ -57,9 +57,9 @@ module internal MeasuredArithmetic =
                     | TyPrimitive name -> name = "int" || name = "float" || SizedNumber.isName name
                     | _ -> false)
             if isNumber then
-                error expr $"`{op}` takes two values of one dimension, and a number with no unit is of none, so it can't be beside a '{Dimension.text dimension}': give the number a unit of '{Dimension.text dimension}'"
+                error expr $"`{op}` takes two values of one dimension, and a number with no unit is of none, so it can't be beside a '{Dimension.shown dimension}': give the number a unit of '{Dimension.shown dimension}'"
             else
-                error expr $"`{op}` takes two values of one dimension, and a value of '{Unifier.typeText state.TypeDefs (resolveSoFar state other)}' is not a '{Dimension.text dimension}'"
+                error expr $"`{op}` takes two values of one dimension, and a value of '{Unifier.typeText state.TypeDefs (resolveSoFar state other)}' is not a '{Dimension.shown dimension}'"
         match measured state leftTy, measured state rightTy with
         | None, None -> None
         | left, right ->
@@ -89,9 +89,9 @@ module internal MeasuredArithmetic =
             | "/", Some (l, ls), Some (r, rs) -> Ok { Left = ls; Right = rs; Result = Dimension.measured (Dimension.divide l r) }
             | "/", None, Some (dimension, storage) -> Ok { Left = storage; Right = storage; Result = Dimension.measured (Dimension.divide [] dimension) }
             | "//", Some (l, _), Some (r, _) ->
-                error expr $"`//` rounds only between two values of one dimension, or by a number, and '{Dimension.text l}' // '{Dimension.text r}' would round a '{Dimension.text (Dimension.divide l r)}': divide with `/`"
+                error expr $"`//` rounds only between two values of one dimension, or by a number, and '{Dimension.shown l}' // '{Dimension.shown r}' would round a '{Dimension.shown (Dimension.divide l r)}': divide with `/`"
             | "//", None, Some (dimension, _) ->
-                error expr $"`//` rounds only between two values of one dimension, or by a number, and a number // '{Dimension.text dimension}' would round a '{Dimension.text (Dimension.divide [] dimension)}': divide with `/`"
+                error expr $"`//` rounds only between two values of one dimension, or by a number, and a number // '{Dimension.shown dimension}' would round a '{Dimension.shown (Dimension.divide [] dimension)}': divide with `/`"
             | _ ->
-                let dimension = left |> Option.orElse right |> Option.map (fst >> Dimension.text) |> Option.defaultValue "dimension"
+                let dimension = left |> Option.orElse right |> Option.map (fst >> Dimension.shown) |> Option.defaultValue "dimension"
                 error expr ($"'{op}' is not defined on a '{dimension}': a measured value has " + "`+`, `-`, `*`, `/`, `//` and `%`"))

@@ -59,7 +59,7 @@ let ``A unit of a derived dimension defined from units of another dimension is N
     Assert.Equal<(string * string * string) list>(
         [ DiagnosticCodes.UnitOfAnotherDimension.Code,
           "1km / 1s / 1s",
-          "'accel' is a unit of 'Speed', which is 'Length / Time', but `1km / 1s / 1s` is a 'Length / (Time * Time)': define it from units of 'Length / Time'"
+          "'accel' is a unit of 'Speed', which is 'Length / Time', but `1km / 1s / 1s` is a 'Length / (Time × Time)': define it from units of 'Length / Time'"
           DiagnosticCodes.UnitOfAnotherDimension.Code,
           "1km",
           "'far' is a unit of 'Speed', which is 'Length / Time', but `1km` is a 'Length': define it from units of 'Length / Time'" ],
