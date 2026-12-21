@@ -779,7 +779,9 @@ module DocTable =
 /// `InlinedTypeDefs` holds, the same way, the contexts of the modules those definitions are from that the module's own
 /// `TypeDefs` lacks, by name: a context a module keeps private is carried in by no import, but a definition inlined
 /// from that module may require it, and the backend types the members it is passed from the context's definition. A
-/// module nothing is inlined from gives none, and isn't read for them.
+/// module nothing is inlined from gives none, and isn't read for them. All three are found the first time they are
+/// asked for, which only the backend does: a check, and the compile of a file that is not the root of a build, never
+/// look the inlined definitions' nodes up.
 ///
 /// `ContextInstances` says, by the node of each call (or pipe) to a function that requires a parameterised context,
 /// where the call finds each context the callee's type declares, in the order it declares them: `None` for one that is
@@ -869,9 +871,9 @@ type TypedModule =
       /// under (see `Test`).
       Tests: Test list
       ImportedFiles: Map<SymbolId, ImportedFile>
-      InlinedExprTypes: Map<NodeId, Ty>
-      InlinedCalleeTypes: Map<NodeId, Ty>
-      InlinedTypeDefs: Map<string, TypeDefInfo>
+      InlinedExprTypes: Lazy<Map<NodeId, Ty>>
+      InlinedCalleeTypes: Lazy<Map<NodeId, Ty>>
+      InlinedTypeDefs: Lazy<Map<string, TypeDefInfo>>
       /// A script's values that need a context, which run in its entry point (see `InferState.ScriptEntryValues`).
       ScriptEntryValues: Set<Identifier>
       /// The units of measure the module can write, by name: its own and those its imports bring in (see `Units`).

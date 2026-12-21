@@ -341,7 +341,7 @@ let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string
 /// that nothing constrains, holds nothing. Only these need a version that waits (see `WaitingMember`), so a program
 /// whose workflows never wait has none, and no state machine for one.
 let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<string>) : Set<string> =
-    let calleeTypes = typed.InlinedCalleeTypes |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
+    let calleeTypes = typed.InlinedCalleeTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
     let rec mayWait (generic: Map<int, string option>) (ty: Ty) =
         match ty with
         | TyFunc(input, output, contexts) ->
@@ -371,7 +371,7 @@ let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<st
                         match expr.Kind with
                         | Block statements -> statements |> List.choose (function Kind (DefStatement(_, _, _, (Kind (Lambda _) as lambda))) -> Some lambda | _ -> None)
                         | _ -> [])
-                    |> List.choose (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.orElse (typed.InlinedExprTypes |> Map.tryFind lambda.Id))
+                    |> List.choose (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.orElse (typed.InlinedExprTypes.Value |> Map.tryFind lambda.Id))
                 let generic =
                     (typed.Types |> Map.tryFind name |> Option.toList) @ ofLocals
                     |> List.fold (fun acc ty -> FunctionContexts.variablesIn ty |> Map.fold (fun acc id varName -> acc |> Map.add id varName) acc) Map.empty
