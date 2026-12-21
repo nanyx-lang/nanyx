@@ -439,6 +439,10 @@ and the new run side by side across the whole test suite first, and must agree.
   and breaks. With this, stage 0 is built.
 - **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
   makes one from a program yet; that is stage 1.
+- **A name for each definition** (`DefinitionNames`, the first step of stage 1): the name of a definition, found
+  from its file alone: the package from its manifest, `nanyx` for the standard library's or `script` for a file in
+  none; the module it declares, or a block's; the definition with its operators in backticks. Nothing is named by
+  these yet. Next, the backend's names are worked out beside today's across the test suite, and then replace them.
 - **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
   question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
   of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it
