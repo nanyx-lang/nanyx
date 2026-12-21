@@ -29,7 +29,7 @@ export def notExported: int -> int = { n -> n }
 """
     Assert.Equal<string list>([ "areaOf"; "greet" ], functions |> List.map _.Export.Name)
     Assert.Equal<string list>([ "shapes"; "shapes" ], functions |> List.map _.Export.Module)
-    Assert.Equal<string list>([ "m.areaOf"; "m.greet" ], functions |> List.map _.Export.Definition)
+    Assert.Equal<string list>([ "test/shapes:areaOf"; "test/shapes:greet" ], functions |> List.map _.Export.Definition)
     let wit = ComponentInterface.render "acme:shapes@0.1.0" "nanyx:console/command" functions []
     let expected =
         """/// Written by `nanyx build` from the program's definitions marked `@component` and `@import`.

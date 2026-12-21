@@ -308,17 +308,18 @@ module internal ImportMerging =
                 // A type is inlined under its own name.
                 | None, Some symbol -> Some (written, (symbol, target))
                 | None, None -> None)
-          // A name an import brings in unqualified is written as the name its definition is inlined under, which is
-          // qualified, but for the standard library's.
+          // A name an import brings in, under its alias or unqualified, is written as the name its definition is
+          // inlined under, where that is another: its one name, but for the standard library's.
           UnqualifiedBlockNames =
-            if qualifies && qualifier.IsNone then
+            if qualifies then
                 selectedValues
                 |> Set.toList
                 |> List.choose (fun name ->
                     match exports |> Map.tryFind name with
                     | Some symbol ->
                         let inlined = renames name
-                        if inlined = name then None else Some (name, (symbol.Id, inlined))
+                        let written = ModuleLinking.importedName qualifier name
+                        if inlined = written then None else Some (written, (symbol.Id, inlined))
                     | None -> None)
             else []
           KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey

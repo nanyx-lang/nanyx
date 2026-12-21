@@ -441,8 +441,13 @@ and the new run side by side across the whole test suite first, and must agree.
   makes one from a program yet; that is stage 1.
 - **A name for each definition** (`DefinitionNames`, the first step of stage 1): the name of a definition, found
   from its file alone: the package from its manifest, `nanyx` for the standard library's or `script` for a file in
-  none; the module it declares, or a block's; the definition with its operators in backticks. Nothing is named by
-  these yet. Next, the backend's names are worked out beside today's across the test suite, and then replace them.
+  none; the module it declares, or a block's; the definition with its operators in backticks.
+  Naming every definition of every program the test suite compiles found no two given one name.
+- **Imported definitions under their names** (stage 1): a definition of a module that isn't the standard library's
+  goes to the backend under its name, however it is imported, so it is in a program once
+  ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
+  program's root, the standard library's, those attached to a type, and those of the imports the compiler writes
+  itself.
 - **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
   question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
   of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it

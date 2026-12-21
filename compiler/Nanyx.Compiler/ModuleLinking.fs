@@ -384,14 +384,21 @@ module internal ModuleLinking =
         let names = selection |> List.map fst |> Set.ofList
         names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
+    /// Whether the compiler made the import `item` itself, under an alias it refers to what it imports by: the host's,
+    /// and those of a test build's root (see `TestRootSyntax`).
+    let private madeImport (item: ImportItem) =
+        item.Alias |> Option.exists (fun alias -> alias = Hosts.importAlias || MadeUpNames.isMadeUp alias)
+
     /// The names an importer inlines a module's own value definitions under, for the backend (see
-    /// `inlinedItemsForImport`). An export takes the import's alias as a qualifier, and a private definition the
-    /// module's own name, so that it can't collide with anything in the importer. Of a module that isn't the standard
-    /// library's (`qualified`), an export an import brings in unqualified, whole or selected, `as (a, b)`, is named after
-    /// its module too, so that it can't collide with a definition of the importer's, of the library's, or of another
-    /// module's of the same name; the importer's references to it are written as that name (see `writeBlockAliases`).
-    /// The standard library's keep their names, which every module shares, and so does a definition attached to a type
-    /// (`Regex.toString`), which an instance finds by its type's, and a block's, named after its module already.
+    /// `inlinedItemsForImport`). A definition of a module that isn't the standard library's (`qualified`) is inlined
+    /// under its one name (see `DefinitionNames`), whatever the import, so it can't collide with a definition of the
+    /// importer's, of the library's, or of another module's, and is the same definition in every module that imports
+    /// it; the importer's references to it are written as that name (see `writeBlockAliases`).
+    ///
+    /// Not so yet, and named as they were: a definition attached to a type (`Regex.toString`), which an instance finds
+    /// by its type's name; the definitions of an import the compiler made (see `madeImport`); and the standard
+    /// library's. Of those, an export takes the import's alias as a qualifier, and a private definition the module's
+    /// own name; the standard library's exports otherwise keep their names, which every module shares.
     let private inlinedRenamesAfresh (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let qualifier = importQualifier item
         let moduleName =
@@ -401,6 +408,9 @@ module internal ModuleLinking =
         let selected = item.Selection |> Option.map (selectedExports checkedModule)
         checkedModule.Own
         |> List.choose (function
+            // A definition of a module that isn't the standard library's has its one name, however it is imported.
+            | Kind (Def (ValueDef(_, name, _, _))) when qualified && not (madeImport item) && not (isAttachedName checkedModule.Typed.TypeDefs.ContainsKey name) ->
+                Some (name, string (DefinitionNames.nameOf checkedModule.Names name))
             | Kind (Def (ValueDef(true, name, _, _))) ->
                 match qualifier, selected with
                 | Some q, _ -> Some (name, $"{q}.{name}")
