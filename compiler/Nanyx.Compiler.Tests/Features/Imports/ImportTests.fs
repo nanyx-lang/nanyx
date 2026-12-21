@@ -144,11 +144,11 @@ export def unused = { 5 }""" ]
     let result = compileImportingAll modules "module main\nimport mod\ndef x = a()"
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     let names = valueDefinitionNames result
-    // The program's own import is inlined under its module's name, as other packages' are (#3221).
-    Assert.Contains("mod.a", names)
-    Assert.Contains("mod.b", names)
-    Assert.Contains("mod.c", names)
-    Assert.DoesNotContain("mod.unused", names)
+    // Each under its one name, as the definitions of every module but the standard library's are (see `DefinitionNames`).
+    Assert.Contains("test/mod:a", names)
+    Assert.Contains("test/mod:b", names)
+    Assert.Contains("test/mod:c", names)
+    Assert.DoesNotContain("test/mod:unused", names)
 
 [<Fact>]
 let ``Only the standard-library definitions a program reaches are inlined`` () =
@@ -175,8 +175,22 @@ let ``Definitions reached through an aliased import are inlined`` () =
     let result = compileImportingAll modules "module main\nimport mod as m\ndef x = m.a()"
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     let names = valueDefinitionNames result
-    Assert.Contains("m.a", names)
-    Assert.DoesNotContain("m.unused", names)
+    // Under its own name, not the alias's.
+    Assert.Contains("test/mod:a", names)
+    Assert.DoesNotContain("test/mod:unused", names)
+
+[<Fact>]
+let ``A definition imported in several ways is inlined once, under its one name`` () =
+    let modules =
+        [ "util.nyx", "module util\ndef twice = { n -> n * 2 }\nexport def helper = { twice(1) }"
+          "viaAlias.nyx", "module viaAlias\nimport util as u\nexport def aliased = { u.helper() }"
+          "viaSelection.nyx", "module viaSelection\nimport util as (helper)\nexport def selected = { helper() }" ]
+    let result = compileImportingAll modules "module main\nimport util\nimport viaAlias\nimport viaSelection\ndef x = helper() + aliased() + selected()"
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names =
+        result.Typed.Value.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "helper" || name.Contains "twice" -> Some name | _ -> None)
+    Assert.Equal<string list>([ "test/util:helper"; "test/util:twice" ], List.sort names)
 
 [<Fact>]
 let ``An attached name two imports define is ambiguous where it is used`` () =

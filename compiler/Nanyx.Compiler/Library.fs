@@ -201,6 +201,27 @@ module Compiler =
             | None -> buildHostOf checkedModules
         | _ -> buildHostOf checkedModules
 
+    /// The name of the package the module from `origin` is a file of, among the packages of the build: the program's,
+    /// those it depends on, and their hosts'. None for a script's own file, the standard library's and source in no
+    /// file.
+    let private packageNameOf (checkedModules: CheckedModules) (origin: ModuleOrigin) : string option =
+        let rec ownerIn (modules: PackageModules) (path: string) : PackageModules option =
+            let hostOwner (modules: PackageModules) =
+                modules.HostPackage
+                |> Option.bind (fun host -> ownerIn host path)
+                |> Option.orElseWith (fun () -> modules.TestHost |> Option.bind (fun (_, host) -> ownerIn host path))
+            PackageModules.ownerOf modules path
+            |> Option.orElseWith (fun () -> hostOwner modules)
+            |> Option.orElseWith (fun () -> modules.Dependencies |> List.tryPick hostOwner)
+        match origin with
+        | SourceFile path ->
+            [ checkedModules.Package; snd (buildHostOf checkedModules) ]
+            |> List.choose id
+            |> List.tryPick (fun modules -> ownerIn modules path)
+            |> Option.map _.Package
+        | StandardLibraryModule _
+        | InMemory -> None
+
     /// Parses, desugars and type-checks one module, resolving and checking the modules it imports first. An
     /// error says which phase it came from. The check is reported to the listener of `checkedModules` as it starts
     /// and ends, by the module's `originKey`, with the imports' checks inside it.
@@ -999,6 +1020,7 @@ module Compiler =
                      Own = own
                      Inlined = inlined
                      OwnRenames = ownRenames
+                     Names = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin (FileImports.declaredName moduleBlocks desugared) ast
                      Name = FileImports.declaredName moduleBlocks desugared
                      Syntax = ast
                      DocComments = docComments

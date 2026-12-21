@@ -95,8 +95,8 @@ let ``A handler's core module defines the compiler's own foreign functions, rath
         + "result(argument(), 0, 0, 0, 0)\n"
     let wat = hostWatWith handlerOptions source
     Assert.DoesNotContain("nanyx:component", importedModules wat)
-    Assert.Contains("call $import_nanyx-3A-component_argument", wat)
-    Assert.Contains("(func $import_nanyx-3A-component_argument (result i32)", wat)
+    Assert.Contains("call $import_nanyx:component_argument", wat)
+    Assert.Contains("(func $import_nanyx:component_argument (result i32)", wat)
 
 [<Fact>]
 let ``The componentizer wraps a handler's core module as a component of wasi:http/service`` () =

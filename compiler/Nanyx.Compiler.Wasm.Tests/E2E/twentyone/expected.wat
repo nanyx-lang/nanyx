@@ -621,10 +621,10 @@
   (data (i32.const 288) "\00\00\00\00\09\00\00\00input.nyx\00\00\00")
   (data (i32.const 308) "\00\00\00\00\0e\00\00\00[input.nyx:6] \00\00")
 
-  (func $other_message (result i32)
+  (func $script/other:message (result i32)
     i32.const 264
   )
-  (export "other.message" (func $other_message))
+  (export "script/other:message" (func $script/other:message))
 
   (func $main (result i32) (local $__owned_0 i32)
     i32.const 316

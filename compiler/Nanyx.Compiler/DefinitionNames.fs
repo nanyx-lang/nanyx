@@ -34,20 +34,20 @@ module internal DefinitionNames =
     let written (definition: string) : string =
         definition.Split '.' |> Array.map (fun part -> if Names.isIdentifier part then part else $"`{part}`") |> String.concat "."
 
-    /// The package and module of the file from `origin` that declares the module name `declared`. A package's file
-    /// declares its module. A script that declares none is the module of its file's name.
-    let private moduleOf (origin: ModuleOrigin) (declared: string option) : string * string =
+    /// The package and module of the file from `origin`, of `package` if it is a file of one, that declares the module
+    /// name `declared`. A package's file declares its module. A script that declares none is the module of its file's
+    /// name.
+    let private moduleOf (package: string option) (origin: ModuleOrigin) (declared: string option) : string * string =
         match origin with
         | StandardLibraryModule name -> StandardLibrary.packageName, name
         | SourceFile path ->
-            let package = Package.nameFor path |> Option.defaultValue scriptPackage
-            package, declared |> Option.defaultWith (fun () -> Path.GetFileNameWithoutExtension path)
+            package |> Option.defaultValue scriptPackage, declared |> Option.defaultWith (fun () -> Path.GetFileNameWithoutExtension path)
         | InMemory -> scriptPackage, declared |> Option.defaultValue unnamedModule
 
-    /// The part of its definitions' names of the file from `origin` whose syntax is `syntax`, as parsed, and which
-    /// declares the module name `declared`.
-    let ofFile (origin: ModuleOrigin) (declared: string option) (syntax: Module) : File =
-        let package, moduleName = moduleOf origin declared
+    /// The part of its definitions' names of the file from `origin`, of `package` if it is a file of one, whose syntax
+    /// is `syntax`, as parsed, and which declares the module name `declared`.
+    let ofFile (package: string option) (origin: ModuleOrigin) (declared: string option) (syntax: Module) : File =
+        let package, moduleName = moduleOf package origin declared
         let blocks =
             syntax
             |> List.choose (function

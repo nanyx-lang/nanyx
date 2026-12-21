@@ -60,6 +60,8 @@ type internal CheckedModule =
       OwnRenames: Map<string, string>
       /// The declared module name, if any.
       Name: string option
+      /// The module's part of its definitions' names (see `DefinitionNames`).
+      Names: DefinitionNames.File
       /// The module as parsed, before desugaring.
       Syntax: Module
       /// The expressions made up for each node of `Syntax` (see `CompileResult.Lowered`).

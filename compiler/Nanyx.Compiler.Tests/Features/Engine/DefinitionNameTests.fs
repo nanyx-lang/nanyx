@@ -10,7 +10,8 @@ open Nanyx.Compiler.Tests.TestSupport
 /// The name of the definition the compiler knows as `definition` in the file `source` is the text of, from `origin`.
 let private nameIn (origin: ModuleOrigin) (source: string) (definition: string) =
     let result = Compiler.compile (normalized source)
-    string (DefinitionNames.nameOf (DefinitionNames.ofFile origin result.ModuleName result.Syntax.Value) definition)
+    let package = match origin with SourceFile path -> Package.nameFor path | _ -> None
+    string (DefinitionNames.nameOf (DefinitionNames.ofFile package origin result.ModuleName result.Syntax.Value) definition)
 
 [<Fact>]
 let ``A definition of a script is named by the module it declares, or its file's name, or main`` () =
@@ -50,7 +51,7 @@ let ``A block's definition is named by the block's module, and written without i
 let ``Each definition a file writes has a name that reads back as itself`` () =
     let source = "module shop\nmodule money =\n  export def zero = 0\n  export def double = { x -> x * 2 }\n\ndef total = money.zero"
     let result = Compiler.compile (normalized source)
-    let file = DefinitionNames.ofFile InMemory result.ModuleName result.Syntax.Value
+    let file = DefinitionNames.ofFile None InMemory result.ModuleName result.Syntax.Value
     let names =
         result.Syntax.Value
         |> List.choose (fun item ->

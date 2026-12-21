@@ -199,6 +199,7 @@
     <Compile Include="FormatSpecChecks.fs" />
     <Compile Include="ExposedTypes.fs" />
     <Compile Include="LookAlikes.fs" />
+    <Compile Include="DefinitionNames.fs" />
     <Compile Include="CheckedModule.fs" />
     <Compile Include="ShadowedContexts.fs" />
     <Compile Include="BinaryData.fs" />
@@ -236,7 +237,6 @@
     <Compile Include="GitHubDependencies.fs" />
     <Compile Include="HostSettings.fs" />
     <Compile Include="Package.fs" />
-    <Compile Include="DefinitionNames.fs" />
     <Compile Include="Project.fs" />
     <Compile Include="StandardLibraryTests.fs" />
     <Compile Include="ManifestEditing.fs" />

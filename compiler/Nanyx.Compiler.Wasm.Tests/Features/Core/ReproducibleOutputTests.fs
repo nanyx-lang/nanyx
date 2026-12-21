@@ -45,6 +45,6 @@ export def show: Tree -> string = { t -> "{t}" }
         Assert.True((outcome.ExitCode = 0), outcome.StandardError)
         File.ReadAllText(Path.Combine(directory.Path, "out", "app.wat"))
     let first = built ()
-    Assert.Contains("$forest___toString_1", first)
+    Assert.Contains("$app/forest:__toString_1", first)
     transpileWat (normalized "type Other = (a: string)\nprintln(Other(a = \"x\"))\n") |> ignore
     Assert.Equal(first, built ())
