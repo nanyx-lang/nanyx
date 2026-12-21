@@ -113,11 +113,15 @@ those files workable. Problems with the code's structure are tracked as GitHub i
 
 ## Tests
 
-- **Run the tests before you merge.** CI runs nothing on pull requests, only on `main` after a merge, so a broken
-  PR merges unless you catch it. From `compiler/`, run `dotnet test Nyx.Compiler.slnx` and
-  `dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj -- format --check ../stdlib`; for a change to
-  `editors/vscode/`, run `npm run compile` there. To run CI itself on your branch, use
-  `gh workflow run Compiler --ref <branch>` or `gh workflow run "VS Code extension" --ref <branch>`.
+- **See the tests pass before you merge.** A pull request that touches the compiler, the standard library, the
+  packages, the examples or the docs' pages runs the compiler's tests on Linux (the `Pull request` workflow): wait
+  for it, and don't merge over a failure. Before you open one, run the tests nearest your change, as
+  `dotnet test Nanyx.Compiler.Tests --filter "FullyQualifiedName~Features.Imports"` from `compiler/`, and all of a
+  project your change can reach where that is quick; the whole of `dotnet test Nyx.Compiler.slnx` takes about nine
+  minutes and is the workflow's to run. Windows, the browser, the release and the other workflows still run only on
+  `main` after a merge, so for a change that could behave differently there, run them on your branch with
+  `gh workflow run Compiler --ref <branch>` or `gh workflow run "VS Code extension" --ref <branch>`; for a change to
+  `editors/vscode/`, run `npm run compile` there.
 - **One file per feature.** A test goes in the `Features/<Area>/` file for the feature it covers. If no such
   file exists, create one. Don't append to a catch-all file. Keep each project's `<Compile Include>` list
   in order.
