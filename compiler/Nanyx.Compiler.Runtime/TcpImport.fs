@@ -2,7 +2,10 @@ namespace Nanyx.Runtime
 
 open System
 open System.Collections.Generic
+open System.IO
+open System.Net.Security
 open System.Net.Sockets
+open System.Security.Cryptography.X509Certificates
 open System.Text
 open System.Threading.Tasks
 open Wasmtime
@@ -15,6 +18,10 @@ open Wasmtime
 /// - `connect(host, length, port) -> i32` starts connecting to `port` on the host named in the `length` bytes at `host`;
 /// - `write(connection, bytes, length) -> i32` starts writing the `length` bytes at `bytes` to the connection;
 /// - `read(connection, max) -> i32` starts reading up to `max` bytes of what arrives on the connection;
+/// - `secure(connection, name, length, trust, authority, authorityLength) -> i32` starts securing the connection with
+///   TLS, as the server named in the `length` bytes at `name`, checking its certificate as `trust` says (see `Trust`),
+///   against the certificates in the PEM text of `authorityLength` bytes at `authority` when it is `Authority`. Reads
+///   and writes on the connection afterwards go through TLS;
 /// - `poll(operation, kind) -> i32` gives -1 while the operation is pending; once it is done, it keeps its answer, writes
 ///   what kind of answer it is at `kind` (see `Answer`), gives its length in bytes, and is done with the handle. A
 ///   connection's answer is its number, an `i32`; a write's is empty; a read's is the bytes it read, none once the other
@@ -34,49 +41,82 @@ module TcpImport =
         | ConnectionFailed = 1
         | Failed = 2
 
+    /// How `secure` checks the server's certificate, as the program writes it: against the system's trusted roots,
+    /// against the certificate authorities the program gives, or not at all, encrypting only.
+    type Trust =
+        | System = 0
+        | Authority = 1
+        | Unchecked = 2
+
     /// The most a read takes at once, whatever the program asks for.
     let private largestRead = 1 <<< 20
+
+    /// A connection that is open: its client, and the stream its reads and writes go through, which is the client's own
+    /// until `secure` puts TLS over it.
+    type Connection internal (client: TcpClient) =
+        member val internal Stream: Stream = client.GetStream() with get, set
+
+        interface IDisposable with
+            member this.Dispose() =
+                this.Stream.Dispose()
+                client.Dispose()
 
     /// The connections of one store, by their numbers, which it closes when it is disposed: the program's instance is
     /// done with them. A connection is added once it is made, away from the program's thread, and one made after they are
     /// disposed is closed at once.
     type Connections() =
-        let open' = Dictionary<int, TcpClient>()
+        let open' = Dictionary<int, Connection>()
         let mutable last = 0
         let mutable disposed = false
 
         member internal _.Add(client: TcpClient) =
+            let connection = new Connection(client)
             lock open' (fun () ->
                 last <- last + 1
-                if disposed then client.Dispose() else open'.[last] <- client
+                if disposed then (connection :> IDisposable).Dispose() else open'.[last] <- connection
                 last)
 
         member internal _.TryFind(number: int) =
             lock open' (fun () ->
                 match open'.TryGetValue number with
-                | true, client -> Some client
+                | true, connection -> Some connection
                 | _ -> None)
 
         member internal _.Close(number: int) =
             lock open' (fun () ->
                 match open'.TryGetValue number with
-                | true, client ->
+                | true, connection ->
                     open'.Remove number |> ignore
-                    client.Dispose()
+                    (connection :> IDisposable).Dispose()
                 | _ -> ())
 
         interface IDisposable with
             member _.Dispose() =
                 lock open' (fun () ->
                     disposed <- true
-                    for client in open'.Values do
-                        client.Dispose()
+                    for connection in open'.Values do
+                        (connection :> IDisposable).Dispose()
                     open'.Clear())
 
     /// `message` as an answer of `kind`.
     let private failure (kind: Answer) (message: string) = kind, Encoding.UTF8.GetBytes message
 
-    /// Defines `connect`, `write`, `read`, `poll`, `forget`, `close` and `receive` on `linker`, for one store: its
+    /// The options that secure a connection as the server `name`, checking its certificate as `trust` says, against the
+    /// certificates in `authority`, PEM text, when it is `Authority`.
+    let private clientOptions (name: string) (trust: Trust) (authority: string) =
+        let options = SslClientAuthenticationOptions(TargetHost = name)
+        match trust with
+        | Trust.Unchecked -> options.RemoteCertificateValidationCallback <- fun _ _ _ _ -> true
+        | Trust.Authority ->
+            let roots = X509Certificate2Collection()
+            roots.ImportFromPem authority
+            if roots.Count = 0 then invalidArg (nameof authority) "no certificate authority was given"
+            options.CertificateChainPolicy <- X509ChainPolicy(TrustMode = X509ChainTrustMode.CustomRootTrust)
+            options.CertificateChainPolicy.CustomTrustStore.AddRange roots
+        | _ -> ()
+        options
+
+    /// Defines `connect`, `write`, `read`, `secure`, `poll`, `forget`, `close` and `receive` on `linker`, for one store: its
     /// connections are `connections`, the operations pending and the answer kept are its own, and an operation that is
     /// done signals `waits`.
     let define (linker: Linker) (waits: AsyncImport.Waits) (connections: Connections) =
@@ -89,12 +129,12 @@ module TcpImport =
             pending.[lastHandle] <- operation
             lastHandle
         // Runs `operation` on the connection numbered `number`, or fails at once when there is none.
-        let onConnection (number: int) (operation: NetworkStream -> Task<Answer * byte array>) =
+        let onConnection (number: int) (operation: Connection -> Task<Answer * byte array>) =
             match connections.TryFind number with
-            | Some client ->
+            | Some connection ->
                 task {
                     try
-                        return! operation (client.GetStream())
+                        return! operation connection
                     with ex ->
                         return failure Answer.Failed ex.Message
                 }
@@ -121,9 +161,10 @@ module TcpImport =
             "write",
             CallerFunc<int, int, int, int>(fun caller connection bytes length ->
                 let bytes = (caller.GetMemory "memory").GetSpan(int64 bytes, length).ToArray()
-                onConnection connection (fun stream ->
+                onConnection connection (fun connection ->
                     task {
-                        do! stream.WriteAsync(bytes, 0, bytes.Length)
+                        do! connection.Stream.WriteAsync(bytes, 0, bytes.Length)
+                        do! connection.Stream.FlushAsync()
                         return Answer.Done, [||]
                     })))
         linker.DefineFunction(
@@ -131,10 +172,28 @@ module TcpImport =
             "read",
             Func<int, int, int>(fun connection most ->
                 let buffer = Array.zeroCreate (most |> max 1 |> min largestRead)
-                onConnection connection (fun stream ->
+                onConnection connection (fun connection ->
                     task {
-                        let! count = stream.ReadAsync(buffer, 0, buffer.Length)
+                        let! count = connection.Stream.ReadAsync(buffer, 0, buffer.Length)
                         return Answer.Done, buffer.[.. count - 1]
+                    })))
+        linker.DefineFunction(
+            moduleName,
+            "secure",
+            CallerFunc<int, int, int, int, int, int, int>(fun caller connection name length trust authority authorityLength ->
+                let memory = caller.GetMemory "memory"
+                let name = Encoding.UTF8.GetString(memory.GetSpan(int64 name, length))
+                let authority = Encoding.UTF8.GetString(memory.GetSpan(int64 authority, authorityLength))
+                onConnection connection (fun connection ->
+                    task {
+                        let secured = new SslStream(connection.Stream, false)
+                        try
+                            do! secured.AuthenticateAsClientAsync(clientOptions name (enum<Trust> trust) authority)
+                            connection.Stream <- secured
+                            return Answer.Done, [||]
+                        with ex ->
+                            secured.Dispose()
+                            return failure Answer.Failed ex.Message
                     })))
         linker.DefineFunction(
             moduleName,

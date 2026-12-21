@@ -71,6 +71,10 @@ bytes once the other end has closed the connection. A text protocol turns its te
 any size, so a client keeps what it has read and not yet used, joined with what it reads next:
 `Array[...kept, ...more]`.
 
+[`secure`](#secure) puts TLS over a connection, so that what it reads and writes is encrypted and the
+server is the one named: a client connects, and secures the connection either at once or, as
+Postgres's and SMTP's protocols do, once the server has agreed to it.
+
 The console host and the HTTP host provide `Tcp` to the program's entry point under `nanyx run`.
 [`fake`](#fake) runs a function under a `Tcp` whose connections are answered by a function, for a test;
 a `use` of `Tcp(openConnection = ..., writeBytes = ..., readBytes = ..., closeConnection = ...)` makes any
@@ -95,6 +99,17 @@ Why a connection couldn't be opened or used: it couldn't be made (with what the 
 task it was waited on in was cancelled, as a task `race` lost is, or it failed once made, as when
 the other end resets it, described.
 
+## `Trust`
+
+```nanyx fragment
+type Trust = #system | #authority(string) | #unchecked
+```
+
+How [`secure`](#secure) checks the certificate the server shows: against the certificate authorities the
+system trusts, as a browser does; against the ones in `#authority`'s PEM text, one or more
+certificates, as for a server whose certificate a private authority signed; or not at all, which
+encrypts the connection but can't tell the server from another that claims its name.
+
 ## `Tcp`
 
 ```nanyx fragment
@@ -102,17 +117,20 @@ context Tcp = (
   openConnection: [Async] string, int -> #some(Connection) | TcpError
   writeBytes: [Async] Connection, array(UInt8) -> ok | TcpError
   readBytes: [Async] Connection, int -> #some(array(UInt8)) | TcpError
+  secureConnection: [Async] Connection, string, Trust -> ok | TcpError
   closeConnection: Connection -> ()
 )
 ```
 
 Connections over TCP, which a host supplies. Its members are what a host implements; code calls
-[`connect`](#connect), [`write`](#write), [`read`](#read) and [`close`](#close), which are written on them.
+[`connect`](#connect), [`write`](#write), [`read`](#read), [`secure`](#secure) and [`close`](#close), which are written on them.
 
 - `openConnection`: Opens a connection to `port` on `host`, waiting until it is open.
 - `writeBytes`: Writes `bytes` to `connection`, waiting until they are sent.
 - `readBytes`: Up to `max` bytes of what has arrived on `connection`, waiting until something has: none once
   the other end has closed it.
+- `secureConnection`: Secures `connection` with TLS, as the server named by the string, checking its certificate
+  as `Trust` says, waiting until it is secured.
 - `closeConnection`: Closes `connection`.
 
 ## `connect`
@@ -142,6 +160,18 @@ Up to `max` bytes of what has arrived on `connection`, once something has: no by
 other end has closed it. What arrives comes in pieces of any size, so a reply may take more than
 one read.
 
+## `secure`
+
+```nanyx fragment
+def secure: [Async, Tcp] Connection, string, Trust -> ok | TcpError
+```
+
+Secures `connection` with TLS, as the server `serverName`, the name its certificate must show,
+such as `tcp.secure(connection, "db.example.com", #system)`, and gives `ok` once it is: what it
+reads and writes afterwards is encrypted. `trust` says how the certificate is checked. A
+certificate that fails the check, or a server that doesn't speak TLS, is `#other`, saying why.
+Secure a connection with no read or write waiting on it.
+
 ## `close`
 
 ```nanyx fragment
@@ -158,7 +188,7 @@ def fake: [c] ([c] array(UInt8) -> array(UInt8)), ([c, Tcp] () -> a) -> a
 
 Runs `body` under a `Tcp` whose connections are answered by `answer`, with no network: a test
 gives the code it tests a server with no host. Each connection is opened at once, to any host and
-port, and each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
+port, and secured at once, whatever its server's name, with nothing encrypted; each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
 many as each read asks for. A read with nothing left to give gives no bytes, as when the other end
 has closed the connection.
 

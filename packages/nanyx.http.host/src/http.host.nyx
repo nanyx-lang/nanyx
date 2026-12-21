@@ -29,7 +29,7 @@ import (
   nanyx.wasi/keyvalue as (getOnRuntime, setOnRuntime, deleteOnRuntime, keysOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
-  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, closeOnRuntime)
+  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, secureOnRuntime, closeOnRuntime)
 )
 
 @extern("nanyx:serve", "requestLength")
@@ -75,6 +75,7 @@ export def run
       openConnection = { host, port -> connectOnRuntime(host, port) }
       writeBytes = { connection, bytes -> writeOnRuntime(connection, bytes) }
       readBytes = { connection, max -> readOnRuntime(connection, max) }
+      secureConnection = { connection, name, trust -> secureOnRuntime(connection, name, trust) }
       closeConnection = { connection -> closeOnRuntime(connection) }
     )
 

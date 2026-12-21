@@ -1,13 +1,13 @@
 --| The `nanyx` runtime's own `nanyx:tcp`, on which the console host and the HTTP host's core roots
-  provide `Tcp` under `nanyx run`, since WASI preview 1 has no networking. A connect, a write or a
-  read waits for the runtime while the program's other tasks run.
+  provide `Tcp` under `nanyx run`, since WASI preview 1 has no networking. A connect, a write, a
+  read or a secure waits for the runtime while the program's other tasks run.
 export module tcp
 
 import (
   nanyx/async as (Async)
   nanyx/host as (cancelled, waitOnHost)
   nanyx/host
-  nanyx/tcp as (Connection, TcpError)
+  nanyx/tcp as (Connection, TcpError, Trust)
   runtime as (runtimeWait)
 )
 
@@ -19,6 +19,9 @@ def tcpWrite: [HostRuntime] Int32, Int32, Int32 -> Int32
 
 @extern("nanyx:tcp", "read")
 def tcpRead: [HostRuntime] Int32, Int32 -> Int32
+
+@extern("nanyx:tcp", "secure")
+def tcpSecure: [HostRuntime] Int32, Int32, Int32, Int32, Int32, Int32 -> Int32
 
 @extern("nanyx:tcp", "poll")
 def tcpPoll: [HostRuntime] Int32, Int32 -> Int32
@@ -32,11 +35,13 @@ def tcpClose: [HostRuntime] Int32 -> ()
 @extern("nanyx:tcp", "receive")
 def tcpReceive: [HostRuntime] Int32 -> ()
 
--- `connect`, `write` and `read` each start an operation and give a handle to it, and `poll` gives -1
+-- `connect`, `write`, `read` and `secure` each start an operation and give a handle to it, and `poll` gives -1
 -- while it is pending, and once it is done, the length of its answer, writing what kind of answer it
 -- is at the address it is given: 0 when it was done, 1 when the connection couldn't be made, and 2
 -- for another failure, whose answer is a message. A connection's answer is its number, an `i32`; a
--- write's is empty; a read's is the bytes it read.
+-- write's and a secure's are empty; a read's is the bytes it read. `secure` is told how to check the
+-- certificate as a number: 0 against the system's roots, 1 against the authorities in the text it is
+-- given, and 2 not at all.
 
 --| The answer to the operation of `handle`, once the runtime has done it, while the program's other
   tasks run: its kind and its bytes, or `#cancelled`, without waiting for it, once the task is
@@ -130,6 +135,35 @@ export def readOnRuntime
 
       match answerOf(tcpRead(Int32.fromInt(connection.id), most))
         | #some(0, bytes) -> #some(bytes)
+        | #some(kind, message) -> failure(kind, message)
+        | #cancelled -> #cancelled
+  }
+
+--| Secures `connection` with TLS through `nanyx:tcp`, as the server `serverName`, checking its
+  certificate as `trust` says, and gives `ok` once it is secured.
+export def secureOnRuntime
+  : [Async, HostRuntime] Connection, string, Trust -> ok | TcpError
+  = { connection, serverName, trust ->
+    if cancelled() then #cancelled else
+      def (checking, authorities) = match trust
+        | #system -> (0, "")
+        | #authority(pem) -> (1, pem)
+        | #unchecked -> (2, "")
+
+      def handle = tcpSecure(
+        Int32.fromInt(connection.id)
+        addressOf(serverName)
+        byteLength(serverName)
+        Int32.fromInt(checking)
+        addressOf(authorities)
+        byteLength(authorities)
+      )
+
+      keepAlive(serverName)
+      keepAlive(authorities)
+
+      match answerOf(handle)
+        | #some(0, _) -> ok
         | #some(kind, message) -> failure(kind, message)
         | #cancelled -> #cancelled
   }

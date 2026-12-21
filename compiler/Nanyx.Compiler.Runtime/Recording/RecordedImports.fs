@@ -204,13 +204,15 @@ module RecordedImports =
 
     /// The calls of the runtime's TCP connections (see `TcpImport`), for one run: `poll`, once an operation is done,
     /// writes the kind of answer and gives its length, which `receive` then writes, so a request's trace holds what each
-    /// connection read, and a replay is given it with no server. What `connect` and `write` send is recorded, and checked
-    /// on a replay; none of them is made on a replay.
+    /// connection read, and a replay is given it with no server. What `connect`, `write` and `secure` send is recorded,
+    /// and checked on a replay; none of them is made on a replay, so a replay needs neither the server nor its
+    /// certificate.
     let private tcpCalls () : (string * RecordedCall) list =
         let kept = ref 0
         [ "connect", { call [ 0 ] (sized 0 1) [] with Writes = [] }
           "write", { call [ 1 ] (sized 1 2) [] with Writes = [] }
           "read", { call [] none [] with Writes = [] }
+          "secure", { call [ 1; 4 ] (fun memory args results -> sized 1 2 memory args results @ sized 4 5 memory args results) [] with Writes = [] }
           "poll", answering kept [ 1 ] none 1
           "forget", { call [] none [] with Writes = [] }
           "close", { call [] none [] with Writes = [] }

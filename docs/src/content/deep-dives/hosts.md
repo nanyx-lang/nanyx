@@ -223,14 +223,14 @@ flowchart TD
   and out of memory with `nanyx/host.memory`'s `writeBytes` and `bytesAt`.
 - **`Tcp`** is declared in the standard library's `nanyx/tcp`, and both hosts' preludes re-export it, so a script's top
   level and a def that infers its contexts have it, as they have `Http`. Its members are named `openConnection`, `writeBytes`,
-  `readBytes` and `closeConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
+  `readBytes`, `secureConnection` and `closeConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
   would take the place of a name a program imports, and code calls the module's `connect`,
-  `write`, `read` and `close`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
-  (`nanyx.wasi/tcp`), not on WASI (see [Foreign functions](./foreign-functions#whats-built)): a connect, a write and a
-  read wait on the runtime as a request does, through `nanyx.wasi/runtime`'s `runtimeWait`. A connection carries
+  `write`, `read`, `secure` and `close`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
+  (`nanyx.wasi/tcp`), not on WASI (see [Foreign functions](./foreign-functions#whats-built)): a connect, a write, a
+  read and a secure wait on the runtime as a request does, through `nanyx.wasi/runtime`'s `runtimeWait`. A connection carries
   `Array(UInt8)`, a byte to an element in one block, and an array literal with spreads joins two in one copy, so a client
   keeps its own buffer with no type of bytes beside the array. `tcp.fake` is the library's own `Tcp`, connections
-  answered by a function, for a test. Neither host's component root provides it yet, so a component build of a program
+  answered by a function, for a test, whose `secure` encrypts nothing. Neither host's component root provides it yet, so a component build of a program
   that requires it is `NYX0237` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
 - **`Random`** is declared in the standard library's `nanyx/random`, and both hosts' preludes re-export it. Each host
   writes its one member, `bits`, on WASI's `random_get`, which fills 8 bytes that `readI64` then reads: both call

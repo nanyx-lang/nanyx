@@ -298,6 +298,12 @@ def main: [Async, Tcp] Request -> Response = { _ ->
 }
 ```
 
+`tcp.secure(connection, serverName, trust)` puts TLS over a connection, as the server `serverName`, before anything
+else is written, or, for a protocol such as Postgres's or SMTP's, once the server has agreed to it. `trust` says how the
+server's certificate is checked: `#system`, against the authorities the system trusts; `#authority(pem)`, against the
+certificates in `pem` alone, as for a database whose certificate a private authority signed; or `#unchecked`, which
+encrypts but takes any certificate. A certificate that fails the check is `#other`, saying why.
+
 `nanyx run` connects on the program's behalf, and a request's trace holds what each connection read, so a request
 replays with no server running; a replay whose program writes something else to a connection than the request did stops
 there. A connection the program leaves open is closed when its run, or under the HTTP host its request, ends. A

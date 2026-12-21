@@ -29,7 +29,7 @@ import (
   nanyx.wasi/preview1.system as wasiSystem
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
   nanyx.wasi/stdin as wasiStdin
-  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, closeOnRuntime)
+  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, secureOnRuntime, closeOnRuntime)
 )
 
 --| Calls `f` with a `Console` that reads and writes the standard streams, an `Env` that reads what
@@ -97,6 +97,7 @@ export def provide
       openConnection = { host, port -> connectOnRuntime(host, port) }
       writeBytes = { connection, bytes -> writeOnRuntime(connection, bytes) }
       readBytes = { connection, max -> readOnRuntime(connection, max) }
+      secureConnection = { connection, name, trust -> secureOnRuntime(connection, name, trust) }
       closeConnection = { connection -> closeOnRuntime(connection) }
     )
 
