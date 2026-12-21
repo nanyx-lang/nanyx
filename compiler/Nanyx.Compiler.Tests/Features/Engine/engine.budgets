@@ -1,0 +1,18 @@
+# What the engine may work out in each scenario of BudgetTests.fs, over its made-up questions: the text of each
+# name, how long it is, and whether that is even. A kind a scenario doesn't list may not be worked out at all.
+#
+# A test fails when a scenario works out anything other than what is written here. If a change to these numbers is
+# meant, change them in the same pull request, where the change is seen.
+
+[asked the first time]
+length 2
+even 2
+
+[asked again, nothing changed]
+
+[one text of two changed to another as long]
+length 1
+
+[one text of two changed to a longer one]
+length 1
+even 1

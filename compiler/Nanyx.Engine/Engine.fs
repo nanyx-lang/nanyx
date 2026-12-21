@@ -124,6 +124,28 @@ and [<Sealed>] Engine() =
         | true, count -> count.Value
         | false, _ -> 0
 
+    /// How many answers of each kind have been worked out, by the kind's name: what a budget is checked against (see
+    /// `Budget`).
+    member _.Work() : Map<string, int> =
+        answered |> Seq.map (fun (KeyValue(name, count)) -> name, count.Value) |> Map.ofSeq
+
+    /// Runs `work`, and gives what it gave with how many answers of each kind were worked out meanwhile.
+    member this.Measure(work: unit -> 'T) : 'T * Map<string, int> =
+        let before = this.Work()
+        let result = work ()
+        let during =
+            this.Work()
+            |> Map.map (fun name count -> count - (before |> Map.tryFind name |> Option.defaultValue 0))
+            |> Map.filter (fun _ count -> count > 0)
+        result, during
+
+    /// The fingerprint of every answer the engine has, and of every input's value, by what it is known by: two engines
+    /// asked the same of the same inputs have the same.
+    member _.Fingerprints() : Map<string * string, Fingerprint> =
+        entries
+        |> Seq.choose (fun (KeyValue(struct (kind, key), kept)) -> if kept.Has then Some((kind, key), kept.Fingerprint) else None)
+        |> Map.ofSeq
+
     /// An asker for a command's own questions, which are no answer's.
     member this.Root() : Asker = Asker(this, ValueNone, null, Interlocked.Increment &tasks)
 

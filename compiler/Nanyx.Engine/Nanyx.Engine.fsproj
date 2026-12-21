@@ -11,6 +11,7 @@
   <ItemGroup>
     <Compile Include="Fingerprint.fs" />
     <Compile Include="Engine.fs" />
+    <Compile Include="Budget.fs" />
   </ItemGroup>
 
   <ItemGroup>
