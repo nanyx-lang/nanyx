@@ -425,6 +425,37 @@ and the new run side by side across the whole test suite first, and must agree.
 | 5. The linker | Linking, binary out, the two kinds of build. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
+## Stages 1 and 2, in steps
+
+Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
+does. Its first part is done: a definition's name is found from its file, and an imported definition goes to the
+backend under it ([Built so far](#built-so-far)). The rest of it is done with stage 2, not before it, for this
+reason.
+
+Today a definition is renamed at every level of import. A module holds a copy of everything it imports, under the
+names its own imports gave them, and its importer copies that and renames it again. Naming the root's own
+definitions, the standard library's and those attached to types within that scheme means changing each of those
+renamings, and their tables. Tried for the root's own definitions alone, it failed 1,435 tests from six causes, each
+a fix to code that stage 2 deletes. Stage 2 has the root gather the program once, which is one place to name it.
+
+What an import brings in today is two things, and stage 2 separates them:
+
+- **Scope**: the names it puts in reach, with their symbols and types, and its types, contexts and units. The check
+  of the importer needs these.
+- **Program**: the imported definitions themselves, their types by node, the instances their calls found, their
+  tests and component exports. Only the backend needs these, and only for the root. They are what is copied and
+  renamed at every level.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 2.1 Made-up functions | The functions the backend makes for a definition are named from the definition's name and a made-up part, `total$lambda0`, not by putting text around it, `__lambda_total_0`. What reads such a name back, as a crash's stack does, reads the parts. | A definition's name can be any text without `$`, and stacks, coverage and `dbg` show it as written. |
+| 2.2 A module's own program | For each checked module, its own definitions as the backend takes them: each under its name, each reference written as the name of what the checker resolved it to, and a reference the compiler made up, such as `__less`, by a table of the library's names. Worked out from the module alone, whoever imports it. | It exists beside what there is, and for each program of the suite, gathered over the modules the root reaches, it has the definitions the root has today, one for one. |
+| 2.3 The root gathers | The backend is given the gathered program. The standard library's definitions, the root's own and those attached to types have their names by it, and an instance finds an attached definition by its type's name, which is its module's too. | The suite passes on the gathered program. |
+| 2.4 Imports are scope | The program half of an import is deleted: `Inlined`, the renames, `OwnRenames`, `WrittenNames`, the block-name tables, and their merging. | `ImportMerging` holds scope alone. This is the rest of stage 1. |
+| 2.5 Questions | `Declared`, `Signature` and `Checked` are asked through the engine, `Checked` a module's definitions at a time, with budgets for an edit to a body and to a type. | `ImportMerging` is gone. This is the rest of stage 2. |
+
+Steps 2.1 to 2.3 change no one's check and are each compared with what they replace across the suite. Step 2.5 is
+where the engine first answers the compiler's questions.
 # Built so far
 
 - **The engine, in memory** (`compiler/Nanyx.Engine`, the first half of stage 0): `Fingerprint`, `Question`, `Input`
@@ -447,7 +478,7 @@ and the new run side by side across the whole test suite first, and must agree.
   goes to the backend under its name, however it is imported, so it is in a program once
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
   program's root, the standard library's, those attached to a type, and those of the imports the compiler writes
-  itself.
+  itself. They are named with stage 2 ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
 - **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
   question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
   of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it
