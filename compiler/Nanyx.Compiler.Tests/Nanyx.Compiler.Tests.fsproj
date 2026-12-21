@@ -151,6 +151,7 @@
     <Compile Include="Features\Diagnostics\MismatchVariableNameTests.fs" />
     <Compile Include="Features\Diagnostics\SyntaxErrorTests.fs" />
     <Compile Include="Features\Diagnostics\ErrorPartTests.fs" />
+    <Compile Include="Features\Engine\BudgetTests.fs" />
     <Compile Include="Features\Engine\EngineTests.fs" />
     <Compile Include="Features\Equality\EqualityTests.fs" />
     <Compile Include="Features\Equality\UnionRestEqualityTests.fs" />

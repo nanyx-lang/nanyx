@@ -294,6 +294,50 @@ These are what keep the design from eroding. A change that needs to break one ch
 7. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
 8. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
 
+# Guards
+
+The compiler is being rebuilt for speed, and speed is lost a little at a time, by changes that each look harmless.
+Three guards are in place from the first stage, because they are far harder to add to a compiler that has already
+slipped.
+
+**Budgets.** For a fixed set of scenarios, what the compiler may work out is written down, and a test fails when it
+works out anything else. Work is counted, not timed: how many answers of each kind the engine worked out
+(`Engine.Measure`). A count is exact, so a budget test fails on any machine, every time, or never. The budgets are in
+files of their own (`*.budgets`, read by `Budget.read`), a scenario and the kinds of answer it may work out:
+
+```text
+[an edit to one function's body]
+Parsed 1
+Checked 1
+Signature 1
+Lowered 1
+Optimised 1
+Emitted 1
+```
+
+A kind a scenario doesn't list may not be worked out at all, and working out less than the budget fails too, so the
+file always says what happens. A change that makes an edit reach further, or less far, changes the file in the same
+pull request, where the reviewer sees it. Each stage adds its scenarios as it lands: hello world, a cold check, an
+edit to a body, an edit to a signature, an edit to a file nothing imports, a test run after each.
+
+**The rules, checked.** What can be checked of [the rules](#the-rules) is, by tests:
+
+- What an engine keeps through a run of changes has the fingerprints an engine that starts from the last of them
+  works out: a kept answer is never different from a fresh one.
+- The same questions of the same inputs give the same fingerprints in two processes: no answer depends on the order
+  things were asked in, on a number handed out as it ran, or on the machine.
+- A build from the store is the bytes a build from nothing is.
+- No stage holds a table of its own that outlives the answering of a question: the sources of the stages built on
+  the engine are searched for the ways of making one.
+
+**Time, on one machine.** A count doesn't see a stage that does the same work more slowly. After each merge to `main`,
+a job builds the commit before and the commit after, runs both by turns on one runner, and says where a command got
+slower by more than the run's own noise. It reports and blocks nothing: a time is never exact, and a guard that fails
+by chance is soon ignored. The release timing ([Release timing](../deep-dives/releases#release-timing)) charts each
+release, with the goals at the top of this page as lines to be under.
+
+Budgets and the rules' tests are ordinary tests: they fail the suite. The timing never does.
+
 # What it replaces
 
 | Today | In the design |
@@ -335,6 +379,10 @@ and the new run side by side across the whole test suite first, and must agree.
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
   it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
   Still to come in stage 0: the store on disk, names, and groups of questions that depend on each other.
+- **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
+  that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
+  questions. The test that a kept answer is what a fresh engine works out is there too. The timing job after each
+  merge is not built yet.
 - `--timings` names each step of each phase, which is how every stage here is measured
   ([Timings](../standard-tools/command-line#timings)).
 - The checked library says where each module's nodes and contexts are without the module being read, and the

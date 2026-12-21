@@ -137,6 +137,11 @@ those files workable. Problems with the code's structure are tracked as GitHub i
   `--filter "Category=Timing"`, locally or with `gh workflow run Timing --ref <branch>`, and its PR says so.
 - **Show what differed.** A failing comparison should print the difference: use `Assert.Equal(expected,
   actual)`, not `failwith "mismatch"`.
+- **Keep to the budgets.** What a stage built on the engine may work out in a scenario is written in a `*.budgets`
+  file beside its tests, and a test fails when it works out more, or less
+  ([Guards](docs/src/content/work-in-progress/compiler-architecture.md#guards)). A new stage adds its scenarios. Never
+  change a budget to make a test pass: change it when the change in work is what you meant, in the same PR, and say
+  why in its description. A budget that goes up is a slower compiler.
 
 ## Releasing the compiler
 
