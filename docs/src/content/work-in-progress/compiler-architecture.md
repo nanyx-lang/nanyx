@@ -209,14 +209,29 @@ for the two the language allows, which are answered as groups: definitions whose
 
 Answers are kept in memory for the process, and on disk for every process.
 
-On disk the store is a directory under the package cache, one per build of the compiler:
+On disk the store is a directory under the package cache, one per build of the compiler. It holds two things:
 
-- `answers/`: for each question and key, the answer's fingerprint and the list of what it read.
-- `blobs/`: each answer's bytes, by fingerprint. Two questions with one answer share one blob.
+- **Answers**: for each question and key, the answer's fingerprint and the list of what it read.
+- **Bytes**: each answer as its question writes it, by fingerprint. Two questions with one answer share its bytes.
 
-A file is written whole beside its place and renamed into it, so a reader never sees half of one and writers need no
-lock. A blob no answer has named for a month is deleted. The format is the one the checked library and the packages'
-checked files use today (`BinaryData`).
+To find that an answer stands takes its fingerprint and what it read, and none of its bytes. An answer's bytes are
+read when the answer itself is asked for: a command that finds everything standing reads the bytes of what it prints
+and of nothing else.
+
+The directory is a few large files and not many small ones. A program of 10,000 lines has tens of thousands of
+answers, and finding the top one to stand looks at most of them. Read as a file each, 20,000 files of 600 bytes took
+15 s on the machine these measurements are from; read as one file, 26 ms.
+
+So the store is **segments**. A segment is one file: answers' bytes, then an index of where each is and of the
+answers. A process reads each segment's index when it opens the store, and writes what it worked out as one new
+segment when it is done. A segment is written whole beside its place and renamed into it, and is never changed
+after, so a reader never sees half of one and writers need no lock: two processes that finish at once each write
+their own. When there are more than 16, a process writes them again as one, with the last answer to each question
+and the bytes those name, and deletes the ones it read. Bytes no answer names any longer are left behind then.
+
+A store of 50,000 answers that each read ten others is one segment of 14 MB. Opening it takes 59 ms and reading 2,000
+answers' bytes from it 10 ms, in a debug build. The 59 ms is all index, read whole; it is the first thing to look at
+if a cold command's time is the store's.
 
 The standard library and the packages the compiler ships are published as a store that is already full, built with
 the compiler and read after the user's own. It replaces `checked-library.bin`: where that holds every module's syntax
@@ -405,7 +420,13 @@ and the new run side by side across the whole test suite first, and must agree.
   it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
   it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
-  Still to come in stage 0: the store on disk, names, and groups of questions that depend on each other.
+  Still to come in stage 0: names, and groups of questions that depend on each other.
+- **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
+  question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
+  of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it
+  doesn't have: what it read first, and its bytes only if it is asked for. A second process over a saved store has
+  budgets of its own (`store.budgets`). Not built yet: the store of the standard library that ships with the
+  compiler, choosing the directory by the compiler's build, and forgetting the answers of definitions that are gone.
 - **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
   questions. The test that a kept answer is what a fresh engine works out is there too. The timing job after each
