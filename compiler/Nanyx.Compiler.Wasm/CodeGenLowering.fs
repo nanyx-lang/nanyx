@@ -145,7 +145,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         ofType @ ofLocal |> Set.ofList
     // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
     let unreadMembers = UnreadMembers.lambdas (contextLayouts.Plain.Keys |> Set.ofSeq) module'
-    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts = LambdaLifting.lift (waitingMembersOf contextLayouts) (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module'
+    let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts =
+        Nanyx.Phases.step "lifting lambdas" (fun () ->
+            LambdaLifting.lift (waitingMembersOf contextLayouts) (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module')
     let localContexts = localContextsOf typed checkedTypes liftedOrigins
     let withLocalContexts (exprTypes: Map<NodeId, Ty>) =
         localContexts
@@ -337,7 +339,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions" }
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
-        try CoreIrLowerModule.lowerModule input CoreIrReach.namedBy ignore
+        try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModule input CoreIrReach.namedBy ignore)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
 

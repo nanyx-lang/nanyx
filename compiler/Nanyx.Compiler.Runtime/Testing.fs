@@ -269,7 +269,7 @@ module WasmTester =
             match keptModules.TryGetValue wasm with
             | true, module' when kept -> Ok module'
             | _ ->
-                WasmRunner.compile engine (Binary wasm)
+                Nanyx.Phases.step "compiling the WebAssembly for this machine" (fun () -> WasmRunner.compile engine (Binary wasm))
                 |> Result.map (fun module' ->
                     if kept then keptModules.AddOrUpdate(wasm, module')
                     module')
@@ -277,15 +277,16 @@ module WasmTester =
         | Error error -> Error error
         | Ok module' ->
             use _ = if kept then null else module'
-            let table = SpanTable.read wasm
+            let table = Nanyx.Phases.step "reading the build's tables" (fun () -> SpanTable.read wasm)
             let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
             // A test is interrupted at the next epoch, as one that runs too long is.
             use _ = stop.Register(fun () -> engine.IncrementEpoch())
             let runs = ResizeArray()
-            for index, test in TestTable.read wasm |> List.indexed |> List.filter (snd >> selected) do
+            let listed = Nanyx.Phases.step "reading the build's tables" (fun () -> TestTable.read wasm |> List.indexed |> List.filter (snd >> selected))
+            for index, test in listed do
                 if not stop.IsCancellationRequested then
                     starting ()
-                    let run = runOne engine module' table directory variables seed timeout start recording listener index test
+                    let run = Nanyx.Phases.step "running each test" (fun () -> runOne engine module' table directory variables seed timeout start recording listener index test)
                     if not stop.IsCancellationRequested then
                         report run
                         runs.Add run

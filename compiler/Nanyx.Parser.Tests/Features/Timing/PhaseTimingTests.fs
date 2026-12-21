@@ -58,3 +58,67 @@ let ``Threads started to work at once aren't timed: the phase that waits for the
     let spent = Phases.stop ()
     Assert.True(timeOf Phases.Emitting spent >= atLeast)
     Assert.Equal(TimeSpan.Zero, timeOf Phases.Linting spent)
+
+/// The time the step `name` of `phase` has in `spent`, or none.
+let private stepTimeOf (phase: Phases.Phase) (name: string) (spent: (Phases.Phase * string * TimeSpan) list) =
+    spent |> List.tryFind (fun (ofPhase, ofName, _) -> ofPhase = phase && ofName = name) |> Option.map (fun (_, _, time) -> time) |> Option.defaultValue TimeSpan.Zero
+
+[<Fact>]
+let ``A step's time is its own: a step inside it has its own, and the two are no more than the phase`` () =
+    Phases.start ()
+    Phases.time Phases.Emitting (fun () ->
+        Phases.step "outer" (fun () ->
+            Thread.Sleep nap
+            Phases.step "inner" (fun () -> Thread.Sleep nap)))
+    let phases = Phases.stop ()
+    let steps = Phases.steps ()
+    let outer, inner = stepTimeOf Phases.Emitting "outer" steps, stepTimeOf Phases.Emitting "inner" steps
+    Assert.True(outer >= atLeast)
+    Assert.True(inner >= atLeast)
+    Assert.True(outer < nap + nap)
+    Assert.True(outer + inner <= timeOf Phases.Emitting phases)
+
+[<Fact>]
+let ``A step lasts until the next one named, and the step around them is back when they end`` () =
+    Phases.start ()
+    Phases.time Phases.Emitting (fun () ->
+        Phases.step "around" (fun () ->
+            Phases.step "stages" (fun () ->
+                Phases.nextStep "first stage"
+                Thread.Sleep nap
+                Phases.nextStep "second stage"
+                Thread.Sleep nap)
+            Thread.Sleep nap))
+    Phases.stop () |> ignore
+    let steps = Phases.steps ()
+    for name in [ "first stage"; "second stage"; "around" ] do
+        Assert.True(stepTimeOf Phases.Emitting name steps >= atLeast, name)
+        Assert.True(stepTimeOf Phases.Emitting name steps < nap + nap, name)
+    // The step the stages are named in has only the moment before the first is.
+    Assert.True(stepTimeOf Phases.Emitting "stages" steps < TimeSpan.FromMilliseconds 5.0)
+
+[<Fact>]
+let ``A phase entered inside a step takes its time from the step, and has steps of its own`` () =
+    Phases.start ()
+    Phases.time Phases.Emitting (fun () ->
+        Phases.step "writing" (fun () ->
+            Thread.Sleep nap
+            Phases.time Phases.Linting (fun () ->
+                Thread.Sleep nap
+                Phases.step "looking" (fun () -> Thread.Sleep nap))))
+    Phases.stop () |> ignore
+    let steps = Phases.steps ()
+    Assert.True(stepTimeOf Phases.Emitting "writing" steps < nap + nap)
+    Assert.True(stepTimeOf Phases.Linting "looking" steps >= atLeast)
+    Assert.Equal(TimeSpan.Zero, stepTimeOf Phases.Emitting "looking" steps)
+
+[<Fact>]
+let ``Work run on a thread with a large stack is in the step that ran it, and no step is timed outside a phase`` () =
+    Phases.start ()
+    Phases.step "outside" (fun () -> Thread.Sleep nap)
+    Phases.time Phases.Emitting (fun () ->
+        Phases.step "deep" (fun () -> LargeStack.run (fun () -> Thread.Sleep nap)))
+    Phases.stop () |> ignore
+    let steps = Phases.steps ()
+    Assert.True(stepTimeOf Phases.Emitting "deep" steps >= atLeast)
+    Assert.DoesNotContain(steps, fun (_, name, _) -> name = "outside")
