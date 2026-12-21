@@ -295,6 +295,12 @@ and the new run side by side across the whole test suite first, and must agree.
 
 # Built so far
 
+- **The engine, in memory** (`compiler/Nanyx.Engine`, the first half of stage 0): `Fingerprint`, `Question`, `Input`
+  and `Engine`, which answers a question, keeps the answer with what it read, finds a kept answer to stand or works
+  it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
+  reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
+  it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
+  Still to come in stage 0: the store on disk, names, and groups of questions that depend on each other.
 - `--timings` names each step of each phase, which is how every stage here is measured
   ([Timings](../standard-tools/command-line#timings)).
 - The checked library says where each module's nodes and contexts are without the module being read, and the

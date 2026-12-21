@@ -151,6 +151,7 @@
     <Compile Include="Features\Diagnostics\MismatchVariableNameTests.fs" />
     <Compile Include="Features\Diagnostics\SyntaxErrorTests.fs" />
     <Compile Include="Features\Diagnostics\ErrorPartTests.fs" />
+    <Compile Include="Features\Engine\EngineTests.fs" />
     <Compile Include="Features\Equality\EqualityTests.fs" />
     <Compile Include="Features\Equality\UnionRestEqualityTests.fs" />
     <Compile Include="Features\Equality\AttachedEqualityTests.fs" />
@@ -408,6 +409,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Nanyx.Compiler\NanyxCompiler.fsproj" />
+    <ProjectReference Include="..\Nanyx.Engine\Nanyx.Engine.fsproj" />
     <!-- The linter tests run the official linter as its package, nanyx.lint, which is built and run on WebAssembly. -->
     <ProjectReference Include="..\Nanyx.Compiler.Wasm\Nanyx.Compiler.Wasm.fsproj" />
     <ProjectReference Include="..\Nanyx.Compiler.Runtime\Nanyx.Compiler.Runtime.fsproj" />
