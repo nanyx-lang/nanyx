@@ -23,6 +23,23 @@ def checks = [isNegative(-2.5), atMost(3), above(1.5), atLeast(1), isZero(0.0), 
     Assert.Equal("list(bool)", Unifier.tyToString typed.Types.["checks"])
 
 [<Fact>]
+let ``An integer literal beside a comparison inside a proc block is fromInt, not the block's zero`` () =
+    // `Proc`'s `zero`, an `ok | r`, is the `zero` in scope in a `proc` block, so `0` was read as it.
+    let typed =
+        compileClean (
+            """
+def positive: [Num(a), Ord(a)] a -> _ = { n ->
+  proc {
+    if n <= 0 then try #notPositive
+    return n
+  }
+}
+"""
+                .ReplaceLineEndings "\n"
+        )
+    Assert.Equal("a -> #some(a) | #notPositive", Unifier.tyToString typed.Types.["positive"])
+
+[<Fact>]
 let ``An integer literal beside a comparison needs Num, and a decimal one is an error`` () =
     Assert.Equal(
         ("'1' is an 'a' here, which needs Num(a): add [Num(a)] to the type of 'isOne'", "1"),
