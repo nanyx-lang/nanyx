@@ -283,7 +283,7 @@ Values that need each other to be built, `def a = b + 1` beside `def b = a + 1`,
 order top-level values are built in, is what finds it.
 
 Importing a module puts names in scope, and that is all it does. Nothing of the module is copied into the importer:
-not its definitions, not their types, not its instances. A call to `warehouse/core.money:Money.+` is a reference to that name,
+not its definitions, not their types, not its instances. A call to ``warehouse/core.money:Money.`+` `` is a reference to that name,
 and the check of the caller reads that one definition's signature.
 
 Diagnostics are part of an answer. A kept answer gives the diagnostics it gave. A command sorts what it reports by
@@ -451,7 +451,7 @@ and the new run side by side across the whole test suite first, and must agree.
 
 - **A loose script's module.** A script has no package and often no module name. Its name must be the same each
   time it is compiled, so it can't be made up afresh, and must not hold the machine's paths, which would be written
-  into what is built from it. The proposal is its file's path from the script that is run, `script/lib/util:helper`,
+  into what is built from it. The proposal is its file's path from the script that is run, `script/lib.util:helper`,
   with the store keeping a script's answers by the folder it is in. What the path is taken from is not settled.
 - **Contexts.** Ambient contexts and a context's members are woven through import merging today. With one name
   each, the renaming of a context another shadows should not be needed, but that code has not been read closely
