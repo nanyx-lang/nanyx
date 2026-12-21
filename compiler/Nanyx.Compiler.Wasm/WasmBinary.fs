@@ -906,8 +906,11 @@ let assemble (wat: string) : byte array =
     Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     LastBuild.assembled wat <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
-        let assembler = Assembler(if LastBuild.Enabled then readKeeping wat else read wat)
-        assembler.Read()
+        let assembler =
+            Nanyx.Phases.step "reading the text to assemble" (fun () ->
+                let assembler = Assembler(if LastBuild.Enabled then readKeeping wat else read wat)
+                assembler.Read()
+                assembler)
         let earlier = keptBodies
         let kept = Dictionary<SExpr, Body>(HashIdentity.Reference)
         // The functions' code first: a `call_indirect` or a block may add a type.
@@ -919,7 +922,8 @@ let assemble (wat: string) : byte array =
         let probes = ResizeArray<int * string * string option * (string option * string * int * int) list>()
         // Each function's name, as the name section gives it, with the file and line of its definition.
         let definitions = ResizeArray<string * string * int>()
-        vector code assembler.Functions (fun out func ->
+        Nanyx.Phases.step "assembling each function" <| fun () ->
+          vector code assembler.Functions (fun out func ->
             match func.Name, func.Body |> List.tryPick (function Defined(file, line) -> Some(file, line) | _ -> None) with
             | Some id, Some(file, line) -> definitions.Add((id.Substring 1, file, line))
             | _ -> ()
@@ -940,6 +944,7 @@ let assemble (wat: string) : byte array =
             probes.AddRange body.Probes
             out.AddRange body.Bytes)
         if LastBuild.Enabled then keptBodies <- kept
+        Nanyx.Phases.nextStep "writing the binary's sections"
         let globals = Bytes()
         vector globals assembler.Globals (fun out global' ->
             out.Add global'.Type

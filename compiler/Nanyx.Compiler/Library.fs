@@ -219,6 +219,7 @@ module Compiler =
     /// `typecheckModuleAs`, unreported.
     and private checkModule (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
+        Nanyx.Phases.step "a module's host and source" <| fun () ->
         let key = originKey origin
         let buildHost, hostModules = hostOf checkedModules origin
         // A file of the host's package, or of a package it depends on, such as the interface package it implements.
@@ -408,6 +409,7 @@ module Compiler =
             let reExportItems =
                 ModuleLinking.reExportsOf desugared |> List.filter (fun item -> (NyxCompiler.InferState.blockAround moduleBlocks item.Span).IsNone)
             let localScopes = SyntaxTree.blockStatementImports desugared |> List.map (fun (item, scope) -> item.Span, scope) |> Map.ofList
+            Nanyx.Phases.nextStep "merging a module's imports"
             let merged =
                 imports
                 |> List.fold (fun (merged: MergedImports) item ->
@@ -515,8 +517,11 @@ module Compiler =
                 let desugared, typeArgumentErrors = TypeArguments.rewrite desugared
                 let desugared, associatedErrors = AssociatedTypes.rewrite state.TypeDefs desugared
                 let associatedErrors = signatureErrors @ typeArgumentErrors @ associatedErrors
+                Nanyx.Phases.nextStep "inferring types"
                 let types, items, (state: NyxCompiler.Infer.InferState), inferErrors = NyxCompiler.InferModule.inferModuleWithEnv env state desugared
+                Nanyx.Phases.nextStep "solving the module's constraints"
                 let subst, mismatches = Solving.solveLeavingUnknown state.Constraints |> fun (subst, mismatches) -> Unifier.keepWrittenNames (Seq.append types.Values (state.AssociatedVariables |> Seq.map TyVar)) subst, mismatches
+                Nanyx.Phases.nextStep "checks after inference"
                 // A `???` says what goes in its place (see `TypedHoles`), where it is reported and where a debug build defers it.
                 let withHoleTypes =
                     TypedHoles.withExpectedTypes (Unifier.typeText state.TypeDefs) (TypedHoles.holes (TypedHoles.ofInferState state subst env) desugared)
@@ -792,6 +797,7 @@ module Compiler =
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
                 let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.Collected state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                Nanyx.Phases.nextStep "writing out the checked module"
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`). A name with no
                 // type, as `list` in `list.length` is, names no value (#3845, #4019).
@@ -1437,7 +1443,9 @@ module Compiler =
             // Each module the compilation has is read only if a node inlined here could be its and is not in those
             // before it.
             let offered = checkedModules.Imported
-            let inlined = InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedDefinitions
+            let inlined =
+                Nanyx.Phases.step "the types of inlined definitions" (fun () ->
+                    InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedDefinitions)
             let imported = offered |> List.map snd
             let typed =
                 { checkedModule.Typed with

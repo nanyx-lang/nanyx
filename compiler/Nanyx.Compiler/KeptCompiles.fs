@@ -77,11 +77,11 @@ module internal KeptCompiles =
                 && System.String.Equals(earlier.Source, source)
                 && sameChecks earlier.InlinedFrom earlier.Imported checks
             match kept.TryGetValue checkedModule with
-            | true, earlier when same earlier ->
+            | true, earlier when Nanyx.Phases.step "finding a file's kept compile" (fun () -> same earlier) ->
                 earlier.PutOff |> Option.iter Linters.putOffToo
                 earlier.Result
             | _ ->
-                let result, putOff = Linters.puttingOffIn afresh
+                let result, putOff = Nanyx.Phases.step "compiling a checked file" (fun () -> Linters.puttingOffIn afresh)
                 // The checks the compile read, which it asks for as it goes: a module that a check offered and nothing
                 // had asked for yet is asked for now, and a later build, which finds it asked for, has the same.
                 let read = checksOf imported

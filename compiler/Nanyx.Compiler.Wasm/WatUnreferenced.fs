@@ -9,11 +9,8 @@
 /// return with their types' drop functions, as the tests' `WasmProgram.Drop` does, so a library keeps them all.
 module internal Transpiler.Wasm.WatUnreferenced
 
+open System
 open System.Collections.Generic
-open System.Text.RegularExpressions
-
-/// A WebAssembly identifier, `$` and its characters.
-let private identifier = Regex(@"\$[0-9A-Za-z!#$%&'*+\-./:<=>?@\\^_`|~]+", RegexOptions.Compiled)
 
 /// Whether the function `name` (with its `$`) may be left out: a type's drop or dup function, or a helper they call.
 let private removable (name: string) =
@@ -26,62 +23,100 @@ let private removable (name: string) =
 /// What the name of every function that may be left out begins with (see `removable`).
 let private removablePrefix = "$" + "__nanyx_"
 
-/// The names `line` refers to that may be those of functions left out: none for a line that names no such function,
-/// as most don't, which is then not searched for the names it does have.
-let private namesIn (line: string) =
-    if line.Contains(removablePrefix, System.StringComparison.Ordinal) then
-        seq { for found in identifier.Matches line -> found.Value }
-    else Seq.empty
+/// Whether `c` may be in a WebAssembly identifier, after its `$`.
+let private inIdentifier (c: char) =
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || "!#$%&'*+-./:<=>?@\\^_`|~".Contains c
 
-/// `wat`, a whole module, without the functions that may be left out that nothing kept refers to.
+/// Whether the `$` at `at` in `text` starts an identifier: one after another identifier's
+/// characters that follow a `$` is in that identifier.
+let private startsIdentifier (text: string) (at: int) =
+    let mutable before = at - 1
+    let mutable inAnother = false
+    while not inAnother && before >= 0 && inIdentifier text.[before] do
+        if text.[before] = '$' then inAnother <- true
+        before <- before - 1
+    not inAnother
+
+/// The identifier that starts at `at` in `text`.
+let private identifierAt (text: string) (at: int) =
+    let mutable stop = at + 1
+    while stop < text.Length && inIdentifier text.[stop] do
+        stop <- stop + 1
+    text.Substring(at, stop - at)
+
+/// Whether the line of `text` that starts at `at` is an item of the module, or a comment between items, which ends the
+/// function before it.
+let private isItemAt (text: string) (at: int) =
+    String.CompareOrdinal(text, at, "  (", 0, 3) = 0
+    || String.CompareOrdinal(text, at, "  ;;", 0, 4) = 0
+    || (at < text.Length && text.[at] = ')' && (at + 1 = text.Length || text.[at + 1] = '\n'))
+
+/// `wat`, a whole module, without the functions that may be left out that nothing kept refers to. Every such function,
+/// and every reference to one, has `removablePrefix` in it, so the text is searched for that and not read line by line:
+/// a program's own functions, nearly all of the text, name few of them.
 let prune (wat: string) : string =
-    let lines = wat.Split '\n'
-    let isProgram = lines |> Array.exists (fun line -> line.StartsWith "  (func $__nanyx_start")
-    // An item of the module, or a comment between items, which ends the function before it.
-    let isItem (line: string) = line.StartsWith "  (" || line.StartsWith "  ;;" || line = ")"
-    // Each function: its name and the lines it spans, up to the next item of the module.
-    let functions =
-        [ for start in 0 .. lines.Length - 1 do
-              if lines.[start].StartsWith "  (func $" then
-                  let mutable stop = start + 1
-                  while stop < lines.Length && not (isItem lines.[stop]) do
-                      stop <- stop + 1
-                  let name = identifier.Match(lines.[start]).Value
-                  yield name, start, stop - 1 ]
-    let removable =
-        functions
-        |> List.filter (fun (name, start, _) -> isProgram && removable name && not (lines.[start].Contains "(export "))
-    let spans = Dictionary<string, int * int>()
-    for name, start, stop in removable do
-        spans.[name] <- (start, stop)
-    let inSpan = Array.create lines.Length ""
-    for KeyValue(name, (start, stop)) in spans do
-        for index in start..stop do
-            inSpan.[index] <- name
-    // What everything but the removable functions refers to, then what each function reached refers to.
-    let reached = HashSet<string>()
-    let pending = Stack<string>()
-    let reach (name: string) =
-        if spans.ContainsKey name && reached.Add name then pending.Push name
-    lines |> Array.iteri (fun index line -> if inSpan.[index] = "" then namesIn line |> Seq.iter reach)
-    while pending.Count > 0 do
-        let name = pending.Pop()
-        let start, stop = spans.[name]
-        for index in start + 1 .. stop do
-            namesIn lines.[index] |> Seq.iter reach
-        identifier.Matches lines.[start] |> Seq.skip 1 |> Seq.iter (fun found -> reach found.Value)
-    if reached.Count = spans.Count then wat
+    let isProgram = wat.Contains("\n  (func $__nanyx_start", StringComparison.Ordinal)
+    if not isProgram then wat
     else
-        // A function left out goes with the blank line that follows it.
-        let kept = ResizeArray<string>(lines.Length)
-        let mutable index = 0
-        while index < lines.Length do
-            let owner = inSpan.[index]
-            if owner <> "" && not (reached.Contains owner) then
-                let _, stop = spans.[owner]
-                index <- stop + 1
-                if index < lines.Length && lines.[index].Trim() = "" then index <- index + 1
+        // Each function that may be left out, by name: where its first line starts, and where the next item's does (or
+        // the text ends), which is where it and the blank lines after it end. A later one of a name takes its place.
+        let header = "\n  (func " + removablePrefix
+        let spans = Dictionary<string, int * int>()
+        let mutable found = wat.IndexOf(header, StringComparison.Ordinal)
+        while found >= 0 do
+            let start = found + 1
+            let name = identifierAt wat (start + "  (func ".Length)
+            let lineEnd = match wat.IndexOf('\n', start) with -1 -> wat.Length | at -> at
+            if removable name && wat.IndexOf("(export ", start, lineEnd - start, StringComparison.Ordinal) < 0 then
+                let mutable next = lineEnd + 1
+                while next < wat.Length && not (isItemAt wat next) do
+                    next <- match wat.IndexOf('\n', next) with -1 -> wat.Length | at -> at + 1
+                spans.[name] <- (start, min next wat.Length)
+            found <- wat.IndexOf(header, found + 1, StringComparison.Ordinal)
+        if spans.Count = 0 then wat
+        else
+            // The spans in the order they are written, to find the one a place in the text is in.
+            let ordered = spans |> Seq.map (fun (KeyValue(name, (start, stop))) -> start, stop, name) |> Seq.sortBy (fun (start, _, _) -> start) |> Array.ofSeq
+            let starts = ordered |> Array.map (fun (start, _, _) -> start)
+            let ownerOf (at: int) =
+                match Array.BinarySearch(starts, at) with
+                | index when index >= 0 -> Some ordered.[index]
+                | index ->
+                    let before = ~~~index - 1
+                    if before >= 0 then
+                        let _, stop, _ = ordered.[before]
+                        if at < stop then Some ordered.[before] else None
+                    else None
+            // What each function that may be left out refers to, and what everything else does.
+            let referredBy = Dictionary<string, ResizeArray<string>>()
+            let reached = HashSet<string>()
+            let pending = Stack<string>()
+            let reach (name: string) =
+                if spans.ContainsKey name && reached.Add name then pending.Push name
+            let mutable at = wat.IndexOf(removablePrefix, StringComparison.Ordinal)
+            while at >= 0 do
+                if startsIdentifier wat at then
+                    let name = identifierAt wat at
+                    if spans.ContainsKey name then
+                        match ownerOf at with
+                        | Some(_, _, owner) ->
+                            match referredBy.TryGetValue owner with
+                            | true, names -> names.Add name
+                            | false, _ -> referredBy.[owner] <- ResizeArray [ name ]
+                        | None -> reach name
+                at <- wat.IndexOf(removablePrefix, at + 1, StringComparison.Ordinal)
+            while pending.Count > 0 do
+                match referredBy.TryGetValue(pending.Pop()) with
+                | true, names -> names |> Seq.iter reach
+                | false, _ -> ()
+            if reached.Count = spans.Count then wat
             else
-                kept.Add lines.[index]
-                index <- index + 1
-        String.concat "\n" kept
+                let kept = System.Text.StringBuilder(wat.Length)
+                let mutable from = 0
+                for start, stop, name in ordered do
+                    if not (reached.Contains name) then
+                        // One left out at the end of the text goes with the line break before it.
+                        let upTo = if stop = wat.Length then start - 1 else start
+                        kept.Append(wat, from, upTo - from) |> ignore
+                        from <- stop
+                kept.Append(wat, from, wat.Length - from).ToString()

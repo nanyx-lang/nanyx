@@ -260,7 +260,8 @@ let ``Check --timings - to a pipe, writes only the finished tree, with no live v
     for line in lines |> Array.take phases do
         Assert.Matches(@"^[│├└─ ]*\S+ \(((\d+\.\d\ds of )?\d+\.\d\ds|cached)\)$", line)
     for line in lines |> Array.skip (min lines.Length (phases + 1)) do
-        Assert.Matches(@"^  \S.*  +\d+\.\d\ds$", line)
+        // A phase, or one of its steps, indented under it.
+        Assert.Matches(@"^  (  )?\S.*  +\d+\.\d\ds$", line)
 
 [<Fact>]
 let ``Check - a package with an error fails, even one that a debug build would defer`` () =
