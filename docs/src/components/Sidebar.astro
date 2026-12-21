@@ -45,24 +45,30 @@ const currentPath = Astro.url.pathname.replace(/\.html$/, "");
 </aside>
 
 <script>
-  const sidebar = document.getElementById("docs-sidebar");
-  const overlay = document.getElementById("docs-sidebar-overlay");
-  const toggle = document.getElementById("sidebar-toggle");
+  // This script runs once per visit, but the sidebar and the header's menu button are new ones after a page without
+  // them (the home page), so they are looked up when they are needed and clicks are caught on the document.
+  const findSidebar = () => document.getElementById("docs-sidebar");
 
   function setOpen(open: boolean) {
-    sidebar?.setAttribute("data-open", String(open));
-    overlay?.setAttribute("data-open", String(open));
-    toggle?.setAttribute("aria-expanded", String(open));
+    for (const id of ["docs-sidebar", "docs-sidebar-overlay"]) {
+      document.getElementById(id)?.setAttribute("data-open", String(open));
+    }
+    document.getElementById("sidebar-toggle")?.setAttribute("aria-expanded", String(open));
   }
 
-  toggle?.addEventListener("click", () => {
-    setOpen(sidebar?.getAttribute("data-open") !== "true");
+  document.addEventListener("click", (event) => {
+    const target = event.target as Element;
+    if (target.closest("#sidebar-toggle")) {
+      setOpen(findSidebar()?.getAttribute("data-open") !== "true");
+    } else if (target.closest("#docs-sidebar-overlay")) {
+      setOpen(false);
+    }
   });
-  overlay?.addEventListener("click", () => setOpen(false));
 
   // After the client router swaps a page in, mark the new page as current and make sure its
   // section is open. The sidebar itself is prerendered for the page it was first loaded on.
   document.addEventListener("astro:page-load", () => {
+    const sidebar = findSidebar();
     const currentPath = location.pathname.replace(/\.html$/, "");
     setOpen(false);
     for (const link of sidebar?.querySelectorAll<HTMLAnchorElement>(".docs-sidebar-link") ?? []) {

@@ -18,6 +18,10 @@ on:
       # And it draws the docs' diagrams with the Mermaid the site pins.
       - "docs/site/diagrams*.mjs"
       - "docs/src/lib/diagrams.ts"
+      # And it tests the menu and the search as a visitor moves between pages.
+      - "docs/src/components/**"
+      - "docs/src/layouts/**"
+      - "docs/site/navigation-test.mjs"
       - "docs/package-lock.json"
       - ".github/workflows/compiler.yml"
   # A pull request runs the tests alone, on Linux (see pull-request.yml), not all of this. To run all of it on a
@@ -275,7 +279,8 @@ jobs:
   # The playground host's runner, in headless Chromium: the compiler built for the browser compiles programs under the
   # playground host, and the runner runs them in a web worker (see compiler/Nanyx.Browser/playground-test.mjs). Then
   # the docs site, built with that compiler and the demos, and its playground page and demos
-  # (docs/site/playground-test.mjs), and the docs' diagrams (docs/site/diagrams-test.mjs). The builds it tested are the
+  # (docs/site/playground-test.mjs), the docs' diagrams (docs/site/diagrams-test.mjs), and the docs' navigation
+  # (docs/site/navigation-test.mjs). The builds it tested are the
   # release's nanyx-browser.zip, which the docs site's playground runs (docs/site/playground-compiler.mjs), and
   # nanyx-demos.zip, the demos it serves (docs/site/demos.mjs).
   browser-test:
@@ -361,6 +366,11 @@ jobs:
       - name: Test the docs' diagrams
         working-directory: docs
         run: node site/diagrams-test.mjs
+
+      # The docs' menu and search buttons, on pages the client router swaps in (docs/site/navigation-test.mjs).
+      - name: Test the docs' navigation
+        working-directory: docs
+        run: node site/navigation-test.mjs
 
       - uses: actions/upload-artifact@v4
         with:

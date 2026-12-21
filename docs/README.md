@@ -35,6 +35,9 @@ npm run check    # type-check .astro and .ts files
 - `src/pages/docs/[...slug].astro` — the doc page template.
 - `src/components/` — layout pieces. `SearchDialog.tsx` is the only React
   island; everything else is static HTML with small inline scripts.
+- `site/navigation-test.mjs` — checks the menu and the search button in headless
+  Chromium as a visit moves between pages. The client router swaps pages in without
+  running their scripts again, so a script must not hold on to a page's elements.
 - `src/styles/global.css` — Tailwind setup and site styles.
 - `vercel.json` — Vercel settings. Vercel's Git deployments are off; the
   Docs workflow deploys instead.
