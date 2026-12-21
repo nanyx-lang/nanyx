@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The engine that answers the compiler's questions and keeps their answers (see The compiler's architecture, in
+       the docs' Work in progress section). It knows nothing of Nanyx: the compiler's stages are questions it is given. -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <WarningsAsErrors>0025</WarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="Fingerprint.fs" />
+    <Compile Include="Engine.fs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Nanyx.Compiler.Tests" />
+  </ItemGroup>
+
+</Project>
