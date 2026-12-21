@@ -37,7 +37,7 @@ let ``A function generic in contexts used only with functions that don't wait is
 
 def both: (() -> int), (() -> int) -> list(int) = { first, second -> twice(first) ++ twice(second) }
 """
-    Assert.Equal<string list>([ "twice__int" ], functionsNamed "twice" wat)
+    Assert.Equal<string list>([ "twice#int" ], functionsNamed "twice" wat)
 
 /// A def with a local function generic in a context variable of its own, which it calls with a function that waits
 /// when `waits`, and with one that doesn't otherwise.

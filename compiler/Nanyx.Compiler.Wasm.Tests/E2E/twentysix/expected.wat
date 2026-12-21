@@ -648,7 +648,7 @@
   (type $ctx_fn_2 (func (param i32 i32) (result i32)))
   (type $ctx_fn_2_i32_i64_to_i32 (func (param i32 i64) (result i32)))
   (table $ctx_table 1 funcref)
-  (elem (i32.const 0) $__lambda_main_0)
+  (elem (i32.const 0) $main$lambda0)
 
   (data (i32.const 256) "\00\00\00\00\09\00\00\00input.nyx\00\00\00")
   (data (i32.const 276) "\00\00\00\00\0e\00\00\00[input.nyx:5] \00\00")
@@ -657,7 +657,7 @@
   (global $items__built (mut i32) (i32.const 0))
   (global $items__value (mut i32) (i32.const 0))
 
-  (func $prelude_reverseOnto__int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $prelude_reverseOnto#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     local.get $arg1
     local.set $__match_tmp_0
     local.get $arg2
@@ -710,7 +710,7 @@
     local.get $__payload_x_i64
     local.get $__match_tmp_1
     call $__nanyx_list_cons_at_i64
-    return_call $prelude_reverseOnto__int
+    return_call $prelude_reverseOnto#int
       )
       (else
         unreachable
@@ -720,7 +720,7 @@
     )
   )
 
-  (func $prelude_filterReversed__int (param $arg1 i32) (param $arg2 i32) (param $arg3 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__match_tmp_2 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $prelude_filterReversed#int (param $arg1 i32) (param $arg2 i32) (param $arg3 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__match_tmp_2 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     local.get $arg1
     local.set $__match_tmp_0
     local.get $arg2
@@ -793,7 +793,7 @@
     local.get $__match_tmp_2
       )
     )
-    return_call $prelude_filterReversed__int
+    return_call $prelude_filterReversed#int
       )
       (else
         unreachable
@@ -841,14 +841,14 @@
   )
   (export "items" (func $items))
 
-  (func $__lambda_main_0 (param $__env i32) (param $-3C-arg-3E-_i64 i64) (result i32)
+  (func $main$lambda0 (param $__env i32) (param $-3C-arg-3E-_i64 i64) (result i32)
     local.get $-3C-arg-3E-_i64
     i64.const 2
     call $__nanyx_int_mod
     i64.const 0
     i64.eq
   )
-  (export "__lambda_main_0" (func $__lambda_main_0))
+  (export "main$lambda0" (func $main$lambda0))
 
   (func $__nanyx_drop_list_int (param $p i32)
     ;; list(int)
@@ -978,11 +978,11 @@
     local.get $__inlined9__in1__in1__in3
     local.get $keep__in1__in1__in1__in3
     i32.const 0
-    call $prelude_filterReversed__int
+    call $prelude_filterReversed#int
     local.get $keep__in1__in1__in1__in3
     call $__nanyx_drop_fn_int_to_bool
     i32.const 0
-    call $prelude_reverseOnto__int
+    call $prelude_reverseOnto#int
     local.tee $__inlined14__in1__in1__in3
     local.set $__for_cursor_0__in1__in1__in3
     block $__for_done_0

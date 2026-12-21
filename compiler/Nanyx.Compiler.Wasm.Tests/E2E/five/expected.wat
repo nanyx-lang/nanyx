@@ -227,7 +227,7 @@
     end
   )
 
-  (func $getOrDefault__int (param $opt i32) (param $default_i64 i64) (result i64) (local $__match_tmp_0 i32) (local $__payload_value_i64 i64) (local $__code_0 i32)
+  (func $getOrDefault#int (param $opt i32) (param $default_i64 i64) (result i64) (local $__match_tmp_0 i32) (local $__payload_value_i64 i64) (local $__code_0 i32)
     local.get $opt
     local.tee $__match_tmp_0
     call $__nanyx_tag_code

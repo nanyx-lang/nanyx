@@ -52,12 +52,11 @@ let private boxedInstead (input: LowerInput) (key: SpecKey) (bindings: Map<int, 
         | _ -> None
     | _ -> None
 
-/// A WebAssembly name for a specialisation, such as `id__int`: its definition's name, then its type arguments, then
-/// `__known` if it is specialised on known context members (see `CoreIrLowerKnown`).
+/// A WebAssembly name for a specialisation, such as `id#int` (see `Nanyx.MadeFunctions`): its definition's name, then
+/// its type arguments, then `$known` if it is specialised on known context members (see `CoreIrLowerKnown`).
 let private specialisationName (key: SpecKey) =
-    sanitizeIdentifier key.Definition
-    + (key.TypeArguments |> List.map (IrType.mangle >> sanitizeIdentifier >> sprintf "__%s") |> String.concat "")
-    + (if key.Known.IsEmpty then "" else "__known")
+    let specialised = sanitizeIdentifier key.Definition |> Nanyx.MadeFunctions.at (key.TypeArguments |> List.map (IrType.mangle >> sanitizeIdentifier))
+    if key.Known.IsEmpty then specialised else Nanyx.MadeFunctions.known specialised
 
 /// Lowers the start function, the definitions that are not generic, and the specialisations and lifted functions they
 /// need, and runs `finish` over each function, which may fail (the backend runs nothing: it emits each function once,

@@ -76,11 +76,11 @@ def main = {
 }
 """
     let wat, report = compileWithReport source
-    Assert.Equal<string list>([ "id__int"; "id__string"; "id__tags_ok"; "main" ], report.Functions)
-    Assert.Equal(1, countOccurrences "(func $id__int " wat)
-    Assert.Equal(1, countOccurrences "(func $id__string " wat)
-    Assert.Equal(1, countOccurrences "(func $id__tags_ok " wat)
-    Assert.Equal(2, countOccurrences "call $id__int\n" wat)
+    Assert.Equal<string list>([ "id#int"; "id#string"; "id#tags_ok"; "main" ], report.Functions)
+    Assert.Equal(1, countOccurrences "(func $id#int " wat)
+    Assert.Equal(1, countOccurrences "(func $id#string " wat)
+    Assert.Equal(1, countOccurrences "(func $id#tags_ok " wat)
+    Assert.Equal(2, countOccurrences "call $id#int\n" wat)
     // A generic definition exists only as its specialisations.
     Assert.Equal(0, countOccurrences "(func $id " wat)
     Assert.Equal(0, countOccurrences "(export \"id\"" wat)
@@ -105,10 +105,10 @@ def main = {
 }
 """
     let wat, report = compileWithReport source
-    for name in [ "wrap__int"; "wrap__string"; "orElse__int"; "orElse__string"; "roundTrip__int"; "roundTrip__string" ] do
+    for name in [ "wrap#int"; "wrap#string"; "orElse#int"; "orElse#string"; "roundTrip#int"; "roundTrip#string" ] do
         Assert.Contains(name, report.Functions)
         Assert.Equal(1, countOccurrences $"(func ${name} " wat)
-    Assert.Contains("call $wrap__string\n    local.get $fallback\n    return_call $orElse__string", wat)
+    Assert.Contains("call $wrap#string\n    local.get $fallback\n    return_call $orElse#string", wat)
 
 [<Fact>]
 let ``Records, tuples and nominal values go through the core IR`` () =
@@ -227,7 +227,7 @@ def main = {
 """
     let wat, report = compileWithReport source
     // A lambda written in a generic function is specialised with it; one written in `main` keeps its own name.
-    for name in [ "compose__int__int__int"; "__lambda_compose_0__int__int__int"; "__rec_loop_0__countdown"; "__lambda_main_0"; "__fn_double"; "main" ] do
+    for name in [ "compose#int#int#int"; "compose$lambda0#int#int#int"; "countdown$rec0_loop"; "main$lambda0"; "double$fn"; "main" ] do
         Assert.Contains(name, report.Functions)
     // Calls through function values, and closure blocks holding a table slot and what they capture.
     Assert.Contains("call_indirect (type $ctx_fn_2_i32_i64_to_i64)", wat)
@@ -257,10 +257,10 @@ def main = {
 """
     let wat, report = compileWithReport source
     // `plain` is specialised for `Point`, and on the instance built from `Point.show`, which it calls directly.
-    for name in [ "twice"; "plain__rec_x_int_y_int__known"; "main" ] do
+    for name in [ "twice"; "plain#rec_x_int_y_int$known"; "main" ] do
         Assert.Contains(name, report.Functions)
-    Assert.DoesNotContain("__fn_Point_show", report.Functions)
-    Assert.Contains("""(func $plain__rec_x_int_y_int__known (param $value i32) (result i32)""", wat)
+    Assert.DoesNotContain("Point_show$fn", report.Functions)
+    Assert.Contains("""(func $plain#rec_x_int_y_int$known (param $value i32) (result i32)""", wat)
     Assert.Contains("""return_call $Point_show""", wat)
     // A member that is not known, such as a `use` of a lambda chosen as the program runs, arrives in a parameter of its
     // own, after the function's own parameters.
@@ -323,7 +323,7 @@ def positives: list(int) -> list(bool) = { xs -> list.map(xs, { x -> x > 0 }) }
     let _, report = compileWithReport source
     let mapSpecialisations = report.Specialisations |> List.filter (snd >> (=) "list_map") |> List.map fst
     // Named by its annotation's variables in order, `a` then `b`.
-    Assert.Equal<string list>([ "list_map__int__int"; "list_map__int__bool" ], mapSpecialisations)
+    Assert.Equal<string list>([ "list_map#int#int"; "list_map#int#bool" ], mapSpecialisations)
     Assert.Contains("doubled", report.Functions)
     Assert.Contains("positives", report.Functions)
 
@@ -348,7 +348,7 @@ let ``A type variable that nothing constrains is unit in the core IR`` () =
     let source = "def none: () -> int = { list.length([]) }\n"
     let _, report = compileWithReport source
     Assert.Contains("none", report.Functions)
-    Assert.Contains("list_length__unit", report.Functions)
+    Assert.Contains("list_length#unit", report.Functions)
 
 [<Fact>]
 let ``A guard's predicate is inlined with the value matched in a local, in the core IR`` () =
@@ -382,11 +382,11 @@ def main = {
 """
     let wat, report = compileWithReport source
     // One specialisation per layout, named by the record's other fields.
-    Assert.Equal<string list>([ "nOf__int__rec_"; "nOf__int__rec_a_int"; "nOf__int__rec_a_int_b_int"; "main" ], report.Functions)
+    Assert.Equal<string list>([ "nOf#int#rec_"; "nOf#int#rec_a_int"; "nOf#int#rec_a_int_b_int"; "main" ], report.Functions)
     // Each reads `n` from where its layout puts it, rather than looking the field up at run time.
-    for name, load in [ "nOf__int__rec_", "i64.load"; "nOf__int__rec_a_int", "i64.load offset=8"; "nOf__int__rec_a_int_b_int", "i64.load offset=16" ] do
+    for name, load in [ "nOf#int#rec_", "i64.load"; "nOf#int#rec_a_int", "i64.load offset=8"; "nOf#int#rec_a_int_b_int", "i64.load offset=16" ] do
         Assert.Contains($"(func ${name} (param $r i32) (result i64)\n    local.get $r\n    {load}\n  )", wat)
-    let specialisations = wat.Substring(wat.IndexOf "(func $nOf__")
+    let specialisations = wat.Substring(wat.IndexOf "(func $nOf#")
     Assert.DoesNotContain("call $__nanyx_open_field", specialisations)
 
 /// What the core IR lowers from `typed`, with no contexts, records or lifted functions.

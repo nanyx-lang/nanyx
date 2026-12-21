@@ -44,7 +44,7 @@ let ``A tag whose payload is packed allocates no more than a tag without a paylo
 let ``A function that gives packed tags makes no cell, and has no second version`` () =
     let wat = transpileWat keeping
     Assert.DoesNotContain("tag_box", functionText "check" wat)
-    Assert.DoesNotContain("$check__parts", wat)
+    Assert.DoesNotContain("$check$parts", wat)
 
 [<Fact>]
 let ``Run - a packed tag is matched, compared, hashed and printed as a cell is`` () =

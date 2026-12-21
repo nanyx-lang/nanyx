@@ -67,7 +67,7 @@ see [Compilation](./compilation)), so the table names it as it is written, too: 
 name (`TypedModule.WrittenNames`, which linking records as it renames an import's definitions) differs from its name in
 the module, those inlining leaves out among them (`CoreIrEmit.nameMarker`), and `WasmBinary` writes each pair of
 names' numbers after the library's files. The runtime names a frame by it (`SpanTable.shownName`), or by the function
-whose name the frame's is made from, as a closure's entry `__fn_main_ignore` is from `main_ignore`; so does a debug
+whose name the frame's is made from, as a closure's entry `main_ignore$fn` is from `main_ignore`; so does a debug
 probe's entry, and a profile's function. A frame is kept once for each place, so two places on one line at different columns are two frames:
 the columns made the table about 38% larger across the examples, and their modules about 7% larger
 ([#2950](https://github.com/nanyx-lang/nanyx/issues/2950)). A stack prints each frame's file and line; a crash's report

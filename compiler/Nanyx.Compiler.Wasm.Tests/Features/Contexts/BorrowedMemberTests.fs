@@ -11,7 +11,7 @@ open TranspilerWasmTestHelpers
 /// How many times `code` counts a function value up or down.
 let private countings (code: string) = Regex.Matches(code, @"call \$__nanyx_(dup|drop)_fn").Count
 
-/// The text of the function in `wat` whose name starts with `prefix`, as a specialisation's does.
+/// The text of the function in `wat` whose name starts with `prefix`, as a specialisation's and a lifted lambda's do.
 let private functionStarting (prefix: string) (wat: string) =
     let found = Regex.Match(wat, $@"\(func \${Regex.Escape prefix}\S* ")
     Assert.True(found.Success, $"no function {prefix}")
@@ -35,7 +35,7 @@ def main = {
 let ``A call of a function value that requires a context counts none of its members`` () =
     let wat = transpileWat clockLoop
     Assert.Equal(0, countings (functionStarting "loopWith" wat))
-    Assert.Equal(0, countings (functionStarting "__lambda" wat))
+    Assert.Equal(0, countings (functionStarting "main$lambda" wat))
     runSource clockLoop |> assertRan "1000\n"
 
 [<Fact>]

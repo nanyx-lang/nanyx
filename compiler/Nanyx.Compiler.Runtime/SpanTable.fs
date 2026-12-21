@@ -19,28 +19,22 @@ type Frame =
 /// The names a stack shows for the functions the backend names.
 module FunctionNames =
     /// The name a function has in the source, from the name the backend gave it: `count`; `list_fold` for a library
-    /// module's `fold`; `go` for a local `rec go` (`__rec_go_0__count`, numbered within `count`, see `LambdaLifting`); without the type arguments of a
-    /// specialisation (`map__int`) or the suffix of a closure's owning entry (`__owning`, see `CoreIrClosureEntries`).
-    /// A def a test build's root imports is named as its module names it (`__test0_perimeter` is `perimeter`, see
-    /// `TestRootSyntax`). None for a lambda (`__lambda_count_0`), a runtime helper (`__nanyx_alloc`) and the other functions the
-    /// backend makes, whose names all start with `__`.
+    /// module's `fold`; `go` for a local `rec go` (`count$rec0_go`, see `Nanyx.MadeFunctions`); the definition's for
+    /// its specialisation (`map#int`), the wrapper that makes it a value (`count$fn`) and its owning entry
+    /// (`count$owned`). A def a test build's root imports is named as its module names it (`__test0_perimeter` is
+    /// `perimeter`, see `TestRootSyntax`). None for a lambda (`count$lambda0`), and for a runtime helper
+    /// (`__nanyx_alloc`) and the other functions the compiler makes that are no definition's, whose names start `__`.
     let rec source (name: string) =
-        // The name without what follows its first `__`, the type arguments of a specialisation or `__owning`.
-        let own (name: string) =
-            match name.IndexOf "__" with
-            | -1 -> name
-            | index -> name.Substring(0, index)
         match name with
         | _ when String.IsNullOrEmpty name -> None
-        | _ when name.StartsWith "__rec_" ->
-            let numbered = own (name.Substring "__rec_".Length)
-            match numbered.LastIndexOf '_' with
-            | index when index > 0 -> Some(numbered.Substring(0, index))
-            | _ -> None
-        | _ when name.StartsWith "__fn_" -> Some(own (name.Substring "__fn_".Length))
         | Parser.Program.TestRootSyntax.Aliased name -> source name
-        | _ when name.StartsWith "__" -> None
-        | _ -> Some(own name)
+        | _ when Nanyx.MadeFunctions.isLambda name -> None
+        | _ ->
+            match Nanyx.MadeFunctions.localOf name with
+            | Some local -> Some local
+            | None ->
+                let definition = Nanyx.MadeFunctions.definitionOf name
+                if definition.StartsWith "__" then None else Some definition
 
     /// The name a stack shows for the function the backend named `name`: its name in the source (see `source`),
     /// `<lambda>` for a lambda and `<top level>` for a script's top-level code, which the compiler makes a def named
@@ -49,9 +43,9 @@ module FunctionNames =
     let shown (name: string) =
         match source name with
         | _ when isNull name -> None
-        | _ when name = "__script" || name = "__fn___script" -> Some "<top level>"
+        | _ when Nanyx.MadeFunctions.definitionOf name = "__script" && not (Nanyx.MadeFunctions.isLambda name) -> Some "<top level>"
         | Some name when name <> "" -> Some name
-        | _ when name.StartsWith "__lambda" -> Some "<lambda>"
+        | _ when Nanyx.MadeFunctions.isLambda name -> Some "<lambda>"
         | _ -> None
 
 /// Where code was made from: for each call it was inlined through, innermost first, the function whose code it is, the
@@ -89,7 +83,7 @@ type SpanTable =
           /// The files of the standard library's, as the frames name them.
           Library: Set<string>
           /// The name each function is written by in the source, by its name in the module's name section, where they
-          /// differ: `perimeter` for `shapes_perimeter`, `list.fold` for `list_fold__int`.
+          /// differ: `perimeter` for `shapes_perimeter`, `list.fold` for `list_fold#int`.
           Written: Map<string, string> }
 
 module SpanTable =
@@ -206,7 +200,7 @@ module SpanTable =
 
     /// `named`, the name a function's name gives (see `FunctionNames`), of the function the module's name section calls
     /// `functionName`, as the source writes it, where `table` says: by the function's name, or by `named`, which a
-    /// function made from a definition, as a closure's entry (`__fn_main_ignore`), shares with it.
+    /// function made from a definition, as a closure's entry (`main_ignore$fn`), shares with it.
     let private written (table: SpanTable option) (functionName: string) (named: string option) =
         match table with
         | None -> named

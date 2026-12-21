@@ -31,7 +31,7 @@ let rec private worthShowing (ty: Ty) : bool =
     | _ -> true
 
 /// Whether `name` is one the compiler made up, which code can't write.
-let private madeUp (name: Identifier) : bool = name.StartsWith "__"
+let private madeUp (name: Identifier) : bool = MadeUpNames.isMadeUp name
 
 /// Whether `expr` is one the compiler made up, or a written `dbg`, which is shown as it is.
 let private leftAlone (expr: Expression) : bool =

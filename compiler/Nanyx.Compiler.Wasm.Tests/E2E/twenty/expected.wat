@@ -671,7 +671,7 @@
   (data (i32.const 316) "\00\00\00\00\1c\00\00\00xString: fake, yString: fake")
   (data (i32.const 352) "\00\00\00\00\04\00\00\00fake")
 
-  (func $compareStrings__int__string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $compareStrings#int#string (param $x_i64 i64) (param $y i32) (param $__ctx_Describe_a_describe i32) (param $__ctx_Describe_b_describe i32) (result i32) (local $xString i32) (local $yString i32) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32)
     local.get $__ctx_Describe_a_describe
     local.get $x_i64
     local.get $__ctx_Describe_a_describe
@@ -784,15 +784,15 @@
   )
   (export "main" (func $main))
 
-  (func $__lambda_main_1 (param $__env i32) (param $i_i64 i64) (result i32)
+  (func $main$lambda1 (param $__env i32) (param $i_i64 i64) (result i32)
     i32.const 360
   )
-  (export "__lambda_main_1" (func $__lambda_main_1))
+  (export "main$lambda1" (func $main$lambda1))
 
-  (func $__lambda_main_4 (param $__env i32) (param $s i32) (result i32)
+  (func $main$lambda4 (param $__env i32) (param $s i32) (result i32)
     local.get $s
   )
-  (export "__lambda_main_4" (func $__lambda_main_4))
+  (export "main$lambda4" (func $main$lambda4))
 
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value

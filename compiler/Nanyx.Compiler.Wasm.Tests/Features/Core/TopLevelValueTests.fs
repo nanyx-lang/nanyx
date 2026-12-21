@@ -55,7 +55,7 @@ def sizes = { n: int ->
 println(sizes(1) + sizes(2) + sizes(3))
 """
     let wat = transpileWatWith checkedOptions source
-    Assert.Contains("(func $box__int__build", wat)
+    Assert.Contains("(func $box#int__build", wat)
     use reads = instantiateWat wat []
     let once = reads.Allocations
     use more =

@@ -95,7 +95,7 @@ let private statementAt (line: int) (probe: Probe) =
 let ``A debug build passes each function's entry, each statement and each return, in order`` () =
     let heard = listen (fun _ -> false) program
     // A lambda is numbered by the compiler.
-    let passed = heard.Passed |> List.map (fun probe -> if probe.StartsWith "entry __lambda" then "entry <lambda> 7" else probe)
+    let passed = heard.Passed |> List.map (fun probe -> if probe.StartsWith "entry sum$lambda" then "entry <lambda> 7" else probe)
     // The lambda adds each of the three elements, and `sum` ends before its tail call of `double`.
     Assert.Equal<string list>(
         [ "statement 11"

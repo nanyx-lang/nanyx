@@ -159,7 +159,7 @@ def counted: list(int) -> int = { xs -> walk(xs, list.begin(xs), 0) }
 println(counted([1, 2, 3]))
 """
     let wat = transpileWat source
-    let start = wat.IndexOf "(func $walk__"
+    let start = wat.IndexOf "(func $walk#"
     Assert.True(start >= 0, "no specialisation of walk")
     let walk = wat.Substring(start, wat.IndexOf("\n  )", start) - start)
     Assert.DoesNotContain("tag_box", walk)

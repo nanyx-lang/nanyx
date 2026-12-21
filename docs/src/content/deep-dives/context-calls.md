@@ -19,7 +19,7 @@ directly and is not passed the ones it never reads. The [inliner](./inlining) th
 `println` is an ordinary function, `[Console, ToString(a)] a -> ()`, that writes `toString(value)` through `Console`'s
 `write`; it is not a member of `Console` because a context member can't be generic with a requirement of its own: a
 member is passed as a closure, and a closure has no `ToString` to take. Every member it needs is known where it is
-called, so the call passes only the value, to `println__string__known`, which calls `string.toString` and `write`
+called, so the call passes only the value, to `println#string$known`, which calls `string.toString` and `write`
 directly. The inliner then folds all of it into the caller: hello world's start function writes the string itself,
 with no function table and no closures (`Nanyx.Compiler.Wasm.Tests/E2E/twentythree/expected.wat`). A member that is
 not known is passed as a closure over the wrapper of a function, and called with `call_indirect`.
@@ -216,7 +216,7 @@ The tests are in `Features/Memory/StaticClosureTests.fs`.
 
 ## Specialising on known members
 
-The monomorphiser specialises a generic definition on its type arguments (`println__string`), and a definition that
+The monomorphiser specialises a generic definition on its type arguments (`println#string`), and a definition that
 requires contexts on its context members too (`CoreIrLowerKnown.fs`):
 
 - A specialisation's key is the definition, its type arguments, and, for each context member, either what it is known
@@ -266,13 +266,13 @@ requires contexts on its context members too (`CoreIrLowerKnown.fs`):
 - Specialisations on members count towards the limit on specialisations per definition (`maxSpecialisations`).
 - Debug and release builds specialise alike, since specialising changes no behaviour.
 
-Hello world's `println__string__known` calls `string.toString` and `write` directly, and its call passes only the
+Hello world's `println#string$known` calls `string.toString` and `write` directly, and its call passes only the
 value. The cost is code size: a definition called with several instances has a specialisation for each, which is the
-trade monomorphisation already makes for types. A specialisation on known members is named with `__known`
-(`greet__known`). A definition that declares contexts is not exported, since no host could pass it the members, and
+trade monomorphisation already makes for types. A specialisation on known members is named with `$known`
+(`greet$known`). A definition that declares contexts is not exported, since no host could pass it the members, and
 its own form, which takes all its members, is lowered only where a call asks for it: a function value, or a caller
 that does not know the instance (`CoreIrLower.calleeKnowing`). So each such definition is emitted once for each way
-it is called, not as an exported plain copy beside its `__known` one
+it is called, not as an exported plain copy beside its `$known` one
 ([#1269](https://github.com/nanyx-lang/nanyx/issues/1269)).
 
 A def that doesn't write its type and infers an ambient context, such as `def greet = { name -> println(name) }`,

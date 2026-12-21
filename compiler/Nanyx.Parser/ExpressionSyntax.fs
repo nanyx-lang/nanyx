@@ -520,9 +520,10 @@ module AssertSyntax =
         | _ -> None
 
 /// The names the compiler makes up: the built-ins syntax is desugared into (`__for`, `__with`) and the temporaries
-/// desugared code binds (`__tuple_3_1`) all start with "__".
+/// desugared code binds (`__tuple_3_1`) all start with "__", and a function the backend makes for a definition has a
+/// made-up part after the definition's name (see `Nanyx.MadeFunctions`).
 module MadeUpNames =
-    let isMadeUp (name: Identifier) = name.StartsWith "__"
+    let isMadeUp (name: Identifier) = name.StartsWith "__" || Nanyx.MadeFunctions.isMade name
 
 /// An error deferred to run time (see the deferred errors page): a call to the built-in "__crash" with the message it
 /// writes before it stops the program. The compiler makes it in place of code that failed to check; no code can write it.
