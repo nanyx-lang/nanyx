@@ -178,7 +178,8 @@ imports its module.
 
 Questions are pure, so any number are answered at once, on as many threads as the machine has. One question is
 answered once at a time: a second asker waits for the first. A cycle of questions is an error in the compiler, but
-for the one the language allows, definitions that call each other, which `Checked` takes as a group.
+for the two the language allows, which are answered as groups: definitions whose types depend on each other
+([Groups](#groups)), and functions whose summaries do.
 
 ## The store
 
@@ -203,8 +204,38 @@ trees to be compiled again, this holds answers, the library's `Emitted` function
 for the length of that one check and thrown away after; what it gives back is immutable and canonical. It does not
 build a list of constraints to be solved again as it grows.
 
-Definitions are checked in dependency order, those that call each other together. A definition with no written type
-gets its type from its check, which is why `Signature` reads `Checked`.
+Definitions are checked in dependency order. A definition with no written type gets its type from its check, which is
+why `Signature` reads `Checked`.
+
+## Groups
+
+Two definitions may each need the other's type: `isEven` calls `isOdd`, which calls `isEven`. Neither can be checked
+first, so they are checked together, as a group.
+
+A group is a cycle among `Checked` and `Signature`: the check of one definition asks for the signature of another,
+whose signature needs its check, which asks for the first's. So:
+
+- **A written type breaks the cycle.** The signature of a definition that writes its type needs no check. If either
+  of two functions that call each other writes its type, each is checked alone against the other's signature. A group
+  forms only among definitions whose types are all inferred.
+- **Most groups are found before checking.** `Declared` turns the names a body writes into definitions, so which
+  definitions name which is known from syntax, and the cycles among those with no written type are the groups.
+- **The rest are found as they happen.** A piped call such as `shape \ area` is resolved by the type of `shape`, so
+  what it names is not known until the check is under way. When the check of one definition asks, through any chain
+  of questions, for its own signature, the engine stops it, makes one group of every definition on the chain, and
+  checks that.
+
+A group is checked as one problem: each member starts as a type variable of its own, every body is checked against
+those, and the members' types are generalised together at the end, so within its group a definition has one type,
+not one for each use. The answer is the group's, kept under its members' names in order, and `Checked` and
+`Signature` of each member give its part of it. An edit to one member checks the group again.
+
+A group is of definitions, wherever they are written. One across two modules needs those modules to import each
+other, which the language reports as an error today.
+
+Values that need each other to be built, `def a = b + 1` beside `def b = a + 1`, are not a group but an error
+(`NYX0115`): the question there is which is built first, not what type each has, and `Declared`, which gives the
+order top-level values are built in, is what finds it.
 
 Importing a module puts names in scope, and that is all it does. Nothing of the module is copied into the importer:
 not its definitions, not their types, not its instances. A call to `core.money/Money.+` is a reference to that name,
@@ -221,7 +252,9 @@ instances, each lowered once, whichever module's code asked first. An instance b
 `Summary` is the small answer through which one function's code depends on another's: which parameters it takes
 over, whether it can stop and be resumed, the shape of what it gives back. `Optimised` reads the summaries of what a
 function calls, not their bodies, except where it inlines one, and then it records that it read the body. A change to
-a function's body reaches its callers only if its summary changed.
+a function's body reaches its callers only if its summary changed. Functions that call each other have summaries that
+depend on each other, and are summarised as a group, each starting from the most a summary can promise and losing
+what its body or its callees don't bear out, until nothing changes. A function is not inlined into a group it is in.
 
 `Emitted` is a function's WebAssembly with every number that depends on the rest of the program left as a name: the
 functions it calls, the types it uses, tags, record layouts, table slots, the addresses of its static data. Its bytes
