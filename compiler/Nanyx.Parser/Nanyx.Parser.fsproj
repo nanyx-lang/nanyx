@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="Phases.fs" />
     <Compile Include="LargeStack.fs" />
+    <Compile Include="Name.fs" />
     <Compile Include="Ast.fs" />
     <Compile Include="ExpressionSyntax.fs" />
     <Compile Include="PatternSyntax.fs" />
