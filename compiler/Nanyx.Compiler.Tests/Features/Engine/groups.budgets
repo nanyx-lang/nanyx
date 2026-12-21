@@ -1,0 +1,24 @@
+# What the engine may work out in each scenario of GroupTests.fs, over its made-up definitions: `a` and `b` call each
+# other and write no type, and `a` calls `d`, which writes its type. `checked` is a definition's check and `signature`
+# its type. What is begun and given up when a group is found is not counted: nothing is kept of it.
+
+[a group of two, asked the first time]
+checked 2
+signature 1
+
+[a group of two, asked again]
+
+# `d` is worked out again and its signature is what it was, so the group stands.
+[a group of two, something it reads changed and came out as it was]
+signature 1
+
+[a group of two, one of them changed]
+checked 2
+
+# `b` no longer calls `a`: each is checked alone, `b` for the signature `a` asks for.
+[a group of two, one changed so that they are no group]
+checked 2
+signature 1
+
+[a group of two, asked in a second process]
+checked from the store 2
