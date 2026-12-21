@@ -38,6 +38,29 @@ It is not a goal to keep the generated WebAssembly's names, the checked library'
 as they are: they are free to change until 1.0. Development and release builds may differ in how they are linked,
 how they are optimised and what they write.
 
+# The principle
+
+Where two goods pull apart, one rule decides:
+
+> **A development build favours how fast it compiles. A release build favours how fast the program runs.**
+
+A development build is what `run`, `test`, `--watch` and the editor make, again and again, for a person who is
+waiting. A release build is made once, for a program that will run many times. Neither gives up correctness: the two
+run the same program to the same result.
+
+The rule settles what would otherwise be argued each time:
+
+| Question | Development build | Release build |
+|---|---|---|
+| Inline a function into its callers? | Seldom: it makes the caller's code depend on the callee's body | Wherever it pays |
+| Optimise across the whole program? | Never | Yes, however long it takes |
+| Link as one module or several? | Several, so that little is linked again after an edit, though a call between them costs more | One |
+| Leave out code nothing reaches? | Not from what is shared and already compiled | Yes |
+| An analysis that needs a function's callers and callees together? | The cheap form, a function at a time | The thorough form |
+
+A change that makes development builds slower to make programs faster is for release builds alone, and one that makes
+release builds' programs slower to compile them sooner is not made.
+
 # Terms
 
 | Term | Meaning |
@@ -337,6 +360,10 @@ by chance is soon ignored. The release timing ([Release timing](../deep-dives/re
 release, with the goals at the top of this page as lines to be under.
 
 Budgets and the rules' tests are ordinary tests: they fail the suite. The timing never does.
+
+These guard the first half of [the principle](#the-principle), how fast a development build compiles. Nothing yet
+guards the second, how fast a release build's program runs: that wants programs that are run and timed for each
+release, beside the compile times, and is not built.
 
 # What it replaces
 
