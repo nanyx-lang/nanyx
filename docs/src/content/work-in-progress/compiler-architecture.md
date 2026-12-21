@@ -1,0 +1,292 @@
+---
+title: "The compiler's architecture"
+description: "The design the compiler is being rebuilt to: definitions with one name, questions with fingerprints, a store on disk and a linker"
+order: 20
+---
+
+> **Status: accepted design, 21 December 2026.** This page describes the compiler being built, not the one that runs
+> today, which [Compilation](../deep-dives/compilation) describes. [Built so far](#built-so-far) says what of it exists.
+> As each stage lands, its part moves to the Deep dives section and leaves this page.
+
+# Why
+
+The compiler grew a feature at a time and was never designed as a whole. It works, and its tests are thorough, but its
+shape makes it slow in ways no local fix removes. Measured on a 10,000-line package of 77 files with 495 tests:
+
+| What happens | Cost | Cause |
+|---|---|---|
+| `nanyx hello` takes 0.98 s | 0.32 s loading the library, 0.29 s checking, 0.21 s generating code | It inlines 211 library definitions and compiles them to print one string |
+| An edit to a widely used function rechecks 62 of 77 files | 3.0 s of work | A checked module holds copies of what it imports, so no importer's check can be kept |
+| Half of that recheck is not checking | 1.14 s merging imports, 0.34 s writing modules out | Every module copies its imports' tables in and out |
+| A one-function edit recompiles the program for the machine | 0.24 s | The program is one WebAssembly module |
+| A cold command starts from nothing | 1.3 s to check, 8.6 s to test | Nothing but the checked library outlives a process |
+
+The cause is one design decision that was never made on purpose: **the unit of compilation is the whole program**. A
+module is checked into a copy of the program beneath it, the backend is given that copy, and every stage after the
+checker starts again each time. Seven caches in the backend, each with its own rule for when it still holds, are
+patches over that default.
+
+# Goals
+
+- `nanyx hello` in 0.2 s.
+- `nanyx test --watch` on a large package, after an edit to one function, in 0.2 s.
+- A cold `nanyx check` of a package nothing has changed in, in 0.1 s.
+- One mechanism that keeps work, with one rule for when it still holds.
+- A compiler whose stages can be read, tested and replaced one at a time.
+
+It is not a goal to keep the generated WebAssembly's names, the checked library's format, or any internal interface
+as they are: they are free to change until 1.0. Development and release builds may differ in how they are linked,
+how they are optimised and what they write.
+
+# Terms
+
+| Term | Meaning |
+|---|---|
+| Definition | A top-level `def`, type, context or unit of a module, or a definition attached to a type. The unit every stage works on. |
+| Name | A definition's one identity: its package, its module and its own name. See [Names](#names). |
+| Instance | A generic definition at particular type arguments. Its name is the definition's with those arguments. |
+| Interface | What a module's importers can see of it: its exports and their types, and nothing of its bodies. |
+| Question | A function from a key to an answer, which reads other questions' answers and nothing else. Each stage is one. |
+| Fingerprint | A hash that stands for a value: two values with one fingerprint are the same value. |
+| Store | Where answers are kept, in memory and on disk, by question and key. |
+| Root | A definition a command starts from: an `@entry`, a test, a component's export. |
+| Program | The definitions the roots reach. It exists only at the link. |
+
+# The shape
+
+```mermaid
+flowchart TD
+  text([A file's text]) --> parsed["Parsed<br/>(file)"]
+  parsed --> declared["Declared<br/>(module)"]
+  declared --> checked["Checked<br/>(definition)"]
+  checked --> interface["Interface<br/>(module)"]
+  interface --> checked
+  checked --> lowered["Lowered<br/>(instance)"]
+  lowered --> summary["Summary<br/>(function)"]
+  summary --> optimised["Optimised<br/>(function)"]
+  optimised --> emitted["Emitted<br/>(function)"]
+  emitted --> linked["Linked<br/>(roots)"]
+  linked --> ran([Run, or tests' outcomes])
+```
+
+Every box is a question. An arrow is a read. Nothing reads backwards but `Checked`, which reads the `Interface` of the
+modules a definition names, never of its own.
+
+# Names
+
+A name is written `package:module.path/definition`.
+
+| Part | What it is | Example |
+|---|---|---|
+| Package | The package's name from its manifest. The standard library's is `nanyx`. A loose script's is `script`. | `warehouse` |
+| Module | The module's declared name, or its file's path in the package's source directory when it declares none. | `core.money` |
+| Definition | The name as its module writes it. One attached to a type has the type's name before it. | `Money.+` |
+| Type arguments | For an instance, the types it is used at, written as the type notation writes them. | `map<int, string>` |
+
+So `warehouse:core.money/Money.+`, `nanyx:prelude/map<int, string>`.
+
+A function the compiler makes up belongs to the definition it was made for: a lifted lambda is its definition's name
+and its place among that definition's lambdas, in source order; a specialisation, an owning entry and a second
+version of a function that returns a tag each add a fixed suffix.
+
+The rules:
+
+1. A name is a function of the source alone. It does not depend on who imports the module, under what alias, in what
+   order files are checked, on the machine's paths, or on the process.
+2. A name is never changed to avoid a clash. Two definitions cannot have one name, because a package has one module
+   of a name and a module has one definition of a name.
+3. Everything that refers to a definition refers to it by name: a call in another module, a symbol in the editor, a
+   function in the WebAssembly, a frame in a crash stack.
+
+Syntax nodes are named within their definition: the definition's name and the node's place in it. An edit to one
+definition then moves no node of another.
+
+Tags, record layouts and function types are structural and are named by their structure: a tag by its name, a
+layout by its fields in order, a function type by its parameters and result.
+
+# Fingerprints
+
+A fingerprint is the first 128 bits of the SHA-256 of a value's canonical bytes. A file's is of its text. An answer's
+is of the answer as the store writes it. Every fingerprint is made with the compiler's build mixed in, so an answer of
+another build is never taken.
+
+An answer that holds types writes them canonically: type variables numbered in the order they first appear, records'
+fields in name order where order means nothing. Two checks of one definition then give one fingerprint, whatever
+numbers inference happened to hand out.
+
+# Questions
+
+A question has a kind and a key, and gives an answer. To answer it, the compiler may read files and other questions'
+answers, through the engine, and nothing else: no global table, no cache of its own, no clock.
+
+| Question | Key | Answer | Reads |
+|---|---|---|---|
+| `Parsed` | file | Its syntax tree and syntax errors | The file's text |
+| `Declared` | module | The names it defines, exports and imports; its fragments | `Parsed` of its files |
+| `Checked` | definition, or a group that call each other | Its type, its typed body, its diagnostics | `Parsed`, `Declared` of its module, `Interface` of each module it names, `Checked` of the definitions of its own module it names |
+| `Interface` | module | Each export with its type; exported types, contexts and units; what it re-exports; the keywords it adds | `Declared`, and `Checked` of its exports |
+| `Lowered` | instance | Its function in the core IR; the instances it calls | `Checked` of the definition; the layouts of the types it uses |
+| `Summary` | function | What a caller must know: which parameters it owns, whether it can wait, what it gives back | `Lowered`; `Summary` of what it calls |
+| `Optimised` | function | Its core IR after inlining, reference counting and reuse | `Lowered`; the `Summary`, and where it inlines the `Lowered`, of what it calls |
+| `Emitted` | function | Its WebAssembly bytes, with what it names left as names | `Optimised` |
+| `Linked` | roots and build kind | The WebAssembly module or modules | `Emitted` of everything the roots reach |
+| `Outcome` | test | Whether it passed, and what it wrote | `Linked` for that test's reach |
+
+What an interface leaves out matters as much as what it holds. It has no bodies, no types of private definitions,
+and **no source positions**: a position changes when any line above it does, and an interface that held one would
+change with every edit. A diagnostic that points into another module asks for that module's `Parsed` when it is
+written, not when the importer is checked.
+
+## The engine
+
+The engine answers questions. It is the only thing that keeps work, and it keeps all of it the same way.
+
+With each answer it keeps the answer's fingerprint and the list of what answering it read: each question read and the
+fingerprint its answer had. To answer a question it already has an answer for:
+
+1. For each thing the answer read, in the order it was read, find that question's answer now, by this same procedure.
+2. If every one has the fingerprint it had, the kept answer stands. Nothing is worked out.
+3. Otherwise work the answer out again, recording what it reads. If its fingerprint comes out as before, everything
+   that read it still stands.
+
+The third step is what makes an edit cheap. Changing a function's body changes its `Checked` answer, so its module's
+`Interface` is worked out again; the body's type is the same, so the interface's fingerprint is the same; so every
+importer's kept `Checked` answers stand, having been asked nothing more than one comparison each.
+
+Questions are pure, so any number are answered at once, on as many threads as the machine has. One question is
+answered once at a time: a second asker waits for the first. A cycle of questions is an error in the compiler, but
+for the one the language allows, definitions that call each other, which `Checked` takes as a group.
+
+## The store
+
+Answers are kept in memory for the process, and on disk for every process.
+
+On disk the store is a directory under the package cache, one per build of the compiler:
+
+- `answers/`: for each question and key, the answer's fingerprint and the list of what it read.
+- `blobs/`: each answer's bytes, by fingerprint. Two questions with one answer share one blob.
+
+A file is written whole beside its place and renamed into it, so a reader never sees half of one and writers need no
+lock. A blob no answer has named for a month is deleted. The format is the one the checked library and the packages'
+checked files use today (`BinaryData`).
+
+The standard library and the packages the compiler ships are published as a store that is already full, built with
+the compiler and read after the user's own. It replaces `checked-library.bin`: where that holds every module's syntax
+trees to be compiled again, this holds answers, the library's `Emitted` functions among them.
+
+# Checking
+
+`Checked` works on one definition. Its type variables are cells that unification fills in place, kept in an array
+for the length of that one check and thrown away after; what it gives back is immutable and canonical. It does not
+build a list of constraints to be solved again as it grows.
+
+A module's own definitions are checked in dependency order, those that call each other together. An exported
+definition with no written type gets its type from its check, which is why `Interface` reads `Checked`.
+
+Importing a module reads its interface. Nothing of the module is copied into the importer: not its definitions, not
+their types, not its instances. A call to `core.money/Money.+` is a reference to that name.
+
+Diagnostics are part of an answer. A kept answer gives the diagnostics it gave. A command sorts what it reports by
+file and position, so the order definitions were checked in never shows.
+
+# Generating code
+
+`Lowered` is asked for an instance: a definition at type arguments. A generic definition used at three types is three
+instances, each lowered once, whichever module's code asked first. An instance belongs to no module.
+
+`Summary` is the small answer through which one function's code depends on another's: which parameters it takes
+over, whether it can stop and be resumed, the shape of what it gives back. `Optimised` reads the summaries of what a
+function calls, not their bodies, except where it inlines one, and then it records that it read the body. A change to
+a function's body reaches its callers only if its summary changed.
+
+`Emitted` is a function's WebAssembly with every number that depends on the rest of the program left as a name: the
+functions it calls, the types it uses, tags, record layouts, table slots, the addresses of its static data. Its bytes
+are then a function of the function alone, which is what lets the library's be shipped.
+
+# Linking
+
+The linker is where a program first exists. It starts from the roots, follows the names each emitted function refers
+to, and takes each function it reaches once. It numbers functions, types, tags, layouts and table slots, lays out
+static data, writes those numbers into the places left for them, and writes the module's sections. It writes binary.
+The text format is written only for a person to read, by `--wat`.
+
+| | Development build | Release build |
+|---|---|---|
+| Used by | `run`, `test`, `--watch`, the compile server | `build --release` |
+| Modules | The runtime and standard library as one module, compiled for the machine once and kept; the program as another, which imports it | One |
+| Inlining | Small functions, within a package | Across the whole program |
+| Unused code | Left in the library's module, which is shared | Left out |
+| After an edit | The program's module is linked again from kept functions | Everything is linked again |
+
+A test is a root. Its `Outcome` is kept by the fingerprint of the functions it reaches, so a test no changed function
+reaches is not run, and a test marked `#io` is always run.
+
+# The rules
+
+These are what keep the design from eroding. A change that needs to break one changes this page first.
+
+1. **One way to keep work.** Nothing but the engine remembers an answer. No stage has a cache of its own.
+2. **Stages meet only through questions.** A stage does not read another's data structures, only its answers.
+3. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
+   depends on, and its answer will be kept when it shouldn't be.
+4. **An answer is immutable and canonical.** Mutable state lives inside the answering of one question.
+5. **One name.** Nothing is renamed, and nothing is identified by a number handed out at run time.
+6. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
+7. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
+
+# What it replaces
+
+| Today | In the design |
+|---|---|
+| `ImportMerging`, `MergedImports`, a module's `Inlined` items and types | Reading an `Interface`; references by name |
+| `ModuleLinking.inlinedRenames`, `ownRenames`, `ShadowedContexts` | One name for each definition |
+| `ModuleLinking.reachedItems`, once per module | Reachability at the link, once |
+| Node and symbol ids from process-wide counters | Names, and places within a definition |
+| `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
+| `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
+| The compile server, as the only way to be warm | The store on disk; a server only saves the process's start |
+| `Solving`, a module's constraints solved again as they grow | `Checked`, a definition at a time, with cells filled in place |
+| Text joined, pruned, parsed and assembled | The linker |
+
+The lexer, the layout pass, the parser, the type system's rules, the desugaring, the core IR and its passes, the
+runtime and the tests stay.
+
+# The order of work
+
+Each stage is done when what it replaces is gone and the tests pass. Where a stage replaces a computation, the old
+and the new run side by side across the whole test suite first, and must agree.
+
+| Stage | What is built | Done when |
+|---|---|---|
+| 0. The spine | Names, fingerprints, the engine and the store, as new code with its own tests. Nothing uses them yet. | The engine answers, keeps, checks and cuts off as this page says, in memory and from disk, on questions made up for its tests. |
+| 1. Names | Every definition has its name, and the backend uses it. | `inlinedRenames`, `ownRenames` and renaming by import are gone. |
+| 2. Modules hold their own | `Checked` and `Interface` as questions, a module at a time for now, around today's checker. Imports read interfaces. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
+| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks one module. |
+| 4. Functions as answers | `Lowered`, `Summary`, `Optimised` and `Emitted` as questions; emit leaves names in. | The backend's caches are gone. The library's functions are shipped. |
+| 5. The linker | Linking, binary out, the two kinds of build. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. |
+| 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving` is gone. An edit to one body checks one definition. |
+
+# Built so far
+
+- `--timings` names each step of each phase, which is how every stage here is measured
+  ([Timings](../standard-tools/command-line#timings)).
+- The checked library says where each module's nodes and contexts are without the module being read, and the
+  backend's passes hand a function on as the object they were given
+  ([Standard library implementation](../deep-dives/standard-library-implementation),
+  [The command line](../deep-dives/command-line)). Both are steps towards answers that stand alone, made inside
+  today's shape, and both go when stages 3 and 4 land.
+
+# Open questions
+
+- **Contexts.** Ambient contexts and a context's members are woven through import merging today. With one name
+  each, the renaming of a context another shadows should not be needed, but that code has not been read closely
+  enough to be sure.
+- **Inlining in development builds.** How small a function must be to be inlined across functions, and whether
+  across modules of one package at all, is to be measured, not decided here.
+- **The program's module.** One module for the program beside the library's is the first cut. Whether a large
+  program should be one module per package, so that Wasmtime compiles less after an edit, depends on what stage 5
+  measures.
+- **The language server.** It keeps its own view of checked modules today. It should ask the same questions; when
+  it moves is not placed in the order above.
+- **The implementation language.** The design does not depend on F#. Its stages are functions from keys to answers,
+  which is what would let one be ported. That is a question for after stage 5.

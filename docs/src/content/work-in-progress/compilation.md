@@ -55,6 +55,10 @@ Out of scope here, with their own workstreams:
 
 # Plan
 
+The compiler is being rebuilt to a design of its own, a stage at a time: definitions with one name, stages that
+are questions whose answers are kept, a store on disk and a linker. [The compiler's architecture](./compiler-architecture)
+is that design and the order of its stages. What follows here is the rest of the workstream.
+
 1. **The docs' skipped examples.** Every page's examples are compiled and run
    ([Docs examples](../deep-dives/compilation#docs-examples)); the blocks marked `skip=` wait on the issues they name.
 2. **Parser error recovery inside an item.** The parser reads past a syntax error to the next top-level item, so
