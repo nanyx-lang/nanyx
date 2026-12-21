@@ -276,6 +276,8 @@
   z-index: 40;
   background: hsl(var(--background) / 0.8);
   backdrop-filter: blur(4px);
+  /* Its click is caught on the document, and Safari on iOS sends a click there only from an element that looks clickable. */
+  cursor: pointer;
 }
 
 .docs-sidebar-overlay[data-open="true"] {
