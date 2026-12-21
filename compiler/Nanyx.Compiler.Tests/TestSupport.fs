@@ -447,3 +447,30 @@ let dependenciesOfApp (package: TempPackage) =
 /// A module of `count` exported defs, `add1` to `add<count>`, each an `int -> int`.
 let manyDefs (count: int) =
     "export module many\n\n" + String.concat "\n" [ for i in 1..count -> $"export def add{i}: int -> int = {{ x -> x + {i} }}" ] + "\n"
+
+/// The made-up questions the engine's tests ask (see `Features/Engine`): a text for each name, how long it is, and
+/// whether that is even.
+module MadeUpQuestions =
+    open Nanyx.Engine
+
+    let intForm: Form<int> = { Bytes = BitConverter.GetBytes; OfBytes = fun bytes -> BitConverter.ToInt32(bytes, 0) }
+    let boolForm: Form<bool> = { Bytes = BitConverter.GetBytes; OfBytes = fun bytes -> BitConverter.ToBoolean(bytes, 0) }
+
+    /// Fails if `scenario` worked out anything but what `budgets` allow it, saying what differs and what the budget
+    /// would be.
+    let within (budgets: Map<string, Map<string, int>>) (scenario: string) (work: Map<string, int>) =
+        match Budget.over budgets scenario work with
+        | Some problem -> Assert.Fail problem
+        | None -> ()
+
+    /// The texts an engine is told, by name, read from `texts` as it is when one is loaded.
+    let textsFrom (texts: Collections.Generic.Dictionary<string, string>) =
+        Input<string, string>("text", Key.text, Fingerprint.ofText, fun name -> texts[name])
+
+    /// How long the text of a name is.
+    let lengthOf (text: Input<string, string>) =
+        Question<string, int>("length", Key.text, intForm, fun asker name -> (asker.Read(text, name)).Length)
+
+    /// Whether the text of a name has an even length.
+    let evenOf (length: Question<string, int>) =
+        Question<string, bool>("even", Key.text, boolForm, fun asker name -> asker.Ask(length, name) % 2 = 0)

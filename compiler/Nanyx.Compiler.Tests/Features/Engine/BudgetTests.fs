@@ -4,6 +4,7 @@ open System.Collections.Generic
 open System.IO
 open Xunit
 open Nanyx.Engine
+open Nanyx.Compiler.Tests.TestSupport.MadeUpQuestions
 
 // The guards of the compiler's design (see Guards, in The compiler's architecture): what a scenario may work out is
 // written in a budgets file and counted, and what the engine keeps must be what working it out afresh gives.
@@ -11,18 +12,12 @@ open Nanyx.Engine
 /// The budgets of this file's scenarios, read from `engine.budgets` beside it.
 let private budgets = lazy (Budget.read (File.ReadAllText(Path.Combine(__SOURCE_DIRECTORY__, "engine.budgets"))))
 
-/// Fails if `scenario` worked out anything but what its budget allows, saying what differs and what the budget would be.
-let private within (scenario: string) (work: Map<string, int>) =
-    match Budget.over budgets.Value scenario work with
-    | Some problem -> Assert.Fail problem
-    | None -> ()
+let private within (scenario: string) (work: Map<string, int>) = Nanyx.Compiler.Tests.TestSupport.MadeUpQuestions.within budgets.Value scenario work
 
 /// An engine's made-up questions over `texts`: each name's text, how long it is and whether that is even.
 let private questionsOver (texts: Dictionary<string, string>) =
-    let text = Input<string, string>("text", id, Fingerprint.ofText, fun name -> texts[name])
-    let length = Question<string, int>("length", id, string >> Fingerprint.ofText, fun asker name -> (asker.Read(text, name)).Length)
-    let even = Question<string, bool>("even", id, string >> Fingerprint.ofText, fun asker name -> asker.Ask(length, name) % 2 = 0)
-    text, even
+    let text = textsFrom texts
+    text, evenOf (lengthOf text)
 
 [<Fact>]
 let ``The engine works out what its budgets allow, and no more`` () =

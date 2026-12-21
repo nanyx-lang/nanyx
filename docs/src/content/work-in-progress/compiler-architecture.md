@@ -125,14 +125,20 @@ definition.
 |---|---|---|
 | Package | The package's name from its manifest. The standard library's is `nanyx`. A loose script's is `script`. | `warehouse` |
 | Module | The module's declared name, or its file's path in the package's source directory when it declares none. | `core.money` |
-| Definition | The name as its module writes it. One attached to a type has the type's name before it. | `Money.+` |
-| Type arguments | For an instance, the types it is used at, written as the type notation writes them. | `map<int, string>` |
+| Definition | The name as its module writes it. One attached to a type has the type's name before it, and an operator is in backticks. | ``Money.`+` `` |
+| Type arguments | For an instance, the types it is used at, in brackets after it as a type has its arguments. | `Deque.pushBack(int)` |
+| Made-up part | For a function the compiler made up, what it was made as, after a `$`. | `total$lambda2` |
 
-So `warehouse/core.money:Money.+`, `nanyx/prelude:map<int, string>`.
+So ``warehouse/core.money:Money.`+` ``, `nanyx/deque:Deque.pushBack(int)`, `warehouse/core.money:total$lambda2`.
 
 A function the compiler makes up belongs to the definition it was made for: a lifted lambda is its definition's name
 and its place among that definition's lambdas, in source order; a specialisation, an owning entry and a second
-version of a function that returns a tag each add a fixed suffix.
+version of a function that returns a tag each add a fixed part. A function made from a made-up one has both parts,
+the outer last.
+
+What is written is read back as the same name: an operator's backticks keep a bracket or a `$` in it from being
+taken for arguments or a made-up part. That matters because a name is a question's key, and the store keeps keys as
+text.
 
 The rules:
 
@@ -209,14 +215,29 @@ for the two the language allows, which are answered as groups: definitions whose
 
 Answers are kept in memory for the process, and on disk for every process.
 
-On disk the store is a directory under the package cache, one per build of the compiler:
+On disk the store is a directory under the package cache, one per build of the compiler. It holds two things:
 
-- `answers/`: for each question and key, the answer's fingerprint and the list of what it read.
-- `blobs/`: each answer's bytes, by fingerprint. Two questions with one answer share one blob.
+- **Answers**: for each question and key, the answer's fingerprint and the list of what it read.
+- **Bytes**: each answer as its question writes it, by fingerprint. Two questions with one answer share its bytes.
 
-A file is written whole beside its place and renamed into it, so a reader never sees half of one and writers need no
-lock. A blob no answer has named for a month is deleted. The format is the one the checked library and the packages'
-checked files use today (`BinaryData`).
+To find that an answer stands takes its fingerprint and what it read, and none of its bytes. An answer's bytes are
+read when the answer itself is asked for: a command that finds everything standing reads the bytes of what it prints
+and of nothing else.
+
+The directory is a few large files and not many small ones. A program of 10,000 lines has tens of thousands of
+answers, and finding the top one to stand looks at most of them. Read as a file each, 20,000 files of 600 bytes took
+15 s on the machine these measurements are from; read as one file, 26 ms.
+
+So the store is **segments**. A segment is one file: answers' bytes, then an index of where each is and of the
+answers. A process reads each segment's index when it opens the store, and writes what it worked out as one new
+segment when it is done. A segment is written whole beside its place and renamed into it, and is never changed
+after, so a reader never sees half of one and writers need no lock: two processes that finish at once each write
+their own. When there are more than 16, a process writes them again as one, with the last answer to each question
+and the bytes those name, and deletes the ones it read. Bytes no answer names any longer are left behind then.
+
+A store of 50,000 answers that each read ten others is one segment of 14 MB. Opening it takes 59 ms and reading 2,000
+answers' bytes from it 10 ms, in a debug build. The 59 ms is all index, read whole; it is the first thing to look at
+if a cold command's time is the store's.
 
 The standard library and the packages the compiler ships are published as a store that is already full, built with
 the compiler and read after the user's own. It replaces `checked-library.bin`: where that holds every module's syntax
@@ -262,7 +283,7 @@ Values that need each other to be built, `def a = b + 1` beside `def b = a + 1`,
 order top-level values are built in, is what finds it.
 
 Importing a module puts names in scope, and that is all it does. Nothing of the module is copied into the importer:
-not its definitions, not their types, not its instances. A call to `warehouse/core.money:Money.+` is a reference to that name,
+not its definitions, not their types, not its instances. A call to ``warehouse/core.money:Money.`+` `` is a reference to that name,
 and the check of the caller reads that one definition's signature.
 
 Diagnostics are part of an answer. A kept answer gives the diagnostics it gave. A command sorts what it reports by
@@ -405,7 +426,15 @@ and the new run side by side across the whole test suite first, and must agree.
   it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
   it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
-  Still to come in stage 0: the store on disk, names, and groups of questions that depend on each other.
+  Still to come in stage 0: groups of questions that depend on each other.
+- **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
+  makes one from a program yet; that is stage 1.
+- **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
+  question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
+  of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it
+  doesn't have: what it read first, and its bytes only if it is asked for. A second process over a saved store has
+  budgets of its own (`store.budgets`). Not built yet: the store of the standard library that ships with the
+  compiler, choosing the directory by the compiler's build, and forgetting the answers of definitions that are gone.
 - **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
   questions. The test that a kept answer is what a fresh engine works out is there too. The timing job after each
@@ -422,7 +451,7 @@ and the new run side by side across the whole test suite first, and must agree.
 
 - **A loose script's module.** A script has no package and often no module name. Its name must be the same each
   time it is compiled, so it can't be made up afresh, and must not hold the machine's paths, which would be written
-  into what is built from it. The proposal is its file's path from the script that is run, `script/lib/util:helper`,
+  into what is built from it. The proposal is its file's path from the script that is run, `script/lib.util:helper`,
   with the store keeping a script's answers by the folder it is in. What the path is taken from is not settled.
 - **Contexts.** Ambient contexts and a context's members are woven through import merging today. With one name
   each, the renaming of a context another shadows should not be needed, but that code has not been read closely
