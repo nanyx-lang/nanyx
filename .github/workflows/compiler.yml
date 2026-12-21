@@ -20,8 +20,8 @@ on:
       - "docs/src/lib/diagrams.ts"
       - "docs/package-lock.json"
       - ".github/workflows/compiler.yml"
-  # Pull requests run nothing: the tests take too long. Run them on your branch before you merge, locally or with
-  # `gh workflow run Compiler --ref <branch>`.
+  # A pull request runs the tests alone, on Linux (see pull-request.yml), not all of this. To run all of it on a
+  # branch, use `gh workflow run Compiler --ref <branch>`.
   workflow_dispatch:
 
 permissions:

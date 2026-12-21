@@ -1,0 +1,104 @@
+name: Pull request
+
+on:
+  # The compiler's tests, for a pull request: what the Compiler workflow's `test` and `wasm-test` jobs run on `main`,
+  # on Linux alone. It is there to be read on the pull request before it is merged, so that the whole suite need not
+  # be run by hand first (see "Run the tests before you merge" in AGENTS.md). The rest of what the Compiler workflow
+  # does, Windows among it, still runs on `main` after the merge.
+  pull_request:
+    paths:
+      - "compiler/**"
+      - "!compiler/**/*.md"
+      - "stdlib/**"
+      - "packages/**"
+      - "examples/**"
+      # One of the tests formats the docs' code blocks.
+      - "docs/src/content/**/*.md"
+      - ".github/scripts/wasm-shards.py"
+      - ".github/workflows/pull-request.yml"
+
+permissions:
+  contents: read
+
+# A push to a pull request takes the place of the run of the push before it.
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
+
+defaults:
+  run:
+    working-directory: compiler
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      # The NuGet packages the Compiler workflow's job restored, until a project's package references change.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-test-${{ runner.os }}-${{ hashFiles('compiler/**/*.fsproj', 'compiler/**/*.csproj', 'compiler/*.props', 'compiler/*.targets') }}
+          restore-keys: nuget-test-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore Nyx.Compiler.slnx
+
+      - name: Build
+        run: dotnet build Nyx.Compiler.slnx --no-restore --configuration Release
+
+      - name: Check the standard library and the shipped packages are formatted
+        run: dotnet run --project Nanyx.Compiler.Cli/NanyxCompiler.Cli.csproj --no-build --configuration Release -- format --check ../stdlib ../packages
+
+      # The Wasm tests run in the job below. The timing tests are left to the Timing workflow: a time is no reason to
+      # hold a pull request.
+      - name: Test
+        run: dotnet test Nyx.Compiler.slnx --no-build --configuration Release -p:SkipWasmTests=true --filter "Category!=Timing"
+
+  # The Wasm tests in the Compiler workflow's three shards (see .github/scripts/wasm-shards.py).
+  wasm-test:
+    name: Wasm tests (shard ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      PROJECT: Nanyx.Compiler.Wasm.Tests/Nanyx.Compiler.Wasm.Test.fsproj
+      SHARDS: python3 ../.github/scripts/wasm-shards.py
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-wasm-test-${{ runner.os }}-${{ hashFiles('compiler/**/*.fsproj', 'compiler/**/*.csproj', 'compiler/*.props', 'compiler/*.targets') }}
+          restore-keys: nuget-wasm-test-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore ${{ env.PROJECT }}
+
+      - name: Build
+        run: dotnet build ${{ env.PROJECT }} --no-restore --configuration Release
+
+      - name: Check that every test is in exactly one shard
+        run: dotnet test ${{ env.PROJECT }} --no-build --configuration Release --list-tests | $SHARDS check
+
+      # The shard's areas, but for the timing tests, which run in the Timing workflow.
+      - name: Test
+        run: dotnet test ${{ env.PROJECT }} --no-build --configuration Release --filter "$($SHARDS filter ${{ matrix.shard }})"
