@@ -152,6 +152,7 @@
     <Compile Include="Features\Diagnostics\SyntaxErrorTests.fs" />
     <Compile Include="Features\Diagnostics\ErrorPartTests.fs" />
     <Compile Include="Features\Engine\BudgetTests.fs" />
+    <Compile Include="Features\Engine\DefinitionNameTests.fs" />
     <Compile Include="Features\Engine\EngineTests.fs" />
     <Compile Include="Features\Engine\GroupTests.fs" />
     <Compile Include="Features\Engine\NameTests.fs" />
