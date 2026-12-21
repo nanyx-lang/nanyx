@@ -4,24 +4,11 @@ open System.Collections.Generic
 open System.Threading.Tasks
 open Xunit
 open Nanyx.Engine
+open Nanyx.Compiler.Tests.TestSupport.MadeUpQuestions
 
 // The engine that answers the compiler's questions (see The compiler's architecture, in the docs' Work in progress
 // section). The questions here are made up: a text for each name, how long it is, and whether that is even.
 
-/// The texts an engine is told, by name, read from `texts` as it is when one is loaded.
-let private textsFrom (texts: Dictionary<string, string>) =
-    Input<string, string>("text", id, Fingerprint.ofText, fun name -> texts[name])
-
-let private ofInt (n: int) = Fingerprint.ofText (string n)
-let private ofBool (b: bool) = Fingerprint.ofText (string b)
-
-/// How long the text of a name is.
-let private lengthOf (text: Input<string, string>) =
-    Question<string, int>("length", id, ofInt, fun asker name -> (asker.Read(text, name)).Length)
-
-/// Whether the text of a name has an even length.
-let private evenOf (length: Question<string, int>) =
-    Question<string, bool>("even", id, ofBool, fun asker name -> asker.Ask(length, name) % 2 = 0)
 
 [<Fact>]
 let ``An answer is worked out once, and given again without being worked out`` () =
@@ -94,7 +81,7 @@ let ``An answer depends on what it read the last time it was worked out, and no 
     let text = textsFrom texts
     let length = lengthOf text
     // The length of the text the text `which` names.
-    let chosen = Question<unit, int>("chosen", (fun () -> ""), ofInt, fun asker () -> asker.Ask(length, asker.Read(text, "which")))
+    let chosen = Question<unit, int>("chosen", { Text = (fun () -> ""); OfText = ignore }, intForm, fun asker () -> asker.Ask(length, asker.Read(text, "which")))
     let engine = Engine()
     Assert.Equal(4, engine.Ask(chosen, ()))
     engine.Set(text, "which", "b")
@@ -109,8 +96,8 @@ let ``An answer depends on what it read the last time it was worked out, and no 
 let ``A question that asks for its own answer through another is a cycle, which names each on the way`` () =
     let engine = Engine()
     let mutable second = Unchecked.defaultof<Question<string, int>>
-    let first = Question<string, int>("first", id, ofInt, fun asker name -> asker.Ask(second, name) + 1)
-    second <- Question<string, int>("second", id, ofInt, fun asker name -> asker.Ask(first, name) + 1)
+    let first = Question<string, int>("first", Key.text, intForm, fun asker name -> asker.Ask(second, name) + 1)
+    second <- Question<string, int>("second", Key.text, intForm, fun asker name -> asker.Ask(first, name) + 1)
     let cycle = Assert.Throws<QuestionCycle>(fun () -> engine.Ask(first, "a") |> ignore)
     Assert.Equal<AnswerId list>([ struct ("first", "a"); struct ("second", "a"); struct ("first", "a") ], cycle.Chain)
     // Nothing is kept of an answer that was never reached.
@@ -125,10 +112,10 @@ let ``Two askers that each ask for what the other is working out are a cycle, no
         (try bothStarted.Signal() |> ignore with :? System.InvalidOperationException -> ())
         bothStarted.Wait(System.TimeSpan.FromSeconds 5.0) |> ignore
     let mutable second = Unchecked.defaultof<Question<string, int>>
-    let first = Question<string, int>("first", id, ofInt, fun asker name ->
+    let first = Question<string, int>("first", Key.text, intForm, fun asker name ->
         started ()
         asker.Ask(second, name) + 1)
-    second <- Question<string, int>("second", id, ofInt, fun asker name ->
+    second <- Question<string, int>("second", Key.text, intForm, fun asker name ->
         started ()
         asker.Ask(first, name) + 1)
     let asking (work: unit -> int) = Task.Run(fun () -> try work () |> ignore; false with QuestionCycle _ -> true)
@@ -140,7 +127,7 @@ let ``Two askers that each ask for what the other is working out are a cycle, no
 [<Fact>]
 let ``An answer asked for by many at once is worked out once`` () =
     let texts = Dictionary(dict [ "a", "four" ])
-    let slow = Question<string, int>("slow", id, ofInt, fun asker name ->
+    let slow = Question<string, int>("slow", Key.text, intForm, fun asker name ->
         System.Threading.Thread.Sleep 20
         (asker.Read(textsFrom texts, name)).Length)
     let engine = Engine()
@@ -155,7 +142,7 @@ let ``Work that moves to another thread still asks through its asker`` () =
     let text = textsFrom texts
     let length = lengthOf text
     // As the checker does for its stack: the answer is worked out on a thread of its own.
-    let moved = Question<string, int>("moved", id, ofInt, fun asker name -> Nanyx.LargeStack.run (fun () -> asker.Ask(length, name) * 2))
+    let moved = Question<string, int>("moved", Key.text, intForm, fun asker name -> Nanyx.LargeStack.run (fun () -> asker.Ask(length, name) * 2))
     let engine = Engine()
     Assert.Equal(8, engine.Ask(moved, "a"))
     engine.Set(text, "a", "sixsix")
