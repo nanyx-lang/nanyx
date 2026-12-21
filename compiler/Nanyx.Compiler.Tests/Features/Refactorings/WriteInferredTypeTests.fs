@@ -128,6 +128,12 @@ let ``A local def gets its type`` () =
     Assert.Contains("def side: int = s * 2", after)
 
 [<Fact>]
+let ``A product of dimensions is written with *, as source writes it, though a reader is shown ×`` () =
+    Assert.Equal(
+        "dimension Length\n@baseUnit unit m: Length\ndef area: Length(int) * Length(int) = 2m * 3m\n",
+        rewritten "dimension Length\n@baseUnit unit m: Length\ndef area$$ = 2m * 3m\n")
+
+[<Fact>]
 let ``A lambda's parameter gets its type`` () =
     Assert.Equal("def toInt = { b: bool -> if b then 1 else 0 }\n", rewritten "def toInt = { b$$ -> if b then 1 else 0 }\n")
 

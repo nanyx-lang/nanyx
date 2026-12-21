@@ -15,7 +15,7 @@ let private messages (result: CompileResult) = result.Diagnostics |> List.map _.
 [<Fact>]
 let ``A product and a quotient of a program's dimension and the prelude's are written in order of their names`` () =
     Assert.Equal<string list>(
-        [ "'Time(int) * Weight(int)' vs 'Weight(int)'"; "'Weight(float) / Time(float)' vs 'Weight(int)'" ],
+        [ "'Time(int) × Weight(int)' vs 'Weight(int)'"; "'Weight(float) / Time(float)' vs 'Weight(int)'" ],
         messages (Compiler.compile source))
 
 [<Fact>]

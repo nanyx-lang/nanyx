@@ -610,10 +610,10 @@ module Unifier =
                 | TyVar v -> TyVar { v with Name = None }
                 | other -> other)
 
-    /// `ty` as `tyToString` writes it, with a spread written in `notation`, and the names of `typeDefs`, with a type's
+    /// `ty` as `tyToString` writes it, with a spread and a product of dimensions written in `notation`, and the names of `typeDefs`, with a type's
     /// argument it doesn't write written where `contextVars` name it (see `TypePrinting.printWithTypeDefs`).
     let private printIn (typeDefs: Map<string, TypeDefInfo>) (notation: TypeNotation) (contextVars: Set<string>) (ty: Ty) : string =
-        printWithTypeDefs typeDefs (match notation with Unicode -> "…" | Ascii | Source -> "...") contextVars ty
+        printWithTypeDefs typeDefs (match notation with Unicode -> Marks.Reader | Ascii | Source -> Marks.Source) contextVars ty
 
     /// `ty` for a reader, in `notation`, with the variables the compiler made up named as `displayRenaming`
     /// describes, a rest that appears nowhere else written as a bare spread: `(name: α, …)`, `#some(α) | …`, and the

@@ -23,6 +23,10 @@ let ``A product or quotient of measured values adds or takes off the exponents``
             [ "a"; "b"; "c"; "d"; "e" ])
 
 [<Fact>]
+let ``A reader is shown a product of dimensions with ×`` () =
+    Assert.Equal(Some "def area: Length(int) × Length(int)", hoverType (withFinalNewline (length + "def area = 2m * 3m")) "area")
+
+[<Fact>]
 let ``A quotient is of the storage's fraction, so dividing ints is not rounded`` () =
     Assert.Equal<string list>([ "Length(float) / Time(float)"; "1 / Time(float)" ], typesAfter length "def a = 100m / 3s\ndef b = 1.0 / 2.0s" [ "a"; "b" ])
 
@@ -96,5 +100,5 @@ let ``// across two dimensions, and a power, say how to write them`` () =
          "`//` rounds only between two values of one dimension, or by a number, and 'Length' // 'Time' would round a 'Length / Time': divide with `/`"),
         only "def x = 1.0m // 2.0s")
     Assert.Equal(
-        (DiagnosticCodes.TypeMismatch.Code, "A power of a 'Length' has no syntax yet: multiply it by itself, as `t * t` does, for a 'Length * Length'"),
+        (DiagnosticCodes.TypeMismatch.Code, "A power of a 'Length' has no syntax yet: multiply it by itself, as `t * t` does, for a 'Length × Length'"),
         only "def x = 1.0m ** 2")

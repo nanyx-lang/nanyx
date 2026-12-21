@@ -38,7 +38,7 @@ let withArticle (text: string) =
 /// expected: a number with no unit is never a measured value. Where the module can write a unit of the dimension, the
 /// help writes the literal with it, and so does the fix.
 let literalWithoutUnit (state: InferState) (span: SourceSpan) (written: string) (dimension: Dimension) : Diagnostic =
-    let name = Dimension.text dimension
+    let name = Dimension.shown dimension
     let diagnostic = Diagnostics.at DiagnosticCodes.TypeMismatch span $"'{written}' has no unit, so it is no '{name}'"
     match unitOf state dimension with
     | Some unitName ->

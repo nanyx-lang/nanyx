@@ -441,8 +441,16 @@ module Dimension =
         | [ single ] -> dividend + over + written single
         | _ -> $"{dividend}{over}({product below})"
 
-    /// `dimension` as it is written: `Time`, or a product and quotient of dimensions, `Length / Time`.
-    let text (dimension: Dimension) : string = writtenWith _.Name " * " " / " dimension
+    /// What joins the parts of a product of dimensions as source writes it, `Mass * Time`, and as a reader is shown it,
+    /// with a multiplication sign, `Mass × Time`.
+    let sourceTimes, shownTimes = " * ", " × "
+
+    /// `dimension` as source writes it: `Time`, or a product and quotient of dimensions, `Length / Time`, `Mass * Time`.
+    let text (dimension: Dimension) : string = writtenWith _.Name sourceTimes " / " dimension
+
+    /// `dimension` as a message or a type shown to a reader writes it: as `text`, but with a product written with a
+    /// multiplication sign, `Mass × Time`.
+    let shown (dimension: Dimension) : string = writtenWith _.Name shownTimes " / " dimension
 
     /// `dimension` written where it is applied to a number, as a measured value is written by `dbg`: `Time`, or a
     /// derived dimension in brackets, `(Length / Time)`, so that `(Length / Time)(1.0)` doesn't read as `Length` over

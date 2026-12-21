@@ -275,7 +275,9 @@ A conversion of a program's own keeps the dimension too when it is marked
 Dimensions joined by `*` and `/` in a type are a **derived dimension**: `Length / Time` is a speed, `Time * Time` a time
 squared, and `Length / (Time * Time)` an acceleration. `dimension Speed = Length / Time` names one, generic in its
 storage as its parts are: `Speed(float)` is the same type as `Length(float) / Time(float)`. A storage is written on each
-part, `Length(float) / Time(float)`, and the parts share it; a part written without one takes the others'.
+part, `Length(float) / Time(float)`, and the parts share it; a part written without one takes the others'. Hover and the
+compiler's messages show a product with a multiplication sign, `Mass(float) × Time(float)`, so that it reads as a
+product of dimensions; source writes it with `*`.
 
 `*` and `/` between measured values multiply and divide their dimensions, and dimensions that cancel leave a plain
 number. A quotient is of the storage's `fraction`, so dividing two `int`-stored values is not rounded, and `//` rounds

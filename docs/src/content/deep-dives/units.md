@@ -232,7 +232,9 @@ A derived dimension is written in a type as dimensions joined by `*` and `/`, wi
 `DescentTypes`), from the left, on one line, as `TypeProduct` and `TypeQuotient`, so `Length / Time / Time` divides by
 `Time` twice. A storage is written on each part, `Length(float) / Time(float)`, as a part is any type, so nothing new is
 read for it; the type printer writes one so (`TypePrinting`), and `ContextInference` writes one in an annotation the same
-way.
+way. A type or a message shown to a reader joins a product with `×` rather than `*`, `Mass(float) × Time(float)`
+(`Marks.Reader`, `Dimension.shown`); a type written as source, in the `Source` or `Ascii` notation, as an editor
+inserts it, keeps `*` (`Marks.Source`, `Dimension.text`), since the parser reads only that.
 
 `TypeResolution` reads a product or quotient as the measured value of the product or quotient of its sides'
 dimensions (`Dimension.multiply`, `Dimension.divide`), which add or take off exponents and keep the base dimensions in
