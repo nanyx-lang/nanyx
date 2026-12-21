@@ -27,12 +27,7 @@ module internal InlinedTypes =
           CalleeTypes: Map<NodeId, Ty>
           /// The modules the inlined definitions are from, those a node of theirs was found in, in the compilation's
           /// order: the same whatever else the process has read.
-          From: CheckedModule list
-          /// The modules that may have a context the program gives another's name to (see `ShadowedContexts`): each one
-          /// read already, and of those not read yet, which are read for it, only the ones the checked library says
-          /// could have one (see `CheckedLibrary.mayRename`).
-          Renaming: CheckedModule list }
-
+          From: CheckedModule list }
     /// The types of the nodes of `definitions`, each the nodes of one definition a module inlines, in the two tables a
     /// module keeps them in, each resolved by the module it is from, with each such module added to `from`. A
     /// definition is one module's, so its module is found once, as the first of `imported`, the modules the
@@ -78,13 +73,29 @@ module internal InlinedTypes =
         Map.ofSeq exprTypes, Map.ofSeq calleeTypes
 
     /// What a compile of a module that inlines `definitions`, each the nodes of one definition, takes from `imported`,
-    /// the modules its compilation has by key (see `Inlined`); `program` gives the home of the module's own type of a
-    /// name.
-    let ofModules (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) (program: string -> ModuleOrigin option) (definitions: NodeId seq seq) : Inlined =
+    /// the modules its compilation has by key (see `Inlined`).
+    let ofModules (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) (definitions: NodeId seq seq) : Inlined =
         let from = System.Collections.Generic.HashSet<CheckedModule>(HashIdentity.Reference)
         let exprTypes, calleeTypes = ofDefinitions imported from definitions
-        let checkedOf (read: Lazy<Result<CheckedModule, 'error>>) = match read.Value with Ok home -> Some home | Error _ -> None
         { ExprTypes = exprTypes
           CalleeTypes = calleeTypes
-          From = imported |> List.choose (fun (_, read) -> if read.IsValueCreated then checkedOf read |> Option.filter from.Contains else None)
-          Renaming = imported |> List.choose (fun (key, read) -> if read.IsValueCreated || CheckedLibrary.mayRename key program then checkedOf read else None) }
+          From =
+            imported
+            |> List.choose (fun (_, read) ->
+                if not read.IsValueCreated then None
+                else
+                    match read.Value with
+                    | Ok home when from.Contains home -> Some home
+                    | _ -> None) }
+
+    /// The modules of `imported` that may have a context the program gives another's name to (see `ShadowedContexts`):
+    /// each one read already, and of those not read yet, which are read for it, only the ones the checked library says
+    /// could have one (see `CheckedLibrary.mayRename`). `program` gives the home of the module's own type of a name.
+    let renaming (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) (program: string -> ModuleOrigin option) : CheckedModule list =
+        imported
+        |> List.choose (fun (key, read) ->
+            if read.IsValueCreated || CheckedLibrary.mayRename key program then
+                match read.Value with
+                | Ok home -> Some home
+                | Error _ -> None
+            else None)

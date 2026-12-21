@@ -972,9 +972,9 @@ module Compiler =
                             own @ merged.Tests |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
                           ImportedFiles = merged.ImportedFiles
                           // Filled in for the root module only, by `compileChecked`.
-                          InlinedExprTypes = Map.empty
-                          InlinedCalleeTypes = Map.empty
-                          InlinedTypeDefs = Map.empty
+                          InlinedExprTypes = lazy Map.empty
+                          InlinedCalleeTypes = lazy Map.empty
+                          InlinedTypeDefs = lazy Map.empty
                           ScriptEntryValues = state.ScriptEntryValues
                           Units = state.Units
                           Declared = state.Declared
@@ -1421,31 +1421,34 @@ module Compiler =
             // imported module (the standard library included) on every compile.
             let resolve = Map.map (fun _ ty -> Unifier.applySolved checkedModule.Subst ty)
             // Nor are an imported module's resolved but for the nodes of its definitions that are inlined here, each by the
-            // substitution of the module it came from. The nodes are kept a definition at a time, each node once.
-            let inlinedNodes = System.Collections.Generic.HashSet<NodeId>()
-            let inlinedDefinitions = ResizeArray<NodeId seq>()
-            for item in checkedModule.Inlined do
-                match item.Kind with
-                | Def (ValueDef(_, _, _, expr)) ->
-                    let ofDefinition = ResizeArray<NodeId>()
-                    let add (id: NodeId) = if inlinedNodes.Add id then ofDefinition.Add id
-                    expr
-                    |> mapExpressionKinds (fun node kind ->
-                        add node.Id
-                        // An arm of a match on a `Type` has the type it narrows `a` to at its pattern (see `TypeMatches`).
-                        match kind with
-                        | Match(_, arms) -> for patterns, _ in arms do for pattern in patterns do add pattern.Id
-                        | _ -> ()
-                        kind)
-                    |> ignore
-                    inlinedDefinitions.Add ofDefinition
-                | _ -> ()
-            // Each module the compilation has is read only if a node inlined here could be its and is not in those
-            // before it.
+            // substitution of the module it came from, and those only when the backend asks: a check, and the compile
+            // of a file that is not a build's root, never do. Each module the compilation has is then read only if a
+            // node inlined here could be its and is not in those before it.
             let offered = checkedModules.Imported
             let inlined =
-                Nanyx.Phases.step "the types of inlined definitions" (fun () ->
-                    InlinedTypes.ofModules offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home) inlinedDefinitions)
+                lazy
+                    (Nanyx.Phases.step "the types of inlined definitions" (fun () ->
+                        // The nodes are kept a definition at a time, each node once.
+                        let inlinedNodes = System.Collections.Generic.HashSet<NodeId>()
+                        let inlinedDefinitions = ResizeArray<NodeId seq>()
+                        for item in checkedModule.Inlined do
+                            match item.Kind with
+                            | Def (ValueDef(_, _, _, expr)) ->
+                                let ofDefinition = ResizeArray<NodeId>()
+                                let add (id: NodeId) = if inlinedNodes.Add id then ofDefinition.Add id
+                                expr
+                                |> mapExpressionKinds (fun node kind ->
+                                    add node.Id
+                                    // An arm of a match on a `Type` has the type it narrows `a` to at its pattern (see `TypeMatches`).
+                                    match kind with
+                                    | Match(_, arms) -> for patterns, _ in arms do for pattern in patterns do add pattern.Id
+                                    | _ -> ()
+                                    kind)
+                                |> ignore
+                                inlinedDefinitions.Add ofDefinition
+                            | _ -> ()
+                        InlinedTypes.ofModules offered inlinedDefinitions))
+            let renaming = InlinedTypes.renaming offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home)
             let imported = offered |> List.map snd
             let typed =
                 { checkedModule.Typed with
@@ -1455,14 +1458,15 @@ module Compiler =
                     InferredContextTypes =
                         checkedModule.Typed.InferredContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
                     ContextTypes = checkedModule.Typed.ContextTypes |> Map.map (fun _ tys -> tys |> List.map (Unifier.applySolved checkedModule.Subst))
-                    InlinedExprTypes = inlined.ExprTypes
-                    InlinedCalleeTypes = inlined.CalleeTypes
+                    InlinedExprTypes = lazy inlined.Value.ExprTypes
+                    InlinedCalleeTypes = lazy inlined.Value.CalleeTypes
                     InlinedTypeDefs =
-                        inlined.From
-                        |> List.collect (fun m -> m.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext))
-                        |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
-                        |> List.distinctBy fst
-                        |> Map.ofList
+                        lazy
+                            (inlined.Value.From
+                             |> List.collect (fun m -> m.Typed.TypeDefs |> Map.toList |> List.filter (fun (_, info) -> info.IsContext))
+                             |> List.filter (fun (name, _) -> not (checkedModule.Typed.TypeDefs.ContainsKey name))
+                             |> List.distinctBy fst
+                             |> Map.ofList)
                     // With the doc comments of every module the compile checked, which its names may be declared in.
                     Docs =
                         lazy
@@ -1480,7 +1484,7 @@ module Compiler =
                                      | Result.Error _ -> names)
                                  checkedModule.Typed.ParameterNames.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
-                |> ShadowedContexts.ofInlined inlined.Renaming checkedModule.Own.Length
+                |> ShadowedContexts.ofInlined renaming checkedModule.Own.Length
             // Callers that stop at errors (`nanyx run`, say) look at the diagnostics, and the typed module is still
             // there for the editor's features. The linters only look at a module that type-checked; a rule
             // configured as an error fails the compile as a compiler error does.

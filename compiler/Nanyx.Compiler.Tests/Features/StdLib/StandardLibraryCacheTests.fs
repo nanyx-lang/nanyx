@@ -166,13 +166,25 @@ let ``A module could have a context the program renames only if the program give
     Assert.True(CheckedLibrary.mayRename "no such module" (fun _ -> None))
 
 [<Fact>]
+let ``A compile doesn't look up the types of inlined definitions until they are asked for`` () =
+    // Only the backend reads them: a check, and the compile of a file that is not a build's root, never do.
+    let result = Compiler.compile "def x = [1, 2] \\ map { n -> n + 1 }\n"
+    Assert.True(result.TypeChecked, sprintf "%A" result.Diagnostics)
+    let typed = result.Typed.Value
+    Assert.False(typed.InlinedExprTypes.IsValueCreated)
+    Assert.False(typed.InlinedCalleeTypes.IsValueCreated)
+    Assert.False(typed.InlinedTypeDefs.IsValueCreated)
+    // Asked for, they are there: the prelude's `map` is inlined, and its nodes have types.
+    Assert.NotEmpty(typed.InlinedExprTypes.Value)
+
+[<Fact>]
 let ``A node's type is found without reading the modules that couldn't have it`` () =
     let file = (CheckedLibrary.read CheckedLibrary.path CheckedLibrary.build).Value
     let prelude = preludeIn file
     let node = prelude.RawExprTypes.Keys |> Seq.head
     let elsewhere = (file.Places |> List.find (fun place -> node < place.FirstNode || node > place.LastNode)).Key
     let unread: Lazy<CheckedResult> = lazy (failwith $"{elsewhere} was read")
-    let found = InlinedTypes.ofModules [ elsewhere, unread; preludeKey, lazy (Ok prelude) ] (fun _ -> None) [ [ node ] ]
+    let found = InlinedTypes.ofModules [ elsewhere, unread; preludeKey, lazy (Ok prelude) ] [ [ node ] ]
     Assert.Equal<int64 list>([ node ], found.ExprTypes.Keys |> List.ofSeq)
     Assert.False(unread.IsValueCreated)
     Assert.True(obj.ReferenceEquals(prelude, List.exactlyOne found.From))
@@ -183,7 +195,7 @@ let ``A node with no type reads only the modules it could be in, and a module th
     let none = (file.Places |> List.map _.LastNode |> List.max) + 1L
     let unread: Lazy<CheckedResult> = lazy (failwith "a module that couldn't have the node was read")
     let unplaced: Lazy<CheckedResult> = lazy (Error (Typed, []))
-    let found = InlinedTypes.ofModules [ preludeKey, unread; "no such module", unplaced ] (fun _ -> None) [ [ none ] ]
+    let found = InlinedTypes.ofModules [ preludeKey, unread; "no such module", unplaced ] [ [ none ] ]
     Assert.Empty(found.ExprTypes)
     Assert.False(unread.IsValueCreated)
     Assert.True(unplaced.IsValueCreated)
@@ -198,7 +210,7 @@ let ``A definition's nodes are looked up in its module alone, once that is found
     // have that module read.
     let other = file.Places |> List.find (fun place -> place.Key <> preludeKey && place.LastNode >= place.FirstNode && not (prelude.RawExprTypes.ContainsKey place.FirstNode))
     let unread: Lazy<CheckedResult> = lazy (failwith $"{other.Key} was read")
-    let found = InlinedTypes.ofModules [ preludeKey, lazy (Ok prelude); other.Key, unread ] (fun _ -> None) [ [ node; other.FirstNode ] ]
+    let found = InlinedTypes.ofModules [ preludeKey, lazy (Ok prelude); other.Key, unread ] [ [ node; other.FirstNode ] ]
     Assert.Equal<int64 list>([ node ], found.ExprTypes.Keys |> List.ofSeq)
     Assert.False(unread.IsValueCreated)
 

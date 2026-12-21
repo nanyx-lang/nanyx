@@ -213,14 +213,15 @@ module internal ShadowedContexts =
                         match defRenames.TryGetValue name with
                         | true, renames -> renameTy renames ty
                         | false, _ -> ty)
-                InlinedExprTypes = typed.InlinedExprTypes |> byNode renameTy
-                InlinedCalleeTypes = typed.InlinedCalleeTypes |> byNode renameTy
+                InlinedExprTypes = lazy (typed.InlinedExprTypes.Value |> byNode renameTy)
+                InlinedCalleeTypes = lazy (typed.InlinedCalleeTypes.Value |> byNode renameTy)
                 UseContexts = typed.UseContexts |> byNode renameTypeExpr
                 ContextInstances = typed.ContextInstances |> byNode (fun renames -> List.map (Option.map (renameInstance renames)))
                 InlinedTypeDefs =
-                    renamed
-                    |> Seq.filter (fun (KeyValue(name, _)) -> not (typed.TypeDefs.ContainsKey name))
-                    |> Seq.fold (fun acc (KeyValue(name, info)) -> acc |> Map.add name info) typed.InlinedTypeDefs }
+                    lazy
+                        (renamed
+                         |> Seq.filter (fun (KeyValue(name, _)) -> not (typed.TypeDefs.ContainsKey name))
+                         |> Seq.fold (fun acc (KeyValue(name, info)) -> acc |> Map.add name info) typed.InlinedTypeDefs.Value) }
 
     /// `diagnostic` with each renamed context it names written as a reader sees it, `nanyx/clock.Clock`, and without
     /// the fixes that would write one into the source, which can't name it.
