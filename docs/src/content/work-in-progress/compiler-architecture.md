@@ -1,6 +1,6 @@
 ---
 title: "The compiler's architecture"
-description: "The design the compiler is being rebuilt to: definitions with one name, questions with fingerprints, a store on disk and a linker"
+description: "The design the compiler is being rebuilt to: definitions with one name, questions with fingerprints, a store on disk and a linker, and modules as scope alone"
 order: 20
 ---
 
@@ -45,7 +45,8 @@ how they are optimised and what they write.
 | Definition | A top-level `def`, type, context or unit of a module, or a definition attached to a type. The unit every stage works on. |
 | Name | A definition's one identity: its package, its module and its own name. See [Names](#names). |
 | Instance | A generic definition at particular type arguments. Its name is the definition's with those arguments. |
-| Interface | What a module's importers can see of it: its exports and their types, and nothing of its bodies. |
+| Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking. |
+| Signature | What code outside a definition can depend on: its type, and the contexts it requires. Nothing of its body. |
 | Question | A function from a key to an answer, which reads other questions' answers and nothing else. Each stage is one. |
 | Fingerprint | A hash that stands for a value: two values with one fingerprint are the same value. |
 | Store | Where answers are kept, in memory and on disk, by question and key. |
@@ -59,8 +60,8 @@ flowchart TD
   text([A file's text]) --> parsed["Parsed<br/>(file)"]
   parsed --> declared["Declared<br/>(module)"]
   declared --> checked["Checked<br/>(definition)"]
-  checked --> interface["Interface<br/>(module)"]
-  interface --> checked
+  checked --> signature["Signature<br/>(definition)"]
+  signature --> checked
   checked --> lowered["Lowered<br/>(instance)"]
   lowered --> summary["Summary<br/>(function)"]
   summary --> optimised["Optimised<br/>(function)"]
@@ -69,8 +70,28 @@ flowchart TD
   linked --> ran([Run, or tests' outcomes])
 ```
 
-Every box is a question. An arrow is a read. Nothing reads backwards but `Checked`, which reads the `Interface` of the
-modules a definition names, never of its own.
+Every box is a question. An arrow is a read. Nothing reads backwards but `Checked`, which reads the `Signature` of the
+definitions a definition names, never its own.
+
+# Modules
+
+A module is how a program's author draws boundaries: what is private, what is exported, and what a name means in a
+file. The compiler needs it for exactly that, and it is one question, `Declared`, answered from syntax before any
+type is known: the names a module defines, which of them it exports, what it imports and under what names, and the
+keywords and instances those imports put in scope.
+
+After `Declared` has turned the names a definition writes into the definitions they mean, no stage has a module in
+it. A definition is checked against the signatures of the definitions it names, whichever modules they are in. Code is
+generated for a function and linked by name. An importer does not depend on a module, only on the definitions of it
+that it uses, so a change to one export reaches the code that names that export and no other.
+
+The one thing a module still decides after that is order: a module's top-level values are built, and a script's
+statements run, in the order the module writes them and after those of the modules it imports. `Declared` gives that
+order, and the linker writes the start function from it.
+
+Nothing in the design needs modules' imports to be free of cycles: a group of definitions that call each other is
+checked together wherever they are written. The language reports an import cycle today, and whether it should is a
+question about the language, not about this design.
 
 # Names
 
@@ -122,9 +143,9 @@ answers, through the engine, and nothing else: no global table, no cache of its 
 | Question | Key | Answer | Reads |
 |---|---|---|---|
 | `Parsed` | file | Its syntax tree and syntax errors | The file's text |
-| `Declared` | module | The names it defines, exports and imports; its fragments | `Parsed` of its files |
-| `Checked` | definition, or a group that call each other | Its type, its typed body, its diagnostics | `Parsed`, `Declared` of its module, `Interface` of each module it names, `Checked` of the definitions of its own module it names |
-| `Interface` | module | Each export with its type; exported types, contexts and units; what it re-exports; the keywords it adds | `Declared`, and `Checked` of its exports |
+| `Declared` | module | The names it defines, exports and imports; what its imports put in scope; the order of its top-level values | `Parsed` of its files, and `Declared` of the modules it imports |
+| `Checked` | definition, or a group that call each other | Its typed body and its diagnostics | `Parsed`, `Declared` of its module, and `Signature` of each definition it names |
+| `Signature` | definition | Its type and the contexts it requires, as written or, where it writes none, as its check finds them | `Declared`, and for a definition with no written type, `Checked` |
 | `Lowered` | instance | Its function in the core IR; the instances it calls | `Checked` of the definition; the layouts of the types it uses |
 | `Summary` | function | What a caller must know: which parameters it owns, whether it can wait, what it gives back | `Lowered`; `Summary` of what it calls |
 | `Optimised` | function | Its core IR after inlining, reference counting and reuse | `Lowered`; the `Summary`, and where it inlines the `Lowered`, of what it calls |
@@ -132,10 +153,10 @@ answers, through the engine, and nothing else: no global table, no cache of its 
 | `Linked` | roots and build kind | The WebAssembly module or modules | `Emitted` of everything the roots reach |
 | `Outcome` | test | Whether it passed, and what it wrote | `Linked` for that test's reach |
 
-What an interface leaves out matters as much as what it holds. It has no bodies, no types of private definitions,
-and **no source positions**: a position changes when any line above it does, and an interface that held one would
-change with every edit. A diagnostic that points into another module asks for that module's `Parsed` when it is
-written, not when the importer is checked.
+What a signature leaves out matters as much as what it holds. It has no body and **no source positions**: a position
+changes when any line above it does, and a signature that held one would change with every edit. A diagnostic that
+points at another definition asks for its file's `Parsed` when it is written, not when the code that names it is
+checked. A definition with a written type has a signature that needs no check at all.
 
 ## The engine
 
@@ -149,9 +170,11 @@ fingerprint its answer had. To answer a question it already has an answer for:
 3. Otherwise work the answer out again, recording what it reads. If its fingerprint comes out as before, everything
    that read it still stands.
 
-The third step is what makes an edit cheap. Changing a function's body changes its `Checked` answer, so its module's
-`Interface` is worked out again; the body's type is the same, so the interface's fingerprint is the same; so every
-importer's kept `Checked` answers stand, having been asked nothing more than one comparison each.
+The third step is what makes an edit cheap. Changing a function's body changes its `Checked` answer, so its
+`Signature` is worked out again; the body's type is the same, so the signature's fingerprint is the same; so the
+kept `Checked` answer of everything that names it stands, having been asked nothing more than one comparison. And
+when a type does change, only the definitions that name that definition are checked again, not everything that
+imports its module.
 
 Questions are pure, so any number are answered at once, on as many threads as the machine has. One question is
 answered once at a time: a second asker waits for the first. A cycle of questions is an error in the compiler, but
@@ -180,11 +203,12 @@ trees to be compiled again, this holds answers, the library's `Emitted` function
 for the length of that one check and thrown away after; what it gives back is immutable and canonical. It does not
 build a list of constraints to be solved again as it grows.
 
-A module's own definitions are checked in dependency order, those that call each other together. An exported
-definition with no written type gets its type from its check, which is why `Interface` reads `Checked`.
+Definitions are checked in dependency order, those that call each other together. A definition with no written type
+gets its type from its check, which is why `Signature` reads `Checked`.
 
-Importing a module reads its interface. Nothing of the module is copied into the importer: not its definitions, not
-their types, not its instances. A call to `core.money/Money.+` is a reference to that name.
+Importing a module puts names in scope, and that is all it does. Nothing of the module is copied into the importer:
+not its definitions, not their types, not its instances. A call to `core.money/Money.+` is a reference to that name,
+and the check of the caller reads that one definition's signature.
 
 Diagnostics are part of an answer. A kept answer gives the diagnostics it gave. A command sorts what it reports by
 file and position, so the order definitions were checked in never shows.
@@ -227,18 +251,21 @@ These are what keep the design from eroding. A change that needs to break one ch
 
 1. **One way to keep work.** Nothing but the engine remembers an answer. No stage has a cache of its own.
 2. **Stages meet only through questions.** A stage does not read another's data structures, only its answers.
-3. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
+3. **A module is scope and nothing else.** After `Declared`, no question has a module for its key, and no answer is
+   a module's.
+4. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
    depends on, and its answer will be kept when it shouldn't be.
-4. **An answer is immutable and canonical.** Mutable state lives inside the answering of one question.
-5. **One name.** Nothing is renamed, and nothing is identified by a number handed out at run time.
-6. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
-7. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
+5. **An answer is immutable and canonical.** Mutable state lives inside the answering of one question.
+6. **One name.** Nothing is renamed, and nothing is identified by a number handed out at run time.
+7. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
+8. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
 
 # What it replaces
 
 | Today | In the design |
 |---|---|
-| `ImportMerging`, `MergedImports`, a module's `Inlined` items and types | Reading an `Interface`; references by name |
+| `ImportMerging`, `MergedImports`, a module's `Inlined` items and types | `Declared` for what is in scope; `Signature` for each definition named; references by name |
+| `CheckedModule`, `TypedModule`: a module as the unit that is checked, kept and handed to the backend | `Checked` answers, a definition each |
 | `ModuleLinking.inlinedRenames`, `ownRenames`, `ShadowedContexts` | One name for each definition |
 | `ModuleLinking.reachedItems`, once per module | Reachability at the link, once |
 | Node and symbol ids from process-wide counters | Names, and places within a definition |
@@ -260,11 +287,11 @@ and the new run side by side across the whole test suite first, and must agree.
 |---|---|---|
 | 0. The spine | Names, fingerprints, the engine and the store, as new code with its own tests. Nothing uses them yet. | The engine answers, keeps, checks and cuts off as this page says, in memory and from disk, on questions made up for its tests. |
 | 1. Names | Every definition has its name, and the backend uses it. | `inlinedRenames`, `ownRenames` and renaming by import are gone. |
-| 2. Modules hold their own | `Checked` and `Interface` as questions, a module at a time for now, around today's checker. Imports read interfaces. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
-| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks one module. |
+| 2. Imports are scope | `Declared`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
+| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. |
 | 4. Functions as answers | `Lowered`, `Summary`, `Optimised` and `Emitted` as questions; emit leaves names in. | The backend's caches are gone. The library's functions are shipped. |
 | 5. The linker | Linking, binary out, the two kinds of build. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. |
-| 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving` is gone. An edit to one body checks one definition. |
+| 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
 # Built so far
 
