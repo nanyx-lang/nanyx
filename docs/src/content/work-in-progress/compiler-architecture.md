@@ -275,6 +275,12 @@ those, and the members' types are generalised together at the end, so within its
 not one for each use. The answer is the group's, kept under its members' names in order, and `Checked` and
 `Signature` of each member give its part of it. An edit to one member checks the group again.
 
+The engine knows nothing of definitions. A question may say how a group of its answers is worked out together, and
+`Checked` does. A cycle whose answers on the way round are of such a question is then a group: the engine gives up
+the checks it had begun, of which nothing is kept, and asks for the group's answers at once. Each is kept with what
+the group read, so all of a group stand or fall together. A group met while another is worked out joins it. A group
+known from syntax is asked for as one from the start, and nothing is begun and given up.
+
 A group is of definitions, wherever they are written. One across two modules needs those modules to import each
 other, which the language reports as an error today.
 
@@ -426,7 +432,11 @@ and the new run side by side across the whole test suite first, and must agree.
   it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
   it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
-  Still to come in stage 0: groups of questions that depend on each other.
+- **Groups** (in the engine): a question may give a way to work a group of its answers out together. A cycle among
+  such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
+  meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
+  one of a group both get its answers. `groups.budgets` holds what a group may work out as it forms, stands, changes
+  and breaks. With this, stage 0 is built.
 - **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
   makes one from a program yet; that is stage 1.
 - **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
