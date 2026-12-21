@@ -8,7 +8,7 @@ open TranspilerWasmTestHelpers
 
 /// The text of the one lifted lambda in `wat`, up to its export.
 let private lambdaText (wat: string) =
-    let lambdas = Text.RegularExpressions.Regex.Matches(wat, @"\(func \$(__lambda_\w+_\d+) ")
+    let lambdas = Text.RegularExpressions.Regex.Matches(wat, @"\(func \$(\w+\$lambda\d+) ")
     Assert.Equal(1, lambdas.Count)
     let name = lambdas.[0].Groups.[1].Value
     wat.Substring(lambdas.[0].Index, wat.IndexOf($"(export \"{name}\"", lambdas.[0].Index) - lambdas.[0].Index)

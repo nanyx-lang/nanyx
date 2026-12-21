@@ -12,14 +12,11 @@ open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrRewrite
 open Transpiler.Wasm.WasmRuntime
 
-/// What the name of a function's second version ends in.
-let private partsSuffix = "__parts"
-
 /// The name of the second version of the function `name`.
-let partsName (name: string) = name + partsSuffix
+let partsName (name: string) = Nanyx.MadeFunctions.parts name
 
 /// Whether the function `name` is a second version, which is called only by the module's own code, so never exported.
-let isPartsName (name: string) = name.EndsWith partsSuffix
+let isPartsName (name: string) = (Nanyx.MadeFunctions.ofParts name).IsSome
 
 /// The tags of `ty`, each with the type of its payload if it has one, when `ty` is a union of tags at least one of
 /// which is a cell: a tag whose payload is packed is a value already (see `CoreIrLayout.packs`).
@@ -277,7 +274,7 @@ let split (excluded: Set<string>) (definitions: Function list) (start: Function 
         let wanted = HashSet<string>()
         let rec want (name: string) =
             if wanted.Add name then
-                match parts |> Map.tryFind (name.Substring(0, name.Length - partsSuffix.Length)) with
+                match Nanyx.MadeFunctions.ofParts name |> Option.bind (fun first -> parts |> Map.tryFind first) with
                 | Some func -> partsCalledIn.Of func |> List.iter want
                 | None -> ()
         for func in definitions @ Option.toList start do

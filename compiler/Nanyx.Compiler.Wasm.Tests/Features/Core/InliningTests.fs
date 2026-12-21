@@ -144,7 +144,7 @@ def main = {
     let loop = functionText "spin" (transpileWat source)
     Assert.DoesNotContain("call $apply", loop)
     Assert.DoesNotContain("call_indirect", loop)
-    Assert.Contains("return_call $__lambda", loop)
+    Assert.Contains("return_call $spin$lambda", loop)
     runSource source |> assertRan "1000000\n"
 
 [<Fact>]

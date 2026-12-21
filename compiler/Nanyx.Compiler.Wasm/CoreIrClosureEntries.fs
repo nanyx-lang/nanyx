@@ -13,7 +13,7 @@ open Transpiler.Wasm.CoreIr
 open Transpiler.Wasm.CoreIrRewrite
 
 /// The name of the owning entry of the function `name`, when it is a copy.
-let owningName (name: string) = name + "__owning"
+let owningName (name: string) = Nanyx.MadeFunctions.owned name
 
 /// The functions some closure in `functions` is over: those a `MakeClosure` or a static closure names.
 let targets (functions: Function list) : Set<string> =

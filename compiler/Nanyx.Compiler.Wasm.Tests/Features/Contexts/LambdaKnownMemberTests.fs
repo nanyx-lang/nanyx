@@ -34,7 +34,7 @@ def listed: int -> int = { n -> list.length(countUp(n, [])) }
 [<Fact>]
 let ``list.sum of ints folds with a lambda that adds directly`` () =
     let wat = transpileWat summing
-    let lambdas = Regex.Matches(wat, @"\(func \$__lambda\S*__known [\s\S]*?\n  \)") |> Seq.map _.Value |> List.ofSeq
+    let lambdas = Regex.Matches(wat, @"\(func \$\w+\$lambda\d+\S*\$known [\s\S]*?\n  \)") |> Seq.map _.Value |> List.ofSeq
     Assert.NotEmpty(lambdas)
     for lambda in lambdas do
         Assert.DoesNotContain("call_indirect", lambda)
@@ -63,7 +63,7 @@ let ``list.sum of ints does about as much work as the fold it wraps written at i
 let ``seq.range of ints steps with direct calls of next and compare`` () =
     let source = normalized "def ranged: int -> int = { n -> seq.fold(seq.range(1, n), 0, { acc, x -> acc + x }) }\n"
     let wat = transpileWat source
-    let step = Regex.Match(wat, @"\(func \$__lambda\S*__known [\s\S]*?\n  \)")
+    let step = Regex.Match(wat, @"\(func \$\w+\$lambda\d+\S*\$known [\s\S]*?\n  \)")
     Assert.True(step.Success, "no specialised step")
     Assert.DoesNotContain("call_indirect", step.Value)
     use program = instantiateWasm source []

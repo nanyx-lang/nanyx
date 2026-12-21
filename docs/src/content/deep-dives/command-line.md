@@ -292,7 +292,7 @@ first; whether a function is in a cycle, is called once in the module, or is alr
 the functions it inlines. The next compile that lowers the same function, places and all, asks again in the same order,
 inlining into the same callees first and marking the same functions, and uses the result if every answer is the same.
 A replay that stops part way unmarks what it marked, since inlining asks whether a function is marked before marking
-it. Lambdas are named within their definition (`__lambda_main_0`), so an edit in one definition renames nothing in
+it. Lambdas are named within their definition (`main$lambda0`), so an edit in one definition renames nothing in
 another.
 
 And they keep each function's lowering to the core IR (`LowerCache.fs`). Lowering reads the typed module through

@@ -78,7 +78,7 @@ takes apart at once: every `Map.get` that finds its key gave a `#some`
 ([#2312](https://github.com/nanyx-lang/nanyx/issues/2312)). So such a function gets a second version, as GHC's
 worker/wrapper does for a function that returns a constructed value (`CoreIrTagReturns`, after inlining):
 
-- **The second version** (`half__parts` for `half`) returns the tag's code, an `i32`, and leaves the payload of a tag
+- **The second version** (`half$parts` for `half`) returns the tag's code, an `i32`, and leaves the payload of a tag
   that has one in a global of the payload's WebAssembly type, `$__nanyx_return_i32`, `_i64`, `_f32` or `_f64`, which it
   hands over to the caller as a function's result is. Its body is the function's, with each tag it makes leaving its
   payload in the slot, each call in tail position of a function with a second version calling that one, still a tail
@@ -366,8 +366,8 @@ member in a `use`, `use Console(write = { ... })`, whose member nothing in the m
 trap, which calls nothing, so nothing it would call is lowered: the console host's `provide` gives each of its contexts'
 members one, and most programs call few of them (`UnreadMembers`,
 [#3328](https://github.com/nanyx-lang/nanyx/issues/3328)). A call to a generic definition binds the definition's type
-variables to the types at the call, and asks for the specialisation at those type arguments (`id__int`,
-`id__string`), which is lowered in turn with the variables replaced. A type argument whose name would be longer than 48
+variables to the types at the call, and asks for the specialisation at those type arguments (`id#int`,
+`id#string`), which is lowered in turn with the variables replaced. A type argument whose name would be longer than 48
 characters is named `h_` and a hash of that name instead (`IrType.mangledLimit`): a handler's state, with its union of
 tags and its contexts, made names of hundreds of characters, which every call to it wrote out again in the module's
 text. Each specialisation is lowered once, however
@@ -391,14 +391,14 @@ contexts of the modules it imports that it doesn't name, and the backend types s
 (`TypedModule.InlinedTypeDefs`).
 
 Lambda lifting runs on the syntax tree first (`LambdaLifting.fs`): a lambda becomes a top-level function, named
-for the definition it is written in and numbered within it (`__lambda_main_0`), so that an edit to one definition
+for the definition it is written in and numbered within it (`main$lambda0`), so that an edit to one definition
 renames nothing in another, that
 takes a closure block as its environment, and the lambda is replaced by a closure over it, a call to the markers
 `ClosureSyntax.fs` names. What a lambda captures is `LambdaCaptures.capturedFrom`, which the editor's hover reads too
 (`LambdaCaptureHover`), so what hover says a lambda captures is what its closure holds. The IR lowers a lifted
 function where a closure over it is made, since only there are the
 types of what it captures known. A lambda written in a generic definition is specialised along with it
-(`__lambda_compose_0__int`), and the wrapper that lets a top-level function be passed as a value is lowered for each type it
+(`compose$lambda0#int`), and the wrapper that lets a top-level function be passed as a value is lowered for each type it
 is passed at. So a lifted function is always lowered at concrete types, and lifting stays on the syntax tree: moving it
 into the IR was considered and set aside in [#425](https://github.com/nanyx-lang/nanyx/issues/425). A lifted lambda
 captures only the context members it may call ([#934](https://github.com/nanyx-lang/nanyx/issues/934); see
@@ -420,7 +420,7 @@ others, typed from the context's definition. A call finds each member the callee
 found its context (a `use`, the caller's own members, an instance built from attached definitions, or the ambient
 `Console`). A member that is a top-level function (one of the ambient `Console`'s, or of an instance built from
 attached definitions) or a top-level value is known where the call is compiled, and is not passed: the call goes to a
-specialisation of the callee on it (`println__string__known`), which calls a known function directly and passes it on
+specialisation of the callee on it (`println#string$known`), which calls a known function directly and passes it on
 to the functions it calls as known. Only a member that is not known is passed as a closure: a `use` of a lambda, or a
 member a function that is not specialised on it passes on. A specialisation makes a closure over a known member only
 where it uses the member as a value, as when it passes it to `list.map` (`CoreIrLowerKnown.fs`). [Context
@@ -540,7 +540,7 @@ keeps them all, since what embeds it may give up the values its functions return
   built whole first.
 - **Closures have two entries** ([#1298](https://github.com/nanyx-lang/nanyx/issues/1298), `CoreIrClosureEntries.fs`).
   Each function a closure is over is in the closure's table slot, borrowing its environment, and a copy of it that
-  owns its environment, its owning entry (`__lambda_main_0__owning`), is in the slot after it. A tail call of a closure
+  owns its environment, its owning entry (`main$lambda0$owned`), is in the slot after it. A tail call of a closure
   that dies there calls the owning entry (`CallClosure` with `Owning`, which reads the slot and adds 1), since the
   caller could not drop the closure after the call; so does a call by name in tail position that passes such a
   closure as the environment, as the simplifier makes of a call of a closure it knows. Every other call of a closure

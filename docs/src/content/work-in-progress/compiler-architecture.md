@@ -479,6 +479,11 @@ where the engine first answers the compiler's questions.
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
   program's root, the standard library's, those attached to a type, and those of the imports the compiler writes
   itself. They are named with stage 2 ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
+- **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
+  definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
+  `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and
+  `dbg` read the parts back, and no longer take a name apart at its underscores. The types of a specialisation
+  are the backend's, written as it writes a type into a name, not yet the type arguments of a definition's name.
 - **The store on disk** (`Store`, in the same project): segments, as [The store](#the-store) describes them. A
   question says how its answer is written as bytes (`Form`) and its key as text (`Key`); an answer's fingerprint is
   of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it

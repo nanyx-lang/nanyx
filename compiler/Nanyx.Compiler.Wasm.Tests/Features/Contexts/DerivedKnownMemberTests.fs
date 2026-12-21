@@ -22,10 +22,10 @@ printed("c")
 """
     let wat = transpileWat source
     let name =
-        let start = wat.IndexOf "(func $prelude_loopStepping__"
+        let start = wat.IndexOf "(func $prelude_loopStepping#"
         Assert.True(start >= 0, "no loopStepping")
         wat.Substring(start + 7, wat.IndexOf(" ", start + 6) - start - 7)
-    Assert.EndsWith("__known", name)
+    Assert.EndsWith("$known", name)
     let loop = functionText name wat
     Assert.DoesNotContain("__ctx_Iterable", loop)
     Assert.DoesNotContain("__ctx_Enumerable", loop)

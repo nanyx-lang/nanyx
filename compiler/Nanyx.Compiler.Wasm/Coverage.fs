@@ -19,7 +19,7 @@ let private unitType = TyPrimitive "unit"
 
 /// Whether `name` is one the compiler made up, which code can't write: its own name, after the module a test build
 /// names it by, `__test0.add`, starts `__`.
-let private madeUp (name: Identifier) : bool = name.Substring(name.LastIndexOf '.' + 1).StartsWith "__"
+let private madeUp (name: Identifier) : bool = MadeUpNames.isMadeUp (name.Substring(name.LastIndexOf '.' + 1))
 
 /// Numbers the points of the files in `files`, in the order the walk meets them, and makes each a call (see `wrap`),
 /// recording the type of each call it makes. One that is `listing` only lists them, in code that may not be typed.

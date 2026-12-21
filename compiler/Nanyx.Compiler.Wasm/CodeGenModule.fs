@@ -22,7 +22,7 @@ open Transpiler.Wasm.CodeGenCoreIr
 let internal nameMarkers (options: WasmOptions) (typed: TypedModule) (definitionFunctions: CoreIr.Function list) =
     if options.Places then
         definitionFunctions
-        |> List.filter (fun func -> not (func.Name.StartsWith "__"))
+        |> List.filter (fun func -> not (func.Name.StartsWith "__" || Nanyx.MadeFunctions.isLifted func.Name))
         // By the function's name, which a frame has, and by its definition's, which a probe's entry has.
         |> List.collect (fun func ->
             let written = typed.WrittenNames |> Map.tryFind func.Source |> Option.defaultValue func.Source

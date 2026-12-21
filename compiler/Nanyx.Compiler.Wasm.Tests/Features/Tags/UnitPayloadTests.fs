@@ -44,7 +44,7 @@ let ``A function that gives #some() makes its code, and has no second version`` 
     let wat = transpileWat keeping
     let step = functionText "step" wat
     Assert.DoesNotContain("tag_box", step)
-    Assert.DoesNotContain("$step__parts", wat)
+    Assert.DoesNotContain("$step$parts", wat)
 
 [<Fact>]
 let ``Run - #some() is matched and compared as before, and printed as ok`` () =

@@ -1,5 +1,5 @@
 /// Lambda lifting. A lambda that appears as a value, with parameters or none, (a call or pipe argument, the right-hand
-/// side of a local `def`, ...) becomes a top-level function `__lambda_<owner>_N`, numbered within the definition it is written in, and the expression becomes a reference
+/// side of a local `def`, ...) becomes a top-level function `<owner>$lambdaN` (see `Nanyx.MadeFunctions`), numbered within the definition it is written in, and the expression becomes a reference
 /// to that name, so the rest of the backend only ever meets lambdas as definitions. A lambda that captures
 /// variables of its enclosing function is lifted too: what it captures travels in its closure block (see `lift`).
 module internal Transpiler.Wasm.LambdaLifting
@@ -105,7 +105,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
     // The context members the `use`s in scope load: each local a binding is evaluated into, with the keys the
     // member is in scope by (its own, and its name), oldest first.
     let mutable useMembers: (string * ContextMemberKey list) list = []
-    // How many names each owner has made so far: what lifting names (`__lambda_<owner>_0`, `__rec_go_0__<owner>`) and
+    // How many names each owner has made so far: what lifting names (`<owner>$lambda0`, `<owner>$rec0_go`) and
     // the locals it binds are numbered within the definition they come from, so that a name doesn't depend on the rest of
     // the program and an edit elsewhere renames nothing here (see `EmitCache`).
     let counters = System.Collections.Generic.Dictionary<string, int>()
@@ -116,12 +116,13 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             | false, _ -> 0
         counters[owner] <- number + 1
         number
-    // A top-level name made with the owner's next number. Two owners' names could still spell the same (`__lambda_a_b_0` is
-    // owner `a_b`'s and, by sanitizing, owner `a.b`'s), so a name already made takes the number after.
+    // A top-level name made with the owner's next number. Two owners' names could still spell the same as WebAssembly
+    // identifiers (`a_b$lambda0` is owner `a_b`'s and, by sanitizing, owner `a.b`'s), so a name already made takes the
+    // number after.
     let made = System.Collections.Generic.HashSet<string>()
     let rec fresh (name: int -> string) =
         let candidate = name (next ())
-        if made.Add candidate then candidate else fresh name
+        if made.Add(sanitizeIdentifier candidate) then candidate else fresh name
     // Whether some lambda is passed the members of contexts where it is called, which may be the ambient instance's.
     let mutable passesMembers = false
 
@@ -191,7 +192,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
         match wrappers.TryGetValue name with
         | true, existing -> existing
         | _ ->
-            let wrapperName = $"__fn_{sanitizeIdentifier name}"
+            let wrapperName = Nanyx.MadeFunctions.wrapper name
             let parameters = [ for index in 1 .. topLevelArities.[name] -> $"__arg{index}" ]
             let arguments =
                 match parameters with
@@ -337,7 +338,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                 // name with its self-references redirected there (a self-call passes the environment on),
                 // and the local is bound to its closure.
                 | DefStatement(isExport, name, _, Kind (RecSyntax.Call (Kind (Lambda(args, body, _)) as lambda))) when not args.IsEmpty ->
-                    let liftedName = fresh (fun number -> $"__rec_{sanitizeIdentifier name}_{number}__{sanitizeIdentifier owner}")
+                    let liftedName = fresh (fun number -> Nanyx.MadeFunctions.recursive owner number name)
                     let parameterNames = args |> List.map fst |> Set.ofList
                     let innerScope = Set.union parameterNames (LambdaCaptures.boundNames body |> Set.ofList) |> Set.add name
                     let liftedBody = liftExpr (Set.union scope innerScope) body |> redirectSelfReferences name liftedName
@@ -516,7 +517,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
         let captured =
             LambdaCaptures.capturedFrom scope parameterNames innerScope liftedBody
             |> withMembers (passedMembers local lambda) body liftedBody
-        let name = fresh (fun number -> $"__lambda_{sanitizeIdentifier owner}_{number}")
+        let name = fresh (fun number -> Nanyx.MadeFunctions.lambda owner number)
         if not (passedMembers local lambda).IsEmpty then passesMembers <- true
         lifted.Add(TopLevelItem.synthetic (Def (ValueDef(false, name, None, liftedLambda local lambda args captured liftedBody))))
         origins.[name] <- { Owner = owner; LocalName = None; Captured = captured; Source = Some lambda; Lambda = lambda; Local = local }

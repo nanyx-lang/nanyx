@@ -219,7 +219,7 @@
   (global $main__built (mut i32) (i32.const 0))
   (global $main__value (mut i64) (i64.const 0))
 
-  (func $classify__tags_ (param $value i32) (result i64) (local $__owned_0 i32)
+  (func $classify#tags_ (param $value i32) (result i64) (local $__owned_0 i32)
     local.get $value
     i32.const 260
     local.tee $__owned_0

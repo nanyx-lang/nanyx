@@ -35,12 +35,12 @@ let ``A call whose result a match takes apart at once allocates no cell for the 
 [<Fact>]
 let ``The second version calls itself with a tail call, and leaves the payload where the caller takes it`` () =
     let wat = transpileWat halving
-    let second = functionText "half__parts" wat
-    Assert.Contains("return_call $half__parts", second)
+    let second = functionText "half$parts" wat
+    Assert.Contains("return_call $half$parts", second)
     Assert.Contains("call $__nanyx_return_set_i64", second)
     Assert.DoesNotContain("tag_box", second)
     Assert.Contains("call $__nanyx_return_take_i64", functionText "halvesFrom" wat)
-    Assert.Contains("call $half__parts", functionText "half" wat)
+    Assert.Contains("call $half$parts", functionText "half" wat)
 
 [<Fact>]
 let ``A map lookup that finds its key allocates nothing for the #some it gives`` () =
@@ -109,8 +109,8 @@ println(described(5, ""))
     Assert.Equal("t5 n4 - r t1 \n", outcome.StandardOutput)
     Assert.Equal(0L, reportedMemory "live at exit" outcome)
     let wat = transpileWat source
-    Assert.Contains("call $__nanyx_return_set_i32", functionText "read__parts" wat)
-    Assert.Contains("call $__nanyx_return_set_f64", functionText "read__parts" wat)
+    Assert.Contains("call $__nanyx_return_set_i32", functionText "read$parts" wat)
+    Assert.Contains("call $__nanyx_return_set_f64", functionText "read$parts" wat)
 
 [<Fact>]
 let ``A wildcard that may match a tag with a payload takes the tag itself`` () =
@@ -132,4 +132,4 @@ println(picked(30))
     Assert.Equal("small 3\nother\n", outcome.StandardOutput)
     Assert.Equal(0L, reportedMemory "live at exit" outcome)
     // No call takes the tag apart as its parts, so `pick` has no second version.
-    Assert.DoesNotContain("(func $pick__parts ", transpileWat source)
+    Assert.DoesNotContain("(func $pick$parts ", transpileWat source)

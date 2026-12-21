@@ -83,7 +83,8 @@ let namedTypeKeyOfType (ty: NyxCompiler.Ty) : TypeKey option =
     typeKeyWith (fun v -> v.Name |> Option.map (fun name -> TypeKey(name, []))) ty
 
 /// `name` as a WebAssembly identifier. ASCII letters, digits, `_` and `-` are kept, as are the `/` and `:` of a
-/// definition's name (`app/shapes:area`, see `Nanyx.Name`), and a `.` becomes `_`. Any other
+/// definition's name (`app/shapes:area`, see `Nanyx.Name`) and the `#` and `$` of a function made for one
+/// (`area$lambda0`, see `Nanyx.MadeFunctions`), and a `.` becomes `_`. Any other
 /// character becomes its code in hex between dashes, `-20-` for a space, so that names that differ only there, such
 /// as `` `add points` `` and `add_points`, or `` Point.`==` `` and `` Point.`!=` ``, stay apart. Some names are
 /// sanitized twice, so a sanitized name is left as it is.
@@ -91,7 +92,7 @@ let sanitizeIdentifier (name: string) =
     let sanitized =
         name
         |> Seq.map (fun c ->
-            if Char.IsAsciiLetterOrDigit c || c = '_' || c = '-' || c = '/' || c = ':' then string c
+            if Char.IsAsciiLetterOrDigit c || c = '_' || c = '-' || c = '/' || c = ':' || c = '#' || c = '$' then string c
             elif c = '.' then "_"
             else $"-%X{int c}-")
         |> String.concat ""
