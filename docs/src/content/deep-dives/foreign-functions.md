@@ -37,7 +37,7 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
 - **The runtime's own imports.** What WASI preview 1 lacks, the `nanyx` runtime supplies under a module name of its
   own, `nanyx:<area>`. A component, which `nanyx build` writes, uses the standard WASI 0.3 interface instead
   ([Components](./components)). A core module that imports one runs under `nanyx run`, and fails to load under another
-  WASI runtime, which is accurate: it needs what only this runtime gives it. There are four. One is `nanyx:http`
+  WASI runtime, which is accurate: it needs what only this runtime gives it. There are six. One is `nanyx:http`
   (`Nanyx.Runtime.HttpImport`), which the console host implements `Http` on in a core module; in a component,
   `Http` is on `wasi:http/client`, with no change to programs, since they see only `Http`:
   - `start(request: i32, length: i32) -> i32` starts the request written in the `length` bytes at `request` with
@@ -100,6 +100,10 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
   ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a
   time, with `nanyx/host.memory`'s `writeBytes` and `bytesAt`, as the hosts' HTTP does.
+  The sixth is `nanyx:memorycache` (`Nanyx.Runtime.MemoryCacheImport`), the cache the console host and the HTTP host write
+  `MemoryCache` on: `get`, `receive` and `delete` are as `nanyx:keyvalue`'s, and `set(key: i32, keyLength: i32, value: i32,
+  valueLength: i32, nanoseconds: i64)` keeps a value for that long. The cache is in the runtime's memory, and is a console
+  program's run's, or a served build's.
 - **Host memory.** `nanyx/host.memory` is written over intrinsics of its own, private to the standard library as the
   others are (`__nanyx_memory_allocate`, `__nanyx_memory_read_i32`, `__nanyx_string_address`, ...): a read or a
   write is the one instruction that does it (`CoreIrEmit`'s `memoryAccesses`), a block comes from the allocator every

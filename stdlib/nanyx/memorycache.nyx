@@ -1,0 +1,73 @@
+--| A cache in the host's memory: a function that keeps something for a while, so as not to ask for
+  it or work it out again, requires [`MemoryCache`], and calls [`get`], [`set`] and [`delete`]. It
+  suits what can always be had again, such as a token a server gives for an hour or the result of
+  a slow query.
+
+  A host provides `MemoryCache` to the program's entry point, as it provides `Clock`. The HTTP host
+  under `nanyx run` shares one between the requests it answers, though each has an instance of its
+  own, until the server stops or the program is reloaded; the console host's lasts as long as the
+  run. A cache may forget anything at any time, to make room, and a host's component root keeps
+  nothing, so a program reads what it finds and is ready to find nothing. What must be kept is
+  `KeyValue`'s, in `nanyx/keyvalue`.
+
+  A test runs a function under a cache of its own with [`fresh`].
+export module memorycache
+
+import nanyx/clock as (Clock)
+
+--| A cache of `string` values by `string` keys, each kept for a time. A host supplies one, and
+  [`fresh`] makes one for a test. [`get`], [`set`] and [`delete`] are how to call it.
+export context MemoryCache = (
+  --| The value kept under a key, or `#notFound` when there is none, or its time has passed.
+  cachedValue: string -> #some(string) | #notFound
+  --| Keeps a value, given second, under the key given first, for a time, in place of what was kept
+    there.
+  cacheValue: (string, string, Time(int)) -> ()
+  --| Removes what is kept under a key, if anything is.
+  uncacheValue: string -> ()
+)
+
+--| The value kept under `key`, or `#notFound` when there is none, its time has passed, or the cache
+  has forgotten it.
+export def get: [MemoryCache] string -> #some(string) | #notFound = { key ->
+  cachedValue(key)
+}
+
+--| Keeps `value` under `key` for `time`, in place of what was kept there:
+  `memorycache.set("token", token, 55min)`. With no time, or less, nothing is kept under it.
+
+  Every part of the program shares the cache, so begin a key with what it is for, and put in it
+  everything the value depends on, such as the user a token was given to.
+export def set: [MemoryCache] string, string, Time(int) -> () = { key, value, time ->
+  cacheValue(key, value, time)
+}
+
+--| Removes what is kept under `key`, if anything is.
+export def delete: [MemoryCache] string -> () = { key ->
+  uncacheValue(key)
+}
+
+--| Runs `body` under a `MemoryCache` that starts empty, tells the time by the `Clock`'s `ticks`, and
+  is forgotten when `body` returns: a test gives the code it tests a cache with no host, and with a
+  `Clock` of its own decides when what is kept there expires.
+export def fresh: [c, Clock] ([c, MemoryCache] () -> a) -> a = { body ->
+  memory {
+    mut kept: Map(string, (value: string, until: Time(int))) = Map[]
+
+    use MemoryCache(
+      cachedValue = { key ->
+        match Map.at(kept, key)
+          | #some(entry) -> if ticks() < entry.until then #some(entry.value) else #notFound
+          | #notFound -> #notFound
+      }
+      cacheValue = { key, value, time ->
+        if time > 0ns
+          then (kept := Map.insert(kept, key, (value = value, until = ticks() + time)))
+          else kept := Map.remove(kept, key)
+      }
+      uncacheValue = { key -> kept := Map.remove(kept, key) }
+    )
+
+    body()
+  }
+}

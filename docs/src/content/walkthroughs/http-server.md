@@ -82,7 +82,9 @@ def notes: [KeyValue] () -> string = { _ ->
 `get(key)` gives `#some(value)` or `#notFound`, `set(key, value)` keeps a value, `delete(key)` removes one, and
 `keys()` lists the keys in order. `nanyx run` keeps them in the project's `.nanyx` folder, so they are still there when
 the server restarts. A test gives the handler a store of its own, kept in memory, with `keyvalue.inMemory`
-([Keeping state between requests](../standard-tools/hosts#keeping-state-between-requests)).
+([Keeping state between requests](../standard-tools/hosts#keeping-state-between-requests)). What is only worth keeping for
+a while, such as a token another server gave, goes in `MemoryCache` instead
+([Caching between requests](../standard-tools/hosts#caching-between-requests)).
 
 # Keep state in Redis
 
@@ -215,8 +217,8 @@ doesn't take.
 # Key concepts
 
 - **The handler is the entry point.** The HTTP host takes a `Request -> Response`, and provides `Http` for requests
-  the handler makes itself, `KeyValue` for what it keeps, and `Tcp` for a database such as Redis, but neither `Console` nor `FileSystem`: a library that
-  writes files can't be used here.
+  the handler makes itself, `KeyValue` for what it keeps, `MemoryCache` for what it keeps for a while, and `Tcp` for a
+  database such as Redis, but neither `Console` nor `FileSystem`: a library that writes files can't be used here.
 - **Each request runs on its own.** Every request is answered by a fresh instance of the program, so no memory is
   shared between requests, and one whose handler crashes is answered with a 500 while the others carry on. What
   outlasts a request is in `KeyValue`, or in a database such as Redis.

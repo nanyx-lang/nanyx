@@ -10,13 +10,15 @@
 
   The host provides what [`http.host`] does: `Http`, on `wasi:http/client`, `Async`, `Random`, on
   `wasi:random`, and `Clock`, on `wasi:clocks`. What the host library `nanyx.wasi` writes them on is
-  a call that waits where it is made, so the program stays synchronous.
+  a call that waits where it is made, so the program stays synchronous. Its `MemoryCache` keeps
+  nothing, since the program runs afresh for each request.
 export module http.host.wasi
 
 import (
   nanyx/async as (Async)
   nanyx/clock as (Clock, wholeMilliseconds)
   nanyx/host
+  nanyx/memorycache as (MemoryCache)
   nanyx/random as (Random)
   nanyx.http/client as (Http)
   nanyx.http/request as (Request)
@@ -32,10 +34,17 @@ import (
   `Clock` that reads `wasi:clocks`. A request whose method `Request` has no case for is answered
   with a 400.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Http, Random] Request -> Response) -> ()
+  : [HostRuntime, Async] ([Async, Clock, Http, MemoryCache, Random] Request -> Response) -> ()
   = { answer ->
     use Http(sendRequest = { request -> sendThroughWasi(request) })
     use Random(bits = { _ -> wasiRandom.bits() })
+
+    -- An instance keeps nothing for the next, so the cache forgets everything, as a cache may.
+    use MemoryCache(
+      cachedValue = { _ -> #notFound }
+      cacheValue = { _, _, _ -> () }
+      uncacheValue = { _ -> () }
+    )
 
     use Clock(
       now = { _ -> Instant.epoch \plus(clocks.timeOfDay()) }

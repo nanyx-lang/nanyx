@@ -143,7 +143,7 @@ flowchart TD
   which only a host may require, is left out: it has an error of its own, `NYX0238`.
 - **`Env`** is declared in `nanyx.cli/env` (`args`, `variable`, `exit`), and `run` `use`s it beside `Console`, with
   `FileSystem`, `Http` (see below), `Random`, `Clock` and `Tcp`, so its parameter is
-  `[Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a`; an entry that requires fewer
+  `[Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random, Tcp] () -> a`; an entry that requires fewer
   contexts fits. The host's prelude re-exports
   `Env`, so its members are ambient names in every module of the program. Its members are functions of the host's own
   over WASI's `args_sizes_get` and `args_get`, `environ_sizes_get` and `environ_get`, and `proc_exit`, declared with
@@ -266,9 +266,14 @@ flowchart TD
   listener binds its port again and finds it taken. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
   It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
-  the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share but for
-  the connections they give back, which
+  the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): shared by the requests' instances, as their cache and
+  the connections they give back are, which
   `nanyx run` keeps in the project's `.nanyx/keyvalue` (`KeyValueImport.Store`, which `WasmServer.serve` is given).
+  It `use`s a `MemoryCache` too, declared in `nanyx/memorycache`, on the runtime's `nanyx:memorycache`
+  (`nanyx.wasi/memorycache`), backed by the runtime's `MemoryCache` class: a dictionary, with its keys in the order they
+  expire, that holds at most 64 MiB and forgets what expires soonest to make room. A served build has one of its own, as
+  it has a pool of connections, since another build may read what it kept differently; a console program's run has one
+  too. The component roots' `MemoryCache` keeps nothing, so a program that caches builds as a component and asks again.
   `keyvalue.inMemory` is the library's own `KeyValue`, a map in a `mut` cell, for a test.
   `Request.path` takes the path from the whole URL the runtime passes. Its component root, `http.host.wasi`, which
   `nanyx build` builds a `wasi:http/service` component from, is on [Components](./components#the-http-hosts-component-root).

@@ -317,6 +317,7 @@ module WasmRunner =
             use store = new Store(engine)
             use pool = new ConnectionPool(PoolLimits.Standard)
             use connections = new TcpImport.Connections(pool)
+            let cache = MemoryCache()
             let profiler = profiled |> Option.map (fun _ -> GuestProfiler(engine, module', profileInterval))
             profiler |> Option.iter (fun profiler -> profiler.Watch store)
             // A recorded run's calls of WASI go through wrappers, which `connect` connects to the real WASI once the
@@ -328,6 +329,7 @@ module WasmRunner =
                 AsyncImport.define linker waits
                 HttpImport.define linker waits
                 TcpImport.define linker waits connections
+                MemoryCacheImport.define linker cache
             Probing.define linker (spanTable program) listener
             Probing.defineDbg linker dbg
             define linker
@@ -341,7 +343,7 @@ module WasmRunner =
                 try
                     let instance = linker.Instantiate(store, module')
                     instantiated <- Some instance
-                    session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
+                    session |> Option.iter (RecordedImports.connect engine store module' instance connections (fun linker -> MemoryCacheImport.define linker cache))
                     // A program with no top-level code has no start function to export.
                     match start |> Option.map instance.GetAction with
                     | Some null

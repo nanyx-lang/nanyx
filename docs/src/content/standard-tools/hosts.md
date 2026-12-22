@@ -36,7 +36,7 @@ The entry point is passed to the host's `run` function, so it must have the type
 ```text
 main.nyx:3:1: error NYX0237: Host can't run the entry point 'main'
   It doesn't fit the host 'nanyx.cli.host/cli.host'
-  expected: [Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a
+  expected: [Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random, Tcp] () -> a
   found:    int -> int
 ```
 
@@ -53,9 +53,10 @@ The console host, `nanyx.cli.host`, runs command-line programs. It provides eigh
 - [`Async`](../stdlib/async) lets a function wait. The calls of `nanyx.fs` and `nanyx.http` wait, so they require it, and so does every function that calls them.
 - [`Random`](../stdlib/random) gives random numbers, drawn from the operating system's random source, through the functions of `nanyx/random`. `random.seeded` gives the same numbers on every run instead.
 - [`Clock`](../stdlib/clock) gives the time of day, `now()`, an `Instant`, and `ticks()`, a `Time(int)` that never goes backwards, for timing.
+- [`MemoryCache`](../stdlib/memorycache) keeps values for a time, for as long as the program runs, through the functions of `nanyx/memorycache`.
 - [`Tcp`](../stdlib/tcp) opens connections over TCP, which read and write bytes, through the functions of `nanyx/tcp`: see [Connecting over TCP](#connecting-over-tcp).
 
-The host has a _prelude_: a module whose exports every module of the program sees without importing them. The console host's brings in `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `Random`, `Tcp`, `print`, `println`, `eprint` and `eprintln`, so a program uses them with no import:
+The host has a _prelude_: a module whose exports every module of the program sees without importing them. The console host's brings in `Async`, `Clock`, `Console`, `Env`, `FileSystem`, `Http`, `MemoryCache`, `Random`, `Tcp`, `print`, `println`, `eprint` and `eprintln`, so a program uses them with no import:
 
 ```nanyx
 match args()
@@ -100,6 +101,7 @@ does, on WASI 0.3. Its world is `nanyx:console/command`, which is `wasi:cli/comm
 - One that does imports `wasi:http/client` too: `wasmtime run -S http out/greet.wasm` provides it.
 - A component reaches only the directories the runtime that runs it opens for it: `wasmtime run --dir . out/greet.wasm`
   opens the current directory, where a relative path is found.
+- The component root's `MemoryCache` keeps nothing: `memorycache.get` always gives `#notFound`, as a cache may.
 - The component root doesn't provide `Tcp` yet, so a program that requires it is an error at its entry point in a
   component build ([`NYX0237`](./errors#nyx0237)), and runs under `nanyx run` only
   ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
@@ -108,8 +110,8 @@ does, on WASI 0.3. Its world is `nanyx:console/command`, which is `wasi:cli/comm
 
 The HTTP host, `nanyx.http.host`, serves a program whose entry point is a request handler, a `Request -> Response`
 function. It provides `Http`, for requests the handler makes itself, with `Async`, so that the handler can wait on
-them, `Random`, `Clock`, `KeyValue`, a store that keeps state from one request to the next, and `Tcp`, and neither `Console`
-nor `FileSystem`. While one handler waits, the host answers other requests. Each request is answered by a fresh
+them, `Random`, `Clock`, `KeyValue`, a store that keeps state from one request to the next, `MemoryCache`,
+which keeps values between requests for a while, and `Tcp`, and neither `Console` nor `FileSystem`. While one handler waits, the host answers other requests. Each request is answered by a fresh
 instance of the program, so no memory is shared between requests, and a handler that stops the program ends only its
 own request, which is answered with a 500.
 
@@ -191,6 +193,37 @@ def main = {
 #some(Ada)
 ```
 
+## Caching between requests
+
+What a handler can always have again, but would rather not ask for each time, it keeps in
+[`MemoryCache`](../stdlib/memorycache), such as a token another server gives for an hour, or what a slow query gave:
+
+```nanyx fragment
+import nanyx/memorycache as memorycache
+
+def token: [Async, Http, MemoryCache] () -> #some(string) | HttpError = { _ ->
+  match memorycache.get("bank/token")
+    | #some(token) -> #some(token)
+    | #notFound ->
+      match signIn()
+        | #some(token) ->
+          memorycache.set("bank/token", token, 55min)
+          #some(token)
+        | e -> e
+}
+```
+
+- **It is kept in the memory of the `nanyx` that serves the program**, and shared by every request. Unlike `KeyValue`'s
+  store, nothing in it is written to a file, and it is gone when the server stops. A request's trace does hold what the
+  request read from the cache and kept there, as it holds everything else it read.
+- **It may forget.** A value is forgotten when its time has passed, and sooner when the cache is full: it holds 64 MiB of
+  keys and values, and makes room by forgetting those that expire soonest. A reload under `--watch` starts with an empty
+  one. What must be kept is `KeyValue`'s.
+- **Every part of the program shares it**, so a key begins with what it is for. It must hold everything the value depends
+  on: a token kept for one user, under a key that doesn't say who, is given to them all.
+
+A test gives the code it tests a cache of its own with `memorycache.fresh`, under a `Clock` that says when values expire.
+
 ## Serving a browser client
 
 A server can serve a [browser app](#the-browser-host)'s page beside its routes, from the same origin, so that the app
@@ -248,7 +281,7 @@ writes `dbg` and its crashes to. `nanyx run` serves the program as it always has
 module, as before.
 
 A component is built from the host's component root, `http.host.wasi`, which provides `Http`, `Async`, `Random` and
-`Clock` on WASI 0.3, as the core root does. Neither root provides `Env`: the world has no environment to read. The
+`Clock` on WASI 0.3, as the core root does, and a `MemoryCache` that keeps nothing. Neither root provides `Env`: the world has no environment to read. The
 component root doesn't provide `KeyValue` or `Tcp` yet, so a program that requires either is an error at its entry point
 in a component build ([`NYX0237`](./errors#nyx0237)), and is served by `nanyx run` only: no runtime of
 the world yet keeps a `wasi:keyvalue` store between requests that it could be built on

@@ -13,7 +13,7 @@
 
   (data (i32.const 256) "\00\00\00\00\0e\00\00\00Hello, World!\0a\00\00")
 
-  (func $__nanyx_start (local $__inlined12__in1__in4 i32) (local $__inlined16__in1__in4 i32) (local $__inlined20__in1__in4 i32) (local $__inlined24__in1__in4 i32) (local $__inlined32__in1 i32)
+  (func $__nanyx_start (local $__inlined12__in1__in4 i32) (local $__inlined16__in1__in4 i32) (local $__inlined20__in1__in4 i32) (local $__inlined24__in1__in4 i32) (local $__inlined35__in1 i32)
     i32.const 280
     i32.const 12
     i32.add
