@@ -77,7 +77,9 @@ def main = {
 let ``A tail call runs in constant stack from the binary too`` () =
     let wat, (output, _, ended) =
         assertRunsTheSame
-            """def count = { n: int, total: int -> if n == 0 then total else count(n - 1, total + 1) }
+            """def count: int, int -> int = { n, total -> if n == 0 then total else counted(n - 1, total + 1) }
+
+def counted: int, int -> int = { n, total -> if n == 0 then total else count(n - 1, total + 1) }
 
 @entry
 def main = {

@@ -36,7 +36,7 @@ let ``A call whose result a match takes apart at once allocates no cell for the 
 let ``The second version calls itself with a tail call, and leaves the payload where the caller takes it`` () =
     let wat = transpileWat halving
     let second = functionText "half$parts" wat
-    Assert.Contains("return_call $half$parts", second)
+    Assert.Contains("br $__again", second)
     Assert.Contains("call $__nanyx_return_set_i64", second)
     Assert.DoesNotContain("tag_box", second)
     Assert.Contains("call $__nanyx_return_take_i64", functionText "halvesFrom" wat)

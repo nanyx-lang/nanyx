@@ -47,7 +47,10 @@ let ``A recursive function is not inlined`` () =
 
 println("{countdown(5)}")
 """
-    Assert.Contains("return_call $countdown", functionText "countdown" (transpileWat source))
+    let wat = transpileWat source
+    // Its call of itself is a jump back to its start (see `CoreIrEmitSelfCalls`).
+    Assert.Contains("br $__again", functionText "countdown" wat)
+    Assert.Contains("call $countdown", wat)
     runSource source |> assertRan "0\n"
 
 [<Fact>]

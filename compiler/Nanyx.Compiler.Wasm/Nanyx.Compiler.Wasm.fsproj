@@ -101,6 +101,7 @@
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />
     <Compile Include="IntArithmeticCode.fs" />
+    <Compile Include="CoreIrEmitSelfCalls.fs" />
     <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
