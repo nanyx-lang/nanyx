@@ -463,6 +463,16 @@ module MadeUpQuestions =
         | Some problem -> Assert.Fail problem
         | None -> ()
 
+    /// Runs `work` on a thread of its own. Two askers that must be under way at once are started with this and not with
+    /// `Task.Run`: the other tests running can keep every thread of the pool busy, and the second would then wait for
+    /// longer than the test does.
+    let onOwnThread (work: unit -> 'T) : Threading.Tasks.Task<'T> =
+        Threading.Tasks.Task.Factory.StartNew(
+            work,
+            Threading.CancellationToken.None,
+            Threading.Tasks.TaskCreationOptions.LongRunning,
+            Threading.Tasks.TaskScheduler.Default)
+
     /// The texts an engine is told, by name, read from `texts` as it is when one is loaded.
     let textsFrom (texts: Collections.Generic.Dictionary<string, string>) =
         Input<string, string>("text", Key.text, Fingerprint.ofText, fun name -> texts[name])
