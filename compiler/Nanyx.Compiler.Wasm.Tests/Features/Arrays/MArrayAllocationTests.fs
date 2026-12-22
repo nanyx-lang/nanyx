@@ -22,7 +22,7 @@ def made: int -> int = { n ->
 
 def created: int -> int = { n ->
   memory {
-    def xs: MArray(int) = MArray.create(n)
+    def xs: MArray(int) = MArray.defaults(n)
     MArray.length(xs)
   }
 }

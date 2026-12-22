@@ -62,7 +62,7 @@ let private runMain (body: string) =
 // Cut to 32 bits, 2^32 + 5 is 5.
 [<InlineData(4294967301L)>]
 let ``An array too large for memory is out of memory, not a smaller block (#3644)`` (count: int64) =
-    let outcome = runMain $"  def xs: array(int) = array.create({count})\n  println(array.length(xs))"
+    let outcome = runMain $"  def xs: array(int) = array.defaults({count})\n  println(array.length(xs))"
     Assert.Equal(Error Nanyx.Runtime.OutOfMemory, outcome)
 
 [<Fact>]

@@ -317,7 +317,7 @@ let ``A script's block may give its MArray, of a written type, to a def that nam
         churn
         + """
 println(memory {
-  def xs: MArray(int) = MArray.create(1000)
+  def xs: MArray(int) = MArray.defaults(1000)
   churn(xs, 7, 0)
 })
 """
@@ -329,7 +329,7 @@ let ``A script's MArray of a written type still can't leave its block after a de
         churn
         + """
 println(MArray.length(memory {
-  def xs: MArray(int) = MArray.create(10)
+  def xs: MArray(int) = MArray.defaults(10)
   xs
 }))
 """

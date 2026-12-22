@@ -46,8 +46,8 @@ let ``create requires a Default of the element type`` () =
     let source =
         """
 import nanyx/collections
-def fs: Array(int -> int) = array.create(2)
+def fs: Array(int -> int) = array.defaults(2)
 """
     let message, at = missingContext (normalized source)
-    Assert.Equal("array.create", at)
+    Assert.Equal("array.defaults", at)
     Assert.Contains("'Default'", message)

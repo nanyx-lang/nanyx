@@ -62,7 +62,7 @@ let ``A type named before a square-bracket literal offers its import`` () =
 
 [<Fact>]
 let ``A type written with arguments offers its import, and is reported at its name`` () =
-    let source = "def b: MArray(int) = MArray.create(5)\n"
+    let source = "def b: MArray(int) = MArray.defaults(5)\n"
     let diagnostic = single (Compiler.compile source)
     Assert.Equal(DiagnosticCodes.UnknownType.Code, diagnostic.Code)
     Assert.Equal((source.IndexOf "MArray(", source.IndexOf "MArray(" + 6), (diagnostic.Span.Value.Start, diagnostic.Span.Value.End))

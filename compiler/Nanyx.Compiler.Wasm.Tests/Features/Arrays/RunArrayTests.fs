@@ -71,16 +71,27 @@ let ``Run - init, map and fold`` () =
     |> assertRan "[0, 1, 4, 9]\n[1, 2, 5, 10]\n14\n[]\n"
 
 [<Fact>]
-let ``Run - create fills each slot with its type's default`` () =
+let ``Run - defaults fills each slot with its type's default`` () =
     printing
-        [ "def ints: Array(int) = array.create(3)"
-          "def strings: Array(string) = array.create(2)"
-          "def none: Array(int) = array.create(-1)"
+        [ "def ints: Array(int) = array.defaults(3)"
+          "def strings: Array(string) = array.defaults(2)"
+          "def none: Array(int) = array.defaults(-1)"
           "println(ints)"
           "println(strings \\map({ s -> \"<{s}>\" }))"
           "println(array.length(none))" ]
     |> runSource
     |> assertRan "[0, 0, 0]\n[<>, <>]\n0\n"
+
+[<Fact>]
+let ``Run - replicate fills each slot with the value it is given`` () =
+    printing
+        [ "def built = \"a\" ++ \"b\""
+          "println(array.replicate(-1, count = 3))"
+          "println(array.replicate(built, count = 2))"
+          "println(array.length(array.replicate(built, count = -1)))"
+          "println(built)" ]
+    |> runSource
+    |> assertRan "[-1, -1, -1]\n[ab, ab]\n0\nab\n"
 
 [<Fact>]
 let ``Run - arrays are equal when their elements are, in order`` () =
