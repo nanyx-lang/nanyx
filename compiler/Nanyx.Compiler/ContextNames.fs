@@ -126,6 +126,22 @@ let bind (env: TypeEnv) (state: InferState) (lambda: Expression) (body: Expressi
                     | None -> next
                 TypeEnv.declare name symbol (TypeEnv.mono context.Ty) env', next))) (Ok (env, state))
 
+/// `state`, inferring the lambda whose body is `body`, with each plain context that body names with `context l` recorded
+/// as used by the lambda, whatever else it does with it: the body starts by keeping the members of the instance it is
+/// given (see `ExpressionRewrites.writeContextNames`), so the lambda is given them only if its type requires the
+/// context. A parameterised context's instance is in the lambda's type already (see `LambdaContexts.suppliedWithin`).
+let recordNamed (body: Expression) (state: InferState) : InferState =
+    match body.Kind with
+    | ContextNames _ ->
+        let named =
+            state.ContextNames
+            |> Map.toList
+            |> List.map snd
+            |> List.filter (fun context -> context.Body = body.Id && context.Instance.IsNone && not context.Members.IsEmpty)
+            |> List.map (fun context -> TyApply(WrittenContexts.canonical state context.Context, []))
+        LambdaContexts.record named state
+    | _ -> state
+
 /// The instance `value` loads, where it is a name a lambda binds with `context l` in `env`: the name's symbol, its
 /// type, and its context's members to bind again. None for any other value.
 let loaded (env: TypeEnv) (state: InferState) (value: Expression) : (TypeScheme * ContextName) option =

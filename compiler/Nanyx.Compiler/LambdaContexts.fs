@@ -4,7 +4,8 @@
 ///
 /// While a lambda's body is inferred, each context that something in it requires where it runs is recorded for the
 /// innermost lambda around it: a call to a function that requires the context or to one of its members, a call to a
-/// function value whose type requires it, and what a call's context variables stand for. A lambda made inside another
+/// function value whose type requires it, what a call's context variables stand for, and a name the lambda gives the
+/// context (see `ContextNames.recordNamed`). A lambda made inside another
 /// is not run by it, so what it uses is its own. A context a `use` inside the lambda supplies is not one it uses: it
 /// runs with that instance. A def's own body is not such a lambda: what it uses are the def's
 /// contexts, checked as they always are. A parameterised context's instance is found where the lambda is made, as a call
