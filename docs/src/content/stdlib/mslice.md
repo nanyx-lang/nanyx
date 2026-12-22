@@ -38,6 +38,9 @@ element gives `#notFound` or `#outOfRange` past the end, never a trap.
 
 Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
 `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0..<3)` makes a slice of the mutable array `xs`.
+A slice is only ever taken of an array there already is, so there is no `MSlice.fromList`: make
+an `MArray`, and `xs \slice(0..)` is all of it.
+
 Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
 `MArray.sortBy(xs, key)` and the rest, each stable.
 
@@ -56,23 +59,6 @@ def MArray.slice: [Memory] MArray(a), Interval(int) -> MSlice(a)
 The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage, so that a change to
 one shows in the other: `xs \slice(0..<3)` is the first three. The indices are moved into `0` to
 the length of `xs`.
-
-## `MSlice.fromList`
-
-```nanyx fragment
-def MSlice.fromList: [Memory] list(a) -> MSlice(a)
-```
-
-A slice of all of a new [`MArray`](marray) of the elements of `xs`, in order.
-
-## `MSlice.fromArray`
-
-```nanyx fragment
-def MSlice.fromArray: [Memory] array(a) -> MSlice(a)
-```
-
-A slice of all of a new [`MArray`](marray) of a copy of the elements of `xs`, in order: changing
-it leaves `xs` as it is.
 
 ## `MSlice.length`
 

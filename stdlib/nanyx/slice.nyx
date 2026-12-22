@@ -17,8 +17,10 @@
   array, as [`Slice.slice`] does, and copy nothing.
 
   Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
-  `Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`, and the
-  literal `Slice[1, 2, 3]` a slice of all of a new array.
+  `Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`.
+
+  A slice is only ever taken of an array there already is, so there is no `Slice.fromList` or
+  `Slice[1, 2, 3]`: make an `Array`, and `xs \slice(0..)` is all of it.
 module slice
 
 import (
@@ -42,16 +44,6 @@ def within: Array(a), int, int, Interval(int) -> Slice(a) = { items, start, leng
   shorter.
 export def array.slice: array(a), Interval(int) -> Slice(a) = { xs, indices ->
   within(xs, 0, array.length(xs), indices)
-}
-
---| All of `xs`, as a slice that shares its storage. The literal `Slice[1, 2, 3]` is made with it.
-export def Slice.fromArray: Array(a) -> Slice(a) = { xs ->
-  Slice(items = xs, start = 0, length = array.length(xs))
-}
-
---| The elements of `xs`, in order, as a slice of all of a new array.
-export def Slice.fromList: list(a) -> Slice(a) = { xs ->
-  Slice.fromArray(array.fromList(xs))
 }
 
 --| How many elements `s` views.

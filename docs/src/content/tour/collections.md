@@ -157,7 +157,7 @@ def other = Bag[3, 4]
 println(list.length(bag.items))
 ```
 
-The standard library's `list`, `set`, `map`, `Array`, `Slice`, `seq` (`seq[1, 2, 3]` is a sequence), `Stack`, `Queue`, `Trie` and mutable collections get their literals the same way, with nothing special about them. A `fromArray` that requires a context makes the literal require it: `MStack[1, 2]` needs `Memory`, so it is written inside a `memory` block. A literal of a type with no `fromArray` is an error (NYX0257).
+The standard library's `list`, `set`, `map`, `Array`, `seq` (`seq[1, 2, 3]` is a sequence), `Stack`, `Queue`, `Trie` and mutable collections get their literals the same way, with nothing special about them. A `fromArray` that requires a context makes the literal require it: `MStack[1, 2]` needs `Memory`, so it is written inside a `memory` block. A literal of a type with no `fromArray` is an error (NYX0257): `Slice` and `MSlice` have none, since a slice is a view of an array there already is.
 
 Generic code builds a literal of its type variable by requiring the prelude's `FromArray` context of it, which every type with an attached `fromArray` has. Its associated type `item` is the type of the items, so the function below builds whichever collection it's called at:
 

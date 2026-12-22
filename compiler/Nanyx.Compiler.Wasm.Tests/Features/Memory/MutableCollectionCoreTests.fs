@@ -6,6 +6,12 @@ open TranspilerWasmTestHelpers
 // The core functions that only read, and in-place `sort`, `reverse` and `fill`, on `MList`, `MArray`, `MStack` and
 // `MSlice` (#2192). The run tests run with memory checks on, so an element a function does not give up is reported.
 
+/// An expression for a `kind` of the elements of the list `items`. A slice is taken of an array, not made from a list.
+let private madeFrom (items: string) (kind: string) =
+    match kind with
+    | "MSlice" -> $"MArray.fromList({items}) \slice(0..)"
+    | _ -> $"{kind}.fromList({items})"
+
 /// A program that runs `body` on `xs`, a `kind` made from `[3, 1, 4, 1, 5]`, and one made from no elements.
 let private readOnly (kind: string) =
     normalized $"""import nanyx/collections.mutable
@@ -13,11 +19,11 @@ let private readOnly (kind: string) =
 @entry
 def main = {{
   memory {{
-    def xs = {kind}.fromList([3, 1, 4, 1, 5])
+    def xs = {madeFrom "[3, 1, 4, 1, 5]" kind}
     println((xs \fold(0, {{ a, x -> a * 10 + x }}), xs \find {{ x -> x > 3 }}, xs \findIndex {{ x -> x > 3 }}))
     println((xs \any {{ x -> x > 4 }}, xs \all {{ x -> x > 0 }}, xs \contains(9), xs \isEmpty))
     println(xs \selectOne {{ x -> seq {{ if x > 3 then yield x * 10 }} }})
-    def empty: {kind}(int) = {kind}.fromArray(Array[])
+    def empty: {kind}(int) = {madeFrom "[]" kind}
     println((empty \fold(7, {{ a, x -> a + x }}), empty \find {{ x -> true }}, empty \findIndex {{ x -> true }}))
     println((empty \any {{ x -> true }}, empty \all {{ x -> false }}, empty \contains(1), empty \isEmpty))
     println(empty \selectOne {{ x -> seq {{ yield x }} }})
@@ -42,6 +48,8 @@ let private readOnlyOutput =
 let ``Run - the read-only core functions read the elements in order`` (kind: string) =
     runSource (readOnly kind) |> assertPrinted readOnlyOutput
 
+let private fruit = """["pear", "fig", "apple", "kiwi"]"""
+
 /// A program that sorts, reverses and fills a `kind` of strings, and does each to an empty one.
 let private rearranged (kind: string) =
     normalized $"""import nanyx/collections.mutable
@@ -49,7 +57,7 @@ let private rearranged (kind: string) =
 @entry
 def main = {{
   memory {{
-    def xs = {kind}.fromList(["pear", "fig", "apple", "kiwi"])
+    def xs = {madeFrom fruit kind}
     xs \sort
     println({kind}.toList(xs))
     xs \sortBy {{ x -> string.length(x) }}
@@ -60,7 +68,7 @@ def main = {{
     println({kind}.toList(xs))
     xs \fill("plum")
     println({kind}.toList(xs))
-    def empty: {kind}(string) = {kind}.fromList([])
+    def empty: {kind}(string) = {madeFrom "[]" kind}
     empty \sort
     empty \reverse
     empty \fill("plum")
@@ -130,8 +138,8 @@ let private searches =
 def arrays: int -> int = { n -> memory { if MArray.fromList(list.init(n, { i -> i })) \any { x -> x < 0 } then 1 else 0 } }
 def arraysBuilt: int -> int = { n -> memory { MArray.length(MArray.fromList(list.init(n, { i -> i }))) } }
 
-def slices: int -> int = { n -> memory { if MSlice.fromList(list.init(n, { i -> i })) \any { x -> x < 0 } then 1 else 0 } }
-def slicesBuilt: int -> int = { n -> memory { MSlice.length(MSlice.fromList(list.init(n, { i -> i }))) } }
+def slices: int -> int = { n -> memory { if MArray.fromList(list.init(n, { i -> i })) \slice(0..) \any { x -> x < 0 } then 1 else 0 } }
+def slicesBuilt: int -> int = { n -> memory { MSlice.length(MArray.fromList(list.init(n, { i -> i })) \slice(0..)) } }
 
 def lists: int -> int = { n -> memory { if MList.fromList(list.init(n, { i -> i })) \any { x -> x < 0 } then 1 else 0 } }
 def listsBuilt: int -> int = { n -> memory { MList.length(MList.fromList(list.init(n, { i -> i }))) } }
