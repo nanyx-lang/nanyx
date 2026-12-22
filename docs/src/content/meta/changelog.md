@@ -8,6 +8,43 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.89.0
+
+*22 December 2026*
+
+A program can now encrypt a TCP connection with TLS, so a client such as nanyx.postgres can reach a server that isn't on
+the same machine or a private network. Watching a large package's tests got faster, too.
+
+**Standard library**
+
+- `tcp.secure(connection, serverName, trust)` puts TLS over an open connection, and checks the server's certificate
+  against the authorities the system trusts (`#system`), against the ones a program gives (`#authority(pem)`), or not at
+  all (`#unchecked`). The console and HTTP hosts provide it under `nanyx run`
+  ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp), [`tcp`](../stdlib/tcp)).
+- **This breaks code** that writes its own `use Tcp(...)`: `Tcp` has a new member, `secureConnection`, and its
+  `writeBytes`, like `tcp.write`, gives `ok` where it gave `#ok`. `tcp.fake` has both, so a fake built on it needs no
+  change. nanyx.redis 0.4.0 builds with the new `Tcp` ([`tcp`](../stdlib/tcp)).
+
+**Tools**
+
+- `--timings` also says how long each step of a phase took, such as the code generator's passes
+  ([Timings](../standard-tools/command-line#timings)).
+- Hover, type hints and messages show a product of dimensions with `×`, as `Mass(float) × Time(float)`. Source still
+  writes `*` ([Derived dimensions](../language-guide/units-of-measure#derived-dimensions)).
+
+**Performance**
+
+- A warm `nanyx test --watch` on a large package spends much less time checking and generating WebAssembly: an
+  inlined definition's types are looked up one definition at a time and only when the backend asks, the code
+  generator's passes reuse the functions an edit didn't touch, and unused helpers are pruned without splitting the
+  program's text.
+- The compile server gives back memory it isn't using after a large command, instead of exiting and starting cold on
+  the next one. Repeated test runs of a 10,000-line package take about 4 s each, where every third one took twice that.
+
+**Fixes**
+
+- Comparing a measured value of a generic storage with a literal inside a `proc` block no longer fails to type check.
+
 # 0.88.0
 
 *20 December 2026*
