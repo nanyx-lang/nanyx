@@ -121,7 +121,8 @@ comparison: `n + 1` overflowed when it is less than `n`. A sum or difference of 
 product by whether both are in an `Int32`'s range. Where the test fails, the operator's helper, such as
 `__nanyx_int_add`, is called with the same operands: it stops the program if the result overflowed, and otherwise, as for
 a product of large numbers that fits, gives the same result. A range's count in a `for` isn't tested, since the range
-ends before it could overflow. The narrower sized integers' operators call their helpers (`SizedIntegerCode.fs`).
+ends before it could overflow, and a release build leaves out the test where the operands' ranges show that it can't fail
+([Overflow checks that can't fail](inlining.md#overflow-checks-that-cant-fail)). The narrower sized integers' operators call their helpers (`SizedIntegerCode.fs`).
 
 A `UInt64` is held as an `int` is. `Int8`, `Int16`, `Int32`, `UInt8`, `UInt16` and `UInt32` are
 `i32`s in locals, sign-extended or zero-extended from their width as they are signed or not. In a field, a list

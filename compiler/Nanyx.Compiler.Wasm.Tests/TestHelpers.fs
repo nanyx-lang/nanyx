@@ -861,6 +861,11 @@ type WasmProgram(engine: Wasmtime.Engine, store: Wasmtime.Store, instance: Wasmt
         match func.Invoke value with
         | :? int64 as result -> int result
         | result -> result :?> int
+    /// What the function `name`, which takes an int and gives one, gives for `argument`, all 64 bits of each; none when it
+    /// stops the program.
+    member _.CallInt(name: string, argument: int64) : int64 option =
+        try Some(instance.GetFunction(name).Invoke(Wasmtime.ValueBox.op_Implicit argument) :?> int64)
+        with :? Wasmtime.TrapException -> None
     /// How much work calling the function `name` with `argument` does: the fuel it uses, which is about one for each
     /// instruction it runs, the same however busy the machine is. A test that compares two calls' costs compares
     /// these, not the time they take. A `memory.copy` costs one whatever its length, and where in memory the data is
