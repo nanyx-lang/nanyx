@@ -36,6 +36,12 @@ publish job puts its platform's beside `nanyx`. Each of those jobs first checks 
 example as an executable and running it, with the component and what `nanyx run` prints for it from the
 `Native runner sample` job. `osx-x64`'s is built on an Apple silicon machine for Intel, and run under Rosetta.
 
+GitHub often has no Mac free, and cancels a job that has waited about 15 minutes for one, which would fail the whole
+run and hold up a release. So `main` keeps each macOS runner it has built and checked in the Actions cache, under a hash
+of the runner's sources (`compiler/Nanyx.NativeRunner`), and its `Native runner` jobs for macOS hand that one on from a
+Linux machine until those sources change. A run of a branch always builds and checks them on a Mac, so run the workflow
+on a release's PR before merging it.
+
 The workflow smoke-tests the `linux-x64` binary: it runs `--help`, a one-line script, and a package `nanyx new` made,
 and the package again as a native executable, so an archive without its packages or its runner, or whose embedded
 Wasmtime library didn't survive single-file publishing, fails.
