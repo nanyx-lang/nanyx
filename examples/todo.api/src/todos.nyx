@@ -94,7 +94,7 @@ def encoded: Todo -> string = { t ->
 --| Keeps `t` under its number, in place of what was there.
 def keep: [Async, Tcp] Client, Todo -> () = { client, t ->
   match redis.set(client, keyOf(t.id), encoded(t))
-    | #ok -> ()
+    | ok -> ()
     | e -> failed(e)
 }
 
