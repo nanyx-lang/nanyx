@@ -311,6 +311,20 @@ def array.`++`: array(a), array(a) -> array(a)
 
 An array of the elements of `xs`, then those of `ys`: what `xs ++ ys` gives for two arrays.
 
+## `array.concat`
+
+```nanyx fragment
+def array.concat: [Iterable(c, elem = array(a), effect = [b]), b] c -> array(a)
+```
+
+An array of the elements of each of `pieces` in turn, from any collection of arrays. It copies each
+element once, however many pieces there are, where joining them one by one with `++` copies the
+first of them again for each that follows.
+
+```nanyx test
+assert(array.concat([Array[1, 2], Array[], Array[3]]) == Array[1, 2, 3])
+```
+
 ## `array.zip`
 
 ```nanyx fragment

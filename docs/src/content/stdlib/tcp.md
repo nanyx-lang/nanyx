@@ -13,8 +13,8 @@ host that provides it.
 gives up to `max` bytes of what has arrived, waiting until something has, and no bytes once the other end has closed
 the connection; and `tcp.close(connection)` closes it. A connection carries bytes, an `Array(UInt8)`, one byte to an
 element. Text goes through `string.toUtf8` and `string.fromUtf8`, and what arrives comes in pieces of any size, so a
-client keeps what it has read and not yet used, and joins it with what it reads next: `Array[...kept, ...more]` copies
-each into one new array.
+client reads its protocol's messages with `tcp.readNext(reader, parse)`, where `parse` says where in the bytes a message
+ends, or how many it needs: `readNext` reads until all of one has arrived, and keeps what came after it for the next.
 
 `tcp.fake` runs a function under a `Tcp` whose connections are answered by a function of what is written to them, so a
 client's test needs no server:
@@ -68,8 +68,9 @@ A connection carries bytes, `Array(UInt8)`, in both directions: [`write`](#write
 gives up to as many as it is asked for of what has arrived, waiting until something has, and no
 bytes once the other end has closed the connection. A text protocol turns its text into bytes with
 `string.toUtf8`, and bytes back into text with `string.fromUtf8`. What arrives comes in pieces of
-any size, so a client keeps what it has read and not yet used, joined with what it reads next:
-`Array[...kept, ...more]`.
+any size, so a protocol's messages are read through a [`Reader`](#reader), which keeps what has arrived and
+not yet been used: [`readNext`](#readnext) gives the next message, from a function that says where in the bytes
+one ends, reading as much more as that takes.
 
 [`secure`](#secure) puts TLS over a connection, so that what it reads and writes is encrypted and the
 server is the one named: a client connects, and secures the connection either at once or, as
@@ -217,6 +218,79 @@ must know to go on using it. The connection is closed to whoever gives it back. 
 one that the next can use as if it were new: with no reply still to read but those they expect,
 and nothing left over, such as an open transaction. Close any other. One that wasn't borrowed is
 closed.
+
+## `Reader`
+
+```nanyx fragment
+type Reader = private (connection: Connection, held: array(UInt8), at: int)
+```
+
+What has arrived on a connection and not yet been used, which [`reader`](#reader-1) starts and [`readNext`](#readnext)
+takes messages from. A reader doesn't change: each message comes with the reader to read the next
+one from, and an earlier one isn't to be used again.
+
+## `reader`
+
+```nanyx fragment
+def reader: Connection -> Reader
+```
+
+A reader of `connection` that holds nothing yet. A connection has one at a time: what a reader holds,
+another, or [`read`](#read), would miss.
+
+## `connectionOf`
+
+```nanyx fragment
+def connectionOf: Reader -> Connection
+```
+
+The connection `reader` reads, to write to or to close.
+
+## `unread`
+
+```nanyx fragment
+def unread: Reader -> array(UInt8)
+```
+
+The bytes `reader` holds: those that have arrived and that no message has used.
+
+## `readNext`
+
+```nanyx fragment
+def readNext: [c, Async, Tcp] Reader, ([c] (array(UInt8), int) -> #some(a, int) | #incomplete(int) | r) -> #some(a, Reader) | #closed | TcpError | r
+```
+
+The next message on `reader`'s connection, and the reader to read the one after it from, waiting until
+all of it has arrived.
+
+`parse` finds the message. It is given bytes and the place in them where the message starts, and gives
+`#some(message, end)`, with the place where the next starts; or `#incomplete(size)` when they hold only
+part of it, with how many bytes, counted from its start, it is known to need, 1 when it can't say; or
+anything else, such as why the bytes are no message, which `readNext` then gives as it is. It isn't
+called again until that many bytes have arrived, so a protocol that writes a message's length at its
+front has it read once, however many pieces it comes in.
+
+`#closed` is when the other end closed the connection before a whole message arrived, or before any of
+it did. A failure to read is a [`TcpError`](#tcperror).
+
+```nanyx fragment
+-- A message is a byte that says how long it is, then that many bytes.
+def message: Array(UInt8), int -> #some(Array(UInt8), int) | #incomplete(int) = { bytes, start ->
+  match array.at(bytes, start)
+    | #notFound -> #incomplete(1)
+    | #some(length) ->
+      def end = start + 1 + UInt8.toInt(length)
+
+      if array.length(bytes) < end
+        then #incomplete(end - start)
+        else #some(Slice.toArray(array.slice(bytes, start + 1..<end)), end)
+}
+
+match tcp.readNext(tcp.reader(connection), message)
+  | #some(first, rest) -> ...
+  | #closed -> ...
+  | e -> ...
+```
 
 ## `fake`
 
