@@ -34,6 +34,10 @@ let rec isHeapType (ty: IrType) =
     | IrError
     | IrWord -> false
 
+/// Whether the references `var` holds are counted: its value can be on the heap, and it isn't an array that is never
+/// counted (see `CoreIrBlockArrays`).
+let isCounted (var: Var) = var.Kind <> Uncounted && isHeapType var.Type
+
 /// Whether a value of `ty` is a tag of a union with no payloads but packed ones, which is never a cell, so its code is
 /// read with no call of `Helpers.tagCode`: the value itself, or its low bits where a tag packs a payload (see
 /// `CoreIrLayout.packs`).

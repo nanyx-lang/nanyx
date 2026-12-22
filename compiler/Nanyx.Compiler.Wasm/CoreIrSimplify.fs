@@ -392,6 +392,7 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
             (match v.Kind with
              | Param
              | Local
+             | Uncounted
              | MatchTemp
              | PatternBound -> true
              | Temp

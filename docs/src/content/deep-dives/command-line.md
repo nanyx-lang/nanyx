@@ -325,7 +325,8 @@ from one compile to the next while they are equal (`FunctionMemo.Interned`). A f
 made nothing of again, and is the same object after each of these passes. Reference counting reads facts of the
 functions a function calls too, how each uses its parameters, whether it gives an address in a string and its owning
 entry, so it keeps what it made for the facts it read (`FunctionMemo.MemoWhen`), and counts a function again only when
-one of them has changed. The emit cache then finds a function by the function itself, without comparing it with the
+one of them has changed. Keeping mutable arrays in their `memory` blocks reads what the functions given one do with it,
+and is kept in the same way. The emit cache then finds a function by the function itself, without comparing it with the
 other versions of a function of its name it holds. On a 10,000-line copy of examples/thaw, 21 files, after a one-line
 edit of a file nothing imports, these passes take about 117 ms rather than 305, and emitting the functions about 33 ms
 rather than 41.

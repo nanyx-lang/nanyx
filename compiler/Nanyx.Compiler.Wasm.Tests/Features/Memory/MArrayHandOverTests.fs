@@ -12,13 +12,6 @@ let private program =
 
 def total: Array(int) -> int = { xs -> array.fold(xs, 0, { acc, x -> acc + x }) }
 
-def made: int -> int = { n ->
-  memory {
-    def xs = MArray.init(n, { i -> i })
-    MArray.length(xs)
-  }
-}
-
 def handed: int -> int = { n ->
   def xs = memory {
     def items = MArray.init(n, { i -> i })
@@ -67,22 +60,21 @@ def vectorCopied: int -> int = { n ->
 [<Fact>]
 let ``MArray - toArray at the MArray's last use allocates nothing for the array`` () =
     use program = instantiateWasm program []
-    let madeAllocations, count = allocationsOf program "made" 100
     let liveBefore = program.LiveBlocks
     let handedAllocations, total = allocationsOf program "handed" 100
-    Assert.Equal(100, count)
     Assert.Equal(4950, total)
-    Assert.Equal(madeAllocations, handedAllocations)
+    // The array, the box that puts it on a region, and the region.
+    Assert.Equal(3, handedAllocations)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]
 let ``MArray - toArray copies when the MArray is used afterwards`` () =
     use program = instantiateWasm program []
-    let madeAllocations, _ = allocationsOf program "made" 100
     let liveBefore = program.LiveBlocks
     let copiedAllocations, total = allocationsOf program "copied" 100
     Assert.Equal(4950 * 100000 + 4950 + 1000, total)
-    Assert.Equal(madeAllocations + 1, copiedAllocations)
+    // The array, its box and the region, and the copy.
+    Assert.Equal(4, copiedAllocations)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]

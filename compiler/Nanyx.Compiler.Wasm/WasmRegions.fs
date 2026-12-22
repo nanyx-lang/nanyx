@@ -37,6 +37,12 @@ module Names =
     let regionStore = "__nanyx_region_store"
     let regionStoreOutermost = "__nanyx_region_store_outermost"
 
+    /// Makes a mutable array that can't outlive its block (see `CoreIrBlockArrays`), its elements not yet written:
+    /// `count size -> array`, with `size` an element's. It is on no region.
+    let blockArrayNew = "__nanyx_block_array_new"
+    /// Frees one: `array ->`.
+    let blockArrayFree = "__nanyx_block_array_free"
+
 /// The global that holds the innermost region while a `memory` block runs, and 0 otherwise, and the one that holds the
 /// outermost region.
 let innermostGlobal = "$__nanyx_region"
@@ -49,6 +55,8 @@ let private nextOffset = 4
 let ownerOffset = 8
 let private prevOffset = 12
 let private depthOffset = 16
+/// The offset of what a box holds, past its links.
+let private boxValueOffset = 16
 let private regionSize = 20
 
 /// How far before a tracked object's pointer its block starts: its count and its info word, as a record's.
@@ -263,6 +271,69 @@ let private regionEndHelper =
           $"  call ${WasmAllocator.Names.free}"
           ")" ]
 
+/// How far past a box's pointer the array in the same block is: past the box's links and its value, and the array's count.
+let private boxedArray = 24
+
+/// Makes the box and the array it holds in one block, each with a count of 0, so that nothing counts them. A count of 0
+/// or less makes an empty array, and a block of more than 4 GB is out of memory, as for any array.
+let private blockArrayNewHelper =
+    lines
+        [ $"(func ${Names.blockArrayNew} (param $count i64) (param $size i32) (result i32)"
+          "  (local $box i32)"
+          "  (local $array i32)"
+          "  local.get $count"
+          "  i64.const 0"
+          "  local.get $count"
+          "  i64.const 0"
+          "  i64.gt_s"
+          "  select"
+          "  local.tee $count"
+          $"  i64.const {(int64 System.UInt32.MaxValue - 64L) / 8L}"
+          "  i64.gt_u"
+          "  if"
+          yield! outOfMemory "    "
+          "  end"
+          "  local.get $count"
+          "  i32.wrap_i64"
+          "  local.get $size"
+          "  i32.mul"
+          $"  i32.const {headerSize + boxedArray + 4}"
+          "  i32.add"
+          $"  call ${WasmAllocator.Names.alloc}"
+          $"  i32.const {headerSize}"
+          "  i32.add"
+          "  local.tee $box"
+          $"  i32.const {headerSize}"
+          "  i32.sub"
+          "  i64.const 0"
+          "  i64.store align=4"
+          "  local.get $box"
+          $"  i32.const {boxedArray}"
+          "  i32.add"
+          "  local.tee $array"
+          "  i32.const 4"
+          "  i32.sub"
+          "  i32.const 0"
+          "  i32.store"
+          "  local.get $box"
+          "  local.get $array"
+          $"  i32.store offset={boxValueOffset}"
+          "  local.get $array"
+          "  local.get $count"
+          "  i32.wrap_i64"
+          "  i32.store"
+          "  local.get $box"
+          ")" ]
+
+let private blockArrayFreeHelper =
+    lines
+        [ $"(func ${Names.blockArrayFree} (param $box i32)"
+          "  local.get $box"
+          $"  i32.const {headerSize}"
+          "  i32.sub"
+          $"  call ${WasmAllocator.Names.free}"
+          ")" ]
+
 /// Each helper, by name.
 let helpers =
     [ Names.regionGlobals, globalsText
@@ -272,7 +343,9 @@ let helpers =
       Names.regionUnlink, regionUnlinkHelper
       Names.regionMove, regionMoveHelper
       Names.regionMerge, regionMergeHelper
-      Names.regionEnd, regionEndHelper ]
+      Names.regionEnd, regionEndHelper
+      Names.blockArrayNew, blockArrayNewHelper
+      Names.blockArrayFree, blockArrayFreeHelper ]
 
 /// What each helper calls.
 let dependencies =
@@ -283,4 +356,6 @@ let dependencies =
       Names.regionUnlink, []
       Names.regionMove, []
       Names.regionMerge, [ Names.regionGlobals ]
-      Names.regionEnd, [ WasmAllocator.Names.retain; WasmAllocator.Names.free ] ]
+      Names.regionEnd, [ WasmAllocator.Names.retain; WasmAllocator.Names.free ]
+      Names.blockArrayNew, [ WasmAllocator.Names.alloc ]
+      Names.blockArrayFree, [ WasmAllocator.Names.free ] ]

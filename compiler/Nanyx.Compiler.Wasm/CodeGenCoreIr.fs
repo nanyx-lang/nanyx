@@ -48,6 +48,14 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         step "finding what the program reaches" (fun () ->
             definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported)
 
+    // The mutable arrays that stay in the `memory` block they are made in, which need no region (see `CoreIrBlockArrays`).
+    let definitionFunctions, startFunction =
+        let all =
+            step "keeping arrays in their blocks" (fun () ->
+                let functions = definitionFunctions @ Option.toList startFunction
+                CoreIrBlockArrays.inBlocks (CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName functions) functions)
+        checkedAfter "keeping arrays in their blocks" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
+
     // The regions of blocks that nothing can put an object on (see `CoreIrUnusedRegions`).
     let definitionFunctions, startFunction =
         let all = step "leaving out unused regions" (fun () -> CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction))

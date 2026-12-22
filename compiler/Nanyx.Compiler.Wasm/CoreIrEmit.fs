@@ -894,6 +894,8 @@ type private FunctionEmitter(context: EmitContext) =
         | CallRuntime(name, [ object ], _) when name = WasmRegions.Names.regionTrack ->
             let slot = context.FunctionSlot (CoreIrRegions.dropContentsName (atomType object)) 1
             join "\n    " [ atoms [ object ]; $"i32.const {slot}"; $"call ${helper name}"; "i32.const 0" ]
+        | CallRuntime(name, [ count ], _) when name = WasmRegions.Names.blockArrayNew ->
+            join "\n    " [ atoms [ count ]; $"i32.const {CoreIrLayout.size (arrayElement (CoreIrRegions.arrayIn expr.Type))}"; $"call ${helper name}" ]
         // A value stored where it may outlive its `memory` block is promoted first (see `CoreIrPromotion`): onto the region
         // of the object it is stored into, onto the outermost region, or, for a block's result, onto the region of the
         // block around it, if there is one, before the block's own region ends.
