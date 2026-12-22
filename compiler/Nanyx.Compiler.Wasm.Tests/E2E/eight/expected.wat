@@ -71,7 +71,7 @@
     local.get $r
   )
 
-  (func $factorial (param $n_i64 i64) (result i64)
+  (func $factorial (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
     local.get $n_i64
     i64.const 1
     i64.le_s
@@ -83,15 +83,45 @@
         local.get $n_i64
     local.get $n_i64
     i64.const 1
+    i64.sub
+    local.tee $__checked_0
+    local.get $n_i64
+    i64.gt_s
+    if
+    local.get $n_i64
+    i64.const 1
     call $__nanyx_int_sub
+    drop
+    end
+    local.get $__checked_0
     call $factorial
+    local.set $__checked_right_2
+    local.tee $__checked_left_1
+    local.get $__checked_right_2
+    i64.mul
+    local.set $__checked_0
+    local.get $__checked_left_1
+    i64.const 2147483648
+    i64.add
+    local.get $__checked_right_2
+    i64.const 2147483648
+    i64.add
+    i64.or
+    i64.const 4294967295
+    i64.gt_u
+    if
+    local.get $__checked_left_1
+    local.get $__checked_right_2
     call $__nanyx_int_mul
+    drop
+    end
+    local.get $__checked_0
       )
     )
   )
   (export "factorial" (func $factorial))
 
-  (func $fib (param $n_i64 i64) (result i64)
+  (func $fib (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
     local.get $n_i64
     i64.const 1
     i64.le_s
@@ -102,24 +132,84 @@
       (else
         local.get $n_i64
     i64.const 1
+    i64.sub
+    local.tee $__checked_0
+    local.get $n_i64
+    i64.gt_s
+    if
+    local.get $n_i64
+    i64.const 1
     call $__nanyx_int_sub
+    drop
+    end
+    local.get $__checked_0
     call $fib
     local.get $n_i64
     i64.const 2
+    i64.sub
+    local.tee $__checked_0
+    local.get $n_i64
+    i64.gt_s
+    if
+    local.get $n_i64
+    i64.const 2
     call $__nanyx_int_sub
+    drop
+    end
+    local.get $__checked_0
     call $fib
+    local.set $__checked_right_2
+    local.tee $__checked_left_1
+    local.get $__checked_right_2
+    i64.add
+    local.set $__checked_0
+    local.get $__checked_left_1
+    local.get $__checked_0
+    i64.xor
+    local.get $__checked_0
+    local.get $__checked_right_2
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+    local.get $__checked_left_1
+    local.get $__checked_right_2
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
       )
     )
   )
   (export "fib" (func $fib))
 
-  (func $main (result i64) (local $f5_i64 i64)
+  (func $main (result i64) (local $f5_i64 i64) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
     i64.const 5
     call $factorial
     i64.const 10
     call $fib
+    local.set $__checked_right_1
+    local.tee $__checked_left_0
+    local.get $__checked_right_1
+    i64.add
+    local.set $__checked_2
+    local.get $__checked_left_0
+    local.get $__checked_2
+    i64.xor
+    local.get $__checked_2
+    local.get $__checked_right_1
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+    local.get $__checked_left_0
+    local.get $__checked_right_1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_2
   )
   (export "main" (func $main))
 )

@@ -23,6 +23,7 @@
     <Compile Include="WasmAllocator.fs" />
     <Compile Include="WasmRegions.fs" />
     <Compile Include="WasmRuntime.fs" />
+    <Compile Include="IntArithmeticCode.fs" />
     <Compile Include="ComponentEntry.fs" />
     <Compile Include="ComponentAbi.fs" />
     <Compile Include="Interpolation.fs" />

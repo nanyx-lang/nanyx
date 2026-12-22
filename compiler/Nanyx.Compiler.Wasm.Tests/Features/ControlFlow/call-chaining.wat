@@ -51,17 +51,40 @@
   (global $main__built (mut i32) (i32.const 0))
   (global $main__value (mut i64) (i64.const 0))
 
-  (func $inc (param $x_i64 i64) (result i64)
+  (func $inc (param $x_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    i64.const 1
+    i64.add
+    local.tee $__checked_0
+    local.get $x_i64
+    i64.lt_s
+    if
     local.get $x_i64
     i64.const 1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
   )
   (export "inc" (func $inc))
 
-  (func $double (param $x_i64 i64) (result i64)
+  (func $double (param $x_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    i64.const 2
+    i64.mul
+    local.set $__checked_0
+    local.get $x_i64
+    i64.const 4611686018427387903
+    i64.add
+    i64.const 9223372036854775806
+    i64.gt_u
+    if
     local.get $x_i64
     i64.const 2
     call $__nanyx_int_mul
+    drop
+    end
+    local.get $__checked_0
   )
   (export "double" (func $double))
 

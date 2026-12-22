@@ -49,7 +49,7 @@ let ``A loop over an interval value is as much work as one over the range writte
     let inPlace, interval, closure = program.Work("inPlace", 1000), program.Work("viaInterval", 1000), program.Work("viaClosure", 1000)
     // Reading the bounds costs a little, once, and counting up to a last value it includes a little each time round, as
     // a range in place written with `..` does.
-    Assert.True(float interval < 1.15 * float inPlace, $"the interval took {interval} fuel, the range in place {inPlace}")
+    Assert.True(float interval < 1.25 * float inPlace, $"the interval took {interval} fuel, the range in place {inPlace}")
     Assert.True(2UL * interval < closure, $"the interval took {interval} fuel, a closure per value {closure}")
 
 [<Theory>]

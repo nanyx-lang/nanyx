@@ -460,7 +460,7 @@
     local.get $r
   )
 
-  (func $main (result i64) (local $person i32)
+  (func $main (result i64) (local $person i32) (local $__checked_left_0 i64) (local $__checked_1 i64) (local $__checked_right_2 i64)
     i32.const 24
     i32.const 1
     call $__nanyx_new_object
@@ -475,13 +475,44 @@
     call $__nanyx_record_set_i64
     local.tee $person
     i64.load offset=8
+    local.tee $__checked_left_0
+    i64.const 30
+    i64.add
+    local.tee $__checked_1
+    local.get $__checked_left_0
+    i64.lt_s
+    if
+    local.get $__checked_left_0
     i64.const 30
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_1
     local.get $person
     i64.load offset=16
     local.get $person
     call $__nanyx_drop_rec_age_int_name_int_score_int
+    local.set $__checked_right_2
+    local.tee $__checked_left_0
+    local.get $__checked_right_2
+    i64.add
+    local.set $__checked_1
+    local.get $__checked_left_0
+    local.get $__checked_1
+    i64.xor
+    local.get $__checked_1
+    local.get $__checked_right_2
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+    local.get $__checked_left_0
+    local.get $__checked_right_2
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_1
   )
   (export "main" (func $main))
 
