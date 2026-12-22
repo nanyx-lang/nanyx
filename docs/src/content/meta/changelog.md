@@ -56,10 +56,14 @@ arithmetic run faster, too.
 **Performance**
 
 - Arithmetic on `int` checks for overflow where it is written rather than in a call, and a function's tail call of
-  itself is compiled as a loop. A program of recursive calls and multiplications takes 160 ms where it took 226. A
-  release build is about 3% larger
+  itself is compiled as a loop. A program of recursive calls and multiplications takes 160 ms where it took 226.
+  The code of a program is slightly larger for it
   ([Value representation](../deep-dives/memory-management#value-representation),
   [Tail calls](../deep-dives/tail-calls)).
+- A release build (`--release`) leaves out the overflow checks of `int` arithmetic that it can prove always fits, such as
+  `i + 1` where `i` is below an array's length. PBKDF2 and a loop over small arrays take 11% to 16% less time than in a debug
+  build. A program that would overflow still stops in the same place
+  ([Overflow checks](../meta/compiler-optimisations#overflow-checks)).
 - An `MArray` of numbers or `bool`s that nothing can refer to once its `memory` block ends takes one block of memory
   rather than three, and isn't counted. Together with the faster arithmetic, making, filling and summing a small one five
   million times takes about 90 ms where it took about 280 ([Regions](../deep-dives/memory-management#regions)).
