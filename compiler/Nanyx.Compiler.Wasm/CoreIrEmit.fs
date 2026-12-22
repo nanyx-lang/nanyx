@@ -184,6 +184,9 @@ type private FunctionEmitter(context: EmitContext) =
     let probeAnswer = lazy (freshLocal "__probe_answer" "i32")
     let probeBudgetBefore = lazy (freshLocal "__probe_budget" "i32")
 
+    // The locals its arithmetic on ints checks for overflow with.
+    let intScratch = IntArithmeticCode.scratch freshLocal
+
     // The split points of the function, when it is a state machine (see `CoreIrSplitPoints`), its name and its result,
     // and the locals it keeps its state in and the temporaries it keeps in locals (see `TaskLowering`).
     let mutable plan: CoreIrSplitPoints.SplitPlan option = None
@@ -651,24 +654,14 @@ type private FunctionEmitter(context: EmitContext) =
         | Atom atom -> atoms [ atom ]
         | Prim(Binary op, operands) when operands |> List.exists (atomType >> (=) IrInt) ->
             // An operand of no known type (see `IrError`) beside an int is taken as one.
-            let operandCode =
+            let operandCodes =
                 operands
                 |> List.mapi (fun index operand ->
                     join "\n    " [ atomsAfter (index > 0) [ operand ]; (if atomType operand = IrInt then "" else "i64.extend_i32_s") ])
-                |> join "\n    "
-            let instruction =
-                match op with
-                | "+" -> $"call ${helper Helpers.intAdd}"
-                | "-" -> $"call ${helper Helpers.intSub}"
-                | "*" -> $"call ${helper Helpers.intMul}"
-                | "//" | "%" -> $"call ${helper (DivisionCode.intHelper op).Value}"
-                | _ ->
-                    match wasmIntInstruction op with
-                    | Some instruction -> instruction
-                    | None -> internalError $"no instruction for the operator `{op}` on ints"
+            let code = IntArithmeticCode.operation helper intScratch op (List.zip operands operandCodes)
             // Arithmetic gives an int and a comparison a bool, taken as the type the expression has.
             let given = if arithmetic.Contains op then IrInt else IrBool
-            join "\n    " [ operandCode; instruction; conversion given expr.Type ]
+            join "\n    " (code @ [ conversion given expr.Type ])
         | Prim(Binary op, operands) when operands |> List.exists (atomType >> function IrSized _ -> true | _ -> false) ->
             this.SizedBinary op operands atomsAfter expr.Type
         | Prim(Binary op, operands) ->
@@ -1295,15 +1288,15 @@ type private FunctionEmitter(context: EmitContext) =
                 [ $"local.get ${localName stream.End}"; "i64.eqz"; done'; $"local.get ${localName stream.Cursor}"; load stream.Element.Type 0; $"local.set ${localName stream.Element}" ]
             | OverStore(_, walk) -> CoreIrEmitStoreWalk.next touching depth done' stream walk
         // A range that reaches its last value ends there, before counting past it: that value could be `int.maxValue`.
+        // So the count is always below another int, and adding 1 to it can't overflow.
         let advance (stream: ForStream) =
-            // Made only for a range: naming the helper emits it.
-            let count () =
+            let count =
                 let element = localName stream.Element
-                [ $"local.get ${element}"; "i64.const 1"; $"call ${helper Helpers.intAdd}"; $"local.set ${element}" ]
-            let endsAt (lastCode: string) = [ $"local.get ${localName stream.Element}"; lastCode; "i64.eq"; done' ] @ count ()
+                [ $"local.get ${element}"; "i64.const 1"; "i64.add"; $"local.set ${element}" ]
+            let endsAt (lastCode: string) = [ $"local.get ${localName stream.Element}"; lastCode; "i64.eq"; done' ] @ count
             match stream.Source with
             | OverRange(_, _, true) -> endsAt $"local.get ${localName stream.End}"
-            | OverRange(_, _, false) -> count ()
+            | OverRange(_, _, false) -> count
             | OverRangeFrom _ -> endsAt $"i64.const {System.Int64.MaxValue}"
             | OverList _ ->
                 let cursor = localName stream.Cursor

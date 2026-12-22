@@ -242,10 +242,27 @@
   )
   (export "main" (func $main))
 
-  (func $main$lambda1 (param $__env i32) (param $a_i64 i64) (param $b_i64 i64) (result i64)
+  (func $main$lambda1 (param $__env i32) (param $a_i64 i64) (param $b_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $a_i64
+    local.get $b_i64
+    i64.add
+    local.set $__checked_0
+    local.get $a_i64
+    local.get $__checked_0
+    i64.xor
+    local.get $__checked_0
+    local.get $b_i64
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
     local.get $a_i64
     local.get $b_i64
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
   )
   (export "main$lambda1" (func $main$lambda1))
 

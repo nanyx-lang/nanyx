@@ -460,16 +460,31 @@
     local.get $r
   )
 
-  (func $f (param $x_i64 i64) (param $y_i64 i64) (result i64)
+  (func $f (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    local.get $y_i64
+    i64.add
+    local.set $__checked_0
+    local.get $x_i64
+    local.get $__checked_0
+    i64.xor
+    local.get $__checked_0
+    local.get $y_i64
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
     local.get $x_i64
     local.get $y_i64
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
   )
   (export "f" (func $f))
 
-  (func $main (result i64) (local $__owned_0 i32)
-    i64.const 7
-    i64.const 10
+  (func $main (result i64) (local $__owned_0 i32) (local $__checked_right_1 i64) (local $__checked_2 i64)
     i32.const 16
     i32.const 1
     call $__nanyx_new_object
@@ -483,8 +498,34 @@
     i64.load offset=8
     local.get $__owned_0
     call $__nanyx_drop_rec_0_int_1_int
+    local.set $__checked_right_1
+    i64.const 10
+    local.get $__checked_right_1
+    i64.add
+    local.tee $__checked_2
+    local.get $__checked_right_1
+    i64.lt_s
+    if
+    i64.const 10
+    local.get $__checked_right_1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_2
+    local.set $__checked_right_1
+    i64.const 7
+    local.get $__checked_right_1
+    i64.add
+    local.tee $__checked_2
+    local.get $__checked_right_1
+    i64.lt_s
+    if
+    i64.const 7
+    local.get $__checked_right_1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_2
   )
   (export "main" (func $main))
 

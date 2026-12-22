@@ -682,10 +682,27 @@
   )
   (export "main$lambda1" (func $main$lambda1))
 
-  (func $main$lambda3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64)
+  (func $main$lambda3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    local.get $y_i64
+    i64.add
+    local.set $__checked_0
+    local.get $x_i64
+    local.get $__checked_0
+    i64.xor
+    local.get $__checked_0
+    local.get $y_i64
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
     local.get $x_i64
     local.get $y_i64
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
   )
   (export "main$lambda3" (func $main$lambda3))
 

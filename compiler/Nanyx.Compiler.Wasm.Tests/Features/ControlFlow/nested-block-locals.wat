@@ -26,14 +26,46 @@
   (global $main__built (mut i32) (i32.const 0))
   (global $main__value (mut i64) (i64.const 0))
 
-  (func $nested (param $x_i64 i64) (result i64)
+  (func $nested (param $x_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64)
+    local.get $x_i64
+    i64.const 1
+    i64.add
+    local.tee $__checked_0
+    local.get $x_i64
+    i64.lt_s
+    if
     local.get $x_i64
     i64.const 1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
+    local.tee $__checked_left_1
+    i64.const 2
+    i64.add
+    local.tee $__checked_0
+    local.get $__checked_left_1
+    i64.lt_s
+    if
+    local.get $__checked_left_1
     i64.const 2
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
+    local.tee $__checked_left_1
+    i64.const 3
+    i64.add
+    local.tee $__checked_0
+    local.get $__checked_left_1
+    i64.lt_s
+    if
+    local.get $__checked_left_1
     i64.const 3
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_0
   )
   (export "nested" (func $nested))
 

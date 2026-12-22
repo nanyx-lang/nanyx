@@ -613,7 +613,7 @@
   (data (i32.const 256) "\00\00\00\00\00\00\00\00")
   (data (i32.const 264) "\00\00\00\00\04\00\00\00[9] ")
 
-  (func $sum (param $xs i32) (result i64) (local $__match_tmp_0 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32)
+  (func $sum (param $xs i32) (result i64) (local $__match_tmp_0 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
     local.get $xs
     local.tee $__match_tmp_0
       i32.eqz
@@ -636,7 +636,27 @@
     local.get $__payload_x_i64
     local.get $__payload_rest
     call $sum
+    local.set $__checked_right_1
+    local.tee $__checked_left_0
+    local.get $__checked_right_1
+    i64.add
+    local.set $__checked_2
+    local.get $__checked_left_0
+    local.get $__checked_2
+    i64.xor
+    local.get $__checked_2
+    local.get $__checked_right_1
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+    local.get $__checked_left_0
+    local.get $__checked_right_1
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_2
       )
       (else
         unreachable

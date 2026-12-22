@@ -644,7 +644,7 @@
   (data (i32.const 264) "\00\00\00\00\05\00\00\00[11] \00\00\00")
   (data (i32.const 280) "\00\00\00\00\05\00\00\00Hello\00\00\00")
 
-  (func $f$known (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__owned_0 i32)
+  (func $f$known (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__owned_0 i32) (local $__checked_1 i64)
     i32.const 272
     i32.const 288
     call $__nanyx_string_quote
@@ -654,7 +654,24 @@
     call $__nanyx_drop_string
     local.get $x_i64
     local.get $y_i64
+    i64.add
+    local.set $__checked_1
+    local.get $x_i64
+    local.get $__checked_1
+    i64.xor
+    local.get $__checked_1
+    local.get $y_i64
+    i64.xor
+    i64.and
+    i64.const 0
+    i64.lt_s
+    if
+    local.get $x_i64
+    local.get $y_i64
     call $__nanyx_int_add
+    drop
+    end
+    local.get $__checked_1
   )
 
   (func $main (result i64) (local $__owned_0 i32)

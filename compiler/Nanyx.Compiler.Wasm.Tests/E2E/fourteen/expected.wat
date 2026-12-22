@@ -244,17 +244,43 @@
   )
   (export "main" (func $main))
 
-  (func $main$lambda1 (param $__env i32) (param $x_i64 i64) (result i64)
+  (func $main$lambda1 (param $__env i32) (param $x_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    i64.const 2
+    i64.mul
+    local.set $__checked_0
+    local.get $x_i64
+    i64.const 4611686018427387903
+    i64.add
+    i64.const 9223372036854775806
+    i64.gt_u
+    if
     local.get $x_i64
     i64.const 2
     call $__nanyx_int_mul
+    drop
+    end
+    local.get $__checked_0
   )
   (export "main$lambda1" (func $main$lambda1))
 
-  (func $main$lambda3 (param $__env i32) (param $x_i64 i64) (result i64)
+  (func $main$lambda3 (param $__env i32) (param $x_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $x_i64
+    i64.const 3
+    i64.mul
+    local.set $__checked_0
+    local.get $x_i64
+    i64.const 3074457345618258602
+    i64.add
+    i64.const 6148914691236517204
+    i64.gt_u
+    if
     local.get $x_i64
     i64.const 3
     call $__nanyx_int_mul
+    drop
+    end
+    local.get $__checked_0
   )
   (export "main$lambda3" (func $main$lambda3))
 
