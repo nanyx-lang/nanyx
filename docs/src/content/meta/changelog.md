@@ -38,6 +38,9 @@ request no longer has to connect and sign in each time. Watching a large package
   ([Timings](../standard-tools/command-line#timings)).
 - Hover, type hints and messages show a product of dimensions with `×`, as `Mass(float) × Time(float)`. Source still
   writes `*` ([Derived dimensions](../language-guide/units-of-measure#derived-dimensions)).
+- The formatter drops brackets the parser doesn't need: around a `match` on a tuple, around a tuple pattern that is a
+  whole arm, and around an `if`, `match`, `for` or `:=` that is an arm's result when more arms follow
+  ([Formatter](../standard-tools/formatter)).
 
 **Performance**
 
