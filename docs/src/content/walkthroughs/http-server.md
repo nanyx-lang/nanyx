@@ -97,7 +97,7 @@ nanyx install nanyx.redis
 which adds it to the manifest's `dependencies` and locks its version in `nanyx.lock`:
 
 ```nanyx fragment
-dependencies = [(package = "nanyx.redis", from = #version("0.4.0"))]
+dependencies = [(package = "nanyx.redis", from = #version("0.5.0"))]
 ```
 
 Start a Redis server. With [Docker](https://www.docker.com):
@@ -109,8 +109,9 @@ docker run --rm -d -p 6379:6379 redis
 `-p 6379:6379` publishes the container's port 6379 on your machine's. Without it, Redis listens only inside the
 container, and the program's connections to `127.0.0.1:6379` are refused.
 
-Then, in `src/main.nyx`, the handler connects to Redis for each request, answers from it, and closes the connection.
-`/` counts its visits with `incr`, `/hello/<name>` keeps the name it greets with `set`, and `/last` reads it back with
+Then, in `src/main.nyx`, the handler answers each request under `redis.connect`, which lends it a connection to Redis
+and keeps the connection for a later request. Code that uses Redis requires the `Redis` context, which `redis.connect`
+provides. `/` counts its visits with `incr`, `/hello/<name>` keeps the name it greets with `set`, and `/last` reads it back with
 `get`:
 
 ```nanyx fragment
@@ -118,32 +119,29 @@ module main
 
 import (
   nanyx.redis/fake as fake
-  nanyx.redis/redis as redis
+  nanyx.redis/redis as redis & (Redis)
 )
 
 @entry
 def main: [Async, Tcp] Request -> Response = { request ->
-  match redis.connect("127.0.0.1", 6379)
-    | #some(client) ->
-      def response = respond(client, request)
-      redis.close(client)
-      response
+  match redis.connect("127.0.0.1", 6379) { respond(request) }
+    | #some(response) -> response
     | e -> Response.text(503, "Redis isn't answering on 127.0.0.1:6379: {e}")
 }
 
 --| Answers `request`, keeping in Redis how many visits `/` has had and the last name greeted.
-def respond: [Async, Tcp] redis.Client, Request -> Response = { client, request ->
+def respond: [Async, Redis] Request -> Response = { request ->
   match Request.segments(request)
     | [] ->
-      match redis.incr(client, "visits")
+      match redis.incr("visits")
         | #some(n) -> Response.text(200, "Welcome to Nanyx! You are visitor {n}.")
         | e -> Response.text(500, "{e}")
     | ["hello", name] ->
-      match redis.set(client, "last", name)
+      match redis.set("last", name)
         | ok -> Response.text(200, "Hello, {name}!")
         | e -> Response.text(500, "{e}")
     | ["last"] ->
-      match redis.get(client, "last")
+      match redis.get("last")
         | #some(name) -> Response.text(200, "The last greeted was {name}.")
         | #notFound -> Response.text(200, "No one has been greeted yet.")
         | e -> Response.text(500, "{e}")
@@ -167,7 +165,7 @@ def `counts visits and remembers the last name greeted` = {
 }
 ```
 
-The handler now requires `Tcp`, which the HTTP host provides under `nanyx run`, for the connection to Redis
+`main` now requires `Tcp`, which the HTTP host provides under `nanyx run`, for the connection to Redis
 ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). Each of the client's functions gives its answer, or why
 there is none, such as `#connectionFailed` when Redis isn't running, and never crashes the program: `get` gives
 `#some(value)` or `#notFound`, `set` gives `ok`, and `incr` gives `#some` and the new count. With `nanyx run`, every
@@ -179,7 +177,7 @@ whose every connection is answered by a Redis kept in memory, starting empty, so
 same works in a script:
 
 ```nanyx
-::install nanyx.redis 0.4.0
+::install nanyx.redis 0.5.0
 
 import (
   nanyx.redis/fake as fake
@@ -188,11 +186,8 @@ import (
 
 --| Counts one more visit in the Redis on `127.0.0.1:6379`, and gives what it answered.
 def visit: [Async, Tcp] () -> string = { _ ->
-  match redis.connect("127.0.0.1", 6379)
-    | #some(client) ->
-      def visits = redis.incr(client, "visits")
-      redis.close(client)
-      "{visits}"
+  match redis.connect("127.0.0.1", 6379) { redis.incr("visits") }
+    | #some(visits) -> "{visits}"
     | e -> "{e}"
 }
 
@@ -208,7 +203,7 @@ fake.serve {
 The todo API in [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) is a larger
 example. Its routes require a `TodoStore`, a [context](../language-guide/contexts) of its own with members such as
 `allTodos`, `addTodo` and `deleteTodo`, and know nothing of how the todos are kept: its `@entry` alone requires
-`Tcp`, connects to Redis on `127.0.0.1:6379` with nanyx.redis, and runs them
+`Tcp`, borrows a connection to Redis on `127.0.0.1:6379` with nanyx.redis, and runs them
 under an instance that keeps each todo there as its JSON, numbered with Redis's `INCR`, with a set of the numbers of
 the todos still there, so listing them reads only those, while its tests run them under
 one that keeps a list in memory. It speaks JSON with `nanyx.json` ([Parse JSON Data](json-parsing)): it
