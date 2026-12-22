@@ -12,7 +12,7 @@ module internal KeptCompiles =
         { Options: LinterOptions
           Source: string
           File: string
-          Imported: obj list
+          Imported: (string * obj) list
           /// Those of `Imported` its inlined definitions are from (see `inlinedFrom`).
           InlinedFrom: obj list
           /// The linters' runs the compile put off, in a build that puts them off (see `Linters.puttingOff`): what it gave
@@ -23,18 +23,19 @@ module internal KeptCompiles =
     /// The compiles kept, by the check each was of, for as long as that check is kept.
     let private kept = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Kept>()
 
-    /// The checks a compilation has of the modules it imports, in the order it met them; none for one not asked for yet.
-    let private checksOf (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) : obj list =
+    /// The checks a compilation has of the modules it imports, by key, in the order it met them; null for one not asked for
+    /// yet.
+    let private checksOf (imported: (string * Lazy<Result<CheckedModule, 'error>>) list) : (string * obj) list =
         imported
-        |> List.map (fun (_, check) ->
+        |> List.map (fun (key, check) ->
             match check with
-            | check when not check.IsValueCreated -> null
-            | check -> (match check.Value with Ok checkedModule -> box checkedModule | Error _ -> null))
+            | check when not check.IsValueCreated -> key, null
+            | check -> (match check.Value with Ok checkedModule -> key, box checkedModule | Error _ -> key, null))
 
     /// The modules among `checks` that an inlined definition of `checkedModule` is from, which its compile reads the
     /// types of that definition's nodes from.
-    let private inlinedFrom (checkedModule: CheckedModule) (checks: obj list) : obj list =
-        let modules = checks |> List.choose (function :? CheckedModule as imported -> Some imported | _ -> None)
+    let private inlinedFrom (checkedModule: CheckedModule) (checks: (string * obj) list) : obj list =
+        let modules = checks |> List.choose (function _, (:? CheckedModule as imported) -> Some imported | _ -> None)
         let from = System.Collections.Generic.HashSet<obj>(HashIdentity.Reference)
         for item in checkedModule.Inlined do
             match item.Kind with
@@ -51,15 +52,25 @@ module internal KeptCompiles =
 
     /// Whether a compilation whose checks are `now` gives a compile what one whose checks were `earlier` gave it: each
     /// module is the same check, or is one the compile inlined nothing from, none of `inlined`, whose contexts are as they
-    /// were. A file an edit didn't reach, in a package another of whose files was checked again, keeps its compile so.
-    let private sameChecks (inlined: obj list) (earlier: obj list) (now: obj list) =
+    /// were. A file an edit didn't reach, in a package another of whose files was checked again, keeps its compile so. One
+    /// that nothing had asked for once the compile was made is one it didn't read, so it is no matter that another program's
+    /// compile has asked for it since: the checks of the library's modules are the process's. That moves the module in the
+    /// order they are met, too, so where the order has changed they are compared by key.
+    let private sameChecks (inlined: obj list) (earlier: (string * obj) list) (now: (string * obj) list) =
+        let same (before: obj) (after: obj) =
+            isNull before
+            || obj.ReferenceEquals(before, after)
+            || (not (inlined |> List.exists (fun from -> obj.ReferenceEquals(from, before))) && contextsOf before = contextsOf after)
         earlier.Length = now.Length
-        && List.forall2
-            (fun (before: obj) (after: obj) ->
-                obj.ReferenceEquals(before, after)
-                || (not (inlined |> List.exists (fun from -> obj.ReferenceEquals(from, before))) && contextsOf before = contextsOf after))
-            earlier
-            now
+        && (if List.forall2 (fun (before, _) (after, _) -> before = after) earlier now then
+                List.forall2 (fun (_, before) (_, after) -> same before after) earlier now
+            else
+                let byKey = dict now
+                earlier
+                |> List.forall (fun (key, before) ->
+                    match byKey.TryGetValue key with
+                    | true, after -> same before after
+                    | _ -> false))
 
     /// The compile `afresh` makes of the module whose check is `checked`, compiled as `file` from `source` with the linters
     /// of `options` by a compilation that has `imported`; or the one kept of the same check, made with the same. Only a module with no errors of its own or of
