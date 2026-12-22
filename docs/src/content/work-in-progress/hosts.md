@@ -62,8 +62,8 @@ The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a 
   - **A typed layer**, a library over `KeyValue` that writes and reads records through their type descriptions, so a
     program doesn't write JSON by hand; and a database context for a program that outgrows a key-value store. Neither
     changes the context.
-- **Set-up shared between requests.** When a program needs something made once, such as its configuration or a
-  connection pool, the entry gains a second part. It doesn't keep state: that is `KeyValue`'s. It is still one shape,
+- **Set-up shared between requests.** When a program needs something made once, such as its
+  configuration, the entry gains a second part. It doesn't keep state: that is `KeyValue`'s. It is still one shape,
   and it mirrors the browser host's `init`:
 
   ```nanyx fragment
@@ -74,7 +74,15 @@ The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a 
   )
   ```
 
-  The host takes the handler alone until a program needs `init`.
+  The host takes the handler alone until a program needs `init`. It isn't for connections: made once, one couldn't be
+  replaced when it dies, nor used by two requests at once. Those are
+  [borrowed](../standard-tools/hosts#keeping-a-connection-between-requests).
+- **More of borrowed connections.** They are a prototype, which nanyx.postgres is the first to use. Still open:
+  - the limits as `settings` of the host in the manifest, for whoever runs the server to choose;
+  - a value kept with no connection until it expires, such as the token SurrealDB's `signin` gives, which each request
+    asks for again;
+  - in a component, which has no `Tcp` yet: a runtime that reuses an instance for one request after another could keep
+    connections in the instance, behind the same two calls.
 - **Streamed bodies.** A body is a `string`. Streaming wants a lazy body, such as a
   [lazy sequence](../deep-dives/lazy-sequences).
 - **Serving more widely**: a server bound to other addresses than `localhost`.

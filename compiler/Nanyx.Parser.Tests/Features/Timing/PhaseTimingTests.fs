@@ -15,6 +15,13 @@ let private timeOf (phase: Phases.Phase) (spent: (Phases.Phase * TimeSpan) list)
 let private nap = TimeSpan.FromMilliseconds 40.0
 let private atLeast = TimeSpan.FromMilliseconds 30.0
 
+/// Sleeps for `nap`, and gives how long it really took, which a busy machine makes longer: a step's time is checked
+/// against the naps it should and shouldn't hold as they were, not as they were asked for.
+let private napped () =
+    let clock = Diagnostics.Stopwatch.StartNew()
+    Thread.Sleep nap
+    clock.Elapsed
+
 [<Fact>]
 let ``Nothing is timed until a command starts timing`` () =
     Assert.Equal(1, Phases.time Phases.Linting (fun () -> 1))
@@ -66,34 +73,38 @@ let private stepTimeOf (phase: Phases.Phase) (name: string) (spent: (Phases.Phas
 [<Fact>]
 let ``A step's time is its own: a step inside it has its own, and the two are no more than the phase`` () =
     Phases.start ()
+    let mutable outerNap, innerNap = TimeSpan.Zero, TimeSpan.Zero
     Phases.time Phases.Emitting (fun () ->
         Phases.step "outer" (fun () ->
-            Thread.Sleep nap
-            Phases.step "inner" (fun () -> Thread.Sleep nap)))
+            outerNap <- napped ()
+            Phases.step "inner" (fun () -> innerNap <- napped ())))
     let phases = Phases.stop ()
     let steps = Phases.steps ()
     let outer, inner = stepTimeOf Phases.Emitting "outer" steps, stepTimeOf Phases.Emitting "inner" steps
     Assert.True(outer >= atLeast)
     Assert.True(inner >= atLeast)
-    Assert.True(outer < nap + nap)
+    // Were the inner step's time the outer's too, the outer would hold both naps.
+    Assert.True(outer < outerNap + innerNap)
     Assert.True(outer + inner <= timeOf Phases.Emitting phases)
 
 [<Fact>]
 let ``A step lasts until the next one named, and the step around them is back when they end`` () =
     Phases.start ()
+    let mutable first, second, around = TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero
     Phases.time Phases.Emitting (fun () ->
         Phases.step "around" (fun () ->
             Phases.step "stages" (fun () ->
                 Phases.nextStep "first stage"
-                Thread.Sleep nap
+                first <- napped ()
                 Phases.nextStep "second stage"
-                Thread.Sleep nap)
-            Thread.Sleep nap))
+                second <- napped ())
+            around <- napped ()))
     Phases.stop () |> ignore
     let steps = Phases.steps ()
-    for name in [ "first stage"; "second stage"; "around" ] do
+    // Each step holds its own nap and not the one after it, which it would were it to last too long.
+    for name, own, next in [ "first stage", first, second; "second stage", second, around; "around", around, first ] do
         Assert.True(stepTimeOf Phases.Emitting name steps >= atLeast, name)
-        Assert.True(stepTimeOf Phases.Emitting name steps < nap + nap, name)
+        Assert.True(stepTimeOf Phases.Emitting name steps < own + next, name)
     // The step the stages are named in has only the moment before the first is.
     Assert.True(stepTimeOf Phases.Emitting "stages" steps < TimeSpan.FromMilliseconds 5.0)
 

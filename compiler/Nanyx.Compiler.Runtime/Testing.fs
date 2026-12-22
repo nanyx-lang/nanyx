@@ -187,7 +187,8 @@ module WasmTester =
                     use linker = new Linker(engine)
                     use store = new Store(engine)
                     // The test host provides no `Tcp`, so none is made: the trampoline defines the calls all the same.
-                    use connections = new TcpImport.Connections()
+                    use pool = new ConnectionPool(PoolLimits.Standard)
+                    use connections = new TcpImport.Connections(pool)
                     // A traced test's calls of WASI go through wrappers, connected to the real calls once it is
                     // instantiated, before its start function runs (see `RecordedImports`).
                     let session =
