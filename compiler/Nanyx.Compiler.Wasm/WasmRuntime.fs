@@ -1335,7 +1335,8 @@ let private helpersWith (checks: bool) (heapBase: int) : Map<string, string> =
                       ")" ]
                 Helpers.returnSlotTake width,
                 lines [ $"(func ${Helpers.returnSlotTake width} (result {width})"; $"  global.get ${Helpers.returnSlot width}"; ")" ] ])
-      yield! WasmRegions.helpers ]
+      yield! WasmRegions.helpers
+      ClosureStack.globals, ClosureStack.globalsText (heapBase - FloatText.scratchBytes) ]
     |> Map.ofList
 
 /// The WebAssembly helper functions, keyed by name, with the free-list heads at `heapBase` (see `helpersWith`).
@@ -1443,6 +1444,7 @@ let helperDependencies =
     @ (DivisionCode.helpers |> List.map (fun (name, _) -> name, []))
     @ (Helpers.returnSlotWidths |> List.collect (fun width -> [ Helpers.returnSlotSet width, []; Helpers.returnSlotTake width, [] ]))
     @ WasmRegions.dependencies
+    @ [ ClosureStack.globals, [] ]
 
 /// The helpers that read and write no linear memory themselves: they compute on their operands, or leave that to the
 /// helpers they call (see `helperDependencies`). Every other helper touches it, so a module that uses one (see

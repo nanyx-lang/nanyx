@@ -22,7 +22,8 @@ let targets (functions: Function list) : Set<string> =
         func.Body
         |> iterExprs (fun e ->
             match e.Kind with
-            | MakeClosure(name, _, _) -> found.Add name |> ignore
+            | MakeClosure(name, _, _)
+            | MakeStackClosure(name, _, _) -> found.Add name |> ignore
             | _ -> ()
             for atom in directAtoms e do
                 match atom with
@@ -45,7 +46,8 @@ let memberCounts (functions: Function list) : Map<string, int> =
         func.Body
         |> iterExprs (fun e ->
             match e.Kind with
-            | MakeClosure(name, _, _) -> counts <- counts |> Map.add name (memberCount e.Type)
+            | MakeClosure(name, _, _)
+            | MakeStackClosure(name, _, _) -> counts <- counts |> Map.add name (memberCount e.Type)
             | _ -> ()
             for atom in directAtoms e do
                 match atom with

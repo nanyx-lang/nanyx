@@ -28,6 +28,8 @@ type ModuleFacts =
       /// Whether some function writes a float or a `Float32` as text, which needs the scratch block the module sets aside
       /// for it (see `FloatText.scratchBytes`).
       UsesFloatText: bool
+      /// Whether a closure is made on the stack of closures (see `CoreIrStackClosures`), which is set aside below the heap.
+      UsesStackClosures: bool
       /// Whether a function reads the table of powers of five, so that the module needs it in its data (see
       /// `PowersOfFive`).
       UsesPowersOfFive: bool
@@ -58,6 +60,7 @@ let collect (functions: Function list) : ModuleFacts =
     let coveragePoints = ref 0
     let usesHostState = ref false
     let usesFloatText = ref false
+    let usesStackClosures = ref false
     let usesPowersOfFive = ref false
     let usesProbes = ref false
     let arrayData = ResizeArray<IrType * Atom list>()
@@ -127,6 +130,9 @@ let collect (functions: Function list) : ModuleFacts =
         | CallRuntime(_, atoms, _)
         | MakeClosure(_, _, atoms)
         | CallClosure(_, atoms, _) -> atoms |> List.iter atom
+        | MakeStackClosure(_, _, atoms) ->
+            usesStackClosures.Value <- true
+            atoms |> List.iter atom
         | CopyArrayInto(target, at, source) -> [ target; at; source ] |> List.iter atom
         | WriteArrayData(target, at, values) ->
             [ target; at ] |> List.iter atom
@@ -214,6 +220,7 @@ let collect (functions: Function list) : ModuleFacts =
       UsesEnteredFunctions = usesEnteredFunctions.Value
       UsesHostState = usesHostState.Value
       UsesFloatText = usesFloatText.Value
+      UsesStackClosures = usesStackClosures.Value
       UsesPowersOfFive = usesPowersOfFive.Value
       UsesProbes = usesProbes.Value
       CoveragePoints = coveragePoints.Value

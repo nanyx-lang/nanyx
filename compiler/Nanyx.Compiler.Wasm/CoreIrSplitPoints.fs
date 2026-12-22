@@ -141,7 +141,8 @@ let checkFunctionValues (start: string) (functions: Function list) : unit =
     for func in functions do
         func.Body |> CoreIrRewrite.iterExprs (fun expr ->
             match expr.Kind with
-            | MakeClosure(name, _, _) -> check name expr.Type
+            | MakeClosure(name, _, _)
+            | MakeStackClosure(name, _, _) -> check name expr.Type
             | _ -> ()
             for atom in CoreIrRewrite.directAtoms expr do
                 match atom with

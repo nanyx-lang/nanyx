@@ -68,6 +68,7 @@ let directAtoms (e: Expr) : Atom list =
     | CallRuntime(_, atoms, _)
     | CallImport(_, atoms)
     | MakeClosure(_, _, atoms)
+    | MakeStackClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> atoms
     | CopyArrayInto(target, at, source) -> [ target; at; source ]
     | WriteArrayData(target, at, values) -> target :: at :: values
@@ -146,6 +147,7 @@ let rec mapVarsAndPlaces (var: Var -> Var) (depth: int -> int) (place: Place opt
         | WriteArrayData(target, at, values) -> WriteArrayData(atom target, atom at, atoms values)
         | CallImport(declared, args) -> CallImport(declared, atoms args)
         | MakeClosure(name, arity, captured) -> MakeClosure(name, arity, atoms captured)
+        | MakeStackClosure(name, arity, captured) -> MakeStackClosure(name, arity, atoms captured)
         | CallClosure(closure, args, entry) -> CallClosure(var closure, atoms args, entry)
         | Interpolate parts -> Interpolate(parts |> List.map (function Hole(v, holeType) -> Hole(var v, holeType) | text -> text))
         | Dbg(site, value) -> Dbg(site, atom value)

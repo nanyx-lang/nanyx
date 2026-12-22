@@ -227,6 +227,9 @@ and ExprKind =
     /// Allocates the closure block of a lifted function (by its name in WebAssembly text, and how many parameters it
     /// takes, the environment included) over the values it captures, one or more (see `closureOver`).
     | MakeClosure of string * arity: int * Atom list
+    /// As `MakeClosure`, on the stack of closures, with a count of 0, borrowing what it captures (see
+    /// `CoreIrStackClosures`).
+    | MakeStackClosure of string * arity: int * Atom list
     /// A call through a function value: the closure block is passed first, as the environment, and its first slot is
     /// the function's table slot. The closure is read twice, so it is a parameter or a local, never a temporary. The
     /// lowering calls the borrowing entry, and reference counting picks the owning one where the closure dies at a tail
@@ -868,6 +871,7 @@ module Expr =
         | WriteArrayData _
         | CallImport _
         | MakeClosure _
+        | MakeStackClosure _
         | CallClosure _
         | Interpolate _
         | Dbg _
@@ -919,6 +923,7 @@ module Expr =
         | WriteArrayData _
         | CallImport _
         | MakeClosure _
+        | MakeStackClosure _
         | CallClosure _
         | Interpolate _
         | Dbg _
@@ -961,6 +966,7 @@ module Expr =
             | WriteArrayData _
             | CallImport _
             | MakeClosure _
+            | MakeStackClosure _
             | CallClosure _
             | Interpolate _
             | Dbg _
@@ -1109,6 +1115,7 @@ module Print =
         | WriteArrayData(target, at, values) -> $"writeData({atoms [ target; at ]}, [{atoms values}])"
         | CallImport(declared, args) -> $"import {declared.Module}.{declared.Name}({atoms args})"
         | MakeClosure(name, _, captured) -> $"closure {name}({atoms captured})"
+        | MakeStackClosure(name, _, captured) -> $"stack closure {name}({atoms captured})"
         | CallClosure(v, args, Borrowing) -> $"{v.Name}({atoms args})"
         | CallClosure(v, args, Owning) -> $"owning {v.Name}({atoms args})"
         | Interpolate parts ->

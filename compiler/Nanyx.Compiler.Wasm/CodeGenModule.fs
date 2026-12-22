@@ -89,8 +89,10 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
     let arrayDataOffsets, arrayDataSegments, staticEnd = ArrayData.layout staticEnd facts.ArrayData
     // The arrays of constants after them.
     let staticArrays, staticArraySegments, staticEnd = ArrayData.layoutArrays staticEnd facts.StaticArrays
+    // The stack of closures (see `CoreIrStackClosures`) after them.
+    let staticEnd = if facts.UsesStackClosures && ClosureStack.mode = ClosureStack.Stack then staticEnd + ClosureStack.stackBytes + FloatText.scratchBytes else staticEnd
     // The scratch block that writing a float uses goes just below the heap, where the helpers find it (see `FloatText`).
-    let heapBase = heapBaseAfter (if facts.UsesFloatText then staticEnd + FloatText.scratchBytes else staticEnd)
+    let heapBase = heapBaseAfter (if facts.UsesFloatText && not (facts.UsesStackClosures && ClosureStack.mode = ClosureStack.Stack) then staticEnd + FloatText.scratchBytes else staticEnd)
     { StringOffsets = stringLiteralMap
       StringData = stringLiteralData
       StaticClosures = staticClosureMap

@@ -196,7 +196,8 @@ let usedOf (ids: Set<int>) (body: Expr) : Set<int> =
         | MakeList atoms
         | CallRuntime(_, atoms, _)
         | CallImport(_, atoms)
-        | MakeClosure(_, _, atoms) -> List.iter atom atoms
+        | MakeClosure(_, _, atoms)
+        | MakeStackClosure(_, _, atoms) -> List.iter atom atoms
         | CopyArrayInto(target, at, source) -> List.iter atom [ target; at; source ]
         | WriteArrayData(target, at, values) -> List.iter atom (target :: at :: values)
         | MakeRecord fields -> fields |> List.iter (snd >> atom)

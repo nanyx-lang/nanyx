@@ -50,6 +50,7 @@ let private operands (ownership: Ownership) (e: Expr) : (Atom * Use) list =
     // A float is passed as the number in its box, which is only read.
     | CallImport(_, args) -> all Borrowed args
     | MakeClosure(_, _, captured) -> all Owned captured
+    | MakeStackClosure(_, _, captured) -> all Borrowed captured
     // The closure is the environment, which the entry called borrows or owns (see `CoreIrClosureEntries`), as it does
     // the context members passed after the arguments (#2559). Its code reads the closure again for the table slot after
     // the arguments, so the closure counts as used last.

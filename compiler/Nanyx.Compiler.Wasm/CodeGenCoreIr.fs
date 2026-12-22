@@ -56,6 +56,14 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
                 CoreIrBlockArrays.inBlocks (CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName functions) functions)
         checkedAfter "keeping arrays in their blocks" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
 
+    // The closures that don't outlive the call they are made for (see `CoreIrStackClosures`).
+    let definitionFunctions, startFunction =
+        let all =
+            step "keeping closures on the stack" (fun () ->
+                let functions = definitionFunctions @ Option.toList startFunction
+                CoreIrStackClosures.onStack (CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName functions) functions)
+        checkedAfter "keeping closures on the stack" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
+
     // The regions of blocks that nothing can put an object on (see `CoreIrUnusedRegions`).
     let definitionFunctions, startFunction =
         let all = step "leaving out unused regions" (fun () -> CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction))

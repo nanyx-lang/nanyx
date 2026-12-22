@@ -22,6 +22,7 @@
     <Compile Include="AssertMessages.fs" />
     <Compile Include="WasmAllocator.fs" />
     <Compile Include="WasmRegions.fs" />
+    <Compile Include="ClosureStack.fs" />
     <Compile Include="WasmRuntime.fs" />
     <Compile Include="ComponentEntry.fs" />
     <Compile Include="ComponentAbi.fs" />
@@ -96,6 +97,7 @@
     <Compile Include="CoreIrEmitReads.fs" />
     <Compile Include="CoreIrSplitPoints.fs" />
     <Compile Include="CoreIrBlockArrays.fs" />
+    <Compile Include="CoreIrStackClosures.fs" />
     <Compile Include="TaskLowering.fs" />
     <Compile Include="WasmScheduler.fs" />
     <Compile Include="WasmHandlers.fs" />

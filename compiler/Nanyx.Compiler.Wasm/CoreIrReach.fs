@@ -20,7 +20,8 @@ let namedBy (func: Function) : string list =
         let e = pending.Pop()
         match e.Kind with
         | Call(name, _)
-        | MakeClosure(name, _, _) -> names.Add name
+        | MakeClosure(name, _, _)
+        | MakeStackClosure(name, _, _) -> names.Add name
         | Probe(_, locals) -> locals |> List.iter (fun local -> names.Add local.Printer)
         | _ -> ()
         for atom in directAtoms e do

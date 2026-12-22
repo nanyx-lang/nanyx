@@ -894,6 +894,17 @@ type private FunctionEmitter(context: EmitContext) =
         | CallRuntime(name, [ object ], _) when name = WasmRegions.Names.regionTrack ->
             let slot = context.FunctionSlot (CoreIrRegions.dropContentsName (atomType object)) 1
             join "\n    " [ atoms [ object ]; $"i32.const {slot}"; $"call ${helper name}"; "i32.const 0" ]
+        | CallRuntime(name, closure :: captured, _) when name = ClosureStack.endClosure ->
+            let block = freshLocal "__closure_block" "i32"
+            let size = WasmRuntime.Header.withInfo + CoreIrLayout.closureSize (captured |> List.map atomType)
+            let start = $"{atoms [ closure ]}\n    i32.const {WasmRuntime.Header.withInfo}\n    i32.sub"
+            match ClosureStack.mode with
+            | ClosureStack.Stack ->
+                join "\n    " [
+                    $"{start}\n    local.tee ${block}\n    i32.const {size}\n    i32.add\n    global.get {ClosureStack.top}\n    i32.eq"
+                    $"if\n    local.get ${block}\n    global.set {ClosureStack.top}"
+                    $"else\n    local.get ${block}\n    call ${helper Helpers.free}\n    end\n    i32.const 0" ]
+            | _ -> $"{start}\n    call ${helper Helpers.free}\n    i32.const 0"
         | CallRuntime(name, [ count ], _) when name = WasmRegions.Names.blockArrayNew ->
             join "\n    " [ atoms [ count ]; $"i32.const {CoreIrLayout.size (arrayElement (CoreIrRegions.arrayIn expr.Type))}"; $"call ${helper name}" ]
         // A value stored where it may outlive its `memory` block is promoted first (see `CoreIrPromotion`): onto the region
@@ -986,6 +997,27 @@ type private FunctionEmitter(context: EmitContext) =
             join "\n    " [
                 $"i32.const {CoreIrLayout.closureSize capturedTys}\n    i32.const {dropSlot}\n    call ${helper Helpers.newObject}"
                 slotStore
+                yield! stores (List.zip offsets.Tail captured) ]
+        | MakeStackClosure(name, arity, captured) ->
+            let capturedTys = captured |> List.map atomType
+            let offsets = CoreIrLayout.closureOffsets capturedTys
+            let block = freshLocal "__closure_block" "i32"
+            let size = WasmRuntime.Header.withInfo + CoreIrLayout.closureSize capturedTys
+            let allocate =
+                match ClosureStack.mode with
+                | ClosureStack.Stack ->
+                    helper ClosureStack.globals |> ignore
+                    join "\n    " [
+                        $"global.get {ClosureStack.top}\n    local.tee ${block}\n    i32.const {size}\n    i32.add"
+                        $"global.get {ClosureStack.limit}\n    i32.gt_u"
+                        $"if\n    i32.const {size}\n    call ${helper Helpers.alloc}\n    local.set ${block}"
+                        $"else\n    local.get ${block}\n    i32.const {size}\n    i32.add\n    global.set {ClosureStack.top}\n    end" ]
+                | _ -> $"i32.const {size}\n    call ${helper Helpers.alloc}\n    local.set ${block}"
+            join "\n    " [
+                allocate
+                $"local.get ${block}\n    i32.const 0\n    i32.store"
+                $"local.get ${block}\n    i32.const {context.FunctionSlot name arity}\n    i32.store offset={WasmRuntime.Header.withInfo}"
+                $"local.get ${block}\n    i32.const {WasmRuntime.Header.withInfo}\n    i32.add"
                 yield! stores (List.zip offsets.Tail captured) ]
         | CallClosure(closure, args, entry) ->
             // The closure is passed first, as the environment, and read again for the table slot it holds: the

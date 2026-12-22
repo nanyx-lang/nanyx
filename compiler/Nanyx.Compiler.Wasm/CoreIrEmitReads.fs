@@ -21,6 +21,7 @@ let marked (kind: ExprKind) =
     | WriteArrayData _
     | CallImport _
     | MakeClosure _
+    | MakeStackClosure _
     | CallClosure _
     | Interpolate _
     | Dbg _
@@ -56,6 +57,7 @@ let rec tempsUsedBy (expr: Expr) : Var list =
     | CallRuntime(_, atoms, _)
     | CallImport(_, atoms)
     | MakeClosure(_, _, atoms)
+    | MakeStackClosure(_, _, atoms)
     | CallClosure(_, atoms, _) -> ofAtoms atoms
     | CopyArrayInto(target, at, source) -> ofAtoms [ target; at; source ]
     | WriteArrayData(target, at, values) -> ofAtoms (target :: at :: values)

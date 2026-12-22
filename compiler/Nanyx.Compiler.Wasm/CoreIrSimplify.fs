@@ -58,6 +58,7 @@ let rec private isPure (e: Expr) =
     | MakeTag _
     | MakeRecord _
     | MakeClosure _
+    | MakeStackClosure _
     | Field _
     | MakeList _
     | FloatConstant _
@@ -764,6 +765,7 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
         | MakeRecord _
         | MakeList _
         | MakeClosure _
+        | MakeStackClosure _
         | Interpolate _ -> this.Constants facts e
         | ForEach loop -> { e with Kind = ForEach { loop with Body = this.Sequence facts loop.Body } }
         | While loop -> { e with Kind = While { loop with Condition = this.Sequence facts loop.Condition; Body = this.Sequence facts loop.Body } }
