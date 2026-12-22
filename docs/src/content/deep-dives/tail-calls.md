@@ -18,6 +18,11 @@ The rules for tail position apply to the program after workflows are desugared, 
 its own: it becomes `builder({ ... })`, with each keyword's continuation a closure holding the rest of the block.
 
 A call in tail position is a `return_call`, and a call through a closure or a context member a `return_call_indirect`.
+A function's call of itself is neither: the function's body is a `loop`, and the call writes the parameters that change
+and jumps back to its start (`CoreIrEmitSelfCalls.fs`). That saves the engine setting up the function's frame each time
+round. A def that starts tasks is the exception, since its locals are kept in its task's frame: its call of itself is a
+`return_call`.
+
 The core IR keeps tail position in its shape: lowering an expression in tail position (`Tail` in `CoreIrLower.fs`)
 leaves its last call at the end of the function's body, and emitting (`CoreIrEmit.fs`) writes a call there as a tail
 call. A call to a function that needs contexts passes them as extra arguments, which changes nothing. A lambda with no
@@ -82,7 +87,7 @@ Nanyx has no `defer`; these are the constructs, each with a test in `RunTailCall
 
 The official linter's `nonTailRecursion` rule reports a function that calls itself other than in tail position. It
 applies the backend's rules to the syntax (`tailCalls` in `nanyx.lint`'s `lint.recursion`), so a call it does not
-report is one the backend lowers to `return_call`. It looks at one function at a time, so a call from a lambda written in the function,
+report is one the backend lowers to a tail call. It looks at one function at a time, so a call from a lambda written in the function,
 and mutual recursion, are not reported. A `memory` block's lambda is the exception: the block runs in the function, so a
 call in it is reported, as no tail call.
 

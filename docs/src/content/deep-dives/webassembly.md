@@ -77,7 +77,7 @@ object header and the allocator.
 # Functions and closures
 
 - **Direct calls.** A call of a known function is a `call`, and a call in tail position is a `return_call`, from
-  WebAssembly's tail-call extension. So a recursive loop runs in constant stack, and so does a loop of functions that
+  WebAssembly's tail-call extension, or, when a function calls itself, a jump back to its start. So a recursive loop runs in constant stack, and so does a loop of functions that
   call each other ([Tail calls](./tail-calls)).
 - **Closures.** A function value is a block holding the slot of its function in the module's function table, then
   the values it captured. A call through it is a `call_indirect` (a `return_call_indirect` in tail position), typed

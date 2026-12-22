@@ -189,6 +189,11 @@ type private FunctionEmitter(context: EmitContext) =
     // The locals its arithmetic on ints checks for overflow with.
     let intScratch = IntArithmeticCode.scratch freshLocal
 
+    // The function, when a call of it in tail position goes back to its start, and whether one does (see
+    // `CoreIrEmitSelfCalls`).
+    let mutable loopsTo: Function option = None
+    let mutable loops = false
+
     // The split points of the function, when it is a state machine (see `CoreIrSplitPoints`), its name and its result,
     // and the locals it keeps its state in and the temporaries it keeps in locals (see `TaskLowering`).
     let mutable plan: CoreIrSplitPoints.SplitPlan option = None
@@ -231,6 +236,12 @@ type private FunctionEmitter(context: EmitContext) =
     member _.Machine(found: CoreIrSplitPoints.SplitPlan, name: string, result: IrType) =
         plan <- Some found
         machine <- (name, result)
+
+    /// Makes a call in tail position of the function itself, `func`, go back to its start (see `CoreIrEmitSelfCalls`).
+    member _.LoopsTo(func: Function) = loopsTo <- Some func
+
+    /// Whether the code written has such a call, so that the function's body has to be a loop.
+    member _.Loops = loops
 
     /// The code a state machine starts with, which restores what it kept when it is resumed (see `TaskLowering.prologue`).
     member _.Prologue =
@@ -710,6 +721,9 @@ type private FunctionEmitter(context: EmitContext) =
                     |> List.mapi (fun index (arg, parameterTy) -> join "\n    " [ atomsAfter (index > 0) [ arg ]; conversion (atomType arg) parameterTy ])
                 // Nothing can follow a tail call, so a result that needs converting comes from a plain call.
                 match conversion resultTy expr.Type with
+                | "" when tail && loopsTo |> Option.exists (fun func -> func.Name = name) ->
+                    loops <- true
+                    join "\n    " (CoreIrEmitSelfCalls.jump loopsTo.Value.Params (List.zip args arguments))
                 | "" -> join "\n    " [ yield! arguments; $"""{(if tail then "return_call" else "call")} ${name}""" ]
                 | resultConversion -> join "\n    " [ yield! arguments; $"call ${name}"; resultConversion ]
             | _ -> join "\n    " [ atoms args; $"""{(if tail then "return_call" else "call")} ${name}""" ]
@@ -1541,7 +1555,10 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
     // A state machine can stop at its split points, and has a resume entry that carries on (see `TaskLowering`).
     let found =
         if context.StateMachines.Contains func.Name then CoreIrSplitPoints.plan context.StateMachines context.YieldAtEveryWait func else None
-    found |> Option.iter (fun found -> emitter.Machine(found, func.Name, func.Result))
+    // A machine's locals are its frame's, so its call of itself stays a call, which has a frame of its own.
+    match found with
+    | Some found -> emitter.Machine(found, func.Name, func.Result)
+    | None -> emitter.LoopsTo func
     let bodyCode = emitter.SequenceAs true func.Result func.Body
     let defined =
         match func.Place, context.ShownFile with
@@ -1550,6 +1567,7 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
     let bodyCode =
         defined @ emitter.ProbingCopy @ emitter.Prologue @ [ emitter.Expand bodyCode ]
         |> String.concat "\n    "
+        |> fun code -> if emitter.Loops then CoreIrEmitSelfCalls.loop (CoreIrLayout.valueType func.Result) code else code
         |> fun code -> if context.Tidy then code |> withoutRepeatedMarkers |> WatPeephole.tidy else code
     let header =
         [ func.Params |> List.map (fun p -> $"(param ${localName p} {CoreIrLayout.valueType p.Type})") |> String.concat " "

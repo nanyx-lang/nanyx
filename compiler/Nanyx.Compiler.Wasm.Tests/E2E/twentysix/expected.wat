@@ -658,6 +658,7 @@
   (global $items__value (mut i32) (i32.const 0))
 
   (func $prelude_reverseOnto#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+    (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
     local.get $arg2
@@ -710,7 +711,9 @@
     local.get $__payload_x_i64
     local.get $__match_tmp_1
     call $__nanyx_list_cons_at_i64
-    return_call $prelude_reverseOnto#int
+    local.set $arg2
+    local.set $arg1
+    br $__again
       )
       (else
         unreachable
@@ -718,9 +721,11 @@
     )
       )
     )
+    )
   )
 
   (func $prelude_filterReversed#int (param $arg1 i32) (param $arg2 i32) (param $arg3 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__match_tmp_2 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+    (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
     local.get $arg2
@@ -793,13 +798,17 @@
     local.get $__match_tmp_2
       )
     )
-    return_call $prelude_filterReversed#int
+    local.set $arg3
+    local.set $arg2
+    local.set $arg1
+    br $__again
       )
       (else
         unreachable
       )
     )
       )
+    )
     )
   )
 
