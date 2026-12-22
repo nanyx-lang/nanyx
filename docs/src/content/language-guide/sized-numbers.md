@@ -125,6 +125,18 @@ visible in the code:
 def wrapped = Int32.wrappingAdd(2_000_000_000, 2_000_000_000) -- -294967296
 ```
 
+Hashes, checksums and wire formats also work on a number's bits. `UInt32` and `UInt64` have `bitAnd`, `bitOr`, `bitXor`,
+`bitNot`, `shiftLeft`, `shiftRight`, `rotateLeft` and `rotateRight`, each one machine instruction, with none of the
+masking that keeping a 32-bit word in an `int` takes. `int` has [its own](../stdlib/prelude-numbers#bits), without the
+rotates:
+
+```nanyx
+def word: UInt32 = 0x80000001
+
+println(UInt32.rotateLeft(word, 1))
+-- 3
+```
+
 Swift checks every operation in the same way; Rust checks in debug builds and wraps in release builds. Nanyx checks
 in every build, so a program behaves the same however it was compiled. Checking costs a compare and a branch per
 operation, which the [principles](../meta/principles) accept in exchange for never computing a wrong answer

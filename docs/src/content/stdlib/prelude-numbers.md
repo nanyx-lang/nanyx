@@ -28,6 +28,8 @@ def hasFour = int.bitAnd(flags, 4) != 0     -- true
 def kilo = 1 \int.shiftLeft(10)             -- 1024
 ```
 
+`UInt32` and `UInt64` have the same functions, but for `shiftRight`, which fills with zeros since they have no sign, and also [`UInt32.rotateLeft`](prelude-sized-numbers#uint32rotateleft) and [`UInt32.rotateRight`](prelude-sized-numbers#uint32rotateright), which hashes and ciphers are made of.
+
 # Reference
 
 <!-- The reference below is generated from the doc comments in stdlib/ and packages/ by `nanyx stdlib-docs`: edit those, not this. -->

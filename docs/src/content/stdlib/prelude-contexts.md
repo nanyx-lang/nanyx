@@ -320,6 +320,70 @@ def float.default: float
 
 `0.0`.
 
+## `Int8.default`
+
+```nanyx fragment
+def Int8.default: Int8
+```
+
+`0`.
+
+## `Int16.default`
+
+```nanyx fragment
+def Int16.default: Int16
+```
+
+`0`.
+
+## `Int32.default`
+
+```nanyx fragment
+def Int32.default: Int32
+```
+
+`0`.
+
+## `UInt8.default`
+
+```nanyx fragment
+def UInt8.default: UInt8
+```
+
+`0`.
+
+## `UInt16.default`
+
+```nanyx fragment
+def UInt16.default: UInt16
+```
+
+`0`.
+
+## `UInt32.default`
+
+```nanyx fragment
+def UInt32.default: UInt32
+```
+
+`0`.
+
+## `UInt64.default`
+
+```nanyx fragment
+def UInt64.default: UInt64
+```
+
+`0`.
+
+## `Float32.default`
+
+```nanyx fragment
+def Float32.default: Float32
+```
+
+`0`.
+
 ## `string.default`
 
 ```nanyx fragment

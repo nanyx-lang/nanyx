@@ -804,7 +804,7 @@ type private FunctionEmitter(context: EmitContext) =
                 | IrSized integer -> SizedIntegerCode.wrapping integer operation
                 | other -> internalError $"'{name}' at '{IrType.show other}', which is not an integer"
             join "\n    " [ atoms args; yield! code ]
-        | CallRuntime(name, args, _) when bitwiseOperations.ContainsKey name -> join "\n    " [ atoms args; yield! bitwiseOperations.[name] ]
+        | CallRuntime(name, args, _) when bitwiseOperations.ContainsKey name -> join "\n    " [ atoms args; yield! bitwise name expr.Type ]
         // What a finished task gave back, through the function it keeps it as (see `WasmScheduler`).
         | CallRuntime(name, [ handle ], _) when name = Intrinsics.taskResult ->
             let result = CoreIrLayout.valueType expr.Type
