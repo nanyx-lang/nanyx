@@ -63,6 +63,9 @@ type VarKind =
     | Param
     /// A local the program declares (a `def` in a block).
     | Local
+    /// A local that always holds a mutable array that stays in its `memory` block, which is never counted (see
+    /// `CoreIrBlockArrays`).
+    | Uncounted
     /// A `match`'s scrutinee, held while its arms test it. Matches that are never in progress at once (siblings, or
     /// one in another's scrutinee) share these, numbered by how many scrutinees enclose them.
     | MatchTemp

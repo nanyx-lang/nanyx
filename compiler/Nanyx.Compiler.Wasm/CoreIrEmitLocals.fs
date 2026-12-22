@@ -62,6 +62,7 @@ let declaredLocals (body: Expr) : (string * string) list =
         (if interpolates.Value then Interpolation.scratchLocals |> List.map (fun name -> name, "i32") else [])
         @ (holes |> Seq.sortBy (fun (depth, index, var) -> depth, index, localName var) |> Seq.map (fun (_, _, var) -> declared var) |> List.ofSeq)
     [ yield! ofKind Local
+      yield! ofKind Uncounted
       yield! ofKind MatchTemp
       yield! ofKind PatternBound
       yield! interpolationLocals

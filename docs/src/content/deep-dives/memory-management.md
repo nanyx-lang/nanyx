@@ -708,6 +708,24 @@ counting gives up a box's last reference, its drop function takes it off its reg
 before it drops its value and frees it, as any record's does, so a box that is not in a cycle is freed as early as it
 ever was.
 
+**Arrays that stay in their block.** An `MArray` of numbers or bools that nothing can refer to once its `memory` block
+ends is one object rather than two, isn't on a region, and is never counted (`CoreIrBlockArrays`, once inlining is
+done). `__nanyx_block_array_new` makes the box and its array in one block of memory, laid out as they are apart, so
+every read and write of one is the same code, and `__nanyx_block_array_free` frees it just after the
+`__nanyx_region_exit` of its block. Both counts in it are 0, as static data's are, so a function that is given one may
+count it to no effect, and in the function that makes it nothing counts the locals known to hold it
+(`VarKind.Uncounted`). When every mutable object of a `memory` block is one of these, and the block calls no function
+value, it has no region either.
+
+The proof follows each variable that may be the array from where it is made to the block's end. It may be read, written,
+given another name, be a branch's value, be matched whole, and be passed to a function called by name whose parameter is
+used only in these ways, which may also give it back, as a function that fills an array and returns it does. Anything
+else leaves the array on its region, as before: storing it in a record, a list, a tag, a reference or a cell, capturing
+it in a lambda, passing it to a function value, to a function that stops and resumes or to functions that call each
+other, `MArray.toArray`, which hands its elements over, and any expression the pass doesn't know. So does making it
+anywhere but in the same run of statements as its block's start and end, such as in a branch, a loop's body or a `memory`
+block that wasn't inlined, and so does a debug build's probe in the function, which can read a variable late.
+
 **Promotion.** The invariant is that if a box can reach another, through what it holds or the immutable values in that,
 the other's region is its own or an outer one. Two kinds of place keep it (`CoreIrPromotion.fs`):
 

@@ -345,6 +345,7 @@
     <Compile Include="Features\Arrays\ArrayAllocationTests.fs" />
     <Compile Include="Features\Arrays\MArrayAllocationTests.fs" />
     <Compile Include="Features\Arrays\MArrayCountingTests.fs" />
+    <Compile Include="Features\Arrays\BlockArrayTests.fs" />
     <Compile Include="Features\Arrays\RunSliceTests.fs" />
     <Compile Include="Features\Arrays\ArrayLiteralDataTests.fs" />
     <Compile Include="Features\Arrays\RunMArraySortTests.fs" />

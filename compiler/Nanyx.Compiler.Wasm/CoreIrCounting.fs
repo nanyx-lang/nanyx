@@ -132,7 +132,7 @@ let private addressFlow (addressResults: AddressResults) (fromParams: bool) (fun
             |> Option.defaultValue []
             |> List.collect (fun index ->
                 match args |> List.tryItem index with
-                | Some (AVar text) when text.Kind <> Temp && isHeapType text.Type -> [ text ]
+                | Some (AVar text) when text.Kind <> Temp && isCounted text -> [ text ]
                 | Some atom -> ofAtom atom
                 | None -> [])
         | Atom atom -> ofAtom atom
@@ -158,7 +158,7 @@ let private addressFlow (addressResults: AddressResults) (fromParams: bool) (fun
         | _ -> []
     if fromParams then
         for parameter in func.Params do
-            if not (isHeapType parameter.Type) then held.[parameter.Id] <- [ parameter ]
+            if not (isCounted parameter) then held.[parameter.Id] <- [ parameter ]
     for e in nodes func.Body do
         match e.Kind with
         | Let(var, value, _) when var.Kind = Temp -> temps.[var.Id] <- value
@@ -271,7 +271,7 @@ let internal inferOwnership (functions: Function list) : Ownership =
     let uses = Dictionary<string, Use array>()
     for f in functions do
         if not (indirect.Contains f.Name || owningEntries.Contains f.Name) then
-            uses.[f.Name] <- f.Params |> List.map (fun p -> if isHeapType p.Type then Borrowed else Owned) |> Array.ofList
+            uses.[f.Name] <- f.Params |> List.map (fun p -> if isCounted p then Borrowed else Owned) |> Array.ofList
     let current () =
         Seq.append (uses |> Seq.map (fun pair -> pair.Key, List.ofArray pair.Value)) entries |> Map.ofSeq
     let mutable changed = true
@@ -297,7 +297,7 @@ let internal inferOwnership (functions: Function list) : Ownership =
                 nodes f.Body
                 |> Seq.filter (copies.Contains >> not)
                 |> Seq.collect (operands ownership)
-                |> Seq.choose (function AVar var, Owned when isHeapType var.Type -> Some var.Id | _ -> None)
+                |> Seq.choose (function AVar var, Owned when isCounted var -> Some var.Id | _ -> None)
                 |> Set.ofSeq
             for index, parameter in borrowedParams do
                 let kept = borrowedFrom f (Set.singleton parameter.Id)
@@ -306,7 +306,7 @@ let internal inferOwnership (functions: Function list) : Ownership =
                 args
                 |> List.iteri (fun index arg ->
                     match arg with
-                    | AVar var when isHeapType var.Type && not (borrowedIds.Contains var.Id) -> own callee index
+                    | AVar var when isCounted var && not (borrowedIds.Contains var.Id) -> own callee index
                     | _ -> ())
     current ()
 
@@ -315,7 +315,7 @@ let internal inferOwnership (functions: Function list) : Ownership =
 let internal borrowedIn (ownership: Ownership) (func: Function) : Set<int> =
     func.Params
     |> List.indexed
-    |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Borrowed)
+    |> List.filter (fun (index, parameter) -> isCounted parameter && parameterUse ownership func.Name index = Borrowed)
     |> List.map (snd >> _.Id)
     |> Set.ofList
     |> borrowedFrom func
@@ -459,7 +459,7 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
                 let value = this.Count ownedHere afterValue value
                 rebuilds.Add(fun body -> dropDead (Expr.make (Let(var, value, body)) ty))
                 let kept = Set.intersect ownedHere afterValue
-                owned <- if isHeapType var.Type then kept.Add var.Id else kept
+                owned <- if isCounted var then kept.Add var.Id else kept
                 current <- body
             | Do(value, rest) ->
                 let afterValue = Set.union (this.Free rest) after
@@ -484,7 +484,7 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
             let countArm (arm: Arm) =
                 let patterns = arm.Patterns |> List.map (Pattern.mapGuards (this.Count Set.empty Set.empty))
                 let bodyFree = this.Free arm.Body
-                let used = arm.Patterns |> List.collect Pattern.binds |> List.filter (fun var -> isHeapType var.Type && bodyFree.Contains var.Id && not (borrowed.Contains var.Id))
+                let used = arm.Patterns |> List.collect Pattern.binds |> List.filter (fun var -> isCounted var && bodyFree.Contains var.Id && not (borrowed.Contains var.Id))
                 let owned = Set.union owned (used |> List.map _.Id |> Set.ofList)
                 let body = this.Count owned after arm.Body
                 { Patterns = patterns
@@ -544,7 +544,7 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
         let borrowedLater =
             items
             |> List.choose (function
-                | AVar var, Borrowed when var.Kind <> Temp && isHeapType var.Type -> Some var
+                | AVar var, Borrowed when var.Kind <> Temp && isCounted var -> Some var
                 | _ -> None)
             |> List.distinctBy _.Id
         let borrowedIds = borrowedLater |> List.map _.Id |> Set.ofList
@@ -561,8 +561,8 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
                 | AVar temp when temp.Kind = Temp ->
                     let value = temps.[temp.Id]
                     counted.[temp.Id] <- this.Count (Set.intersect owned (Set.union (this.Free value) afterThis)) afterThis value
-                    if how = Borrowed && isHeapType temp.Type then drops.Add temp
-                | AVar var when isHeapType var.Type ->
+                    if how = Borrowed && isCounted temp then drops.Add temp
+                | AVar var when isCounted var ->
                     let diesHere = owned.Contains var.Id && not (afterThis.Contains var.Id)
                     match how with
                     | Owned -> if not diesHere then dups.Add var
@@ -593,7 +593,7 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
 /// taken over. Each loop's body only borrows what it reads from outside, so nothing in it takes such a local over.
 let private crashingProbesTrimmed (ownership: Ownership) (func: Function) : Function =
     let takenOverBy (e: Expr) =
-        operands ownership e |> List.choose (function AVar var, Owned when var.Kind <> Temp && isHeapType var.Type -> Some var.Id | _ -> None) |> Set.ofList
+        operands ownership e |> List.choose (function AVar var, Owned when var.Kind <> Temp && isCounted var -> Some var.Id | _ -> None) |> Set.ofList
     // `e`, with its crash probes trimmed, where `taken` were taken over before it, and what is taken over once it's done.
     let rec walk (taken: Set<int>) (e: Expr) : Expr * Set<int> =
         let links, last = Chain.split e
@@ -622,7 +622,7 @@ let private crashingProbesTrimmed (ownership: Ownership) (func: Function) : Func
             { e with Kind = If(cond, ifTrue, ifFalse) }, Set.union afterTrue afterFalse
         | Match(scrutinees, arms) ->
             // An arm may reuse the memory of a value it takes apart.
-            let inArms = Set.union taken (scrutinees |> List.filter (fun var -> isHeapType var.Type) |> List.map _.Id |> Set.ofList)
+            let inArms = Set.union taken (scrutinees |> List.filter (fun var -> isCounted var) |> List.map _.Id |> Set.ofList)
             let arms, after =
                 arms
                 |> List.map (fun arm ->
@@ -647,7 +647,7 @@ let private counted (ownership: Ownership) (addressResults: AddressResults) (own
     let owned =
         func.Params
         |> List.indexed
-        |> List.filter (fun (index, parameter) -> isHeapType parameter.Type && parameterUse ownership func.Name index = Owned)
+        |> List.filter (fun (index, parameter) -> isCounted parameter && parameterUse ownership func.Name index = Owned)
         |> List.map (snd >> _.Id)
         |> Set.ofList
     { func with Body = Counter(ownership, snd (addressFlow addressResults false func), owningEntries, func).Count owned Set.empty func.Body }

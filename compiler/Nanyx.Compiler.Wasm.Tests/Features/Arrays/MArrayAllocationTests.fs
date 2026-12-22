@@ -80,16 +80,17 @@ def words: int -> int = { n ->
 """
 
 [<Fact>]
-let ``MArray - init and create make one block for the array`` () =
+let ``MArray - init and defaults make one block for the array`` () =
     use program = instantiateWasm program []
     let liveBefore = program.LiveBlocks
-    // The array, the box that puts it on a region, and the region of the `memory` block it is made in.
+    // The array, which stays in its `memory` block, so its box is in the block with it (see `CoreIrBlockArrays`), and the
+    // block's region, which it needs only where a function value is called.
     let initAllocations, length = allocationsOf program "made" 1000
     Assert.Equal(1000, length)
-    Assert.Equal(3, initAllocations)
-    let createAllocations, length = allocationsOf program "created" 1000
+    Assert.Equal(2, initAllocations)
+    let defaultsAllocations, length = allocationsOf program "created" 1000
     Assert.Equal(1000, length)
-    Assert.Equal(3, createAllocations)
+    Assert.Equal(1, defaultsAllocations)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]
