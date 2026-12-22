@@ -82,15 +82,21 @@ module Intrinsics =
     let wrappingAdd = prefix + "wrapping_add"
     let wrappingSub = prefix + "wrapping_sub"
     let wrappingMul = prefix + "wrapping_mul"
-    /// The bitwise operations on ints: and, or, exclusive or and not.
+    /// The bitwise operations on integers of the type they are taken at, an int, a `UInt32` or a `UInt64`: and, or,
+    /// exclusive or and not.
     let bitAnd = prefix + "bit_and"
     let bitOr = prefix + "bit_or"
     let bitXor = prefix + "bit_xor"
     let bitNot = prefix + "bit_not"
-    /// An int's bits moved by a count, taken modulo 64: left, right keeping the sign, and right filling with zeros.
+    /// The bits of such an integer moved by a count, an int taken modulo how many bits the type has: left, right keeping
+    /// the sign, and right filling with zeros.
     let shiftLeft = prefix + "shift_left"
     let shiftRight = prefix + "shift_right"
     let shiftRightUnsigned = prefix + "shift_right_unsigned"
+    /// The bits of such an integer turned by a count, taken as a shift's is, those that fall off one end coming in at the
+    /// other.
+    let rotateLeft = prefix + "rotate_left"
+    let rotateRight = prefix + "rotate_right"
     /// An integer as one of the integer type it is taken as: its bits, sign- or zero-extended or cut to the target's.
     /// The prelude's conversions check first that the value fits.
     let intCast = prefix + "int_cast"
@@ -348,13 +354,15 @@ module Intrinsics =
           wrappingAdd, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
           wrappingSub, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
           wrappingMul, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
-          bitAnd, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
-          bitOr, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
-          bitXor, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
-          bitNot, TypeEnv.mono (TyFunc(intTy, intTy, []))
-          shiftLeft, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
-          shiftRight, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
-          shiftRightUnsigned, TypeEnv.mono (TyFunc(tuple [ intTy; intTy ], intTy, []))
+          bitAnd, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
+          bitOr, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
+          bitXor, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], element, []); Symbol = None; ProvidedBy = None }
+          bitNot, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, element, []); Symbol = None; ProvidedBy = None }
+          shiftLeft, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          shiftRight, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          shiftRightUnsigned, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          rotateLeft, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; intTy ], element, []); Symbol = None; ProvidedBy = None }
+          rotateRight, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; intTy ], element, []); Symbol = None; ProvidedBy = None }
           intCast, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(element, TyVar valueVar, []); Symbol = None; ProvidedBy = None }
           toFloat, { Quantified = set [ elementVar.Id; valueVar.Id ]; Type = TyFunc(element, TyVar valueVar, []); Symbol = None; ProvidedBy = None }
           mapOfStore, overEntries (TyFunc(store, map, []))

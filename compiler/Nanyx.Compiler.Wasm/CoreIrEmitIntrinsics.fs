@@ -24,17 +24,32 @@ let takesInts =
 let wrappingOperations =
     Map.ofList [ Intrinsics.wrappingAdd, "add"; Intrinsics.wrappingSub, "sub"; Intrinsics.wrappingMul, "mul" ]
 
-/// The bitwise intrinsics on ints, each with the instructions it is after its arguments. A shift takes its count
-/// modulo 64, as `i64.shl` and the others do.
+/// The bitwise intrinsics, each with the operation of the instruction it is.
 let bitwiseOperations =
     Map.ofList
-        [ Intrinsics.bitAnd, [ "i64.and" ]
-          Intrinsics.bitOr, [ "i64.or" ]
-          Intrinsics.bitXor, [ "i64.xor" ]
-          Intrinsics.bitNot, [ "i64.const -1"; "i64.xor" ]
-          Intrinsics.shiftLeft, [ "i64.shl" ]
-          Intrinsics.shiftRight, [ "i64.shr_s" ]
-          Intrinsics.shiftRightUnsigned, [ "i64.shr_u" ] ]
+        [ Intrinsics.bitAnd, "and"
+          Intrinsics.bitOr, "or"
+          Intrinsics.bitXor, "xor"
+          Intrinsics.bitNot, "xor"
+          Intrinsics.shiftLeft, "shl"
+          Intrinsics.shiftRight, "shr_s"
+          Intrinsics.shiftRightUnsigned, "shr_u"
+          Intrinsics.rotateLeft, "rotl"
+          Intrinsics.rotateRight, "rotr" ]
+
+/// The code of the bitwise intrinsic `name` on an integer of `ty`, after its arguments. The instructions take a count
+/// modulo the bits of the type, so a `UInt32`'s, an int like any count, is the low 32 bits of it.
+let bitwise (name: string) (ty: IrType) : string list =
+    let held =
+        match ty with
+        | IrInt
+        | IrSized SizedInteger.UInt64 -> "i64"
+        | IrSized SizedInteger.UInt32 -> "i32"
+        | other -> internalError $"'{name}' at '{IrType.show other}', which has no bitwise operations"
+    let takesCount = not (List.contains name [ Intrinsics.bitAnd; Intrinsics.bitOr; Intrinsics.bitXor; Intrinsics.bitNot ])
+    [ if name = Intrinsics.bitNot then $"{held}.const -1"
+      if takesCount && held = "i32" then "i32.wrap_i64"
+      $"{held}.{bitwiseOperations.[name]}" ]
 
 /// The intrinsics that read and write linear memory at an address (see `nanyx/host.memory`), each with the instruction
 /// that does it after the address and the value written, and whether it writes, leaving unit.

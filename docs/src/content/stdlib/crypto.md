@@ -103,8 +103,8 @@ at the password slow. To keep a password, keep a salt of 16 random bytes made fo
 rounds, and the key, and compare the key of a password given later with [`constantTimeEquals`](#constanttimeequals).
 
 The more rounds, the harder a stolen key is to guess from; OWASP advises 600,000. They take longer here
-than in a library written in machine code, nearly ten microseconds each, so that many
-take about five seconds.
+than in a library written in machine code, two or three microseconds each, so that many
+take well over a second.
 
 Fewer than one round, or a negative length, stops the program, as [`crash`](prelude#crash) does.
 

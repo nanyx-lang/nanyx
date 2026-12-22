@@ -559,3 +559,96 @@ export def UInt64.wrappingSub: UInt64, UInt64 -> UInt64 = { x, y ->
 export def UInt64.wrappingMul: UInt64, UInt64 -> UInt64 = { x, y ->
   __nanyx_wrapping_mul(x, y)
 }
+
+-- The bits of the unsigned types that hashes, checksums and wire formats work in words of. An `int`'s
+-- are in prelude-numbers.nyx.
+
+--| The bits set in both `x` and `y`: `UInt32.bitAnd(12, 10)` is 8.
+export def UInt32.bitAnd: UInt32, UInt32 -> UInt32 = { x, y ->
+  __nanyx_bit_and(x, y)
+}
+
+--| The bits set in `x`, in `y` or in both: `UInt32.bitOr(12, 10)` is 14.
+export def UInt32.bitOr: UInt32, UInt32 -> UInt32 = { x, y ->
+  __nanyx_bit_or(x, y)
+}
+
+--| The bits set in one of `x` and `y` but not both: `UInt32.bitXor(12, 10)` is 6.
+export def UInt32.bitXor: UInt32, UInt32 -> UInt32 = { x, y ->
+  __nanyx_bit_xor(x, y)
+}
+
+--| `n` with each of its 32 bits flipped: `UInt32.bitNot(0)` is `UInt32.maxValue`.
+export def UInt32.bitNot: UInt32 -> UInt32 = { n ->
+  __nanyx_bit_not(n)
+}
+
+--| `x` with its bits moved `count` places towards the high end, zeros coming in at the low end and the
+  bits that fall off lost: `UInt32.shiftLeft(1, 4)` is 16. Only the low five bits of `count` are read, so a
+  count is taken modulo 32.
+export def UInt32.shiftLeft: UInt32, int -> UInt32 = { x, count ->
+  __nanyx_shift_left(x, count)
+}
+
+--| `x` with its bits moved `count` places towards the low end, zeros coming in at the high end:
+  `UInt32.shiftRight(16, 2)` is 4. Only the low five bits of `count` are read, so a count is taken modulo 32.
+export def UInt32.shiftRight: UInt32, int -> UInt32 = { x, count ->
+  __nanyx_shift_right_unsigned(x, count)
+}
+
+--| `x` with its bits turned `count` places towards the high end, those that fall off coming in at the
+  low end: `UInt32.rotateLeft(2147483648, 1)` is 1. A count is taken modulo 32.
+export def UInt32.rotateLeft: UInt32, int -> UInt32 = { x, count ->
+  __nanyx_rotate_left(x, count)
+}
+
+--| `x` with its bits turned `count` places towards the low end, those that fall off coming in at the
+  high end: `UInt32.rotateRight(1, 1)` is 2147483648. A count is taken modulo 32.
+export def UInt32.rotateRight: UInt32, int -> UInt32 = { x, count ->
+  __nanyx_rotate_right(x, count)
+}
+
+--| The bits set in both `x` and `y`: `UInt64.bitAnd(12, 10)` is 8.
+export def UInt64.bitAnd: UInt64, UInt64 -> UInt64 = { x, y ->
+  __nanyx_bit_and(x, y)
+}
+
+--| The bits set in `x`, in `y` or in both: `UInt64.bitOr(12, 10)` is 14.
+export def UInt64.bitOr: UInt64, UInt64 -> UInt64 = { x, y ->
+  __nanyx_bit_or(x, y)
+}
+
+--| The bits set in one of `x` and `y` but not both: `UInt64.bitXor(12, 10)` is 6.
+export def UInt64.bitXor: UInt64, UInt64 -> UInt64 = { x, y ->
+  __nanyx_bit_xor(x, y)
+}
+
+--| `n` with each of its 64 bits flipped: `UInt64.bitNot(0)` is `UInt64.maxValue`.
+export def UInt64.bitNot: UInt64 -> UInt64 = { n ->
+  __nanyx_bit_not(n)
+}
+
+--| `x` with its bits moved `count` places towards the high end, zeros coming in at the low end and the
+  bits that fall off lost: `UInt64.shiftLeft(1, 4)` is 16. Only the low six bits of `count` are read, so a
+  count is taken modulo 64.
+export def UInt64.shiftLeft: UInt64, int -> UInt64 = { x, count ->
+  __nanyx_shift_left(x, count)
+}
+
+--| `x` with its bits moved `count` places towards the low end, zeros coming in at the high end:
+  `UInt64.shiftRight(16, 2)` is 4. Only the low six bits of `count` are read, so a count is taken modulo 64.
+export def UInt64.shiftRight: UInt64, int -> UInt64 = { x, count ->
+  __nanyx_shift_right_unsigned(x, count)
+}
+
+--| `x` with its bits turned `count` places towards the high end, those that fall off coming in at the
+  low end: `UInt64.rotateLeft(9223372036854775808, 1)` is 1. A count is taken modulo 64.
+export def UInt64.rotateLeft: UInt64, int -> UInt64 = { x, count ->
+  __nanyx_rotate_left(x, count)
+}
+
+--| `x` with its bits turned `count` places towards the low end, those that fall off coming in at the
+  high end: `UInt64.rotateRight(1, 1)` is 9223372036854775808. A count is taken modulo 64.
+export def UInt64.rotateRight: UInt64, int -> UInt64 = { x, count ->
+  __nanyx_rotate_right(x, count)
+}

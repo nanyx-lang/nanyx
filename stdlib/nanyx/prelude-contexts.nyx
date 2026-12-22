@@ -524,6 +524,30 @@ export def int.default: int = 0
 --| `0.0`.
 export def float.default: float = 0.0
 
+--| `0`.
+export def Int8.default: Int8 = 0
+
+--| `0`.
+export def Int16.default: Int16 = 0
+
+--| `0`.
+export def Int32.default: Int32 = 0
+
+--| `0`.
+export def UInt8.default: UInt8 = 0
+
+--| `0`.
+export def UInt16.default: UInt16 = 0
+
+--| `0`.
+export def UInt32.default: UInt32 = 0
+
+--| `0`.
+export def UInt64.default: UInt64 = 0
+
+--| `0`.
+export def Float32.default: Float32 = 0.0
+
 --| `""`, the empty string.
 export def string.default: string = ""
 
