@@ -420,7 +420,8 @@ type private Counter(ownership: Ownership, addresses: Atom -> Var list, owningEn
         | AUnit
         | AString _
         | ATag _
-        | AStaticClosure _ -> Set.empty
+        | AStaticClosure _
+        | AStaticArray _ -> Set.empty
 
     /// `e` with its counting: `owned` are the variables holding a reference of their own here, and `after` those used
     /// once `e` is done. Each owned variable not used after is taken over or dropped by `e`; one `e` does not use is

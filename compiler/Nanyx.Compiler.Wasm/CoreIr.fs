@@ -101,6 +101,10 @@ type Atom =
     /// A closure over a lifted function (as `MakeClosure` names it) that captures nothing, of this function type. It is
     /// the same block every time, so it lives in the data segment, as a string literal does.
     | AStaticClosure of string * arity: int * IrType
+    /// An array of this element type whose elements are all constants (see `ArrayData.isData`), as a literal of them
+    /// makes. Nothing changes an array another reference may hold, so it is the same block every time, and lives in the
+    /// data segment too.
+    | AStaticArray of element: IrType * values: Atom list
 
 /// Which entry of the function a closure holds a call through it calls (see "Closures" in
 /// `docs/src/content/deep-dives/memory-management.md`). Every function a closure is over has two, which differ
@@ -698,6 +702,7 @@ let atomType (atom: Atom) =
     | AString _ -> IrString
     | ATag name -> IrTags [ name, None ]
     | AStaticClosure(_, _, ty) -> ty
+    | AStaticArray(element, _) -> IrArray element
 
 /// The closure of type `ty` over the lifted function `name`, which takes `arity` parameters, the environment included,
 /// and `captured`: a block allocated as it runs, or static data when it captures nothing.
@@ -1041,7 +1046,7 @@ module Chain =
 
 /// The IR as text, for reading and for tests.
 module Print =
-    let private atom (a: Atom) =
+    let rec private atom (a: Atom) =
         match a with
         | AVar v -> v.Name
         | AInt value -> string value
@@ -1051,6 +1056,7 @@ module Print =
         | AString value -> $"\"{value}\""
         | ATag name -> $"#{name}"
         | AStaticClosure(name, _, _) -> $"closure {name}()"
+        | AStaticArray(_, values) -> $"""array [{values |> List.map atom |> String.concat ", "}]"""
 
     let rec private pattern (indent: string) (p: Pattern) =
         match p with

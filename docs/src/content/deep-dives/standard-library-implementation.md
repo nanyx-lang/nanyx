@@ -265,8 +265,8 @@ that call the intrinsic (`UsesPowersOfFive` in `CoreIrFacts`), after their other
 global. A program that never reads a float doesn't carry it.
 
 Data the library reads a byte at a time can be a string literal instead, which the backend lays out in the module's data
-as it is, a byte for each byte, where an array literal is built by code of about 35 bytes an element
-([#4001](https://github.com/nanyx-lang/nanyx/issues/4001)). The library reads it with `__nanyx_string_byte_at`, which
+as it is, a byte for each byte. An array literal of constants is laid out there too
+([Memory management](./memory-management#object-header)). The library reads it with `__nanyx_string_byte_at`, which
 copies nothing.
 
 ## Unicode data

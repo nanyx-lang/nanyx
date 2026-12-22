@@ -7,15 +7,29 @@ module internal Transpiler.Wasm.CoreIrCachedValues
 
 open Transpiler.Wasm.CoreIr
 
+/// Whether `func` gives back what it is given, as `Array.fromArray` does the array a literal's items are in.
+let isIdentity (func: Function) =
+    match func.Params, func.Body.Kind with
+    | [ given ], Atom(AVar result) -> given.Id = result.Id
+    | _ -> false
+
+/// Whether `body` only names a constant, through any number of variables and calls of functions that give back what they
+/// are given.
+let rec private isConstant (isIdentityName: string -> bool) (body: Expr) =
+    match body.Kind with
+    | Atom _ -> true
+    | Call(name, [ _ ]) -> isIdentityName name
+    | Let(_, value, rest) -> isConstant isIdentityName value && isConstant isIdentityName rest
+    | _ -> false
+
 /// Whether `func` is a value built once: it was lowered from a top-level value (`isValue` of its definition), takes
-/// nothing (no context members, say), and computes its value. A constant, such as a literal or a closure that captures
-/// nothing, costs nothing to compute, so it is left as it is, to be inlined.
-let isCached (isValue: string -> bool) (func: Function) =
+/// nothing (no context members, say), and computes its value. `isIdentityName` says whether a function is one
+/// `isIdentity` is true of. A constant, such as a literal, a closure that captures
+/// nothing or an array of constants, costs nothing to compute, so it is left as it is, to be inlined.
+let isCached (isValue: string -> bool) (isIdentityName: string -> bool) (func: Function) =
     func.Params.IsEmpty
     && isValue func.Source
-    && (match func.Body.Kind with
-        | Atom _ -> false
-        | _ -> true)
+    && not (isConstant isIdentityName func.Body)
 
 /// The name the function that computes a cached value is emitted under.
 let buildName (name: string) = name + "__build"
