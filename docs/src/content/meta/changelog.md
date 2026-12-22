@@ -8,6 +8,65 @@ Each release of the compiler, newest first: what it is about, and the changes yo
 release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/releases?q=compiler); see
 [Installation](../getting-started/installation) for how to get them. The VS Code extension is released on its own.
 
+# 0.90.0
+
+*22 December 2026*
+
+The standard library can now write a network protocol's bytes: hexadecimal and base64, integers in either byte order,
+SHA-256 and HMAC, and a reader that puts messages back together from what a connection sends. Programs that do a lot of
+arithmetic run faster, too.
+
+**Language**
+
+- **This changes what some programs do**: a local function whose type writes a context without parameters, as
+  `def body: [Db] () -> int`, is given that context where it is called, as a top-level function or a lambda is. It used
+  to keep the one around its `def`, so it could use the wrong instance, and with none around it the build stopped
+  ([Requiring a context](../language-guide/contexts#requiring-a-context)).
+
+**Standard library**
+
+- `nanyx/encoding` is new. It writes and reads bytes as hexadecimal, base64 and URL-safe base64 (`encoding.toHex`,
+  `encoding.fromBase64`), and integers of 1 to 8 bytes in either byte order (`encoding.toBigEndian`,
+  `encoding.littleEndianAt`) ([`encoding`](../stdlib/encoding)).
+- `nanyx/crypto` is new, with SHA-256, HMAC-SHA-256, PBKDF2 and a comparison that takes the same time wherever two byte
+  arrays differ, for checking a signature ([`crypto`](../stdlib/crypto)). `random.bytes(count)` makes random bytes
+  ([`random.bytes`](../stdlib/random#bytes)).
+- `tcp.reader(connection)` and `tcp.readNext(reader, parse)` read a protocol's messages one at a time, however the
+  connection cuts them up, so a client no longer keeps a buffer of its own ([`tcp.readNext`](../stdlib/tcp#readnext)).
+- `UInt32` and `UInt64` have `bitAnd`, `bitOr`, `bitXor`, `bitNot`, `shiftLeft`, `shiftRight`, `rotateLeft` and
+  `rotateRight`, and every sized number has a `default`
+  ([Sized numbers](../language-guide/sized-numbers#overflow)).
+- `array.concat(arrays)` joins an array of arrays, and `array.replicate(x, count = n)` and
+  `MArray.replicate(x, count = n)` make an array of `n` copies of `x` ([`array`](../stdlib/array),
+  [`MArray`](../stdlib/marray)).
+- **This breaks code** that calls `array.create` or `MArray.create`: they are now `array.defaults` and
+  `MArray.defaults`, since they fill the array with its element type's `default`
+  ([`MArray.defaults`](../stdlib/marray#marraydefaults)).
+- **This breaks code** that makes a slice from anything but an array: `Slice.fromList`, `Slice.fromArray`,
+  `MSlice.fromList` and `MSlice.fromArray` are gone, and with them the literals `Slice[1, 2, 3]` and `MSlice[1, 2, 3]`
+  (`NYX0257`). A slice is a view of an array there already is: make the array and take `xs \slice(0..)`
+  ([`Slice`](../stdlib/slice), [`MSlice`](../stdlib/mslice)).
+
+**Performance**
+
+- Arithmetic on `int` checks for overflow where it is written rather than in a call, and a function's tail call of
+  itself is compiled as a loop. A program of recursive calls and multiplications takes 160 ms where it took 226. A
+  release build is about 3% larger
+  ([Value representation](../deep-dives/memory-management#value-representation),
+  [Tail calls](../deep-dives/tail-calls)).
+- An `MArray` of numbers or `bool`s that nothing can refer to once its `memory` block ends takes one block of memory
+  rather than three, and isn't counted. Together with the faster arithmetic, making, filling and summing a small one five
+  million times takes about 90 ms where it took about 280 ([Regions](../deep-dives/memory-management#regions)).
+- An array literal of constant numbers, `char`s or `bool`s is laid out in the program when it is compiled, so a table of
+  constants costs nothing to make or to read again
+  ([Value representation](../deep-dives/memory-management#value-representation)).
+
+**Fixes**
+
+- A lambda that names the context it is given and doesn't otherwise use it, as `{ context a: Db -> ... }`, compiles
+  rather than stopping with `NYX0301`
+  ([Naming the instance a lambda is given](../language-guide/contexts#naming-the-instance-a-lambda-is-given)).
+
 # 0.89.0
 
 *22 December 2026*
