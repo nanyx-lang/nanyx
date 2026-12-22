@@ -122,3 +122,37 @@ def main = {
 }
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "true\ntrue\n"
+
+[<Fact>]
+let ``Run - bytes gives as many bytes as asked for, eight to a draw, lowest first`` () =
+    runSource
+        """
+import nanyx/random as random & (Random)
+
+def counting = { count ->
+  memory {
+    mut draws = 0
+
+    use Random(
+      bits = { _ ->
+        draws := draws + 1
+        0x0807060504030201
+      }
+    )
+
+    def drawn = random.bytes(count)
+    (drawn, draws)
+  }
+}
+
+for [0, 3, 8, 9] | count -> println(counting(count))
+println(random.seeded(1, { _ -> random.bytes(20) }) == random.seeded(1, { _ -> random.bytes(20) }))
+"""
+    |> assertRan (
+        "([], 0)\n([1, 2, 3], 1)\n([1, 2, 3, 4, 5, 6, 7, 8], 1)\n([1, 2, 3, 4, 5, 6, 7, 8, 1], 2)\ntrue\n"
+    )
+
+[<Fact>]
+let ``Run - bytes stops the program for a negative count`` () =
+    let outcome = runSource "import nanyx/random as random\n\nprintln(random.bytes(-1))\n"
+    Assert.Equal("crash: random.bytes needs a count of at least 0, and was given -1\n", withoutStack outcome.StandardError)

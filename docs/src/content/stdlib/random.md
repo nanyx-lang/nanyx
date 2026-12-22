@@ -85,6 +85,19 @@ def fraction: [Random] () -> float
 A random `float` from 0.0 up to 1.0, not including 1.0, every one of the 2⁵³ evenly spaced
 values in between as likely as any other.
 
+## `bytes`
+
+```nanyx fragment
+def bytes: [Random] int -> array(UInt8)
+```
+
+`count` random bytes, each of the 256 values as likely as any other. A negative `count` stops the
+program, as [`crash`](prelude#crash) does.
+
+They are fit for a key, a salt or a token when `Random` is the console, HTTP or browser host's, which
+draws from a source no one can predict. They aren't under [`seeded`](#seeded), in a test or in the
+playground, whose bits a seed decides. A trace or a recording of a run keeps what it drew.
+
 ## `coinToss`
 
 ```nanyx fragment

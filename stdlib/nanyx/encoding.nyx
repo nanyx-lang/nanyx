@@ -1,0 +1,231 @@
+--| Bytes written as text, and read back: in hexadecimal, two digits a byte, and in base64, four
+  characters to three bytes, as RFC 4648 defines them.
+
+  Text is how bytes go where only text can: a hash in a log or a file name, a key in a setting, an
+  image in JSON, a token in a URL. [`toHex`], [`toBase64`] and [`toBase64Url`] write an
+  `Array(UInt8)`, and [`fromHex`], [`fromBase64`] and [`fromBase64Url`] read one, or say that the text
+  isn't what they read. To write a string's own bytes, go through `string.toUtf8`.
+
+  The readers take only what the encoding allows: no spaces or line breaks, no character from another
+  alphabet, and no bits left over at the end. So two different base64 texts, padding aside, never read
+  as the same bytes.
+
+  Import it with `import nanyx/encoding as encoding` to call `encoding.toHex(bytes)` as the docs do.
+export module encoding
+
+import (
+  nanyx/array
+  nanyx/string
+)
+
+--| The byte at `i` of `bytes`, or 0 past its end.
+def byteAt: Array(UInt8), int -> int = { bytes, i ->
+  UInt8.toInt(array.at(bytes, i) ?? 0)
+}
+
+--| The text whose `length` characters are the ASCII codes `codeAt` gives for each position.
+def textOf: [c] int, ([c] int -> int) -> string = { length, codeAt ->
+  __nanyx_string_from_bytes(array.init(length, { i -> UInt8.fromInt(codeAt(i)) }))
+}
+
+-- Hexadecimal
+
+--| `bytes` in hexadecimal, two lowercase digits a byte.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.toHex(Array[0, 15, 255]) == "000fff")
+  ```
+export def toHex: Array(UInt8) -> string = { bytes ->
+  textOf(
+    array.length(bytes) * 2
+    { i ->
+      def byte = byteAt(bytes, i // 2)
+      def digit = if i % 2 == 0 then byte // 16 else byte % 16
+      if digit < 10 then digit + 48 else digit + 87
+    }
+  )
+}
+
+--| The value of the hexadecimal digit whose code is `code`, or -1 for a character that isn't one.
+def hexValue: int -> int = { code ->
+  if
+    | code >= 48 and code <= 57 -> code - 48
+    | code >= 97 and code <= 102 -> code - 87
+    | code >= 65 and code <= 70 -> code - 55
+    | else -> -1
+}
+
+--| The bytes `text` writes in hexadecimal, two digits a byte, in either case, or `#invalidHex` when it
+  holds anything else or an odd number of digits.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.fromHex("000fFF") == #some(Array[0, 15, 255]))
+  assert(encoding.fromHex("abc") == #invalidHex)
+  assert(encoding.fromHex("0x10") == #invalidHex)
+  ```
+export def fromHex: string -> #some(Array(UInt8)) | #invalidHex = { text ->
+  def digits = array.map(string.toUtf8(text), { byte -> hexValue(UInt8.toInt(byte)) })
+  def digitAt = { i -> array.at(digits, i) ?? 0 }
+
+  if array.length(digits) % 2 != 0 or array.contains(digits, -1)
+    then #invalidHex
+    else #some(
+      array.init(
+        array.length(digits) // 2
+        { i -> UInt8.fromInt(digitAt(i * 2) * 16 + digitAt(i * 2 + 1)) }
+      )
+    )
+}
+
+-- Base64
+
+--| The two characters in which base64's alphabets differ, those for 62 and 63, by their codes.
+type Alphabet = (plus: int, slash: int)
+
+--| Base64's own alphabet, which ends in `+` and `/`.
+def standard: Alphabet = Alphabet(plus = 43, slash = 47)
+
+--| The alphabet safe in a URL and a file name, which ends in `-` and `_`.
+def urlSafe: Alphabet = Alphabet(plus = 45, slash = 95)
+
+--| The code of the character that writes `value`, six bits, in `alphabet`.
+def characterFor: Alphabet, int -> int = { alphabet, value ->
+  if
+    | value < 26 -> value + 65
+    | value < 52 -> value + 71
+    | value < 62 -> value - 4
+    | value == 62 -> alphabet.plus
+    | else -> alphabet.slash
+}
+
+--| The six bits the character whose code is `code` writes in `alphabet`, or -1 for a character that
+  isn't in it.
+def valueOf: Alphabet, int -> int = { alphabet, code ->
+  if
+    | code >= 65 and code <= 90 -> code - 65
+    | code >= 97 and code <= 122 -> code - 71
+    | code >= 48 and code <= 57 -> code + 4
+    | code == alphabet.plus -> 62
+    | code == alphabet.slash -> 63
+    | else -> -1
+}
+
+--| The first `length` characters that write `bytes` in `alphabet`: each four write three bytes, and
+  those that would write only bytes past the end are `=`.
+def written: Alphabet, Array(UInt8), int -> string = { alphabet, bytes, length ->
+  def count = array.length(bytes)
+
+  textOf(
+    length
+    { i ->
+      def start = i // 4 * 3
+      def place = i % 4
+
+      if start + place > count then 61 else
+        def group = byteAt(bytes, start) * 65536 + byteAt(bytes, start + 1) * 256 +
+          byteAt(bytes, start + 2)
+
+        characterFor(alphabet, int.bitAnd(int.shiftRight(group, 18 - place * 6), 63))
+    }
+  )
+}
+
+--| `bytes` in base64, with `=` padding to a multiple of four characters.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.toBase64(string.toUtf8("hello")) == "aGVsbG8=")
+  ```
+export def toBase64: Array(UInt8) -> string = { bytes ->
+  written(standard, bytes, (array.length(bytes) + 2) // 3 * 4)
+}
+
+--| `bytes` in the base64 that is safe in a URL and a file name, as a JSON Web Token writes it: `-` and
+  `_` in place of `+` and `/`, and no padding.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.toBase64(Array[251, 255]) == "+/8=")
+  assert(encoding.toBase64Url(Array[251, 255]) == "-_8")
+  ```
+export def toBase64Url: Array(UInt8) -> string = { bytes ->
+  written(urlSafe, bytes, (array.length(bytes) * 4 + 2) // 3)
+}
+
+--| How many of the last two of `codes` are `=`, up to the last that isn't.
+def paddingOf: Array(UInt8) -> int = { codes ->
+  def last = array.length(codes) - 1
+
+  if
+    | byteAt(codes, last) != 61 -> 0
+    | byteAt(codes, last - 1) != 61 -> 1
+    | else -> 2
+}
+
+--| The bytes `codes`, the codes of a text's characters, write in `alphabet`, or `#invalidBase64`. The
+  padding may be left out when `unpadded`.
+def read
+  : Alphabet, Array(UInt8), bool -> #some(Array(UInt8)) | #invalidBase64
+  = { alphabet, codes, unpadded ->
+    def padding = paddingOf(codes)
+    def count = array.length(codes) - padding
+
+    def values = array.init(count, { i -> valueOf(alphabet, byteAt(codes, i)) })
+    def valueAt = { i -> array.at(values, i) ?? 0 }
+
+    -- Characters past the last whole group of four, and how many of the last one's bits are past the
+    -- last whole byte.
+    def over = count % 4
+    def spare = if over == 2 then 16 else if over == 3 then 4 else 1
+
+    def isPadded = padding == (4 - over) % 4 or unpadded and padding == 0
+
+    if not isPadded or over == 1 or array.contains(values, -1) or valueAt(count - 1) % spare != 0
+      then #invalidBase64
+      else #some(
+        array.init(
+          count * 3 // 4
+          { i ->
+            def start = i // 3 * 4
+
+            def group = valueAt(start) * 262144 + valueAt(start + 1) * 4096 +
+              valueAt(start + 2) * 64 + valueAt(start + 3)
+
+            UInt8.fromInt(int.bitAnd(int.shiftRight(group, 16 - i % 3 * 8), 255))
+          }
+        )
+      )
+  }
+
+--| The bytes `text` writes in base64, with its `=` padding, or `#invalidBase64` when it isn't base64.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.fromBase64("aGVsbG8=") == #some(string.toUtf8("hello")))
+  assert(encoding.fromBase64("aGVsbG8") == #invalidBase64)
+  assert(encoding.fromBase64("aGVs bG8=") == #invalidBase64)
+  ```
+export def fromBase64: string -> #some(Array(UInt8)) | #invalidBase64 = { text ->
+  read(standard, string.toUtf8(text), false)
+}
+
+--| The bytes `text` writes in the base64 [`toBase64Url`] writes, or `#invalidBase64`. It may be padded
+  with `=`, as some programs write it, or not.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.fromBase64Url("-_8") == #some(Array[251, 255]))
+  assert(encoding.fromBase64Url("-_8=") == #some(Array[251, 255]))
+  assert(encoding.fromBase64Url("+/8=") == #invalidBase64)
+  ```
+export def fromBase64Url: string -> #some(Array(UInt8)) | #invalidBase64 = { text ->
+  read(urlSafe, string.toUtf8(text), true)
+}

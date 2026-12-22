@@ -8,7 +8,11 @@
 
   Import it with `import nanyx/random as random` to call `random.between(1, 6)` as the docs do.
 export module random
-import nanyx/marray
+
+import (
+  nanyx/array
+  nanyx/marray
+)
 
 --| A source of random bits. A host supplies one, and [`seeded`] makes one from a seed; a `use` of
   `Random(bits = ...)` makes any other, such as one that gives the numbers a test needs.
@@ -47,6 +51,27 @@ export def between: [Random] int, int -> int = { low, high ->
   values in between as likely as any other.
 export def fraction: [Random] () -> float = { _ ->
   int.toFloat(int.shiftRightUnsigned(bits(), 11)) / 9_007_199_254_740_992.0
+}
+
+--| `count` random bytes, each of the 256 values as likely as any other. A negative `count` stops the
+  program, as [`crash`] does.
+
+  They are fit for a key, a salt or a token when `Random` is the console, HTTP or browser host's, which
+  draws from a source no one can predict. They aren't under [`seeded`], in a test or in the
+  playground, whose bits a seed decides. A trace or a recording of a run keeps what it drew.
+export def bytes: [Random] int -> Array(UInt8) = { count ->
+  if count < 0 then crash("random.bytes needs a count of at least 0, and was given {count}")
+
+  -- A draw gives eight bytes.
+  def draws = array.init((count + 7) // 8, { _ -> bits() })
+
+  array.init(
+    count
+    { i ->
+      def drawn = array.at(draws, i // 8) ?? 0
+      UInt8.fromInt(int.bitAnd(int.shiftRightUnsigned(drawn, i % 8 * 8), 0xff))
+    }
+  )
 }
 
 --| `true` or `false`, each as likely as the other.
