@@ -47,7 +47,7 @@ from a password. [`constantTimeEquals`](#constanttimeequals) compares secrets.
 
 A digest is an `Array(UInt8)`, which `nanyx/encoding` writes as hexadecimal or base64, and a string is
 hashed by its bytes, `string.toUtf8(text)`. For the random bytes of a key, a salt or a token, use
-`random.bytes`, from `nanyx/random`, under a host's `Random`.
+`random.bytes`, from `nanyx/random`, which says which hosts' are fit for it.
 
 They are written in Nanyx, so they need nothing from the host and give the same answer everywhere.
 
