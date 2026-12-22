@@ -87,8 +87,12 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   signalling the store's waits once it is done; `poll(handle: i32, kind: i32) -> i32` gives -1 while it is pending, and
   once it is done keeps its answer, writes its kind at `kind` (0 done, 1 the connection couldn't be made, 2 another
   failure) and gives its length; `forget(handle: i32)` is done with one a cancelled task waited on; `receive` copies
-  the answer, as `nanyx:http`'s does; and `close(connection: i32)` closes a connection. A connection's answer is its
-  number, an `i32`; a write's is empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
+  the answer, as `nanyx:http`'s does; and `close(connection: i32)` closes a connection. `secure(connection: i32,
+  name: i32, length: i32, trust: i32, authority: i32, authorityLength: i32)` starts one more operation, which puts
+  .NET's `SslStream` over the connection's stream, as the server `name`, so that later reads and writes go through
+  TLS: `trust` is 0 to check the certificate against the system's roots, 1 against the PEM certificates at `authority`
+  alone (a custom root trust), and 2 not at all. A connection's answer is its
+  number, an `i32`; a write's and a secure's are empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
   up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
   why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
   ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a

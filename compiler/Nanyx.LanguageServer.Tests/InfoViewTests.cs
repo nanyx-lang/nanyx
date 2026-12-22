@@ -743,9 +743,9 @@ public sealed class InfoViewTests : LanguageServerTestBase
 
         var view = await InfoViewAt(uri, 403, 3, 60);
         Assert.Contains("value400: int -> int", Section(view, "module", "names").Select(item => item.Text));
-        // Only the few names whose signatures are longer than 60 columns: `describe`, and some the host brings in. Each of
-        // the 450 names the view shows was laid out before #2406.
-        Assert.InRange(laidOut.Value, 1, 9);
+        // Only the few names whose signatures are longer than 60 columns: `describe`, and some the host brings in, such as
+        // `Tcp`'s members. Each of the 450 names the view shows was laid out before #2406.
+        Assert.InRange(laidOut.Value, 1, 15);
         laidOut.Value = 0;
         await InfoViewAt(uri, 403, 3);
         Assert.Equal(0, laidOut.Value);

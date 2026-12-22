@@ -34,8 +34,9 @@ them said. A call that fails writes nothing. The HTTP client's calls have entrie
 and `receive` writes the answer, as long as that length. So have the store's (`keyValueCalls`): `get` and `keys` give
 the length of what they kept, which `receive` writes, so a request's trace holds what it read from the store, and
 `set` and `delete` read their key and value and aren't made on a replay. So have the TCP connections' (`tcpCalls`):
-`connect` reads the host and `write` the bytes it sends, which a replay checks, and `poll` and `receive` are the HTTP
-client's, so a request's trace holds what each connection read and replays with no server. `answering` and
+`connect` reads the host, `write` the bytes it sends and `secure` the server's name and the authorities it trusts,
+which a replay checks, and `poll` and `receive` are the HTTP client's, so a request's trace holds what each connection
+read, decrypted, and replays with no server and no certificate. `answering` and
 `receiving` make the calls the two share. A program that imports a call of these modules the table
 doesn't have isn't recorded (`RecordedImports.unsupported`, NYX0323).
 

@@ -113,7 +113,9 @@ still to come:
 
 - **`Tcp` in a component**, on `wasi:sockets` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)). Until then a
   component build of a program that requires it is `NYX0237`.
-- **TLS**, on top of `Tcp`, which Postgres in production and SMTP need.
+- **TLS in a component.** `tcp.secure` puts TLS over a connection under `nanyx run`, on .NET's `SslStream`; a
+  component waits for `wasi:sockets` and then for `wasi:tls`, still a proposal, which upgrades a connection as
+  `tcp.secure` does. Client certificates (mutual TLS) are not offered yet.
 
 It costs each protocol a client written in Nanyx, and the hosts sockets and TLS, once.
 
@@ -177,7 +179,8 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 4. **`nanyx.redis` ([#3429](https://github.com/nanyx-lang/nanyx/issues/3429))**, on the `Tcp` context the hosts provide,
    as [What a host doesn't build in](#what-a-host-doesnt-build-in) plans: built, and
    [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos with it
-   ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). Next, TLS and Postgres.
+   ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp)). TLS is built, as `tcp.secure`, and
+   [nanyx.postgres](https://github.com/nanyx-lang/postgres) is a Postgres client over `Tcp`.
 
 # Open questions
 

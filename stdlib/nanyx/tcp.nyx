@@ -9,6 +9,10 @@
   any size, so a client keeps what it has read and not yet used, joined with what it reads next:
   `Array[...kept, ...more]`.
 
+  [`secure`] puts TLS over a connection, so that what it reads and writes is encrypted and the
+  server is the one named: a client connects, and secures the connection either at once or, as
+  Postgres's and SMTP's protocols do, once the server has agreed to it.
+
   The console host and the HTTP host provide `Tcp` to the program's entry point under `nanyx run`.
   [`fake`] runs a function under a `Tcp` whose connections are answered by a function, for a test;
   a `use` of `Tcp(openConnection = ..., writeBytes = ..., readBytes = ..., closeConnection = ...)` makes any
@@ -32,8 +36,17 @@ export type TcpError =
   | #cancelled
   | #other(string)
 
+--| How [`secure`] checks the certificate the server shows: against the certificate authorities the
+  system trusts, as a browser does; against the ones in `#authority`'s PEM text, one or more
+  certificates, as for a server whose certificate a private authority signed; or not at all, which
+  encrypts the connection but can't tell the server from another that claims its name.
+export type Trust =
+  | #system
+  | #authority(string)
+  | #unchecked
+
 --| Connections over TCP, which a host supplies. Its members are what a host implements; code calls
-  [`connect`], [`write`], [`read`] and [`close`], which are written on them.
+  [`connect`], [`write`], [`read`], [`secure`] and [`close`], which are written on them.
 export context Tcp = (
   --| Opens a connection to `port` on `host`, waiting until it is open.
   openConnection: [Async] (string, int) -> #some(Connection) | TcpError
@@ -42,6 +55,9 @@ export context Tcp = (
   --| Up to `max` bytes of what has arrived on `connection`, waiting until something has: none once
     the other end has closed it.
   readBytes: [Async] (Connection, int) -> #some(Array(UInt8)) | TcpError
+  --| Secures `connection` with TLS, as the server named by the string, checking its certificate
+    as `Trust` says, waiting until it is secured.
+  secureConnection: [Async] (Connection, string, Trust) -> ok | TcpError
   --| Closes `connection`.
   closeConnection: Connection -> ()
 )
@@ -66,6 +82,17 @@ export def read
     readBytes(connection, max)
   }
 
+--| Secures `connection` with TLS, as the server `serverName`, the name its certificate must show,
+  such as `tcp.secure(connection, "db.example.com", #system)`, and gives `ok` once it is: what it
+  reads and writes afterwards is encrypted. `trust` says how the certificate is checked. A
+  certificate that fails the check, or a server that doesn't speak TLS, is `#other`, saying why.
+  Secure a connection with no read or write waiting on it.
+export def secure
+  : [Async, Tcp] Connection, string, Trust -> ok | TcpError
+  = { connection, serverName, trust ->
+    secureConnection(connection, serverName, trust)
+  }
+
 --| Closes `connection`. A read or a write on it afterwards fails.
 export def close: [Tcp] Connection -> () = { connection ->
   closeConnection(connection)
@@ -73,7 +100,7 @@ export def close: [Tcp] Connection -> () = { connection ->
 
 --| Runs `body` under a `Tcp` whose connections are answered by `answer`, with no network: a test
   gives the code it tests a server with no host. Each connection is opened at once, to any host and
-  port, and each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
+  port, and secured at once, whatever its server's name, with nothing encrypted; each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
   many as each read asks for. A read with nothing left to give gives no bytes, as when the other end
   has closed the connection.
 export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a = { answer, body ->
@@ -100,6 +127,9 @@ export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a
             waiting := Map.insert(waiting, connection.id, array.skip(kept, max))
             #some(array.take(kept, max))
           | #notFound -> #other("the connection is closed")
+      }
+      secureConnection = { connection, _, _ ->
+        if Map.containsKey(waiting, connection.id) then ok else #other("the connection is closed")
       }
       closeConnection = { connection -> waiting := Map.remove(waiting, connection.id) }
     )
