@@ -6,8 +6,9 @@
   gives up to as many as it is asked for of what has arrived, waiting until something has, and no
   bytes once the other end has closed the connection. A text protocol turns its text into bytes with
   `string.toUtf8`, and bytes back into text with `string.fromUtf8`. What arrives comes in pieces of
-  any size, so a client keeps what it has read and not yet used, joined with what it reads next:
-  `Array[...kept, ...more]`.
+  any size, so a protocol's messages are read through a [`Reader`], which keeps what has arrived and
+  not yet been used: [`readNext`] gives the next message, from a function that says where in the bytes
+  one ends, reading as much more as that takes.
 
   [`secure`] puts TLS over a connection, so that what it reads and writes is encrypted and the
   server is the one named: a client connects, and secures the connection either at once or, as
@@ -132,6 +133,98 @@ export def borrow
 export def giveBack: [Tcp] Connection, Array(UInt8) -> () = { connection, kept ->
   returnConnection(connection, kept)
 }
+
+--| What has arrived on a connection and not yet been used, which [`reader`] starts and [`readNext`]
+  takes messages from. A reader doesn't change: each message comes with the reader to read the next
+  one from, and an earlier one isn't to be used again.
+export type Reader = private (connection: Connection, held: Array(UInt8), at: int)
+
+--| A reader of `connection` that holds nothing yet. A connection has one at a time: what a reader holds,
+  another, or [`read`], would miss.
+export def reader: Connection -> Reader = { connection ->
+  Reader(connection = connection, held = Array[], at = 0)
+}
+
+--| The connection `reader` reads, to write to or to close.
+export def connectionOf: Reader -> Connection = { reader ->
+  reader.connection
+}
+
+--| The bytes `reader` holds: those that have arrived and that no message has used.
+export def unread: Reader -> Array(UInt8) = { reader ->
+  array.skip(reader.held, reader.at)
+}
+
+--| How many bytes a [`Reader`] asks for at a time.
+def chunkSize: int = 65536
+
+--| The next message on `reader`'s connection, and the reader to read the one after it from, waiting until
+  all of it has arrived.
+
+  `parse` finds the message. It is given bytes and the place in them where the message starts, and gives
+  `#some(message, end)`, with the place where the next starts; or `#incomplete(size)` when they hold only
+  part of it, with how many bytes, counted from its start, it is known to need, 1 when it can't say; or
+  anything else, such as why the bytes are no message, which `readNext` then gives as it is. It isn't
+  called again until that many bytes have arrived, so a protocol that writes a message's length at its
+  front has it read once, however many pieces it comes in.
+
+  `#closed` is when the other end closed the connection before a whole message arrived, or before any of
+  it did. A failure to read is a [`TcpError`].
+
+  ```nanyx fragment
+  -- A message is a byte that says how long it is, then that many bytes.
+  def message: Array(UInt8), int -> #some(Array(UInt8), int) | #incomplete(int) = { bytes, start ->
+    match array.at(bytes, start)
+      | #notFound -> #incomplete(1)
+      | #some(length) ->
+        def end = start + 1 + UInt8.toInt(length)
+
+        if array.length(bytes) < end
+          then #incomplete(end - start)
+          else #some(Slice.toArray(array.slice(bytes, start + 1..<end)), end)
+  }
+
+  match tcp.readNext(tcp.reader(connection), message)
+    | #some(first, rest) -> ...
+    | #closed -> ...
+    | e -> ...
+  ```
+export def readNext
+  : [c, Async, Tcp]
+    Reader,
+    ([c] Array(UInt8), int -> #some(a, int) | #incomplete(int) | r)
+    -> #some(a, Reader) | #closed | TcpError | r
+  = { reader, parse ->
+    match parse(reader.held, reader.at)
+      | #some(message, end) -> #some(message, reader with (at = end))
+      | #incomplete(size) ->
+        def left = unread(reader)
+
+        match readUntil(reader.connection, size, [left], array.length(left))
+          | #some(held) -> readNext(reader with (held = held, at = 0), parse)
+          | #closed -> #closed
+          | #connectionFailed(why) -> #connectionFailed(why)
+          | #cancelled -> #cancelled
+          | #other(why) -> #other(why)
+      | r -> r
+  }
+
+--| The bytes of `pieces`, last first, `count` of them, and what arrives on `connection` after them, once
+  there are `size` or more, and after one read at least.
+def readUntil
+  : [Async, Tcp]
+    Connection, int, list(Array(UInt8)), int -> #some(Array(UInt8)) | #closed | TcpError
+  = { connection, size, pieces, count ->
+    match readBytes(connection, chunkSize)
+      | #some(piece) ->
+        def now = count + array.length(piece)
+
+        if
+          | array.isEmpty(piece) -> #closed
+          | now < size -> readUntil(connection, size, [piece, ...pieces], now)
+          | else -> #some(array.concat(list.reverse([piece, ...pieces])))
+      | e -> e
+  }
 
 --| Runs `body` under a `Tcp` whose connections are answered by `answer`, with no network: a test
   gives the code it tests a server with no host. Each connection is opened at once, to any host and

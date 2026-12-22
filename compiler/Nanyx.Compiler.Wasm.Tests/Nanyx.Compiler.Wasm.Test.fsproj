@@ -204,6 +204,7 @@
     <Compile Include="Features\Hosts\RunHttpWireTests.fs" />
     <Compile Include="Features\Html\RunHtmlTests.fs" />
     <Compile Include="Features\Hosts\RunTcpTests.fs" />
+    <Compile Include="Features\Hosts\RunTcpReaderTests.fs" />
     <Compile Include="Features\Hosts\RunConnectionPoolTests.fs" />
     <Compile Include="Features\Hosts\RunTlsTests.fs" />
     <Compile Include="Features\Hosts\RunHostMemoryTests.fs" />
@@ -396,6 +397,7 @@
     <Compile Include="Features\StdLib\RunScanTests.fs" />
     <Compile Include="Features\StdLib\RunRandomTests.fs" />
     <Compile Include="Features\StdLib\RunEncodingTests.fs" />
+    <Compile Include="Features\StdLib\RunByteIntegerTests.fs" />
     <Compile Include="Features\StdLib\RunCryptoTests.fs" />
     <Compile Include="Features\StdLib\RunReduceTests.fs" />
     <Compile Include="Features\StdLib\RunFromSeqBuildTests.fs" />
@@ -407,6 +409,7 @@
     <Compile Include="Features\StdLib\RunCollectionAtTests.fs" />
     <Compile Include="Features\StdLib\RunSliceCoreTests.fs" />
     <Compile Include="Features\StdLib\RunArrayCoreTests.fs" />
+    <Compile Include="Features\StdLib\RunArrayConcatTests.fs" />
     <Compile Include="Features\StdLib\RunSetMapQueryTests.fs" />
     <Compile Include="Features\Strings\RunStringTests.fs" />
     <Compile Include="Features\Strings\RunInterpolationTests.fs" />

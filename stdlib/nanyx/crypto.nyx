@@ -13,6 +13,7 @@ export module crypto
 
 import (
   nanyx/array
+  nanyx/encoding as encoding
   nanyx/marray
 )
 
@@ -336,12 +337,7 @@ export def pbkdf2Sha256
 
 --| Block `number`, counted from 1, of the key PBKDF2 derives: 32 bytes.
 def derived: HmacKey, Array(UInt8), int, int -> Array(UInt8) = { key, salt, iterations, number ->
-  def counter = array.init(
-    4
-    { i -> UInt8.fromInt(int.bitAnd(int.shiftRightUnsigned(number, (3 - i) * 8), 0xff)) }
-  )
-
-  def code = hmacWith(key, Array[...salt, ...counter])
+  def code = hmacWith(key, Array[...salt, ...encoding.toBigEndian(number, 4)])
   def first = array.init(8, { i -> bigEndianAt(code, i * 4) })
   bytesOf(stretched(key, iterations - 1, first, first))
 }
