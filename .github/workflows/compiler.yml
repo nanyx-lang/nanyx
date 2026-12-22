@@ -388,8 +388,35 @@ jobs:
   native-sample:
     name: Native runner sample
     runs-on: ubuntu-latest
+    # The key of the macOS runners main has built from these sources, and whether it has each: see native-runner.
+    outputs:
+      built-key: ${{ steps.built.outputs.key }}
+      osx-x64: ${{ steps.osx-x64.outputs.cache-hit == 'true' }}
+      osx-arm64: ${{ steps.osx-arm64.outputs.cache-hit == 'true' }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Name the native runner's sources
+        id: built
+        run: echo "key=native-runner-built-${{ hashFiles('compiler/Nanyx.NativeRunner/Cargo.*', 'compiler/Nanyx.NativeRunner/src/**') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Look for the osx-x64 runner built from them
+        id: osx-x64
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: compiler/Nanyx.NativeRunner/built
+          key: ${{ steps.built.outputs.key }}-osx-x64
+          lookup-only: true
+
+      - name: Look for the osx-arm64 runner built from them
+        id: osx-arm64
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@v4
+        with:
+          path: compiler/Nanyx.NativeRunner/built
+          key: ${{ steps.built.outputs.key }}-osx-arm64
+          lookup-only: true
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -415,6 +442,10 @@ jobs:
   # machine of each platform a release publishes for, and checked there: it writes the greeter as an executable, which
   # must print what nanyx run does. osx-x64 is built on an Apple Silicon machine for Intel, and run under Rosetta when
   # the machine has it. The publish job puts each beside nanyx (see docs/src/content/work-in-progress/native-executables.md).
+  #
+  # GitHub often has no Mac free, and cancels a job that has waited about 15 minutes for one, which fails the run. So
+  # main keeps each macOS runner it has built and checked, and until the runner's sources change its job only hands that
+  # one on, from a Linux machine. A branch run always builds and checks them on a Mac.
   native-runner:
     name: Native runner (${{ matrix.rid }})
     needs: native-sample
@@ -426,8 +457,16 @@ jobs:
           - { rid: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: .exe }
           - { rid: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, exe: "" }
           - { rid: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, exe: "" }
-          - { rid: osx-x64, os: macos-latest, target: x86_64-apple-darwin, exe: "" }
-          - { rid: osx-arm64, os: macos-latest, target: aarch64-apple-darwin, exe: "" }
+          - rid: osx-x64
+            os: ${{ needs.native-sample.outputs.osx-x64 == 'true' && 'ubuntu-latest' || 'macos-latest' }}
+            target: x86_64-apple-darwin
+            exe: ""
+            built: ${{ needs.native-sample.outputs.osx-x64 }}
+          - rid: osx-arm64
+            os: ${{ needs.native-sample.outputs.osx-arm64 == 'true' && 'ubuntu-latest' || 'macos-latest' }}
+            target: aarch64-apple-darwin
+            exe: ""
+            built: ${{ needs.native-sample.outputs.osx-arm64 }}
     defaults:
       run:
         shell: bash
@@ -435,7 +474,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Take the runner main has already built
+        if: matrix.built == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: compiler/Nanyx.NativeRunner/built
+          key: ${{ needs.native-sample.outputs.built-key }}-${{ matrix.rid }}
+          fail-on-cache-miss: true
+
       - uses: actions/cache@v4
+        if: matrix.built != 'true'
         with:
           path: |
             ~/.cargo/registry
@@ -443,18 +491,22 @@ jobs:
           key: native-runner-${{ matrix.rid }}-${{ hashFiles('compiler/Nanyx.NativeRunner/Cargo.lock') }}
 
       - name: Build
+        if: matrix.built != 'true'
         run: |
           rustup target add ${{ matrix.target }}
           cargo build --release --locked --target ${{ matrix.target }}
-          mkdir -p "$RUNNER_TEMP/runner"
-          cp target/${{ matrix.target }}/release/nanyx-native-runner${{ matrix.exe }} "$RUNNER_TEMP/runner/"
+          mkdir -p built
+          cp target/${{ matrix.target }}/release/nanyx-native-runner${{ matrix.exe }} built/
 
       - uses: actions/download-artifact@v4
+        if: matrix.built != 'true'
         with:
           name: native-sample
           path: ${{ runner.temp }}/sample
 
       - name: Write and run the greeter as a native executable
+        id: check
+        if: matrix.built != 'true'
         run: |
           run=""
           if [ "${{ matrix.rid }}" = osx-x64 ]; then
@@ -465,7 +517,7 @@ jobs:
             run="arch -x86_64"
           fi
           executable="$RUNNER_TEMP/greeter${{ matrix.exe }}"
-          $run "$RUNNER_TEMP/runner/nanyx-native-runner${{ matrix.exe }}" bundle "$RUNNER_TEMP/sample/greeter.wasm" "$executable"
+          $run "$PWD/built/nanyx-native-runner${{ matrix.exe }}" bundle "$RUNNER_TEMP/sample/greeter.wasm" "$executable"
           actual=$($run "$executable" < /dev/null | tr -d '\r')
           expected=$(cat "$RUNNER_TEMP/sample/expected.txt")
           if [ "$expected" != "$actual" ]; then
@@ -473,11 +525,20 @@ jobs:
             diff <(echo "$expected") <(echo "$actual")
             exit 1
           fi
+          echo "passed=true" >> "$GITHUB_OUTPUT"
+
+      # Only a runner that has been run is kept, so one built on a machine without Rosetta is built again next time.
+      - name: Keep the macOS runner for the runs after this
+        if: runner.os == 'macOS' && github.ref == 'refs/heads/main' && steps.check.outputs.passed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: compiler/Nanyx.NativeRunner/built
+          key: ${{ needs.native-sample.outputs.built-key }}-${{ matrix.rid }}
 
       - uses: actions/upload-artifact@v4
         with:
           name: native-runner-${{ matrix.rid }}
-          path: ${{ runner.temp }}/runner/nanyx-native-runner${{ matrix.exe }}
+          path: compiler/Nanyx.NativeRunner/built/nanyx-native-runner${{ matrix.exe }}
           if-no-files-found: error
 
   # The compiler's version, and whether it is new: a version with no compiler/<version> tag yet. A push to main with a new
