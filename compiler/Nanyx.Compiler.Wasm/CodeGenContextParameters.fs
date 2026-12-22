@@ -8,15 +8,16 @@ open Transpiler.Wasm.Identifiers
 open Transpiler.Wasm.CodeGenContexts
 
 /// Whether a local function's value carries the members of `context`, one of the contexts it requires (see
-/// `localContextsOf`): a parameterised context, or a context variable, which is the def around it's, as `c` in
-/// `def go: [c] int -> int` inside a `[c]` def.
+/// `localContextsOf`): a context it names, with parameters or none, or a context variable, which is the def around it's,
+/// as `c` in `def go: [c] int -> int` inside a `[c]` def. One written by its members is not carried.
 let internal carried (context: Ty) =
     match context with
-    | TyVar _ -> true
-    | _ -> isInstance context
+    | TyVar _
+    | TyApply _ -> true
+    | _ -> false
 
-/// The local function `local` whose value is `lambda`, if it requires parameterised contexts or context variables,
-/// written or inferred: its symbol, the contexts as the type checker writes them (`TypedModule.LocalContexts`), its
+/// The local function `local` whose value is `lambda`, if it requires contexts its value carries (see
+/// `carried`), written or inferred: its symbol, the contexts as the type checker writes them (`TypedModule.LocalContexts`), its
 /// lambda's type, and the contexts in that type's variables. The type checker keeps them out of the lambda's type, so
 /// they are put there for the backend: a function value carries their members.
 let internal localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) (local: LambdaLifting.LocalDefinition) (lambda: Expression) =
@@ -28,10 +29,12 @@ let internal localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>)
         |> Seq.sortBy _.Declaration.Start
         |> Seq.tryHead
         |> Option.bind (fun symbol ->
-            // A context the def writes is its alias, `Show(Point)` with its members; one inferred is applied.
+            // A context the def writes is its alias, `Show(Point)` with its members, or its nominal type, if it is
+            // `protected` or `private`; one inferred is applied.
             let applied (context: Ty) =
                 match context with
                 | TyAlias(name, args, _) -> TyApply(name, args)
+                | TyNominal(nominal, args, _, _) -> TyApply(nominal.Name, args)
                 | other -> other
             match typed.LocalContexts |> Map.tryFind symbol.Id, typed.ContextTypes |> Map.tryFind symbol.Id |> Option.map (List.map applied), typed.SymbolTypes |> Map.tryFind symbol.Id with
             | Some written, Some contexts, Some symbolTy when written.Length = contexts.Length && List.exists carried contexts ->
@@ -44,7 +47,7 @@ let internal localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>)
             | _ -> None)
     | None -> None
 
-/// Each local function that requires parameterised contexts or context variables, by its lambda's node (see
+/// Each local function whose value carries contexts it requires, by its lambda's node (see
 /// `localContextOf`).
 let internal localContextsOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) (liftedOrigins: Map<string, LambdaLifting.LiftedOrigin>) =
     liftedOrigins

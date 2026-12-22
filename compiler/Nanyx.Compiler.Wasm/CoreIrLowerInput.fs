@@ -101,9 +101,9 @@ type LowerInput =
       /// among those the value's type writes (see `LocalCallees`), given the keys of the members in scope there:
       /// the key of a member in scope, or else where else it is, where the type checker found the context at the call.
       FoundMember: NodeId -> int -> string -> Set<ContextMemberKey> -> Choice<ContextMemberKey, ContextArgument> option
-      /// Each name that refers to a local function written with a type that requires parameterised contexts, by its
-      /// node: the contexts the type writes, in order, and the type of the function's lambda, both in the lambda's own
-      /// type variables. The lambda's type in `ExprTypes` requires the parameterised ones.
+      /// Each name that refers to a local function that requires contexts, by its node: the contexts the
+      /// type writes, in order, and the type of the function's lambda, both in the lambda's own
+      /// type variables. The lambda's type in `ExprTypes` requires them too.
       LocalCallees: Table<NodeId, Ty list * Ty>
       /// The members of each context (see `ContextLayouts`).
       ContextLayouts: ContextLayouts

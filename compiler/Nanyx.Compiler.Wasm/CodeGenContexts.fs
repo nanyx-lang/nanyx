@@ -166,12 +166,6 @@ let rec writtenArgumentType (named: (string * Ty) list) (annotated: (TypeExpr * 
         if tys.Length = fields.Length then Some (TyRecord(Map.ofList tys, FieldOrder.ofList tys)) else None
     | _ -> None
 
-/// Whether `context` is a parameterised context, at some types.
-let isInstance (context: Ty) =
-    match context with
-    | TyApply(_, _ :: _) -> true
-    | _ -> false
-
 
 /// The keys of the members of the contexts each definition in `defs` requires, by the definition's name, from the
 /// members of each context in `typeLayouts`. For a parameterised context the key is the instance's member (`toString`

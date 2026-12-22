@@ -83,7 +83,7 @@ let private annotateFromMemberType (memberType: TypeExpr option) (args: (string 
 /// are passed members. It captures the locals the members of each `use` in scope are evaluated into as well, those it
 /// may call, and loads them again with a `use` of its own, and so the members of the parameterised contexts a lambda
 /// around it is passed. But it captures none of the members `passedMembers` gives for it, by key: those of the
-/// contexts its type requires, and a local function's parameterised ones, which each call passes it instead.
+/// contexts its type requires, and of those a local function requires, which each call passes it instead.
 ///
 /// `useContexts` is the instance of a parameterised context each `use` loads, by the node of its value (see
 /// `TypedModule.UseContexts`): its members are keyed by it, and read from the value one by one. A `use` left behind
