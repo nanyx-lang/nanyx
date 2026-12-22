@@ -39,6 +39,8 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [math](./math) — numeric functions and constants (`nanyx/math`)
 - [async](./async) — `Async`, the context of the functions that can wait (`nanyx/async`)
 - [random](./random) — `Random`, random numbers from the host or from a seed (`nanyx/random`)
+- [encoding](./encoding) — bytes written as hexadecimal and base64, and read back (`nanyx/encoding`)
+- [crypto](./crypto) — SHA-256, HMAC and PBKDF2 (`nanyx/crypto`)
 - [clock](./clock) — `Clock`, the time of day from `now`, a timer from `ticks`, and `sleep` (`nanyx/clock`)
 - [keyvalue](./keyvalue) — `KeyValue`, a store of strings by key, which keeps state between a server's requests
   (`nanyx/keyvalue`)
