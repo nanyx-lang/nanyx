@@ -35,6 +35,24 @@ let bytesOf (element: IrType) (values: Atom list) : byte array =
         Array.take width bytes)
     |> Array.concat
 
+/// Where each of `arrays` (an array's element type and its elements, all constants) is in the data segment, laid out from
+/// `start` one after another: the address of each, which is that of its length, past its count of 0, which marks it as
+/// never freed; the data segments that hold them; and where they end. The elements are 8-byte aligned.
+let layoutArrays (start: int) (arrays: (IrType * Atom list) list) : Map<IrType * Atom list, int> * string list * int =
+    let aligned (offset: int) = (offset + 7) &&& ~~~7
+    let word (value: int) = [| for shift in 0..8..24 -> byte (value >>> shift) |]
+    let placed, ending =
+        arrays
+        |> List.mapFold
+            (fun offset (element, values) ->
+                let at = aligned offset
+                let bytes = Array.concat [ word 0; word values.Length; bytesOf element values ]
+                ((element, values), at, bytes), at + bytes.Length)
+            start
+    let addresses = placed |> List.map (fun (key, at, _) -> key, at + CoreIrLayout.headerSize (IrArray(fst key))) |> Map.ofList
+    let segments = placed |> List.map (fun (_, at, bytes) -> $"""  (data (i32.const {at}) "{DataSegments.escapeWasmData bytes}")""")
+    addresses, segments, ending
+
 /// Where each of `blocks` (an array's element type and its constant items) is in the data segment, laid out from
 /// `start` one after another, each 8-byte aligned; the data segments that hold them; and where they end.
 let layout (start: int) (blocks: (IrType * Atom list) list) : Map<IrType * Atom list, int> * string list * int =

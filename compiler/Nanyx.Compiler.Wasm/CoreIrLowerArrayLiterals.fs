@@ -105,4 +105,9 @@ let arrayOf
                             let copied = Expr.make (CopyArrayInto(AVar array, at, AVar source)) IrUnit
                             sum at (AVar spreadLength) (fun next -> Expr.doThen copied (write rest next))
                     Expr.letIn array (Expr.make (CallRuntime(Intrinsics.arrayNew, [ total ], true)) ty) (write held (AInt 0L)))
-            spreads paired []))
+            // An array of constants alone is laid out whole, and nothing is built.
+            let isConstant = function Item _, atom -> ArrayData.isData element atom | _ -> false
+            if not paired.IsEmpty && List.forall isConstant paired then
+                k (Expr.make (Atom(AStaticArray(element, List.map snd paired))) ty)
+            else
+                spreads paired []))

@@ -31,6 +31,8 @@ type EmitContext =
       /// Where the constant items of an array literal of this element type are in the data segment (see `ArrayData`),
       /// as a token.
       ArrayDataAddress: IrType * Atom list -> string
+      /// Where the array of these constants, of this element type, is in the data segment (see `AStaticArray`), as a token.
+      StaticArrayAddress: IrType * Atom list -> string
       /// Where the static cell of the tag of this name with this constant payload is in the data segment (see
       /// `StaticTags`), as a token.
       StaticTagAddress: string * Atom -> string
@@ -1248,6 +1250,7 @@ type private FunctionEmitter(context: EmitContext) =
         | AString value -> $"i32.const {context.StringAddress value}"
         | ATag name -> $"i32.const {tagCode (context.TagId name)}"
         | AStaticClosure(name, arity, _) -> $"i32.const {context.StaticClosure name arity}"
+        | AStaticArray(element, values) -> $"i32.const {context.StaticArrayAddress(element, values)}"
 
     /// A `for` loop: each time round, every stream gives its next element (or ends the loop), the body's value is
     /// dropped, and every stream moves on. The loop is unit.

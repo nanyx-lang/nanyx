@@ -52,7 +52,9 @@ type internal MemoryLayout =
       Coverage: int
       /// The address of the constant items of each array literal.
       ArrayDataOffsets: Map<CoreIr.IrType * CoreIr.Atom list, int>
-      /// The data segments of the constant items of array literals.
+      /// The address of each array of constants laid out whole (see `CoreIr.AStaticArray`).
+      StaticArrays: Map<CoreIr.IrType * CoreIr.Atom list, int>
+      /// The data segments of the arrays of constants, and of the constant items of other array literals.
       ArrayDataSegments: string list
       /// The address of the static cell of each tag with a constant payload (see `StaticTags`).
       StaticTags: Map<string * CoreIr.Atom, int>
@@ -85,6 +87,8 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
     let coverageAddress, staticEnd = staticEnd, staticEnd + facts.CoveragePoints
     // The constant items of array literals after it, each 8-byte aligned (see `ArrayData`).
     let arrayDataOffsets, arrayDataSegments, staticEnd = ArrayData.layout staticEnd facts.ArrayData
+    // The arrays of constants after them.
+    let staticArrays, staticArraySegments, staticEnd = ArrayData.layoutArrays staticEnd facts.StaticArrays
     // The scratch block that writing a float uses goes just below the heap, where the helpers find it (see `FloatText`).
     let heapBase = heapBaseAfter (if facts.UsesFloatText then staticEnd + FloatText.scratchBytes else staticEnd)
     { StringOffsets = stringLiteralMap
@@ -94,7 +98,8 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
       PowersOfFive = powersOfFiveAddress
       Coverage = coverageAddress
       ArrayDataOffsets = arrayDataOffsets
-      ArrayDataSegments = arrayDataSegments
+      StaticArrays = staticArrays
+      ArrayDataSegments = arrayDataSegments @ staticArraySegments
       StaticTags = staticTagMap
       HeapBase = heapBase
       MemoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})" }
@@ -111,6 +116,10 @@ let internal addressIn (layout: MemoryLayout) (address: DataAddresses.DataAddres
         match layout.ArrayDataOffsets |> Map.tryFind data with
         | Some offset -> offset
         | None -> CoreIr.internalError "missing the data of an array literal"
+    | DataAddresses.StaticArray array ->
+        match layout.StaticArrays |> Map.tryFind array with
+        | Some offset -> offset
+        | None -> CoreIr.internalError "missing the data of an array of constants"
     | DataAddresses.StaticClosure name ->
         match layout.StaticClosures |> Map.tryFind name with
         | Some offset -> offset
@@ -172,6 +181,7 @@ let internal emitContext
             | None -> CoreIr.internalError $"missing tag discriminant for `#{name}`"
       StringAddress = DataAddresses.StringLiteral >> DataAddresses.token
       ArrayDataAddress = DataAddresses.ArrayData >> DataAddresses.token
+      StaticArrayAddress = DataAddresses.StaticArray >> DataAddresses.token
       StaticTagAddress = DataAddresses.StaticTag >> DataAddresses.token
       StaticClosure =
         fun name arity ->
@@ -554,7 +564,7 @@ let internal memorySection
         || support.Drops <> ""
         || support.Compared |> List.exists (computedOnValue >> not)
     let needsMemory =
-        (not (List.isEmpty layout.StringData && List.isEmpty facts.StaticClosures && List.isEmpty facts.StaticTags) || functionsUseMemory || facts.CoveragePoints > 0)
+        (not (List.isEmpty layout.StringData && List.isEmpty facts.StaticClosures && List.isEmpty facts.StaticTags && List.isEmpty facts.StaticArrays) || functionsUseMemory || facts.CoveragePoints > 0)
         && not moduleUsesIoHelpers
     if needsMemory then
         layout.MemoryDirective + "\n" + """  (export "memory" (memory 0))"""

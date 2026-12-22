@@ -39,6 +39,9 @@ type ModuleFacts =
       /// The constant items of array literals the module lays out as data (see `ArrayData`), by the array's element
       /// type, in the order the functions' IR first names them.
       ArrayData: (IrType * Atom list) list
+      /// Every array of constants laid out whole as data (see `AStaticArray`), by its element type, in the order the
+      /// functions' IR first names them.
+      StaticArrays: (IrType * Atom list) list
       /// Every tag made with a constant payload, which is laid out as data (see `StaticTags`), with its payload, in the
       /// order the functions' IR first names them.
       StaticTags: (string * Atom) list }
@@ -58,6 +61,7 @@ let collect (functions: Function list) : ModuleFacts =
     let usesPowersOfFive = ref false
     let usesProbes = ref false
     let arrayData = ResizeArray<IrType * Atom list>()
+    let staticArrays = ResizeArray<IrType * Atom list>()
     let staticTags = ResizeArray<string * Atom>()
 
     // A temporary's value is emitted where the temporary is used, not where it is bound, so it is looked at there too:
@@ -84,6 +88,7 @@ let collect (functions: Function list) : ModuleFacts =
         | AString value -> strings.Add value
         | ATag name -> tags.Add name |> ignore
         | AStaticClosure(name, arity, _) -> staticClosures.Add((name, arity))
+        | AStaticArray(element, values) -> staticArrays.Add((element, values))
         | AVar v when v.Kind = Temp ->
             match deferred.TryGetValue v.Id with
             | true, value ->
@@ -213,4 +218,5 @@ let collect (functions: Function list) : ModuleFacts =
       UsesProbes = usesProbes.Value
       CoveragePoints = coveragePoints.Value
       ArrayData = arrayData |> Seq.distinct |> List.ofSeq
+      StaticArrays = staticArrays |> Seq.distinct |> List.ofSeq
       StaticTags = staticTags |> Seq.distinct |> List.ofSeq }

@@ -15,6 +15,7 @@ let private context: CoreIrEmit.EmitContext =
     { TagId = (fun _ -> 0)
       StringAddress = (fun _ -> "0")
       ArrayDataAddress = (fun _ -> "0")
+      StaticArrayAddress = (fun _ -> "0")
       StaticTagAddress = (fun _ -> "0")
       StaticClosure = (fun _ _ -> "0")
       RecordLayoutId = (fun _ -> 0)

@@ -94,7 +94,8 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
                 | Lambda _ -> None
                 | _ -> Some name)
             |> Set.ofList
-        definitionFunctions |> List.filter (CoreIrCachedValues.isCached values.Contains) |> List.map _.Name |> Set.ofList
+        let identities = definitionFunctions |> List.filter CoreIrCachedValues.isIdentity |> List.map _.Name |> Set.ofList
+        definitionFunctions |> List.filter (CoreIrCachedValues.isCached values.Contains identities.Contains) |> List.map _.Name |> Set.ofList
 
     // The functions of the definitions a component exports, which the program needn't call (see `ComponentExports`).
     let exportTargets =

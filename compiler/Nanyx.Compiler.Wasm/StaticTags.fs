@@ -19,7 +19,8 @@ let isStatic (payload: Atom) =
         | ATag _ -> true
         | AVar _
         | AUnit
-        | AStaticClosure _ -> false
+        | AStaticClosure _
+        | AStaticArray _ -> false
     constant && not (CoreIrLayout.packs (atomType payload))
 
 /// How many bytes the static cell of a tag with `payload` takes: its count, its code and its payload.

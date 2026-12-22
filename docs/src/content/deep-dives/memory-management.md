@@ -168,11 +168,18 @@ block-beta
   fields["The fields, from p"]
 ```
 
-Static data (string literals, closures that capture nothing and tags with constant payloads) gets a header too, with a count of 0, which marks it
-as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
+Static data (string literals, closures that capture nothing, tags with constant payloads and arrays of constants) gets a header too,
+with a count of 0, which marks it as immortal: `release` leaves it alone, so it is never freed. A literal in the data segment is laid out as a string
 on the heap is (the count, the length and the bytes), padded to 4 bytes so that the next one is aligned.
 
-The constant items of a collection literal, ints, sized integers, `char`s and `bool`s next to each other, are data too
+An array literal whose items are all constants, ints, sized integers, `char`s and `bool`s, is static data as well: the
+whole array is laid out as one on the heap is (the count, the length and the elements), after the rest of the static data,
+its elements 8-byte aligned (`ArrayData.layoutArrays`). In the core IR it is an atom, `AStaticArray`, so making one is an
+`i32.const`, and passing it on takes no dup. What changes an array in place asks first whether it holds the only reference,
+which a count of 0 never says, so it copies this one. An array of strings, floats or tags is built when it is made, as is
+an empty one.
+
+The constant items of any other collection literal, ints, sized integers, `char`s and `bool`s next to each other, are data too
 (`ArrayData`): their bytes, as the array holds them, go in the data segment after the rest of the static data, and the
 array the literal is built in is given each run of them with one `memory.copy` (`WriteArrayData` in the core IR), rather than code
 for each item. They have no header, since nothing points at them: each array made from the literal has its own copy.
@@ -232,9 +239,9 @@ bumping `$heap_ptr` (and growing memory) when a class's list has nothing to give
 words, so a few small classes cover them; larger objects (long strings, wide records) take a general free list.
 
 Memory is laid out from address 0 up as below (`CodeGenModule.memoryLayout`). The host's block, the powers of five,
-the coverage block and the float scratch are there only in a module that uses them.
+the coverage block, the arrays and the float scratch are there only in a module that uses them.
 
-A function's code doesn't name the address of a string literal, an array literal's items, a static closure or the host's block: the
+A function's code doesn't name the address of a string literal, an array literal's items, an array of constants, a static closure or the host's block: the
 emitter writes a token that names the data (`DataAddresses.token`), and once the module's text is assembled,
 `DataAddresses.resolve` puts each one's address from the layout in its place (`CodeGenModule.addressIn`). The module is
 the same, but a function's own text doesn't change when data before its own moves, as it does when a literal elsewhere
@@ -249,6 +256,7 @@ block-beta
   host["The host's block<br/>(WasmRuntime.hostStateSize)"]
   powers["Powers of five<br/>(PowersOfFive.bytes)"]
   coverage["The coverage block<br/>(CoverageMarks)"]
+  arrays["Array literals' constant items,<br/>then arrays of constants<br/>(ArrayData.layout, layoutArrays)"]
   floatText["Scratch for writing a float<br/>(FloatText.scratchBytes)"]
   heads["Free-list heads, at 4096 or past<br/>(WasmAllocator.heapBaseAfter)"]
   heap["The heap, up to $heap_ptr<br/>(WasmAllocator.heapStartOffset)"]
@@ -275,7 +283,8 @@ block-beta
   string literals and static closures run from address 256, followed in a module that needs them by its host's block,
   the table of powers of five that reading a float uses (see
   [Standard library implementation](./standard-library-implementation#adding-to-it)), the coverage block of a test
-  build that records [coverage](./test-coverage) and the scratch block that writing a float uses. The table of heads goes at 4096 or, when those end past that, after them,
+  build that records [coverage](./test-coverage), the constants of array literals and the scratch block that writing a
+  float uses. The table of heads goes at 4096 or, when those end past that, after them,
   8-byte aligned (`heapBaseAfter`); the module starts with enough pages of memory to hold them. A free block keeps the next block of its list in its first word. On a small size's list, `free` pushes onto the
   front and `alloc` takes from the front, so the most recently freed block is reused first.
 - **Large blocks.** `free` joins a large block with the free large blocks just before and after it, and a block that
@@ -452,8 +461,8 @@ its first read (`CoreIrCachedValues.fs`, [#1257](https://github.com/nanyx-lang/n
 is a getter that calls it the first time, keeps the value in a global, and hands each read one more reference to it.
 So a `dbg` in a value prints once, at the value's first read rather than where it is written, and a list or record a
 value builds is allocated once. The inliner leaves the getters alone (it would put the building back at each read). A
-value that is a constant (a literal, a closure that captures nothing) is not cached, and is inlined where it is read. A value
-that takes a context's members as parameters is built at each read, as a function is. The start function ends by
+value that is a constant (a literal, a closure that captures nothing, an array of constants) is not cached, and is
+inlined where it is read. A value that takes a context's members as parameters is built at each read, as a function is. The start function ends by
 dropping each value that was built and marking it unbuilt, so a program run with memory checks frees everything. A
 script's values that need a context are not top-level values by then: they are local defs of its entry point
 ([Hosts](./hosts)).

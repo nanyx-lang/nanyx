@@ -15,6 +15,8 @@ type DataAddress =
     | StringLiteral of string
     /// The constant items of an array literal of this element type (see `CodeGenModule.ArrayData`).
     | ArrayData of (IrType * Atom list)
+    /// The array of these constants, of this element type (see `CoreIr.AStaticArray`).
+    | StaticArray of (IrType * Atom list)
     /// The static closure over the function of this name.
     | StaticClosure of string
     /// The static cell of the tag of this name with this constant payload (see `StaticTags`).
