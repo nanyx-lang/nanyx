@@ -29,6 +29,7 @@
     <Compile Include="FunctionContexts.fs" />
     <Compile Include="RecursiveNominals.fs" />
     <Compile Include="Seqs.fs" />
+    <Compile Include="ShorthandNames.fs" />
     <Compile Include="TypePrinting.fs" />
     <Compile Include="MismatchPaths.fs" />
     <Compile Include="JoinRests.fs" />

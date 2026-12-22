@@ -23,7 +23,7 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
     private const string Char = "```nanyx\ntype char\n```\n\nOne Unicode scalar value, written `'a'`. " + Types;
 
     private const string List =
-        "```nanyx\ntype list(a)\n```\n\nThe built-in list type, also written `List`: `List(int)` is `list(int)`, the same type. " + Types;
+        "```nanyx\ntype list(a) = List(a)\n```\n\n`list` is another name for `List`, the built-in list type: `list(int)` is `List(int)`. " + Types;
 
     [Fact]
     public async Task A_built_in_type_in_a_signature_says_what_it_is()
@@ -56,7 +56,7 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         var small = await HoverAt(uri, 0, 12);
-        Assert.Equal("```nanyx\ntype UInt8\n```\n\nA 8-bit unsigned integer. " + SizedNumbers, small?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\ntype UInt8\n```\n\nAn 8-bit unsigned integer, also written `byte`. " + SizedNumbers, small?.Contents.MarkupContent?.Value);
         Assert.Equal(new Range(0, 11, 0, 16), small?.Range);
         Assert.Equal("```nanyx\ntype Float32\n```\n\nA 32-bit floating-point number. " + SizedNumbers, (await HoverAt(uri, 2, 13))?.Contents.MarkupContent?.Value);
         // `Float64` is `float`, so it says the same.
@@ -78,6 +78,63 @@ public sealed class BuiltInTypeHoverTests : LanguageServerTestBase
         Assert.Equal(Float, (await HoverAt(uri, 2, 15))?.Contents.MarkupContent?.Value);
         Assert.Equal(Int, (await HoverAt(uri, 4, 14))?.Contents.MarkupContent?.Value);
         Assert.Equal(Char, (await HoverAt(uri, 6, 14))?.Contents.MarkupContent?.Value);
+    }
+
+    [Theory]
+    [InlineData("byte", "UInt8")]
+    [InlineData("int", "Int64")]
+    [InlineData("float", "Float64")]
+    [InlineData("bool", "Boolean")]
+    [InlineData("string", "Utf8String")]
+    [InlineData("list(int)", "List(a)")]
+    [InlineData("array(int)", "Array(a)")]
+    [InlineData("seq(int)", "Sequence(a)")]
+    public async Task A_shorthand_says_what_it_stands_for(string written, string standsFor)
+    {
+        var name = written.Split('(')[0];
+        var uri = DocumentUri.FromFileSystemPath(TempPath($"hover-shorthand-{name}.nyx"));
+        Open(uri, $"def same: {written} -> int = {{ _ -> 1 }}\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var hover = await HoverAt(uri, 0, 11);
+        var declared = standsFor.EndsWith("(a)") ? $"{name}(a)" : name;
+        Assert.StartsWith($"```nanyx\ntype {declared} = {standsFor}\n```\n\n`{name}` is another name for ", hover?.Contents.MarkupContent?.Value);
+        Assert.Equal(new Range(0, 10, 0, 10 + name.Length), hover?.Range);
+    }
+
+    [Fact]
+    public async Task A_shorthand_before_a_dot_says_what_it_stands_for()
+    {
+        var uri = DocumentUri.FromFileSystemPath(TempPath("hover-shorthand-qualifier.nyx"));
+        Open(uri, "def byte.next = { b: byte -> b + 1 }\ndef a = byte.next(1)\ndef b = a \\byte.toInt\ndef c = byte.toInt\ndef d = { byte: (size: int) -> byte.size }\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        foreach (var (line, column) in new[] { (0, 4), (1, 8), (2, 11), (3, 8) })
+        {
+            var hover = await HoverAt(uri, line, column + 1);
+            Assert.StartsWith("```nanyx\ntype byte = UInt8\n```", hover?.Contents.MarkupContent?.Value);
+            Assert.Equal(new Range(line, column, line, column + 4), hover?.Range);
+        }
+
+        // The definition after the dot is still the definition, and a value named `byte` is the value.
+        Assert.Contains("toInt", (await HoverAt(uri, 2, 17))?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\nbyte: (size: int)\n```", (await HoverAt(uri, 4, 32))?.Contents.MarkupContent?.Value);
+    }
+
+    [Fact]
+    public async Task Ok_says_it_is_some_with_nothing_in_a_type_a_value_and_a_pattern()
+    {
+        const string note = "\n```\n\n`ok` is another name for `#some()`: success, with nothing to give. See [Tags](https://nanyx.dev/docs/tour/tags).";
+        var uri = DocumentUri.FromFileSystemPath(TempPath("hover-shorthand-ok.nyx"));
+        Open(uri, "def check: int -> ok | #negative = { n -> if n < 0 then #negative else ok }\ndef worked = { n: int ->\n  match check(n)\n    | ok -> true\n    | #negative -> false\n}\n");
+        Assert.Empty((await NextPublished(uri)).Diagnostics!);
+
+        var inType = await HoverAt(uri, 0, 19);
+        Assert.Equal("```nanyx\ntype ok = #some()" + note, inType?.Contents.MarkupContent?.Value);
+        Assert.Equal(new Range(0, 18, 0, 20), inType?.Range);
+        Assert.Equal("```nanyx\nok = #some()" + note, (await HoverAt(uri, 0, 71))?.Contents.MarkupContent?.Value);
+        Assert.Equal("```nanyx\nok = #some()" + note, (await HoverAt(uri, 3, 7))?.Contents.MarkupContent?.Value);
+        Assert.DoesNotContain("#some()", (await HoverAt(uri, 4, 8))?.Contents.MarkupContent?.Value ?? "");
     }
 
     [Fact]

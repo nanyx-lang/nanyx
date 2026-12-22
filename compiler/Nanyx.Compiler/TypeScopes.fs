@@ -175,8 +175,9 @@ let internal typeAt (names: TypeNotation) (file: string) (source: string) (resul
         let offset = selection.Start
         let named () =
             match Hover.builtInTypeAt result offset, Definition.symbolAndNameAt file result offset with
-            | Some builtIn, _ -> Some (NamedType($"type {SourceSpan.textIn source builtIn.Span}", builtIn.Type, builtIn.Note, None, builtIn.Span))
-            | None, Some (symbol, span) when symbol.Kind = TypeDefinition ->
+            // `seq` is short for a type the prelude declares, whose definition says more than the shorthand's hover.
+            | Some builtIn, symbol when symbol |> Option.forall (fun (symbol, _) -> symbol.Kind <> TypeDefinition) -> Some (NamedType($"type {SourceSpan.textIn source builtIn.Span}", builtIn.Type, builtIn.Note, None, builtIn.Span))
+            | _, Some (symbol, span) when symbol.Kind = TypeDefinition ->
                 Definition.typeDefinitionOf typed symbol
                 |> Option.map (fun info ->
                     let definition, note = definitionOf names file syntax offset typed symbol info

@@ -191,6 +191,53 @@ let ``The sized number types' names are their types, and errors print them`` () 
     Assert.Contains("UInt8", diagnostic.Message)
 
 [<Fact>]
+let ``byte is UInt8, in a type and before a dot`` () =
+    let typed =
+        compileClean
+            """def byte.double: byte -> byte = { b -> b + b }
+def a: UInt8 = byte.double(4)
+def b = UInt8.double(a)
+def c = a \byte.toInt
+def xs: array(byte) = [1, 2]
+def show = byte.toInt"""
+    Assert.Equal(TyFunc(TyPrimitive "UInt8", TyPrimitive "UInt8", []), typed.Types.["UInt8.double"])
+    Assert.Equal(TyPrimitive "UInt8", typed.Types.["b"])
+    Assert.Equal(TyPrimitive "int", typed.Types.["c"])
+    Assert.Equal(TyApply("array", [ TyPrimitive "UInt8" ]), typed.Types.["xs"])
+    Assert.Equal(TyFunc(TyPrimitive "UInt8", TyPrimitive "int", []), typed.Types.["show"])
+
+[<Theory>]
+[<InlineData("byte")>]
+[<InlineData("seq")>]
+let ``A local value named as a shorthand is the value before a dot`` (name: string) =
+    let typed =
+        compileClean (normalized $"""def parameter = {{ ({name}: (size: int, go: int -> int)) -> {name}.size + {name}.go(1) }}
+def arm = {{ (pair: ((size: int), int)) ->
+  match pair
+    | ({name}, n) -> {name}.size + n
+}}
+def local = {{ x: int ->
+  def {name} = (size = x)
+  {name}.size
+}}""")
+    for def in [ "parameter"; "arm"; "local" ] do
+        match typed.Types.[def] with
+        | TyFunc(_, result, _) -> Assert.Equal(TyPrimitive "int", result)
+        | other -> failwith $"Expected a function, not %A{other}"
+
+[<Fact>]
+let ``A definition attached to UInt8 is called by byte where a value is named byte`` () =
+    let typed = compileClean "def toNumber = { byte: byte -> byte.toInt(byte) + UInt8.toInt(byte) }\ndef sizes = { seq: seq(int) -> seq.toList(seq) }"
+    Assert.Equal(TyFunc(TyPrimitive "UInt8", TyPrimitive "int", []), typed.Types.["toNumber"])
+    Assert.Equal("seq(int) -> list(int)", Unifier.tyToString typed.Types.["sizes"])
+
+[<Fact>]
+let ``A function attached to nothing is an error on the value named byte`` () =
+    let diagnostic = Assert.Single((Compiler.compile "def f = { byte: byte -> byte.nope(1) }").Diagnostics)
+    Assert.Equal(DiagnosticCodes.UnknownFunction.Code, diagnostic.Code)
+    Assert.Contains("'byte' is a value", diagnostic.Message)
+
+[<Fact>]
 let ``An error for Int is the only one when the alias would check`` () =
     let result = Compiler.compile "def n: Int = 3"
     let diagnostic = Assert.Single(result.Diagnostics)

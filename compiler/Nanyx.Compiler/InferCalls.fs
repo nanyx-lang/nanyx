@@ -605,6 +605,8 @@ let rec internal inferCall
                 // The function a call of the field is read as, if it is a map or an array (see `lookupOf`).
                 let fieldLookup (scheme: TypeScheme) =
                     recordFieldsOf (resolveSoFar state scheme.Type) |> Option.bind (Map.tryFind field) |> Option.bind (lookupOf state)
+                let shorthandDefinition =
+                    ShorthandNames.typeOf receiver |> Option.map (fun typeName -> $"{typeName}.{field}") |> Option.filter (fun name -> (TypeEnv.tryFind name env).IsSome)
                 match receiverValue |> Option.map (fun scheme -> scheme, fieldLookup scheme) with
                 // `machine.inventory(name)`, where the field is a map or an array, is a lookup in it.
                 | Some (_, Some lookup) ->
@@ -613,6 +615,10 @@ let rec internal inferCall
                 // `statement.setInt(position, value)`, where the field holds a function, calls it (see `FieldCalls`).
                 | Some (scheme, None) when FieldCalls.holdsFunction state scheme.Type field || TypeDescriptions.holdsFunction state scheme.Type field ->
                     FieldCalls.infer (inferExpr env) state expr receiver field spanOpt args
+                // `byte.toInt(byte)`, where a value is named `byte`: it holds no such function, and `UInt8.toInt` is one.
+                | Some _ when shorthandDefinition.IsSome ->
+                    let qualified = shorthandDefinition.Value
+                    inferCall inferExpr inferLambdaWithExpected env (AttachedContextDefs.record expr.Id qualified state) expr qualified spanOpt args
                 | Some (scheme, None) ->
                     let memberName = name.Substring(dot + 1)
                     let receiverTy = resolveSoFar state scheme.Type

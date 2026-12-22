@@ -12,7 +12,8 @@ open NyxCompiler.ExpressionRewrites
 /// error with a fix that writes it (#2630). The sized numbers' former names, `I32` and `F64`, are an error with a fix that
 /// writes their names, `Int32` and `Float64` (#3894, #4062). `Map` and `Set` are printed so too (`TypePrinting.writtenName`),
 /// though the compiler works with `map` and `set`, as it does `list` for `List`; `map` and `set` written in a type or
-/// before a dot are their former names, an error with a fix that writes `Map` or `Set` (#3920, #4063).
+/// before a dot are their former names, an error with a fix that writes `Map` or `Set` (#3920, #4063). `seq` and `byte` are
+/// written as their types, `Sequence` and `UInt8` (see `ShorthandNames`).
 module internal BuiltinTypeNames =
     /// Each built-in type's name and the alias the compiler works with.
     let private aliases =
@@ -29,10 +30,6 @@ module internal BuiltinTypeNames =
     /// The alias the compiler works with for the built-in type `written` names, as `int` for `Int64`; none for any other
     /// name.
     let aliasOf (written: string) : string option = aliases |> Map.tryFind written
-
-    /// Each library type's alias and the type it is written as: `seq(int)` is the prelude's `Sequence(int)`, and `seq.map`
-    /// is `Sequence.map` (see `Seqs`). The type is declared as a user's is, so here the alias is the other way round.
-    let private libraryAliases = Map.ofList [ Seqs.alias, Seqs.typeName ]
 
     /// Each spelling that is not a type and the alias to write instead.
     let private notTypes = Map.ofList [ "Int", "int"; "Float", "float"; "Bool", "bool"; "Char", Chars.name; "String", "string" ]
@@ -76,6 +73,37 @@ module internal BuiltinTypeNames =
         if SourceSpan.isNone span then span
         else { span with Start = span.Start + offset; End = span.Start + offset + length; StartColumn = span.StartColumn + offset }
 
+    /// Where each local value named as a shorthand is in scope, `byte` in `{ byte -> byte.size }`: from its lambda, its
+    /// arm's patterns or the end of its def to the end of what it is in. There, `byte.size` reads the value.
+    let private shorthandScopes (declared: DeclaredNames) (module': Module) : (string * int * int) list =
+        let isShorthand (name: string) = (ShorthandNames.typeOf name).IsSome
+        if not (declared |> Map.exists (fun _ names -> names |> List.exists (fst >> isShorthand))) then []
+        else
+            module'
+            |> List.collect SyntaxTree.ofItem
+            |> List.collect SyntaxTree.expressionsWithin
+            |> List.collect (fun expr ->
+                match expr.Kind with
+                | Lambda(parameters, _, _) ->
+                    parameters |> List.filter (fst >> isShorthand) |> List.map (fun (name, _) -> name, expr.Span.Start, expr.Span.End)
+                | Match(_, arms)
+                | Except(_, arms) ->
+                    arms
+                    |> List.collect (fun (patterns, body) ->
+                        let start = patterns |> List.tryHead |> Option.map _.Span |> Option.filter (SourceSpan.isNone >> not) |> Option.defaultValue body.Span
+                        declared
+                        |> Map.tryFind (body.Id, ArmBody)
+                        |> Option.defaultValue []
+                        |> List.filter (fst >> isShorthand)
+                        |> List.map (fun (name, _) -> name, start.Start, body.Span.End))
+                | Block statements ->
+                    statements
+                    |> List.choose (fun statement ->
+                        match statement.Kind with
+                        | DefStatement(_, name, _, _) when isShorthand name -> Some (name, statement.Span.End, expr.Span.End)
+                        | _ -> None)
+                | _ -> [])
+
     /// `module'` with each built-in type's name written as its alias, and an error for each `Int`, `Float`, `Bool` and `String`,
     /// and for each sized number's former name, which is written as its alias or its name too, so that it is reported once: the type a definition is attached to or a
     /// qualified name reaches through (`Utf8String.trim`, `t.List.map`), a type written in an annotation (`List(int)`),
@@ -115,7 +143,7 @@ module internal BuiltinTypeNames =
                 errors.Add(formerNameError span written formerCollectionNames.[written])
                 None
             else
-                match aliases |> Map.tryFind written |> Option.orElse (libraryAliases |> Map.tryFind written), notAType span written with
+                match aliases |> Map.tryFind written |> Option.orElse (ShorthandNames.typeOf written), notAType span written with
                 | Some alias, _ -> Some alias
                 | None, Some (diagnostic, alias) ->
                     errors.Add diagnostic
@@ -141,6 +169,15 @@ module internal BuiltinTypeNames =
                 | None -> name
 
         let qualified = qualifiedName true
+
+        let localShorthands = shorthandScopes declared module'
+        // `name` as `qualified` writes it, but where what is before its dot is a local value named as a shorthand: that
+        // is the value's field, `byte.size`, or a call inference settles (see `InferCalls.inferCall`).
+        let qualifiedOrLocal (span: SourceSpan) (name: Identifier) =
+            let isLocal =
+                localShorthands
+                |> List.exists (fun (shorthand, start, finish) -> name.StartsWith $"{shorthand}." && start <= span.Start && span.Start < finish)
+            if isLocal then name else qualified span name
 
         // `name`, undotted, reported if it is `Int`, `Float`, `Bool`, `String` or a sized number's former name; it is left
         // as written, since no value has the alias's name.
@@ -177,15 +214,15 @@ module internal BuiltinTypeNames =
                 match kind with
                 | IdentifierExpr name ->
                     unqualified current.Span name
-                    IdentifierExpr(qualified current.Span name)
+                    IdentifierExpr(qualifiedOrLocal current.Span name)
                 | FunctionCall(name, rangeOpt, args) ->
                     let span = rangeOpt |> Option.defaultValue current.Span
                     unqualified span name
-                    FunctionCall(qualified span name, rangeOpt, args)
+                    FunctionCall(qualifiedOrLocal span name, rangeOpt, args)
                 | Pipe(value, name, rangeOpt, args) -> Pipe(value, qualified (rangeOpt |> Option.defaultValue SourceSpan.none) name, rangeOpt, args)
                 // An attached definition used as a value, `List.map`, is read as a member access.
                 | MemberAccess({ Kind = IdentifierExpr written } as typeName, memberName, rangeOpt) ->
-                    let renamed = qualified typeName.Span $"{written}.{memberName}"
+                    let renamed = qualifiedOrLocal typeName.Span $"{written}.{memberName}"
                     let dot = renamed.LastIndexOf '.'
                     MemberAccess({ typeName with Kind = IdentifierExpr(renamed.Substring(0, dot)) }, renamed.Substring(dot + 1), rangeOpt)
                 | Lambda(parameters, body, takesUnit) -> Lambda(parameters |> List.map (fun (name, typeOpt) -> name, typeOpt |> Option.map typeExpr), body, takesUnit)
