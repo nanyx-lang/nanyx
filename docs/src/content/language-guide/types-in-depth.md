@@ -51,12 +51,16 @@ Most built-in types have a capitalised name, which is the type, and a lowercase 
 |---|---|
 | `string` | `Utf8String` |
 | `list` | `List` |
+| `array` | `Array` |
 | `seq` | `Sequence` |
 | `int` | `Int64` |
+| `byte` | `UInt8` |
 | `float` | `Float64` |
 | `bool` | `Boolean` |
 
-The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](./attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`.
+The two are the same type everywhere, so `List(int)` and `list(int)` are one type, and so are `def Utf8String.trim` and `def string.trim` (see [Attached definitions](./attached-definitions#attaching-to-a-built-in-type)). The compiler prints the alias: an error message or a hover says `list(string)`. `byte` is the exception: it is printed as `UInt8`, beside the other sized numbers. Hover over an alias in an editor to see the type it stands for.
+
+An alias can still name a value, as in `{ byte: byte -> byte == 0 }`. Where it does, `byte.size` reads the value's field.
 
 The map and set types have no alias: they are written `Map(k, v)` and `Set(a)`, and the compiler prints them so. `map` and `set`, in a type or before a dot, as in `map.fromList`, are their former names, an error with a fix that writes `Map` or `Set`.
 

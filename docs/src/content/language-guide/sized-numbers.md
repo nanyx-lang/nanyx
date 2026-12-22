@@ -14,11 +14,14 @@ types:
 | `UInt8`, `UInt16`, `UInt32`, `UInt64` | unsigned integers of 8, 16, 32 and 64 bits |
 | `Float32`, `Float64` | IEEE 754 floating-point numbers of 32 and 64 bits |
 
-`int` is another name for `Int64`, and `float` for `Float64`. They are the same types, not conversions of them:
+`int` is another name for `Int64`, `float` for `Float64` and `byte` for `UInt8`. They are the same types, not conversions of them:
 
 ```nanyx
 def total: int = 42
 def same: Int64 = total -- no conversion needed
+
+def header: array(byte) = [137, 80, 78, 71]
+def first: UInt8 = array.fold(header, 0, { _, b -> b })
 ```
 
 The types were once written `I8` to `U64`, `F32` and `F64`, and the conversions to them named after those names,

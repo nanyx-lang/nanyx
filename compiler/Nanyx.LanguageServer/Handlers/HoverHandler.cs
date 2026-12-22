@@ -62,10 +62,11 @@ public sealed class HoverHandler : HoverHandlerBase
         }
 
         // A unit, or a dimension's or unit's declaration, shows the units of its dimension, a built-in type's name
-        // what the type is, and a `???` what goes in its place. A type's name, in an annotation inside a block say, is
+        // what the type is, `ok` that it is `#some()`, and a `???` what goes in its place. A type's name, in an annotation inside a block say, is
         // about the type, not the block around it.
         var info = CompilerHover.unitAt(compiled, offset)
             ?? CompilerHover.builtInTypeAt(compiled, offset)
+            ?? CompilerHover.okAt(compiled, offset)
             ?? Definition.typeDefinitionAt(_settings.TypeNotation, lastGood.FileName, compiled, offset)
             ?? CompilerHover.importedValueAt(_settings.TypeNotation, lastGood.FileName, compiled, offset)
             ?? CompilerHover.holeAt(_settings.TypeNotation, compiled, offset)
