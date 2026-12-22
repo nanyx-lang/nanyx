@@ -27,9 +27,10 @@ def rotate: int, int -> int = { x, n ->
   int.bitAnd(int.bitOr(int.shiftRightUnsigned(x, n), int.shiftLeft(x, 32 - n)), mask)
 }
 
---| `x + y`, kept to 32 bits.
+--| `x + y`, kept to 32 bits. Two words never overflow an `int`, so it adds without checking for it, which
+  hashing does so often that the check would take much of its time.
 def add: int, int -> int = { x, y ->
-  int.bitAnd(x + y, mask)
+  int.bitAnd(int.wrappingAdd(x, y), mask)
 }
 
 --| `x`, `y` and `z` combined with exclusive or.
@@ -131,25 +132,30 @@ def byteAt: Array(UInt8), int -> int = { bytes, i ->
 
 --| The word whose bytes, high byte first, are the four at `at` of `bytes`.
 def bigEndianAt: Array(UInt8), int -> int = { bytes, at ->
-  def high = byteAt(bytes, at) * 256 + byteAt(bytes, at + 1)
-  def low = byteAt(bytes, at + 2) * 256 + byteAt(bytes, at + 3)
-  high * 65536 + low
+  def high = int.bitOr(int.shiftLeft(byteAt(bytes, at), 8), byteAt(bytes, at + 1))
+  def low = int.bitOr(int.shiftLeft(byteAt(bytes, at + 2), 8), byteAt(bytes, at + 3))
+  int.bitOr(int.shiftLeft(high, 16), low)
 }
 
---| The 64 words of the schedule of the block at `offset` of `bytes`.
-def schedule: Array(UInt8), int -> Array(int) = { bytes, offset ->
+--| The 16 words of the block at `offset` of `bytes`.
+def blockAt: Array(UInt8), int -> Array(int) = { bytes, offset ->
+  array.init(16, { i -> bigEndianAt(bytes, offset + i * 4) })
+}
+
+--| The 64 words of the schedule of `block`, 16 words.
+def schedule: Array(int) -> Array(int) = { block ->
   memory {
     def w: MArray(int) = MArray.create(64)
     def get = { i -> MArray.at(w, i) ?? 0 }
 
-    for 0..15 | i -> ignore(MArray.set(w, i, bigEndianAt(bytes, offset + i * 4)))
+    for 0..15 | i -> ignore(MArray.set(w, i, wordAt(block, i)))
 
     for 16..63 | i ->
       def x = get(i - 15)
       def y = get(i - 2)
       def s0 = xor3(rotate(x, 7), rotate(x, 18), int.shiftRightUnsigned(x, 3))
       def s1 = xor3(rotate(y, 17), rotate(y, 19), int.shiftRightUnsigned(y, 10))
-      ignore(MArray.set(w, i, int.bitAnd(get(i - 16) + s0 + get(i - 7) + s1, mask)))
+      ignore(MArray.set(w, i, add(add(get(i - 16), s0), add(get(i - 7), s1))))
 
     MArray.toArray(w)
   }
@@ -169,10 +175,10 @@ def rounds
       rounds(w, t + 1, add(t1, add(s0, majority)), a, b, c, add(d, t1), e, f, g)
   }
 
---| `state` after the block at `offset` of `bytes`.
-def compress: Array(int), Array(UInt8), int -> Array(int) = { state, bytes, offset ->
+--| `state` after `block`, 16 words.
+def compress: Array(int), Array(int) -> Array(int) = { state, block ->
   def after = rounds(
-    schedule(bytes, offset)
+    schedule(block)
     0
     wordAt(state, 0)
     wordAt(state, 1)
@@ -193,11 +199,16 @@ def finish: Array(int), int, Array(UInt8) -> Array(int) = { state, before, bytes
   def length = array.length(bytes)
   def whole = length // 64
 
-  def hashed = list.fold([0..<whole], state, { s, block -> compress(s, bytes, block * 64) })
-  def tail = padded(bytes, whole * 64, (before + length) * 8)
-  def first = compress(hashed, tail, 0)
+  def hashed = list.fold(
+    [0..<whole]
+    state
+    { s, block -> compress(s, blockAt(bytes, block * 64)) }
+  )
 
-  if array.length(tail) == 64 then first else compress(first, tail, 64)
+  def tail = padded(bytes, whole * 64, (before + length) * 8)
+  def first = compress(hashed, blockAt(tail, 0))
+
+  if array.length(tail) == 64 then first else compress(first, blockAt(tail, 64))
 }
 
 --| What is left of `bytes` from `start`, less than a block, padded to a whole number of blocks: a 1
@@ -264,7 +275,10 @@ def hmacKey: Array(UInt8) -> HmacKey = { key ->
     )
   }
 
-  HmacKey(inner = compress(initial, padWith(0x36), 0), outer = compress(initial, padWith(0x5c), 0))
+  HmacKey(
+    inner = compress(initial, blockAt(padWith(0x36), 0))
+    outer = compress(initial, blockAt(padWith(0x5c), 0))
+  )
 }
 
 --| The HMAC-SHA-256 of `message` under `key`.
@@ -294,7 +308,8 @@ export def hmacSha256: Array(UInt8), Array(UInt8) -> Array(UInt8) = { key, messa
   rounds, and the key, and compare the key of a password given later with [`constantTimeEquals`].
 
   The more rounds, the harder a stolen key is to guess from; OWASP advises 600,000. They take longer here
-  than in a library written in machine code, over ten microseconds each, so that many take seconds.
+  than in a library written in machine code, nearly ten microseconds each, so that many
+  take about five seconds.
 
   Fewer than one round, or a negative length, stops the program, as [`crash`] does.
 
@@ -326,25 +341,36 @@ def derived: HmacKey, Array(UInt8), int, int -> Array(UInt8) = { key, salt, iter
     { i -> UInt8.fromInt(int.bitAnd(int.shiftRightUnsigned(number, (3 - i) * 8), 0xff)) }
   )
 
-  def first = hmacWith(key, Array[...salt, ...counter])
-  stretched(key, iterations - 1, first, first)
+  def code = hmacWith(key, Array[...salt, ...counter])
+  def first = array.init(8, { i -> bigEndianAt(code, i * 4) })
+  bytesOf(stretched(key, iterations - 1, first, first))
 }
 
---| `sum`, once `rounds` more codes, each the HMAC of the one before and the first of `last`, are
-  combined into it with exclusive or.
-def stretched
-  : HmacKey, int, Array(UInt8), Array(UInt8) -> Array(UInt8)
-  = { key, rounds, last, sum ->
-    if rounds == 0 then sum else
-      def next = hmacWith(key, last)
+--| The last block of a message whose first block was hashed already and whose rest is a digest, the 8
+  words `digest`: them, a 1 bit, zeros, and 768, the message's length in bits.
+def digestBlock: Array(int) -> Array(int) = { digest ->
+  array.init(
+    16
+    { i ->
+      if
+        | i < 8 -> wordAt(digest, i)
+        | i == 8 -> 0x80000000
+        | i == 15 -> 768
+        | else -> 0
+    }
+  )
+}
 
-      def combined = array.init(
-        32
-        { i -> UInt8.fromInt(int.bitXor(byteAt(sum, i), byteAt(next, i))) }
-      )
-
-      stretched(key, rounds - 1, next, combined)
-  }
+--| `sum`, 8 words, once `rounds` more codes, each the HMAC of the one before and the first of `last`,
+  are combined into it with exclusive or. The codes stay words from one round to the next, rather than
+  being written as bytes and read back.
+def stretched: HmacKey, int, Array(int), Array(int) -> Array(int) = { key, rounds, last, sum ->
+  if rounds == 0 then sum else
+    def inner = compress(key.inner, digestBlock(last))
+    def next = compress(key.outer, digestBlock(inner))
+    def combined = array.init(8, { i -> int.bitXor(wordAt(sum, i), wordAt(next, i)) })
+    stretched(key, rounds - 1, next, combined)
+}
 
 --| Whether `xs` and `ys` are the same bytes, looking at all of them wherever they first differ. `==`
   stops at the first difference, so how long it takes can tell someone who sends guesses at a code or a
