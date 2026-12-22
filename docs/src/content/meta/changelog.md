@@ -12,8 +12,9 @@ release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/re
 
 *22 December 2026*
 
-A program can now encrypt a TCP connection with TLS, so a client such as nanyx.postgres can reach a server that isn't on
-the same machine or a private network. Watching a large package's tests got faster, too.
+A program can now encrypt a TCP connection with TLS, and keep a connection open from one request to the next, so a
+database client such as nanyx.postgres can reach a server that isn't on the same machine or a private network, and a
+request no longer has to connect and sign in each time. Watching a large package's tests got faster, too.
 
 **Standard library**
 
@@ -21,9 +22,15 @@ the same machine or a private network. Watching a large package's tests got fast
   against the authorities the system trusts (`#system`), against the ones a program gives (`#authority(pem)`), or not at
   all (`#unchecked`). The console and HTTP hosts provide it under `nanyx run`
   ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp), [`tcp`](../stdlib/tcp)).
-- **This breaks code** that writes its own `use Tcp(...)`: `Tcp` has a new member, `secureConnection`, and its
-  `writeBytes`, like `tcp.write`, gives `ok` where it gave `#ok`. `tcp.fake` has both, so a fake built on it needs no
-  change. nanyx.redis 0.4.0 builds with the new `Tcp` ([`tcp`](../stdlib/tcp)).
+- `tcp.borrow(key, host, port)` and `tcp.giveBack(connection, kept)` keep a connection open after the request that
+  opened it, and lend it to one request at a time, with what the client needs to go on using it. A request that makes
+  one query to PostgreSQL through them takes a few milliseconds rather than 90. A connection a crashed request held is
+  closed, and one the server closed is dropped ([Connecting over TCP](../standard-tools/hosts#connecting-over-tcp),
+  [`tcp`](../stdlib/tcp)).
+- **This breaks code** that writes its own `use Tcp(...)`: `Tcp` has new members, `secureConnection`,
+  `borrowConnection` and `returnConnection`, and its `writeBytes`, like `tcp.write`, gives `ok` where it gave `#ok`.
+  `tcp.fake` has them all, so a fake built on it needs no change. nanyx.redis 0.4.0 builds with the new `Tcp`
+  ([`tcp`](../stdlib/tcp)).
 
 **Tools**
 
