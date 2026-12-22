@@ -28,6 +28,7 @@ Depending on code shape and target backend, the compiler may perform optimisatio
 
 - constant folding and simplification,
 - [inlining](#inlining) of lambdas called once, handlers and small functions,
+- [leaving out overflow checks](#overflow-checks) that can't fail, in a release build,
 - dead-code elimination: a function, closure or host member that nothing reaches is not in the program,
 - copy elision and reduced temporary allocations,
 - reuse in place: a value a `match` takes apart and holds the only reference to is rewritten into a new value of the same size, so mapping over a list nothing else refers to allocates nothing (see [Reference counting](../deep-dives/reference-counting#reuse-in-place)),
@@ -63,7 +64,32 @@ match getA()
 
 It makes no closures and allocates nothing of its own. So use a workflow wherever it reads better: it is not slower than the code it stands for.
 
-Inlining changes no behaviour. A call in tail position is still one after inlining, and a crash reports the line the code was written on, not the line of the call it was inlined into. Debug and release builds inline alike, so what a debug run costs is what a release build costs.
+Inlining changes no behaviour. A call in tail position is still one after inlining, and a crash reports the line the code was written on, not the line of the call it was inlined into. Debug and release builds inline alike, so a debug run costs nearly what a release build does: a release build also leaves out [overflow checks](#overflow-checks).
+
+# Overflow checks
+
+A `+`, `-` or `*` on `int`s [stops the program](../language-guide/sized-numbers#overflow) when its result doesn't fit an `int`, so each is followed by a check. In a release build (`--release`), the compiler leaves the check out where it can prove the result always fits:
+
+```nanyx
+def sumFrom: Array(int), int, int -> int = { xs, i, total ->
+  if i < array.length(xs) then sumFrom(xs, i + 1, total + (xs(i) ?? 0)) else total
+}
+
+println(sumFrom(Array[3, 4, 5], 0, 0))
+```
+
+`i + 1` has no check: `i` is below the array's length there, so there is always an `int` after it. `total + (xs(i) ?? 0)` keeps its check, because the elements could add up to anything. A program that would overflow still stops in the same place, in both kinds of build.
+
+The proof works out the range of values each `int` can have, one function at a time. It learns a range from:
+
+- a literal, or an `if` or `match` that gives one of several values,
+- a test on the way to the operator, such as `i < n`, `n > 0 and n <= 100` or `| 1..9 ->`,
+- the length of an array,
+- what `%` or `//` by a positive number, `int.bitAnd` or a shift gives,
+- the `int`s a `for` loop counts through, when it counts between known limits,
+- another operator whose operands' ranges are known.
+
+It knows nothing about a parameter that hasn't been tested, what a call gives back unless the call is inlined, or a `mut` cell, whose value can change. Arithmetic on [sized numbers](../language-guide/sized-numbers), such as `Int32`, always keeps its checks. You don't need to add tests to your code to help it: a check is one or two comparisons, so leaving some out makes most programs only a few percent faster.
 
 # Writing optimisation-friendly Nanyx
 
