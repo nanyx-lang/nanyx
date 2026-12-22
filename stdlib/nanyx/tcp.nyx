@@ -184,7 +184,7 @@ export def fake: [c] ([c] Array(UInt8) -> Array(UInt8)), ([c, Tcp] () -> a) -> a
       }
       returnConnection = { connection, kept ->
         match Map.at(keys, connection.id)
-          | #some(key) -> (idle := [(key, connection.id, kept), ...idle])
+          | #some(key) -> idle := [(key, connection.id, kept), ...idle]
           | #notFound -> waiting := Map.remove(waiting, connection.id)
       }
     )

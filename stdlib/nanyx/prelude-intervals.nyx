@@ -87,56 +87,56 @@ export def Interval.endsBefore: Interval(a), a -> bool = { i, x ->
   interval of a type with values between any two, such as `float`, is empty only then; one of
   `int`s that leaves out both 1 and 2 is empty too, which this doesn't see.
 export def Interval.isEmpty: Interval(a) -> bool = { i ->
-  match (i.start, i.end)
-    | (#including(s), #including(e)) -> s > e
-    | (#including(s), #excluding(e)) | (#excluding(s), #including(e)) | (#excluding(s), #excluding(e)) -> s >= e
+  match i.start, i.end
+    | #including(s), #including(e) -> s > e
+    | #including(s), #excluding(e) | #excluding(s), #including(e) | #excluding(s), #excluding(e) -> s >= e
     | _ -> false
 }
 
 -- The later of two starts, the one fewer values are at or after.
 def laterStart: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
-  match (x, y)
-    | (#open, _) -> y
-    | (_, #open) -> x
-    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#excluding(a), #including(b)) -> (if a >=
+  match x, y
+    | #open, _ -> y
+    | _, #open -> x
+    | #including(a), #including(b) | #excluding(a), #excluding(b) | #excluding(a), #including(b) -> if a >=
       b
       then x
-      else y)
-    | (#including(a), #excluding(b)) -> if a > b then x else y
+      else y
+    | #including(a), #excluding(b) -> if a > b then x else y
 }
 
 -- The earlier of two starts, the one more values are at or after.
 def earlierStart: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
-  match (x, y)
-    | (#open, _) | (_, #open) -> #open
-    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#including(a), #excluding(b)) -> (if a <=
+  match x, y
+    | #open, _ | _, #open -> #open
+    | #including(a), #including(b) | #excluding(a), #excluding(b) | #including(a), #excluding(b) -> if a <=
       b
       then x
-      else y)
-    | (#excluding(a), #including(b)) -> if a < b then x else y
+      else y
+    | #excluding(a), #including(b) -> if a < b then x else y
 }
 
 -- The earlier of two ends, the one fewer values are at or before.
 def earlierEnd: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
-  match (x, y)
-    | (#open, _) -> y
-    | (_, #open) -> x
-    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#excluding(a), #including(b)) -> (if a <=
+  match x, y
+    | #open, _ -> y
+    | _, #open -> x
+    | #including(a), #including(b) | #excluding(a), #excluding(b) | #excluding(a), #including(b) -> if a <=
       b
       then x
-      else y)
-    | (#including(a), #excluding(b)) -> if a < b then x else y
+      else y
+    | #including(a), #excluding(b) -> if a < b then x else y
 }
 
 -- The later of two ends, the one more values are at or before.
 def laterEnd: [Ord(a)] Bound(a), Bound(a) -> Bound(a) = { x, y ->
-  match (x, y)
-    | (#open, _) | (_, #open) -> #open
-    | (#including(a), #including(b)) | (#excluding(a), #excluding(b)) | (#including(a), #excluding(b)) -> (if a >=
+  match x, y
+    | #open, _ | _, #open -> #open
+    | #including(a), #including(b) | #excluding(a), #excluding(b) | #including(a), #excluding(b) -> if a >=
       b
       then x
-      else y)
-    | (#excluding(a), #including(b)) -> if a > b then x else y
+      else y
+    | #excluding(a), #including(b) -> if a > b then x else y
 }
 
 --| The values both `i` and `j` contain: empty if they share none.
@@ -173,8 +173,8 @@ export def Interval.clamp: Interval(a), a -> a = { i, x ->
   3, and `(-5..3) \startIndexIn(10)` and `(12..) \startIndexIn(10)` are 0 and 10.
 export def Interval.startIndexIn: Interval(int), int -> int = { i, length ->
   match i.start
-    | #including(s) -> (if s < 0 then 0 else if s > length then length else s)
-    | #excluding(s) -> (if s < 0 then 0 else if s >= length then length else s + 1)
+    | #including(s) -> if s < 0 then 0 else if s > length then length else s
+    | #excluding(s) -> if s < 0 then 0 else if s >= length then length else s + 1
     | #open -> 0
 }
 
@@ -184,8 +184,8 @@ export def Interval.startIndexIn: Interval(int), int -> int = { i, length ->
   not including the end are the ones `i` takes; an end before the start takes none.
 export def Interval.endIndexIn: Interval(int), int -> int = { i, length ->
   match i.end
-    | #including(e) -> (if e < 0 then 0 else if e >= length then length else e + 1)
-    | #excluding(e) -> (if e < 0 then 0 else if e > length then length else e)
+    | #including(e) -> if e < 0 then 0 else if e >= length then length else e + 1
+    | #excluding(e) -> if e < 0 then 0 else if e > length then length else e
     | #open -> length
 }
 
@@ -200,21 +200,21 @@ def valueAt: Bound(a), a -> a = { bound, otherwise ->
   is its start less its start, nothing. `(1..10) \length` is `#some(9)`, and an
   interval of instants' length is a `Time`.
 export def Interval.length: [Sub(a)] Interval(a) -> #some(delta) | #unbounded = { i ->
-  match (i.start, i.end)
-    | (#including(s), #including(e)) | (#including(s), #excluding(e)) | (#excluding(s), #including(e)) | (#excluding(s), #excluding(e)) -> (if s >
+  match i.start, i.end
+    | #including(s), #including(e) | #including(s), #excluding(e) | #excluding(s), #including(e) | #excluding(s), #excluding(e) -> if s >
       e
       then #some(s - s)
-      else #some(e - s))
+      else #some(e - s)
     | _ -> #unbounded
 }
 
 --| `i` as a range writes it, `1..10`, `1..<10` or `1..`, each end written by `show`; any other as
   its constructor writes it, `Interval(start = #excluding(1), end = #open)`.
 export def Interval.toString: [ToString(a)] Interval(a) -> string = { i ->
-  match (i.start, i.end)
-    | (#including(s), #including(e)) -> "{s}..{e}"
-    | (#including(s), #excluding(e)) -> "{s}..<{e}"
-    | (#including(s), #open) -> "{s}.."
+  match i.start, i.end
+    | #including(s), #including(e) -> "{s}..{e}"
+    | #including(s), #excluding(e) -> "{s}..<{e}"
+    | #including(s), #open -> "{s}.."
     | _ -> "Interval(start = {boundText(i.start)}, end = {boundText(i.end)})"
 }
 
@@ -307,7 +307,7 @@ export def Interval.step
   : [Enumerable(a)] Interval(a), (#some(a) | #last) -> #next(a, (#some(a) | #last)) | #done
   = { i, cursor ->
     match cursor
-      | #some(x) -> (if atOrBeforeEnd(i.end, x) then #next(x, next(x)) else #done)
+      | #some(x) -> if atOrBeforeEnd(i.end, x) then #next(x, next(x)) else #done
       | #last -> #done
   }
 
@@ -331,7 +331,7 @@ export def __intervalCounted: Interval(int) -> (int, int) = { i ->
     | #some(first) ->
       match i.end
         | #including(last) -> (first, last)
-        | #excluding(last) -> (if last == int.minValue then (1, 0) else (first, last - 1))
+        | #excluding(last) -> if last == int.minValue then (1, 0) else (first, last - 1)
         | #open -> (first, int.maxValue)
 }
 

@@ -41,8 +41,14 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         if sourceText.Valid body.Span && after < bodyStart && placement.HasCommentsIn(after, bodyStart) then placement.PlaceAfter after bodyStart
         else []
 
+    /// The patterns of one of an arm's alternatives.
+    let armPatterns (tuples: ArmTuples) (patterns: Pattern list) : Doc =
+        match tuples, patterns with
+        | Unbracketed, [ { Kind = TuplePattern(items, false) } ] -> commaJoin (List.map pattern items)
+        | _ -> commaJoin (List.map pattern patterns)
+
     /// Match arms one per line. Arms that share one body are the alternatives of an or-pattern, `| a | b -> body`.
-    let rec armsInSequence (start: int) (finish: int) (arms: MatchArm list) : Doc =
+    let rec armsInSequence (tuples: ArmTuples) (start: int) (finish: int) (arms: MatchArm list) : Doc =
         let groups =
             arms
             |> List.fold
@@ -52,9 +58,8 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                     | _ -> ([ patterns ], body) :: groups)
                 []
             |> List.rev
-        let count = groups.Length
         groups
-        |> List.mapi (fun index (alternatives, body) ->
+        |> List.map (fun (alternatives, body) ->
             let armStart =
                 match alternatives with
                 | (first :: _) :: _ when sourceText.Valid first.Span -> first.Span.Start
@@ -63,49 +68,55 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
             let patternsEnd =
                 alternatives |> List.concat |> List.filter (fun p -> sourceText.Valid p.Span) |> List.tryLast |> Option.map _.Span.End
             armStart, body.Span.End, fun () ->
-                let patterns = alternatives |> List.map (fun ps -> commaJoin (List.map pattern ps)) |> Doc.join (text " | ")
-                cat [ text "| "; patterns; armBodyAfter patternsEnd (index = count - 1) body ])
+                let patterns = alternatives |> List.map (armPatterns tuples) |> Doc.join (text " | ")
+                cat [ text "| "; patterns; armBodyAfter patternsEnd body ])
         |> sequence false start finish
 
     /// `-> body` after patterns that end at `patternsEnd`, as `armBody` writes it, but for a comment between the `->` and
     /// the body, which stays there, as a lambda's does (`LambdaPrinter`): one at the end of the `->`'s line stays at its
     /// end, and one on a line of its own stays on it, at the body's indent; the body goes on the line after them (#3247).
-    and armBodyAfter (patternsEnd: int option) (isLast: bool) (body: Expression) : Doc =
+    and armBodyAfter (patternsEnd: int option) (body: Expression) : Doc =
         match patternsEnd |> Option.map (fun after -> commentsBefore after body) with
         | Some (_ :: _ as comments) ->
-            let bodyDoc = if isWrittenBlock body then block body else expr { statementPosition with Tail = isLast } body
+            let bodyDoc = if isWrittenBlock body then block body else expr statementPosition body
             cat [ text " ->"; nest (cat (comments @ [ hard; bodyDoc ])) ]
-        | _ -> armBody isLast body
+        | _ -> armBody body
 
     /// `-> body`: an indented block on the lines after it, or an expression on the same line. Statements separated by
-    /// `;` stay on the same line if they fit there, and are otherwise a block.
-    and armBody (isLast: bool) (body: Expression) : Doc =
+    /// `;` stay on the same line if they fit there, and are otherwise a block. An `if` or a `match` needs no brackets
+    /// before another arm: that arm is on a line of its own, which ends this one (the parser's layout rule 5).
+    and armBody (body: Expression) : Doc =
         match parts.SemicolonLine body with
         | Some line -> Doc.group (cat [ text " ->"; nest (cat [ Doc.line; line () ]) ])
         | None when isWrittenBlock body -> cat [ text " ->"; nest (cat [ hard; block body ]) ]
-        | None -> cat [ text " -> "; expr { statementPosition with Tail = isLast } body ]
+        | None -> cat [ text " -> "; expr statementPosition body ]
 
     let matchDoc (e: Expression) (scrutinees: Expression list) (arms: MatchArm list) : Doc =
-        let armsDoc = nest (cat [ hard; armsInSequence e.Span.Start e.Span.End arms ])
+        let armsDoc = nest (cat [ hard; armsInSequence Unbracketed e.Span.Start e.Span.End arms ])
         match scrutinees with
         // A block scrutinee is indented more than the arms, which are indented more than the `match`.
         | [ scrutinee ] when (match scrutinee.Kind with Block _ -> true | _ -> false) ->
             cat [ text "match"; Doc.nest (2 * indentSize) (cat [ hard; block scrutinee ]); armsDoc ]
-        | _ -> cat [ text "match "; commaJoin (List.map (expr { full with Tail = false }) scrutinees); armsDoc ]
+        | [ { Kind = TupleExpr _ } as tuple ] -> cat [ text "match "; parts.UnbracketedTuple tuple; armsDoc ]
+        | [ scrutinee ] -> cat [ text "match "; expr { full with Tail = false } scrutinee; armsDoc ]
+        // Several values are matched as their tuple is, so they are written as it is.
+        | several ->
+            let span = SourceSpan.between (List.head several).Span (List.last several).Span
+            cat [ text "match "; parts.UnbracketedTuple (Expression.at span (TupleExpr several)); armsDoc ]
 
     /// The patterns of arms that all share one body, joined as alternatives `a | b`, and that body.
-    let singleArm (arms: MatchArm list) : (Doc * Expression) option =
+    let singleArm (tuples: ArmTuples) (arms: MatchArm list) : (Doc * Expression) option =
         match List.distinctBy (fun (_, body: Expression) -> body.Id) arms with
-        | [ _, body ] -> Some(arms |> List.map (fun (ps, _) -> commaJoin (List.map pattern ps)) |> Doc.join (text " | "), body)
+        | [ _, body ] -> Some(arms |> List.map (fst >> armPatterns tuples) |> Doc.join (text " | "), body)
         | _ -> None
 
     /// `value except pattern -> replacement` when there is one arm (perhaps with alternatives), and otherwise `value
     /// except` with the arms on the lines after it, as a match has them.
     let exceptDoc (position: Position) (e: Expression) (value: Expression) (arms: MatchArm list) : Doc =
         let valueDoc = expr { position with Tail = false; Prec = 0 } value
-        match singleArm arms with
-        | Some(patterns, body) -> cat [ valueDoc; text " except "; patterns; armBody true body ]
-        | None -> cat [ valueDoc; text " except"; nest (cat [ hard; armsInSequence value.Span.End e.Span.End arms ]) ]
+        match singleArm Bracketed arms with
+        | Some(patterns, body) -> cat [ valueDoc; text " except "; patterns; armBody body ]
+        | None -> cat [ valueDoc; text " except"; nest (cat [ hard; armsInSequence Bracketed value.Span.End e.Span.End arms ]) ]
 
     /// An `if` as its head, its `then` branch and its `else` branch if it has one (a left-out `else` is `()` made up at
     /// the `then` branch). `if x is pattern then a else b` is parsed as a match of `x` against the pattern and `_`.
@@ -162,12 +173,11 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
                 | Binding(value, _) -> value.Span.Start
             let conditionArms =
                 arms
-                |> List.mapi (fun index (head, body: Expression) ->
-                    let isLast = index = arms.Length - 1 && elseBranch.IsNone
-                    headStart head, body.Span.End, fun () -> cat [ text "| "; ifHead head; armBody isLast body ])
+                |> List.map (fun (head, body: Expression) ->
+                    headStart head, body.Span.End, fun () -> cat [ text "| "; ifHead head; armBody body ])
             let elseArm =
                 match elseBranch with
-                | Some body -> [ body.Span.Start, body.Span.End, fun () -> cat [ text "| else"; armBody true body ] ]
+                | Some body -> [ body.Span.Start, body.Span.End, fun () -> cat [ text "| else"; armBody body ] ]
                 | None -> []
             cat [ text "if"; nest (cat [ hard; sequence false e.Span.Start e.Span.End (conditionArms @ elseArm) ]) ]
         else
@@ -227,15 +237,15 @@ type BranchPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
         | Lambda(parameters, body, _) ->
             match body.Kind with
             | Match(elements, arms) when elements |> List.map _.Kind = (parameters |> List.map (fst >> IdentifierExpr)) && body.Span = loop.Span ->
-                match singleArm arms with
-                | Some(patterns, armBodyExpr) -> cat [ head; text " | "; patterns; armBody true armBodyExpr ]
-                | None -> cat [ head; nest (cat [ hard; armsInSequence loop.Span.Start loop.Span.End arms ]) ]
-            | _ -> cat [ head; armBody true body ]
+                match singleArm Unbracketed arms with
+                | Some(patterns, armBodyExpr) -> cat [ head; text " | "; patterns; armBody armBodyExpr ]
+                | None -> cat [ head; nest (cat [ hard; armsInSequence Unbracketed loop.Span.Start loop.Span.End arms ]) ]
+            | _ -> cat [ head; armBody body ]
         | _ -> head
 
-    member _.ArmsInSequence start finish arms = armsInSequence start finish arms
+    member _.ArmsInSequence tuples start finish arms = armsInSequence tuples start finish arms
 
-    member _.ArmBody isLast body = armBody isLast body
+    member _.ArmBody body = armBody body
 
     member _.MatchDoc e scrutinees arms = matchDoc e scrutinees arms
 

@@ -50,8 +50,8 @@ def leaf: Json -> Html(Msg) = { value ->
 
 --| What a folded array or object shows in place of what is in it.
 def summary: Json -> string = {
-  | #array(items) -> (if items.length == 1 then "[ 1 item ]" else "[ {items.length} items ]")
-  | #object(members) -> (if members.length == 1 then "\{ 1 key }" else "\{ {members.length} keys }")
+  | #array(items) -> if items.length == 1 then "[ 1 item ]" else "[ {items.length} items ]"
+  | #object(members) -> if members.length == 1 then "\{ 1 key }" else "\{ {members.length} keys }"
   | _ -> ""
 }
 

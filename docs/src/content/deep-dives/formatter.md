@@ -72,18 +72,22 @@ construct are written once, as documents, and the printer decides where to break
   precedence needs them, and nowhere else. A record of plain named fields that is a type application's only argument
   or a tag's payload shares its brackets: `list(price: int)`, not `list((price: int))`
   ([#1628](https://github.com/nanyx-lang/nanyx/issues/1628)). A construct that takes everything after it, such as an
-  `if` or a `match` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). A
-  workflow keyword applied to a value, `try x`, `yield x` or `return x`, that is an item in brackets (an argument, a
+  `if` or a `match` (`Formatter.isOpenEnded`), is bracketed unless nothing follows it (`Position.Tail`). Nothing
+  follows an arm's body: arms are printed one per line, and the next arm's line ends the one before it
+  ([layout rule 5](./parser#the-layout-rules)). Directly in a list's brackets, which have no layout, it doesn't, so a
+  `match` there that has an arm ending in arms before its last is bracketed as a whole
+  (`Position.needsLayoutInList`). A workflow keyword applied to a value, `try x`, `yield x` or `return x`, that is an item in brackets (an argument, a
   field, an element or an entry) is not, since the parser ends it at the item's `,` or line break
   (`Position.endsWithItsItem`, [#2411](https://github.com/nanyx-lang/nanyx/issues/2411)). Nor is one that is a match
-  arm's body, as the parser ends it at the arm's line break: `| 3 -> yield "fizz"` above another arm. Its value is
-  bracketed instead when that takes the arms after it, as in `| 3 -> yield (match x ...)`
-  (`Formatter.workflowValuePosition`).
+  arm's body, `| 3 -> yield "fizz"`, or its value there, `| 3 -> yield match x` (`Formatter.workflowValuePosition`).
 - A tuple is bracketed but for a def's value, after the `=` of a `def`, a destructuring def or a `mut`, where the
-  parser reads it the same without: `def point = 3, 4`, `def x, y = 1, 2` (`Formatter.defValueDoc`). It is bracketed
+  parser reads it the same without: `def point = 3, 4`, `def x, y = 1, 2` (`Formatter.unbracketedTuple`). It is bracketed
   there too when it is broken over lines, or when an item is an `if`, a `match` or a block, which would take in the
-  items after it. Everywhere else it keeps its brackets, as the parser needs them: a lambda's body, a match arm's
-  result, a block's last expression, `return`, `:=`, an argument and an item of a list
+  items after it. A `match` on a tuple is written the same way, `match a, b`, and so is one on several values, since the
+  compiler takes the two alike (`PatternSpace.ofMatch`), as `Syntax.same` does. An arm of a `match` or a `for` that is
+  one tuple pattern is written `| x, y ->` (`ArmTuples`), but a lambda's, `{ | (x, y) -> ... }`, keeps its brackets,
+  since a lambda takes as many arguments as its arms have patterns. Everywhere else a tuple keeps its brackets, as the
+  parser needs them: a lambda's body, a match arm's result, a block's last expression, `return`, `:=`, an argument and an item of a list
   ([#2653](https://github.com/nanyx-lang/nanyx/issues/2653)).
 - Literals are stored by value (`IntLit of int`, a decoded `StringLit`), so they are printed from their source text,
   through their spans, and `0xFF`, `1_000` and escapes survive. The text between the holes of an interpolated string

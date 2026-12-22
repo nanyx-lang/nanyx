@@ -48,7 +48,7 @@ def literalKey: Literal -> string = {
   | #string(s) -> "s{string.length(s)}:{s}"
   | #int(n) -> "i{n}"
   | #float(x) -> "f{x}"
-  | #bool(b) -> (if b then "true" else "false")
+  | #bool(b) -> if b then "true" else "false"
   | #measure(m) -> "m{m.number} {m.unit}"
 }
 
@@ -74,7 +74,7 @@ def setItems: Expr -> list(Item) = { e ->
     | #list(items) -> list.map(items, { item -> (compared = item, span = item.span) })
     | #binary(b) ->
       match b.operatorSpan
-        | #none -> (if b.operator == "++" then [...setItems(b.left), ...setItems(b.right)] else [])
+        | #none -> if b.operator == "++" then [...setItems(b.left), ...setItems(b.right)] else []
         | #some(_) -> []
     | _ -> []
 }
@@ -87,15 +87,15 @@ def itemsOf: [Analysis] Expr -> (Collection, list(Item)) = { e ->
       | #some(ty) -> collectionOf(ty)
       | #unknown -> #other
 
-  match (built, mapEntries(e))
-    | (#map, #some(entries)) -> (
+  match built, mapEntries(e)
+    | #map, #some(entries) -> (
       #map
       list.map(
         entries
         { entry -> (compared = entry.0, span = between(entry.0.span, entry.1.span)) }
       )
     )
-    | (#set, #none) -> (#set, setItems(e))
+    | #set, #none -> (#set, setItems(e))
     | _ -> (#other, [])
 }
 
@@ -167,7 +167,7 @@ def duplicatesIn: string, Collection, list(Item) -> list(Report) = { text, colle
     keyed
     { entry ->
       match entry
-        | (index, item, #some(key)) ->
+        | index, item, #some(key) ->
           def earlier =
             list.filter(
               list.take(keyed, index)
@@ -199,8 +199,8 @@ export def duplicateItems: [Analysis] Module -> list(Report) = { m ->
       moduleExprs(m)
       { e ->
         match itemsOf(e)
-          | (#other, _) -> []
-          | (collection, items) -> duplicatesIn(text, collection, items)
+          | #other, _ -> []
+          | collection, items -> duplicatesIn(text, collection, items)
       }
     )
 

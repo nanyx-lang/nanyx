@@ -19,7 +19,7 @@ def played: [Random] Game, Msg -> Game = { game, msg ->
     | #slide(cols) -> Game.slide(game, cols)
     | #turn(turn) -> Game.turn(game, turn)
     | #softDrop -> Game.softDrop(game)
-    | #hardDrop -> (if game.phase is #ready then Game.start(game) else Game.hardDrop(game))
+    | #hardDrop -> if game.phase is #ready then Game.start(game) else Game.hardDrop(game)
     | #start -> Game.start(game)
     | #pause -> Game.togglePause(game)
     | _ -> game

@@ -6,11 +6,11 @@ module main
 def main: [Async, Clock] Request -> Response = { request ->
   def path = Request.path(request)
 
-  match (request.method, path)
-    | (#get, "/") -> Response.text(200, "Welcome!")
-    | (#post, "/echo") -> Response(status = 200, headers = [], body = request.body)
-    | (#get, "/race") -> Response.text(200, "{winner()} wins")
-    | (#get, { p -> p \startsWith("/hello/") }) ->
+  match request.method, path
+    | #get, "/" -> Response.text(200, "Welcome!")
+    | #post, "/echo" -> Response(status = 200, headers = [], body = request.body)
+    | #get, "/race" -> Response.text(200, "{winner()} wins")
+    | #get, { p -> p \startsWith("/hello/") } ->
       Response.text(200, "Hello, {path \skip(7)}!")
     | _ -> Response.text(404, "Not Found")
 }

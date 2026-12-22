@@ -54,8 +54,8 @@ export def unusedBindings: [Analysis] Module -> list(Report) = { m ->
   def fixFor: Symbol, Span -> Fix = { symbol, at ->
     def rename = (title = "Rename `{symbol.name}` to `_`", edits = [(span = at, newText = "_")])
 
-    match (symbol.kind, list.find(defs, { statement -> contains(statement.span, at) }))
-      | (#local, #some(found)) ->
+    match symbol.kind, list.find(defs, { statement -> contains(statement.span, at) })
+      | #local, #some(found) ->
         if list.count(defs, { other -> sameSpan(other.span, found.span) }) == 1 then
           (title = "Remove `{symbol.name}`", edits = [removal(text, found.span)])
         else
@@ -146,8 +146,8 @@ export def unusedImports: [Analysis] Module -> list(Report) = { m ->
   list.filterMap(
     symbols()
     { symbol ->
-      match (symbol.kind, symbol.declaration)
-        | (#importedModule, #some(at)) ->
+      match symbol.kind, symbol.declaration
+        | #importedModule, #some(at) ->
           if not unusedOnPurpose(symbol.name) and unreferenced(symbol) then
             match importAt(at)
               | [(statement, siblings, imported), ..._] ->
@@ -197,10 +197,10 @@ def declaresContext: TopLevelItem -> bool = { item ->
 
 --| The name of the def `second` is, when `first` marks it `@test` or `@entry`.
 def markedRun: TopLevelItem, TopLevelItem -> #some(string) | #skip = { first, second ->
-  match (first.kind, second.kind)
-    | (#attribute(a), #def(d)) -> (if a.name == "test" or a.name == "entry"
+  match first.kind, second.kind
+    | #attribute(a), #def(d) -> if a.name == "test" or a.name == "entry"
       then #some(d.name)
-      else #skip)
+      else #skip
     | _ -> #skip
 }
 
@@ -405,7 +405,7 @@ def writtenContext: [Analysis] TypeExpr -> #some(string) | #none = { context ->
       | _ -> #none
 
   match name
-    | #some(n) -> (if isContext(n) then #some(n) else #none)
+    | #some(n) -> if isContext(n) then #some(n) else #none
     | #none -> #none
 }
 
@@ -420,8 +420,8 @@ def oneName: [Analysis] string -> string = { name ->
 def lambdaDef
   : bool, string, (#some(TypeExpr) | #none), Expr -> list((string, TypeExpr, Expr))
   = { isExport, name, annotation, value ->
-    match (isExport, annotation, value.kind)
-      | (false, #some(signature), #lambda(_)) -> [(name, signature, value)]
+    match isExport, annotation, value.kind
+      | false, #some(signature), #lambda(_) -> [(name, signature, value)]
       | _ -> []
   }
 

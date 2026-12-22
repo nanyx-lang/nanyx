@@ -250,9 +250,9 @@ def scanInteger
 
             if number.body == "" then bad else
               match scanDigits(number.body, base, 0, 0)
-                | #some(n) -> (if number.negative
+                | #some(n) -> if number.negative
                   then #some(n)
-                  else if n == int.minValue then bad else #some(0 - n))
+                  else if n == int.minValue then bad else #some(0 - n)
                 | #none -> bad
   }
 
@@ -269,9 +269,9 @@ def scanSized
   : string, string, string, int, int, bool -> #some(int) | #badScan(BadScan)
   = { text, spec, of, low, high, trimDigits ->
     match scanInteger(text, spec, of, trimDigits)
-      | #some(n) -> (if n >= low and n <= high
+      | #some(n) -> if n >= low and n <= high
         then #some(n)
-        else scanBad(text, 0, scanExpected(of, spec)))
+        else scanBad(text, 0, scanExpected(of, spec))
       | #badScan(bad) -> #badScan(bad)
   }
 

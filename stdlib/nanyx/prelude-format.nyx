@@ -911,7 +911,7 @@ def fmtDimensionText: list(int), list(string) -> string = { powers, dimensions -
   def divisor = __nanyx_string_join(below, times)
 
   match below
-    | [] -> (if above == [] then "a number" else dividend)
+    | [] -> if above == [] then "a number" else dividend
     | [single] -> "{dividend} / {single}"
     | _ -> "{dividend} / ({divisor})"
 }
@@ -1059,7 +1059,7 @@ def fmtReadSegments
           )
 
           def smaller = match read
-            | [previous, ...] -> (if scale < previous.scale then "" else previous.name)
+            | [previous, ...] -> if scale < previous.scale then "" else previous.name
             | [] -> ""
 
           if smaller != ""
@@ -1337,9 +1337,9 @@ def fmtMeasuredUnit
         def unnamed = (name = picked.name, scale = picked.scale, at = length + 1)
 
         match composite
-          | #some(made) -> (if made.powers == powers
+          | #some(made) -> if made.powers == powers
             then (name = text, scale = made.scale, at = afterSpace)
-            else unnamed)
+            else unnamed
           | #stops(_) -> unnamed
 
     def numberSpec = __nanyx_string_slice(spec, 0, unit.at - 1)
@@ -1461,7 +1461,7 @@ def fmtMonthNames: list(string) = [
 
 --| The name at `index` of `names`, counting from 0.
 def fmtName: list(string), int -> string = {
-  | [name, ...names], index -> (if index == 0 then name else fmtName(names, index - 1))
+  | [name, ...names], index -> if index == 0 then name else fmtName(names, index - 1)
   | [], _ -> ""
 }
 

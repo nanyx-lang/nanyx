@@ -792,8 +792,8 @@ def messagesWritten: Session(m, a), Types(m, a) -> string = { session, types ->
   `(model=#value(…),message=#value(…),raw="…")`; or why it can't be, for the first step, `init`'s,
   which has no message, or a step the timeline doesn't have.
 def carried: Session(m, a), Types(m, a), int -> string = { session, types, number ->
-  match (stepAt(session, number - 1), stepAt(session, number))
-    | (#some(before), #some(step)) ->
+  match stepAt(session, number - 1), stepAt(session, number)
+    | #some(before), #some(step) ->
       match step.message
         | #some(message) ->
           "(model={carriedValue(before.model, types.models, "model")},message={carriedValue(
@@ -1108,14 +1108,14 @@ def debugged
         )
         | _ -> #unreadable("The step has no message")
 
-    match (model, message)
-      | (#some(before), #some(given)) ->
+    match model, message
+      | #some(before), #some(given) ->
         pageReplayBegin(addressOf(raw), byteLength(raw))
         keepAlive(raw)
         ignore(update(before, given))
         ignore(keptText(pageReplayEnd()))
-      | (#unreadable(why), _) -> notePage(why)
-      | (_, #unreadable(why)) -> notePage(why)
+      | #unreadable(why), _ -> notePage(why)
+      | _, #unreadable(why) -> notePage(why)
   }
 
 --| What the page kept of the last build, when it reloaded for this one, if it kept anything.
@@ -1158,7 +1158,7 @@ def loop
         | #none -> session.model
 
     match render(view(drawing), lazies, development)
-      | (handlers, drawn) ->
+      | handlers, drawn ->
         match nextInput(development, session.paused, handlers, drawn.drawn)
           | #message(message) ->
             def next =
@@ -1279,7 +1279,7 @@ export def run
             | #some(#tag("debug", _)) -> debugged(carried, app.update, types)
             | mode ->
               match restored(carried, fresh, app.update, types)
-                | (reached, said) ->
+                | reached, said ->
                   reportReload(said)
 
                   def session =

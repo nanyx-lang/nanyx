@@ -124,7 +124,7 @@ def range
         yield start
 
         match next(start)
-          | #some(after) -> (for range(after, end) | x -> yield x)
+          | #some(after) -> for range(after, end) | x -> yield x
           | #last -> ()
     }
   }

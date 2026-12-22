@@ -177,7 +177,7 @@ type LambdaPrinter(indentSize: int, sourceText: SourceText, placement: CommentPl
             && parameters = List.init parameters.Length (fun i -> $"arg{i + 1}", None)
             && List.forall2 (fun (s: Expression) (n, _) -> s.Kind = IdentifierExpr n) scrutinees parameters
             ->
-            let armsDoc = parts.ArmsInSequence e.Span.Start e.Span.End arms
+            let armsDoc = parts.ArmsInSequence Bracketed e.Span.Start e.Span.End arms
             let single = (List.distinctBy (fun (_, b: Expression) -> b.Id) arms).Length = 1
             if single && not (Doc.hasHardLine armsDoc) then Some(cat [ text "{ "; armsDoc; text " }" ])
             else Some(cat [ text "{"; nest (cat [ hard; armsDoc ]); hard; text "}" ])

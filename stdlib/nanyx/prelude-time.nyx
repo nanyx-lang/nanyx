@@ -142,7 +142,7 @@ def clockPartScale: string, int, list(string), list(int), list(float) -> #some(f
 
 --| The item of `items` at `at`, or `missing` if it has none there.
 def clockNth: list(string), int, string -> string = {
-  | [item, ...items], at, missing -> (if at == 0 then item else clockNth(items, at - 1, missing))
+  | [item, ...items], at, missing -> if at == 0 then item else clockNth(items, at - 1, missing)
   | [], _, missing -> missing
 }
 

@@ -36,6 +36,44 @@ let endsWithItsItem (e: Expression) =
 /// An item in brackets, the last of them if `isLast` (see `endsWithItsItem`).
 let itemPosition (isLast: bool) (e: Expression) = { full with Tail = isLast || endsWithItsItem e }
 
+/// Whether `e` ends in arms, which would take in an arm written after it on the same line, or, directly in a list's
+/// brackets, which have no layout in them, on the next.
+let rec private endsInArms (e: Expression) =
+    match e.Kind with
+    | Match _
+    | Except _
+    | ForSyntax.Call _ -> true
+    | IfExpr(_, thenBranch, elseBranch) -> IfSyntax.isLeftOut thenBranch elseBranch || endsInArms elseBranch
+    | AssignSyntax.Call(_, last)
+    | WhileSyntax.Call(_, last)
+    | BinaryOp(_, _, _, last)
+    | UseIn(_, last)
+    | WorkflowBindExpr(_, last)
+    | WorkflowReturnExpr last -> endsInArms last
+    | _ -> false
+
+/// Whether `e`, directly in a list's brackets, has an arm that ends in arms before another arm. Lines there don't end
+/// an arm as they do everywhere else (the parser's layout rule 3), so `e` is bracketed as a whole, which gives them
+/// back their meaning.
+let rec needsLayoutInList (e: Expression) =
+    match e.Kind with
+    | Match(_, arms)
+    | Except(_, arms) ->
+        let bodies = arms |> List.map snd
+        bodies |> List.take (bodies.Length - 1) |> List.exists endsInArms || List.exists needsLayoutInList bodies
+    | IfExpr(_, thenBranch, elseBranch) -> endsInArms thenBranch || needsLayoutInList thenBranch || needsLayoutInList elseBranch
+    | AssignSyntax.Call(_, last)
+    | WhileSyntax.Call(_, last)
+    | BinaryOp(_, _, _, last)
+    | UseIn(_, last)
+    | WorkflowBindExpr(_, last)
+    | WorkflowReturnExpr last -> needsLayoutInList last
+    | ForSyntax.Call(_, loop, _, _) ->
+        match loop.Kind with
+        | Lambda(_, body, _) -> needsLayoutInList body
+        | _ -> false
+    | _ -> false
+
 /// How tightly the operator the parser reads as `op` binds, as the parser has it (see `binaryOperators`).
 let precedence op =
     match binaryOperatorNamed op with

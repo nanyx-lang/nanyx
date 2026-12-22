@@ -94,14 +94,14 @@ Destructuring is available in pattern matching, allowing for simultaneous testin
 
 ```nanyx fragment
 match p
-  | (0, y) -> "x is zero, y is {y}"
-  | (x, 0) -> "y is zero, x is {x}"
-  | (x, y) -> "x is {x}, y is {y}"
+  | 0, y -> "x is zero, y is {y}"
+  | x, 0 -> "y is zero, x is {x}"
+  | x, y -> "x is {x}, y is {y}"
 ```
 
-Note how the patterns `(0, y)` and `(x, 0)` use a combination of literal matching and variable binding to match specific shapes of the tuple. 
+Note how the patterns `0, y` and `x, 0` use a combination of literal matching and variable binding to match specific shapes of the tuple. 
 
-A `match` can also take several values at once, separated by commas, with an arm giving a pattern for each. Matching several values is the same as matching a tuple of them, so the brackets are optional on either side: a tuple can be matched with `| x, y`, and several values with `| (x, y)`.
+A `match` can also take several values at once, separated by commas, with an arm giving a pattern for each. Matching several values is the same as matching a tuple of them, so the brackets are optional on either side: a tuple can be matched with `| x, y`, and several values with `| (x, y)`. The [formatter](../standard-tools/formatter) leaves them off.
 
 ```nanyx fragment
 match a, b
@@ -109,7 +109,7 @@ match a, b
   | x, y -> "a is {x}, b is {y}"
 ```
 
-The final pattern `(x, y)` matches any tuple and binds both elements to variables.
+The final pattern `x, y` matches any tuple and binds both elements to variables.
 
 Since the values are a tuple, an arm can also give one pattern for all of them: `| _ ->` matches whatever they are, and `| t ->` binds the tuple.
 

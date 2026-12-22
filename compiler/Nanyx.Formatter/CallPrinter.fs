@@ -16,6 +16,8 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
     let hasCommentsIn start finish = placement.HasCommentsIn(start, finish)
     // An item between commas or on a line of its own, the last in its brackets if `isLast`.
     let item isLast (e: Expression) = expression (isLast || Position.endsWithItsItem e) e
+    // An item of a list or a map, which has no layout in its brackets (see `Position.needsLayoutInList`).
+    let listItem isLast (e: Expression) = if Position.needsLayoutInList e then cat [ text "("; expression true e; text ")" ] else item isLast e
     /// `children` in `opening` and `closing`, one per line, between the offsets `start` and `finish`: a comment on the
     /// opening bracket's line before the first stays at the end of that line (see `CommentPlacement.PlaceOnOpeningLine`).
     let onePerLine (opening: string) (closing: string) (start: int) (finish: int) (children: (int * int * (unit -> Doc)) list) =
@@ -30,7 +32,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
                 | Choice2Of2 spread -> [ true, spread ])
         let count = items.Length
         let itemDoc index (spread, element: Expression) =
-            cat [ (if spread then text "..." else Doc.empty); item (index = count - 1) element ]
+            cat [ (if spread then text "..." else Doc.empty); listItem (index = count - 1) element ]
         if sourceText.Valid span && hasCommentsIn span.Start span.End then
             let children =
                 items
@@ -43,7 +45,7 @@ type CallPrinter(indentSize: int, sourceText: SourceText, placement: CommentPlac
     and mapDoc (span: SourceSpan) (entries: (Expression * Expression) list) : Doc =
         let count = entries.Length
         let entryDoc index (key: Expression, value: Expression) =
-            cat [ item false key; text " => "; item (index = count - 1) value ]
+            cat [ listItem false key; text " => "; listItem (index = count - 1) value ]
         if sourceText.Valid span && hasCommentsIn span.Start span.End then
             let children =
                 entries

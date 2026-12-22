@@ -7,6 +7,7 @@ open Parser.Program
 /// The items with what formatting may change taken out: each destructuring temporary, whose name says where its def is written, is renamed by the order it first
 /// appears in, imports, a field's attributes, a type's modifiers and a string pattern's specs lose their spans (the only spans syntax equality looks at), imports in a row become one and are
 /// sorted (see `ImportOrder`), and a
+/// match on a tuple is one on its items, with a tuple pattern in an arm its items' patterns, and a
 /// lambda whose body is a block of one expression has that expression as its body, as does the match that takes a
 /// lambda's pattern parameters apart.
 let normalize (items: TopLevelItem list) : TopLevelItem list =
@@ -57,7 +58,11 @@ let normalize (items: TopLevelItem list) : TopLevelItem list =
             | BinaryOp(op, opSpan, l, r) -> BinaryOp(op, opSpan, expr l, expr r)
             | Pipe(value, n, span, args) -> Pipe(expr value, n, span, List.map expr args)
             | Block statements -> Block(List.map statement statements)
-            | Match(scrutinees, arms) -> Match(List.map expr scrutinees, arms |> List.map (fun (ps, body) -> List.map pattern ps, expr body))
+            // Several values and patterns are matched as a tuple of them is, so either may be written for the other.
+            | Match(scrutinees, arms) ->
+                let values = match scrutinees with [ { Expression.Kind = TupleExpr items } ] -> items | _ -> scrutinees
+                let patterns (ps: Pattern list) = match ps with [ { Pattern.Kind = TuplePattern(items, false) } ] -> items | _ -> ps
+                Match(List.map expr values, arms |> List.map (fun (ps, body) -> List.map pattern (patterns ps), expr body))
             | Except(value, arms) -> Except(expr value, arms |> List.map (fun (ps, body) -> List.map pattern ps, expr body))
             | TupleExpr items -> TupleExpr(List.map expr items)
             | RecordExpr fields -> RecordExpr(List.map field fields)

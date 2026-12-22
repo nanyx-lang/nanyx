@@ -183,8 +183,8 @@ def served: string, string, int -> Scored = { answer, word, n ->
   would answer it.
 def played: Board, string, string -> Board = { board, answer, word ->
   match Board.submit(typed(board, word))
-    | (sent, #send(_)) -> Board.scored(sent, served(answer, word, Board.used(board) + 1))
-    | (refused, #none) -> refused
+    | sent, #send(_) -> Board.scored(sent, served(answer, word, Board.used(board) + 1))
+    | refused, #none -> refused
 }
 
 @test
@@ -202,7 +202,7 @@ def `a pick too short or not a word is refused at once, and nothing is sent` = {
   assert(short == (Board.new(vault) with (typing = "abbe", notice = #short, refusals = 1), #none))
 
   match Board.submit(typed(Board.new(vault), "crany"))
-    | (board, ask) ->
+    | board, ask ->
       assert(ask == #none)
       assert(board.notice == #unknown("crany"))
       assert(Board.used(board) == 0)
@@ -212,7 +212,7 @@ def `a pick too short or not a word is refused at once, and nothing is sent` = {
 @test
 def `a pick is sent, held while it is checked, and added with the server's marks` = {
   match Board.submit(typed(Board.new(vault), "crane"))
-    | (checking, ask) ->
+    | checking, ask ->
       assert(ask == #send("crane"))
       assert(checking.sending == #checking("crane"))
       assert(Board.type(checking, "x") == checking)
@@ -230,13 +230,13 @@ def `a pick is sent, held while it is checked, and added with the server's marks
 @test
 def `a pick the server doesn't answer can be sent again, and one it refuses uses no pick` = {
   match Board.submit(typed(Board.new(vault), "crane"))
-    | (checking, _) ->
+    | checking, _ ->
       def failed = Board.failed(checking, "The server gave no answer: #timeout")
       assert(failed.sending == #failed("crane", "The server gave no answer: #timeout"))
       assert(failed.typing == "crane")
 
       match Board.retry(failed)
-        | (again, ask) ->
+        | again, ask ->
           assert(ask == #send("crane"))
           assert(again.sending == #checking("crane"))
 

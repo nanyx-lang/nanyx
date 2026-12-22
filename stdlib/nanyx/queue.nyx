@@ -100,9 +100,9 @@ export def Queue.step
   : Queue(a), (list(a), list(a)) -> #next(a, (list(a), list(a))) | #done
   = { _, cursor ->
     match cursor
-      | ([x, ...front], back) -> #next(x, (front, back))
-      | ([], []) -> #done
-      | ([], back) ->
+      | [x, ...front], back -> #next(x, (front, back))
+      | [], [] -> #done
+      | [], back ->
         match list.reverse(back)
           | [] -> #done
           | [x, ...front] -> #next(x, (front, []))

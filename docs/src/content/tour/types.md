@@ -196,10 +196,10 @@ def map: list(a), (a -> b) -> list(b) = { xs, f ->
 }
 
 def zip: list(a), list(b) -> list((a, b)) = { xs, ys ->
-  match (xs, ys)
-    | ([], _) -> []
-    | (_, []) -> []
-    | ([x, ...xs2], [y, ...ys2]) -> [(x, y), ...zip(xs2, ys2)]
+  match xs, ys
+    | [], _ -> []
+    | _, [] -> []
+    | [x, ...xs2], [y, ...ys2] -> [(x, y), ...zip(xs2, ys2)]
 }
 ```
 

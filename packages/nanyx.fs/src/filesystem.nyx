@@ -67,7 +67,7 @@ export def inMemory: [c] list((string, string)), ([c, FileSystem] () -> a) -> a 
       Map.empty
       { held, file ->
         match file
-          | (at, text) -> stored(held, path.of(at), #file(text))
+          | at, text -> stored(held, path.of(at), #file(text))
       }
     )
 
@@ -146,9 +146,9 @@ type Held = #file(string) | #directory
 --| `held` with `entry` at `at`, and a directory at each directory above it that has nothing.
 def stored: Map(string, Held), Path, Held -> Map(string, Held) = { held, at, entry ->
   def above = match path.parent(at)
-    | #some(up) -> (if Map.containsKey(held, Path.toString(up))
+    | #some(up) -> if Map.containsKey(held, Path.toString(up))
       then held
-      else stored(held, up, #directory))
+      else stored(held, up, #directory)
     | #none -> held
 
   Map.insert(above, Path.toString(at), entry)
@@ -217,7 +217,7 @@ def namesIn: Map(string, Held), Path -> list(string) = { held, at ->
       match path.parent(inner)
         | #some(up) ->
           match path.fileName(inner)
-            | #some(name) -> (if Path.toString(up) == Path.toString(at) then #some(name) else #skip)
+            | #some(name) -> if Path.toString(up) == Path.toString(at) then #some(name) else #skip
             | #none -> #skip
         | #none -> #skip
     }
@@ -428,14 +428,14 @@ def listingOf
         def made = layers \Map.toList \filterMap(
           { entry ->
             match entry
-              | (key, #deleted) -> #skip
-              | (key, _) ->
+              | key, #deleted -> #skip
+              | key, _ ->
                 def inner = path.of(key)
 
-                match (path.parent(inner), path.fileName(inner))
-                  | (#some(up), #some(name)) -> (if Path.toString(up) == Path.toString(at)
+                match path.parent(inner), path.fileName(inner)
+                  | #some(up), #some(name) -> if Path.toString(up) == Path.toString(at)
                     then #some(name)
-                    else #skip)
+                    else #skip
                   | _ -> #skip
           }
         )

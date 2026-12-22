@@ -937,9 +937,9 @@ def chosenChild
 
 --| The one bucket of `store`, if it is a node with that alone.
 def bucketAlone: __mapStore(k, v) -> #some(list((k, v))) | #none = {
-  | #node(leafBits, leaves, 0, _) -> (if bitCount(leafBits) == 1
+  | #node(leafBits, leaves, 0, _) -> if bitCount(leafBits) == 1
     then #some(__nanyx_array_get(leaves, 0))
-    else #none)
+    else #none
   | _ -> #none
 }
 

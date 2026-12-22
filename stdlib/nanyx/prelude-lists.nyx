@@ -224,7 +224,7 @@ export def list.build: [c] ([c, Emit(a)] () -> ()) -> list(a) = { block ->
         def cell = [y]
 
         match last
-          | [] -> (first := cell)
+          | [] -> first := cell
           | previous -> __nanyx_list_set_tail(previous, cell)
 
         last := cell

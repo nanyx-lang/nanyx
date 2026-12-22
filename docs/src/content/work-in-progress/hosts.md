@@ -43,9 +43,9 @@ The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a 
   ```nanyx fragment
   @entry
   def main: [Log, Clock, Env] Request -> Response = { req ->
-    match (req.method, req.path)
-      | (#get, "/") -> Response.text(200, "Welcome")
-      | (#get, #Path('/hello/{name}')(name)) -> Response.text(200, "Hello, {name}!")
+    match req.method, req.path
+      | #get, "/" -> Response.text(200, "Welcome")
+      | #get, #Path('/hello/{name}')(name) -> Response.text(200, "Hello, {name}!")
       | _ -> Response.text(404, "Not Found")
   }
   ```

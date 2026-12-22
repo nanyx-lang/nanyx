@@ -87,7 +87,7 @@ def `the vault of the day is chosen from the date, and every answer comes once b
     Instant.fromIsoString("2026-12-06T23:59:59Z")
     Instant.fromIsoString("2026-12-07T00:00:00Z")
   )
-    | (#some(early), #some(late), #some(next)) ->
+    | #some(early), #some(late), #some(next) ->
       assert(dayOf(early) == firstDay)
       assert(dayOf(late) == firstDay)
       assert(dayOf(next) == firstDay + 1)

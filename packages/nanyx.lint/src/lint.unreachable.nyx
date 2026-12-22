@@ -17,9 +17,9 @@ def rowOf: int, list(Pattern) -> list(Pattern) = { count, patterns ->
   match patterns
     | [only] ->
       match only.kind
-        | #tuple(t) -> (if count > 1 and not t.hasRest and list.length(t.items) == count
+        | #tuple(t) -> if count > 1 and not t.hasRest and list.length(t.items) == count
           then t.items
-          else patterns)
+          else patterns
         | _ -> patterns
     | _ -> patterns
 }
@@ -147,10 +147,10 @@ def missingTag: [Analysis] list(Expr), MatchArm -> #some(string) | #none = { val
   def missing: Pattern, Expr -> #some(string) | #skip = { pattern, value ->
     match pattern.kind
       | #tag(t) ->
-        match (t.payload, typeOf(value.id))
-          | (#some(_), #some(ty)) ->
+        match t.payload, typeOf(value.id)
+          | #some(_), #some(ty) ->
             match closedTags(ty)
-              | #some(tags) -> (if list.contains(tags, t.name) then #skip else #some(t.name))
+              | #some(tags) -> if list.contains(tags, t.name) then #skip else #some(t.name)
               | #none -> #skip
           | _ -> #skip
       | _ -> #skip

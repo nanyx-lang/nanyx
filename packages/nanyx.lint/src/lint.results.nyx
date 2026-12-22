@@ -47,8 +47,8 @@ def givesValue: Ty -> bool = {
   statement a builder's block collects, as `1` in `list.build { 1; 2 }` is, is the builder's.
 def discardedType: [Analysis] Expr -> #some(Ty) | #none = { e ->
   def typed = { () ->
-    match (typeOf(e.id), expandedTypeOf(e.id))
-      | (#some(ty), #some(expanded)) -> (if givesValue(expanded) then #some(ty) else #none)
+    match typeOf(e.id), expandedTypeOf(e.id)
+      | #some(ty), #some(expanded) -> if givesValue(expanded) then #some(ty) else #none
       | _ -> #none
   }
 
