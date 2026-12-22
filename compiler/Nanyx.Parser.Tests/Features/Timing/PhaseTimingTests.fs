@@ -47,14 +47,15 @@ let ``A phase started inside another has its own time, taken off the other's`` (
 [<Fact>]
 let ``Work run on a thread with a large stack is in the phase that ran it`` () =
     Phases.start ()
+    let mutable outerNap, innerNap = TimeSpan.Zero, TimeSpan.Zero
     Phases.time Phases.Emitting (fun () ->
         LargeStack.run (fun () ->
-            Thread.Sleep nap
-            Phases.time Phases.Linting (fun () -> Thread.Sleep nap)))
+            outerNap <- napped ()
+            Phases.time Phases.Linting (fun () -> innerNap <- napped ())))
     let spent = Phases.stop ()
     Assert.True(timeOf Phases.Emitting spent >= atLeast)
     Assert.True(timeOf Phases.Linting spent >= atLeast)
-    Assert.True(timeOf Phases.Emitting spent < nap + nap)
+    Assert.True(timeOf Phases.Emitting spent < outerNap + innerNap)
 
 [<Fact>]
 let ``Threads started to work at once aren't timed: the phase that waits for them is`` () =
@@ -105,21 +106,22 @@ let ``A step lasts until the next one named, and the step around them is back wh
     for name, own, next in [ "first stage", first, second; "second stage", second, around; "around", around, first ] do
         Assert.True(stepTimeOf Phases.Emitting name steps >= atLeast, name)
         Assert.True(stepTimeOf Phases.Emitting name steps < own + next, name)
-    // The step the stages are named in has only the moment before the first is.
-    Assert.True(stepTimeOf Phases.Emitting "stages" steps < TimeSpan.FromMilliseconds 5.0)
+    // The step the stages are named in has only the moment before the first is, not the first's nap.
+    Assert.True(stepTimeOf Phases.Emitting "stages" steps < first)
 
 [<Fact>]
 let ``A phase entered inside a step takes its time from the step, and has steps of its own`` () =
     Phases.start ()
+    let mutable writing, linting = TimeSpan.Zero, TimeSpan.Zero
     Phases.time Phases.Emitting (fun () ->
         Phases.step "writing" (fun () ->
-            Thread.Sleep nap
+            writing <- napped ()
             Phases.time Phases.Linting (fun () ->
-                Thread.Sleep nap
+                linting <- napped ()
                 Phases.step "looking" (fun () -> Thread.Sleep nap))))
     Phases.stop () |> ignore
     let steps = Phases.steps ()
-    Assert.True(stepTimeOf Phases.Emitting "writing" steps < nap + nap)
+    Assert.True(stepTimeOf Phases.Emitting "writing" steps < writing + linting)
     Assert.True(stepTimeOf Phases.Linting "looking" steps >= atLeast)
     Assert.Equal(TimeSpan.Zero, stepTimeOf Phases.Emitting "looking" steps)
 
