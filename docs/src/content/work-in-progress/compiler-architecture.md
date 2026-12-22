@@ -4,7 +4,7 @@ description: "The design the compiler is being rebuilt to: definitions with one 
 order: 20
 ---
 
-> **Status: accepted design, 21 December 2026; revised after a review, 22 December 2026.** This page describes the
+> **Status: accepted design, 21 December 2026; revised after two reviews, 22 December 2026.** This page describes the
 > compiler being built, not the one that runs today, which [Compilation](../deep-dives/compilation) describes.
 > [Built so far](#built-so-far) says what of it exists. As each stage lands, its part moves to the Deep dives section
 > and leaves this page.
@@ -34,6 +34,11 @@ patches over that default.
 - A cold `nanyx check` of a package nothing has changed in, in 0.1 s.
 - One mechanism that keeps work, with one rule for when it still holds.
 - A compiler whose stages can be read, tested and replaced one at a time.
+
+The third is met today, by another road. A command that finds every file its last run read unchanged uses what that
+run kept (`KeptRun`), and takes 57 ms for a one-line script and 64 ms for a package of 10,000 lines on the machine the
+releases are timed on ([Release timing](../deep-dives/releases#release-timing)). The design keeps that road, as the
+engine's own ([The short way](#the-short-way)), and is not to make it slower.
 
 It is not a goal to keep the generated WebAssembly's names, the checked library's format, or any internal interface
 as they are: they are free to change until 1.0. Development and release builds may differ in how they are linked,
@@ -83,6 +88,7 @@ release builds' programs slower to compile them sooner is not made.
 flowchart TD
   text([A file's text]) --> parsed["Parsed<br/>(file)"]
   parsed --> syntax["Syntax<br/>(definition)"]
+  parsed --> start["Start<br/>(definition)"]
   parsed --> declared["Declared<br/>(module)"]
   syntax --> resolved["Resolved<br/>(definition)"]
   declared --> resolved
@@ -96,14 +102,18 @@ flowchart TD
   optimised --> emitted["Emitted<br/>(function)"]
   emitted --> reach["Reach<br/>(function)"]
   emitted --> linked["Linked<br/>(roots)"]
+  emitted --> places["Places<br/>(roots)"]
+  start --> places
   linked --> compiled["Compiled<br/>(linked module)"]
   compiled --> ran([Run, or tests' outcomes])
   reach --> ran
+  places --> ran
 ```
 
 Every box is a question. An arrow is a read. Nothing reads backwards but `Checked`, which reads the `Signature` of the
-definitions a definition names, never its own. `Parsed` and `Declared` are a file's and a module's, and only the two
-questions that cut them down to one definition read them ([Narrow reads](#narrow-reads)).
+definitions a definition names, never its own. `Parsed` is a file's and `Declared` a module's: between them and the
+questions that check and generate code stand the questions that cut them down to one definition
+([Narrow reads](#narrow-reads)).
 
 # Modules
 
@@ -183,24 +193,26 @@ answers, through the engine, and nothing else: no global table, no cache of its 
 | Question | Key | Answer | Reads |
 |---|---|---|---|
 | `Parsed` | file | Its syntax tree and syntax errors | The file's text |
-| `Syntax` | definition | Its own part of its file's tree, each place counted from where the definition starts | `Parsed` of its file |
+| `Syntax` | definition | Its own part of its file's tree, each place counted from where the definition starts | `Declared` of its module, for which file it is in, and `Parsed` of that file |
+| `Start` | definition | Where it begins in its file: the line and the column | `Declared` of its module, and `Parsed` of its file |
 | `Declared` | module | The names it defines, exports and imports; what its imports put in scope; the order of its top-level values | `Parsed` of its files, and `Declared` of the modules it imports |
-| `Resolved` | definition | The definition each name its syntax writes means, and nothing of a name it doesn't write | `Syntax`, and `Declared` of its module |
+| `Resolved` | definition | For each name its syntax writes, the definitions it could mean, and nothing of a name it doesn't write | `Syntax`, and `Declared` of its module |
 | `Checked` | definition, or a group that call each other | Its typed body and its diagnostics | `Syntax`, `Resolved`, and `Signature` of each definition it names |
 | `Signature` | definition | Its type and the contexts it requires, as written or, where it writes none, as its check finds them | `Syntax` and `Resolved`, and for a definition with no written type, `Checked` |
-| `Lowered` | instance | Its function in the core IR; the instances it calls | `Checked` of the definition; the layouts of the types it uses |
+| `Lowered` | instance | Its function in the core IR; the instances it calls | `Checked` of the definition; the layouts of the types it uses; `Start`, for a function that writes its own line |
 | `Summary` | function | What a caller must know: which parameters it owns, whether it can wait, what it gives back | `Lowered`; `Summary` of what it calls |
 | `Optimised` | function | Its core IR after inlining, reference counting and reuse | `Lowered`; the `Summary`, and where it inlines the `Lowered`, of what it calls |
 | `Emitted` | function | Its WebAssembly bytes, with what it names left as names | `Optimised` |
 | `Reach` | function | One fingerprint, of its `Emitted` bytes and of everything it reaches | `Emitted`; `Reach` of what it names |
-| `Linked` | roots and build kind | The WebAssembly module or modules | `Emitted` of everything the roots reach |
-| `Compiled` | a linked module, and the machine | Its code for the machine, as Wasmtime writes it out | `Linked` |
-| `Outcome` | test | Whether it passed, and what it wrote | `Reach` of the test and of the top-level values built before it ([Linking](#linking)) |
+| `Places` | roots | The table a crash's stack, the debugger and coverage read: for each stretch of code, its file, line and column | What `Emitted` marks of each function the roots reach, and `Start` of its definition |
+| `Linked` | roots and build kind | The WebAssembly module or modules | `Emitted` of everything the roots reach; `Declared` of their modules, for the order top-level values are built in; in a release build, `Places` |
+| `Compiled` | a linked module, the machine, and which of Wasmtime's compilers | Its code for the machine, as Wasmtime writes it out | `Linked` |
+| `Outcome` | test | Whether it passed, and what it wrote | `Reach` of the test, and of what runs around the tests ([Linking](#linking)) |
 
 What a signature leaves out matters as much as what it holds. It has no body and **no source positions**: a position
 changes when any line above it does, and a signature that held one would change with every edit. A diagnostic that
-points at another definition asks for its file's `Parsed` when it is written, not when the code that names it is
-checked. A definition with a written type has a signature that needs no check at all.
+points at another definition asks where that definition is, its `Start`, when it is written, not when the code that
+names it is checked. A definition with a written type has a signature that needs no check at all.
 
 ## Narrow reads
 
@@ -218,17 +230,34 @@ So two questions stand between them and everything after:
   import that this definition doesn't name, leaves its `Resolved` as it was.
 
 Both are cheap. Both are worked out again after most edits, for every definition of the file or module, and nearly
-all come out as they were, so everything after them stands. Nothing but these two and `Declared` reads `Parsed` or
-`Declared`.
+all come out as they were, so everything after them stands. `Checked`, `Signature` and every question after them up
+to the link read neither `Parsed` nor `Declared`. Besides these two, `Parsed` is read by `Declared` and `Start`, and
+`Declared` by `Start`, by the `Declared` of a module that imports it, and by `Linked`, for the order top-level values
+are built in.
 
-What a check looks up as it goes is asked for in the same way, by what is looked up and not from a table of
-everything in scope: the definition attached to a type that a piped call names, the instances of a context for a
-type. Each is a question with a narrow key, so an instance added for another type reaches no check that never asked
-for it.
+What a check finds by a type it has only just worked out is narrow too, and needs no question with a module in its
+key. A piped call `shape \ area` writes the name `area`, so `Resolved` holds what `area` could be: each definition
+of that name that a module in scope attaches to a type. The check chooses among them by the type of `shape`. A
+type's own definitions are in scope wherever its values are, whatever is imported, and their names follow from the
+type's (`warehouse/shapes:Shape.area`), so the check asks for the `Signature` of that name. That there is no such
+definition is an answer like any other, kept and compared like any other: when one is added, the check that asked
+and found none is worked out again. A context's instance is found in the definition's own scope, a `use` around the
+call or a context its type declares, or is built from attached definitions found the same way. So a definition
+attached to a type reaches the checks that write its name or asked for it, and no others.
 
-The same holds after checking. **No answer holds a place in a file.** A diagnostic, a crash's frame and a debugger's
-line hold a definition's name and a place within it, and the line in the file is found from `Parsed` when one is
-shown. An `Emitted` function that held its own line would be emitted again by a blank line above it.
+The same holds after checking. **No answer holds a place in a file unless it asked `Start` for it.** A diagnostic, a
+function's code and what it marks for a crash's stack hold a definition's name and a place within it. `Start` gives
+where a definition begins in its file, and changes for every definition below an added line, so few things may read
+it:
+
+- A command that shows a diagnostic asks it for that diagnostic's definition.
+- `Places`, the table a crash's stack, the debugger and coverage read, asks it for each definition the roots reach.
+  In a development build the table is an answer of its own, asked for when a stack is shown, a breakpoint is set or
+  coverage is written, and it is no part of the module: a module that held it would be compiled for the machine
+  again for a blank line. The tests' table, which says where each test is, is beside the module in the same way. A
+  release build runs where the source is not, so its link writes both into the module, as today.
+- A function that writes its own file and line, as one with a `dbg` in it does, asks it when it is lowered, and is
+  lowered again when the lines above it move. No other function is.
 
 ## The engine
 
@@ -249,11 +278,16 @@ when a type does change, only the definitions that name that definition are chec
 imports its module.
 
 Looking costs something too. The first step, followed from a command's question, reaches most of what the store
-holds, and each look is a comparison whatever it finds. Three things keep that small:
+holds, and each look is a comparison whatever it finds. Four things keep that small:
 
+- **The short way.** A command that finds its inputs as they were looks at nothing else, and doesn't open the
+  store ([The short way](#the-short-way)).
 - **Shipped answers stand.** An answer of the store the compiler ships ([The store](#the-store)) was made from the
   library that build of the compiler has, and is right for it. It is taken without what it read being looked at, so
-  no command reads or fingerprints the standard library's source.
+  no command reads or fingerprints the standard library's source. The one process where that is wrong is one that
+  has been given other text for a library file, as the editor has while a library file is open and unsaved. There,
+  the shipped answers are looked at like any others, as today's checked library is used for a module only with the
+  source it was checked from.
 - **A process that goes on asks forward.** A watching command, the compile server and the editor are told which
   inputs changed. The engine keeps, with each answer, the answers that read it, and after a change looks again only
   at what the changed inputs reach that way. What they don't reach stands unlooked at, so an edit costs by what it
@@ -264,14 +298,40 @@ holds, and each look is a comparison whatever it finds. Three things keep that s
   leave the process: an answer, a fingerprint and the store hold names ([rule 6](#the-rules)).
 
 An asking can be given up. When an input changes while a command's question is being answered, as it does at each
-keystroke in the editor, the engine stops that work at the next thing it asks. The answers finished by then are kept:
-each was worked out from the inputs as they were, and is looked at again like any other. Without this the editor
-waits out a check of text that is no longer there.
+keystroke in the editor, the engine stops that work at the next thing it asks, and gives the command nothing. An
+answer finished by then may have read some inputs as they were before the change and some as they are after. It is
+kept all the same, because it is kept with the fingerprint of each thing as it read it: the next asking finds a read
+that no longer matches, and works the answer out again. Without this the editor waits out a check of text that is no
+longer there.
 
 Questions are pure, so any number are answered at once, on as many threads as the machine has. One question is
 answered once at a time: a second asker waits for the first. A cycle of questions is an error in the compiler, but
 for the two the language allows, which are answered as groups: definitions whose types depend on each other
 ([Groups](#groups)), and functions whose summaries do.
+
+The threads are a command's, not a question's. The engine tells two askers that wait for each other from a cycle
+only where each is a task of its own, and a question is answered on the thread that asked it: one that asked through
+several threads of its own would, on a cycle, wait for itself for ever where it should report one or make a group.
+So a command that needs many answers asks for them together, each as a task (`Engine.AskAll`). A question that reads
+many is asked after the command has asked for those: `Linked` reads every function's `Emitted`, the link before says
+which functions those are likely to be, and the command asks for them together and then for `Linked`, which finds
+them standing. Without that, a build from nothing emits on one thread.
+
+### The short way
+
+A command's own question is kept apart from the rest: in a small file of its own, with every input its answer
+reached, through whatever questions, each with its fingerprint. The inputs are the files read, which files each
+package has, its manifest and lockfile, any manifest above it, and the command's options. The list is made when the
+command is done, by walking once down what its answer read.
+
+A command reads that file first, and then those inputs. If each is as it was, the answer stands, and the store is
+not opened. This is sound for the reason every kept answer is: questions are pure, so an answer whose every input is
+unchanged is unchanged. It is the first step of the engine's procedure asked of the leaves alone, and it costs by the
+number of files, not of answers.
+
+It is `KeptRun` made the engine's own, which is why it is no second way to keep work. Two things change. A kept
+answer holds its diagnostics, so a build that warned is kept too, and says its warnings again. And when an input has
+changed, the command goes on through the engine and finds most answers standing, where today it starts from nothing.
 
 ## The store
 
@@ -299,7 +359,15 @@ and the bytes those name, and deletes the ones it read. Bytes no answer names an
 
 A store of 50,000 answers that each read ten others is one segment of 14 MB. Opening it takes 59 ms and reading 2,000
 answers' bytes from it 10 ms, in a debug build. The 59 ms is all index, read whole; it is the first thing to look at
-if a cold command's time is the store's.
+if a cold command's time is the store's. A command with nothing changed never pays it
+([The short way](#the-short-way)); a command after an edit does, and it is more than a quarter of what that command
+is given.
+
+Two answers are large, and every edit replaces them: `Linked`, a whole module, and `Compiled`, its machine code,
+which is several times the module's size. Written into segments they would be megabytes at each edit, written out
+again whenever the segments are made one. So they are kept apart: a file each for each root's, written beside its
+place and renamed into it, with only the fingerprint in a segment. A process that goes on uses what it has in memory
+and writes them when it falls idle or ends, not at each edit.
 
 The standard library and the packages the compiler ships are published as a store that is already full, built with
 the compiler and read after the user's own. It replaces `checked-library.bin`: where that holds every module's syntax
@@ -389,7 +457,9 @@ The text format is written only for a person to read, by `--wat`.
 | Inlining | Small functions, within a package | Across the whole program |
 | Unused code | Left in the library's module, which is shared | Left out |
 | Numbers | The library's are fixed; the program's come after them | Given together, as tightly as they fit |
-| Wasmtime's optimisation | Off, or as low as measuring finds worth it ([Open questions](#open-questions)) | On |
+| What the program sees of them | Nothing | Nothing |
+| Compiled for the machine by | Winch, Wasmtime's one-pass compiler, where it can be used; Cranelift without its optimisations elsewhere | Cranelift, optimising, wherever the compiler compiles it itself |
+| The table of places | An answer beside the module, asked for when it is needed | A section of the module |
 | After an edit | The program's module is linked again from kept functions | Everything is linked again |
 
 **Numbers in a development build only grow.** The library's module is compiled for the machine before any program
@@ -399,19 +469,46 @@ numbers to what the program adds, after those: its table slots after the library
 library's, and where the heap begins as a global the library's module imports. A tag or a layout the library has
 too keeps the library's number. A release build is one module and numbers everything together.
 
-**`Compiled`** is a linked module as Wasmtime writes its machine code out, for one machine and one version of
-Wasmtime. It is an answer like any other, so a `run` of a program nothing has changed in compiles nothing for the
-machine, and the library's module is compiled once for each build of the compiler.
+**No number the link hands out can be seen by the program.** The two kinds of build number differently, and one
+build numbers differently after an edit somewhere else, so a number a program could see would be a way for the two
+to differ, and for a test to change with nothing it reaches changed. Today one can be seen. Tags are numbered from
+1, in name order, over the whole program; a tag's hash and its place in the compiler's own order are its number;
+and a map's walk follows its keys' hashes ([Maps and sets](../deep-dives/maps-and-sets)). Under this page a map with
+tags for keys would walk in one order in a development build and another in a release build, and a tag added in one
+file, which moves the number of every tag that sorts after it, could change what a test of another file prints. So a
+tag's hash comes from its name, not its number, and so does its place in that order
+([Open questions](#open-questions) has how). Layouts, table slots and addresses are not known to be seen by a
+program; the guard that a development build and a release build print the same ([Guards](#guards)) is what says so.
 
-A test is a root. Its `Outcome` reads its `Reach`: one fingerprint for every function the test reaches, and for the
-top-level values that are built before it runs. A test no changed function reaches is then not run, and a test
-marked `#io` is always run. Functions that call each other have a `Reach` that depends on each other's, and are
-answered as a group, as their summaries are.
+**`Compiled`** is a linked module as Wasmtime writes its machine code out, for one machine, one version of Wasmtime
+and one of its compilers. It is an answer like any other, so a `run` of a program nothing has changed in compiles
+nothing for the machine, and the library's module is compiled once for each build of the compiler.
+
+A development build is compiled by Winch, which writes machine code in one pass over the WebAssembly and optimises
+nothing. On WebAssembly of the backend's own shape it compiled five to seven times faster than Cranelift, and its
+code ran small loops 1.15 to 1.5 times slower. Cranelift without its optimisations compiled 1.3 to 1.4 times faster
+than with them, which is not enough: the 0.24 s an edit costs here today would still be most of what an edit is
+given. One Wasmtime engine has one compiler, so the library's module is Winch's too. Where Winch can't be used, on a
+machine it has no code for or under a command that needs what it lacks, the build is Cranelift's without its
+optimisations. [Open questions](#open-questions) has the measurements and what is still to be confirmed.
+
+A test is a root. Its `Outcome` reads two fingerprints. One is its own `Reach`, of every function the test reaches;
+a test of rows reaches what calls it with each row's values too. The other is the `Reach` of what runs around the
+tests: everything the start function reaches that is no test's, which is the test host's code and the building of
+every top-level value. So a test is run again when a function it reaches changes, and every test is when the code
+around them does. The start function itself and the dispatchers that choose a test by its index are in neither,
+since the compiler writes them from the list of tests: a test added or taken away runs no other. This is what
+`TestChanges` works out today, in memory, for a watching command. As answers, it holds in a new process too.
+
+Not every outcome is kept. A test that failed is run again, as today, and so is one marked `#io`. Functions that
+call each other have a `Reach` that depends on each other's, and are answered as a group, as their summaries are.
 
 `Outcome` does not read `Linked` or `Compiled` as a question reads. Both change with every edit, and a test that
-read either would run after every edit. The test's run is handed the compiled module instead, which is the one place
-work is used without being read ([rule 4](#the-rules)). It is sound because `Reach` stands for everything of that
-module a test can see; a thing a test could see that `Reach` left out would be a bug in `Reach`.
+read either would run after every edit. The test's run uses the compiled module through an asking that is not
+written down among what the answer read (`Asker.Use`), the one place work is used without being read
+([rule 4](#the-rules)), and the only place the rules' test lets that asking be written. It is sound because the two
+`Reach`es stand for everything of that module a test can see; a thing a test could see that they left out would be
+a bug in `Reach`, and the test that a kept answer is what a fresh engine works out is what finds it.
 
 # The rules
 
@@ -422,15 +519,18 @@ These are what keep the design from eroding. A change that needs to break one ch
 3. **A module is scope and nothing else.** After `Declared`, no question has a module for its key, and no answer is
    a module's.
 4. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
-   depends on, and its answer will be kept when it shouldn't be. A test's run, which is handed its module, is the
-   one exception ([Linking](#linking)).
+   depends on, and its answer will be kept when it shouldn't be. A test's run, which uses its module through an
+   asking that isn't written down, is the one exception ([Linking](#linking)).
 5. **An answer is immutable and canonical.** Mutable state lives inside the answering of one question.
 6. **One name.** Nothing is renamed, and no answer, fingerprint or stored key holds a number handed out at run time.
    The engine may know a key by a handle of its own, inside one process.
 7. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
 8. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
-9. **A question reads no more than it uses.** A file's `Parsed` and a module's `Declared` are read by the questions
-   that cut them down to one definition, and by nothing else. No answer holds a place in a file.
+9. **A question reads no more than it uses.** Between a file's `Parsed` or a module's `Declared` and the questions
+   that check and generate code stand the questions that cut them down to one definition. No answer holds a place
+   in a file unless it asked `Start` for it.
+10. **The link's numbers are its own.** A program can't see a number the link hands out, so the two kinds of build,
+    which number differently, print the same.
 
 # Guards
 
@@ -444,7 +544,7 @@ works out anything else. Work is counted, not timed: how many answers of each ki
 files of their own (`*.budgets`, read by `Budget.read`), a scenario and the kinds of answer it may work out:
 
 ```text
-[an edit to the body of one function in a file of twelve, which one function calls, which one test calls]
+[an edit to the body of one function in a file of twelve, which one function calls and doesn't inline, which one test calls]
 Parsed 1
 Syntax 12
 Declared 1
@@ -463,15 +563,24 @@ Outcome 1
 
 `Syntax` is 12 because each definition of the file is cut out of the new tree. Eleven come out as they were, which
 is why nothing after it is more than 1. `Declared` is worked out again and comes out as it was. `Reach` is 3: the
-function, its caller and the test.
+function, its caller and the test. A caller that inlined the function would be optimised and emitted again too.
+`Start` and `Places` are not there: the test passed, so no stack was shown and nothing asked where anything is.
 
 A kind a scenario doesn't list may not be worked out at all, and working out less than the budget fails too, so the
 file always says what happens. A change that makes an edit reach further, or less far, changes the file in the same
 pull request, where the reviewer sees it. Each stage adds its scenarios as it lands: hello world, a cold check, an
-edit to a body, an edit to a signature, an edit to a file nothing imports, a test run after each. The edits that
-find a read that is too wide ([Narrow reads](#narrow-reads)) each have one too: a definition added to a module many
-import, an export added to one, an instance added, a blank line added at the top of a file, a comment edited. Each
-of those may check nothing.
+edit to a body, an edit to a signature, an edit to a file nothing imports, a test run after each. A command run
+again with nothing changed has one, which may work nothing out and may not open the store
+([The short way](#the-short-way)). The edits that find a read that is too wide ([Narrow reads](#narrow-reads)) each
+have one too:
+
+- a definition added to a module many import, and an export added to one;
+- a definition attached to a type, under a name no other definition writes;
+- a blank line added at the top of a file;
+- a comment that is no definition's, edited.
+
+Each of those may check no definition but one that was added, emit nothing, and compile nothing for the machine. A
+comment edited inside a body moves the places within that one definition, and may check it and no other.
 
 **The rules, checked.** What can be checked of [the rules](#the-rules) is, by tests:
 
@@ -481,7 +590,10 @@ of those may check nothing.
   things were asked in, on a number handed out as it ran, or on the machine.
 - A build from the store is the bytes a build from nothing is.
 - No stage holds a table of its own that outlives the answering of a question: the sources of the stages built on
-  the engine are searched for the ways of making one.
+  the engine are searched for the ways of making one, and for an asking that isn't written down outside a test's
+  run.
+- A development build and a release build of each program the suite runs print the same: no number the link hands
+  out, and nothing else the two do differently, is seen by a program.
 
 **Time, on one machine.** A count doesn't see a stage that does the same work more slowly. After each merge to `main`,
 a job builds the commit before and the commit after, runs both by turns on one runner, and says where a command got
@@ -506,7 +618,9 @@ release, beside the compile times, and is not built.
 | Node and symbol ids from process-wide counters | Names, and places within a definition |
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
-| The compile server, as the only way to be warm | The store on disk; a server only saves the process's start |
+| `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
+| `TestChanges`, `WatchedTests`: which tests an edit reaches, for a watching command, in memory | `Reach` and `Outcome` |
+| The compile server, as the only way to be warm after an edit | The store on disk; a server only saves the process's start |
 | `Solving`, a module's constraints solved again as they grow | `Checked`, a definition at a time, with cells filled in place |
 | Text joined, pruned, parsed and assembled | The linker |
 
@@ -523,20 +637,25 @@ and the new run side by side across the whole test suite first, and must agree.
 | 0. The spine | Names, fingerprints, the engine and the store, as new code with its own tests. Nothing uses them yet. | The engine answers, keeps, checks and cuts off as this page says, in memory and from disk, on questions made up for its tests. |
 | 1. Names | Every definition has its name, and the backend uses it. | `inlinedRenames`, `ownRenames` and renaming by import are gone. |
 | 2. Imports are scope | `Declared`, `Syntax`, `Resolved`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
-| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. |
-| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted` and `Reach` as questions; emit leaves names in, and holds no place in a file. | The backend's caches are gone. The library's functions are shipped. |
-| 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. |
+| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
+| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. | The backend's caches are gone. The library's functions are shipped. |
+| 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`, `Outcome`, Winch for development builds. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. `KeptRun`, `TestChanges` and `WatchedTests` are gone. The two kinds of build print the same across the suite. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
-Three things are added to the engine of stage 0 before step 2.5 first uses it: asking forward, handles for keys,
-and giving an asking up ([The engine](#the-engine)). Each changes the engine's inside and none changes a question.
+Four things are added to the engine of stage 0 before step 2.5 first uses it: asking forward, handles for keys,
+giving an asking up, and asking for many answers at once ([The engine](#the-engine)). Each changes the engine's
+inside and none changes a question. The short way comes with stage 3 for `check` and with stage 5 for the commands
+that build, and the asking that isn't written down comes with `Outcome`.
 
 One thing is measured before its stage, because the design of stages 4 and 5 turns on it: how long Wasmtime takes to
-compile the program's module, by the module's size, with Cranelift's optimisations on and off. Today's compiler can
-write those modules. A one-function edit costs 0.24 s there today on 10,000 lines, which is more than the whole of
-what an edit is given. If turning the optimisations off doesn't bring a large program's module well inside 0.2 s,
-the program is more than one module from the start of stage 5, and what `Emitted` leaves as names in stage 4 is
-designed for calls between them.
+compile the program's module. A one-function edit costs 0.24 s there today on 10,000 lines, for a module that holds
+the library too, which is more than the whole of what an edit is given. A first measurement, on WebAssembly made by
+copying one of the backend's fixtures, has Winch five to seven times faster than Cranelift
+([Open questions](#open-questions)). What is left is the compiler's own output on the machines it is used on: the
+module of a 10,000-line program under Winch, with Wasmtime as the compiler ships it, and how much longer the tests
+themselves then take. If Winch holds there, the program stays one module until it is several times that size. If it
+doesn't, the program is more than one module from the start of stage 5, and what `Emitted` leaves as names in stage
+4 is designed for calls between them.
 
 ## Stages 1 and 2, in steps
 
@@ -580,11 +699,13 @@ where the engine first answers the compiler's questions.
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
   one of a group both get its answers. `groups.budgets` holds what a group may work out as it forms, stands, changes
-  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the review: asking
+  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: asking
   forward from changed inputs, which today are found by looking down from the question at each revision; handles
-  for keys, which today are written out as text at every asking; giving an asking up; and taking shipped answers
-  without looking at what they read. Taking a gate also takes one lock for the whole engine, twice, which is the
-  first thing to look at when many threads ask at once.
+  for keys, which today are written out as text at every asking; giving an asking up, where today an input may
+  change only between askings; asking for many answers at once, each as a task (`Engine.AskAll`); the short way; an
+  asking that isn't written down (`Asker.Use`); and taking shipped answers without looking at what they read. Taking
+  a gate also takes one lock for the whole engine, twice, which is the first thing to look at when many threads ask
+  at once.
 - **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
   makes one from a program yet; that is stage 1.
 - **A name for each definition** (`DefinitionNames`, the first step of stage 1): the name of a definition, found
@@ -606,7 +727,10 @@ where the engine first answers the compiler's questions.
   of those bytes. An engine given a store keeps each answer it works out there, and takes from it an answer it
   doesn't have: what it read first, and its bytes only if it is asked for. A second process over a saved store has
   budgets of its own (`store.budgets`). Not built yet: the store of the standard library that ships with the
-  compiler, choosing the directory by the compiler's build, and forgetting the answers of definitions that are gone.
+  compiler, choosing the directory by the compiler's build, forgetting the answers of definitions that are gone, and
+  keeping `Linked` and `Compiled` apart from the segments. Until it is saved, the store also holds the bytes of every
+  answer worked out, those since replaced among them, and a save writes them all: a process that goes on needs only
+  the last.
 - **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
   questions. The test that a kept answer is what a fresh engine works out is there too. The timing job after each
@@ -627,31 +751,61 @@ where the engine first answers the compiler's questions.
   with the store keeping a script's answers by the folder it is in. What the path is taken from is not settled.
 - **Contexts.** Ambient contexts and a context's members are woven through import merging today. With one name
   each, the renaming of a context another shadows should not be needed, but that code has not been read closely
-  enough to be sure.
+  enough to be sure. `Resolved` as [Narrow reads](#narrow-reads) has it rests on the same reading: that what a name
+  could mean is known from syntax and scope, and only the choice among them needs a type. A bare name that a
+  context's member answers to, where the context is one the check infers, is where that is least sure.
 - **Inlining in development builds.** How small a function must be to be inlined across functions, and whether
   across modules of one package at all, is to be measured, not decided here.
-- **The program's module.** One module for the program beside the library's is the first cut. Whether a large
-  program should be one module per package, or smaller, so that Wasmtime compiles less after an edit, is measured
-  before stage 4 and not at stage 5 ([The order of work](#the-order-of-work)): it is the one cost after an edit
-  that still grows with the program.
-- **Wasmtime's optimisation in development builds.** The runtime's engine is made with Wasmtime's defaults today,
-  so `run` and `test` compile with Cranelift's optimisations on. Turning them off is the principle applied, and can
-  be done now. Whether Winch, Wasmtime's one-pass compiler, can be used at all depends on whether it has the tail
-  calls the backend emits, which has not been checked.
+- **The program's module.** One module for the program beside the library's is the first cut. Compiling it for the
+  machine is the one cost after an edit that still grows with the program. With Winch it grows a fifth to a seventh
+  as fast, so one module should do for a program several times 10,000 lines. Whether a larger one should be a module
+  per package, or smaller, is measured before stage 4 and not at stage 5
+  ([The order of work](#the-order-of-work)).
+- **Winch in development builds.** The runtime's engine is made with Wasmtime's defaults today, so `run` and `test`
+  compile with Cranelift and its optimisations. Measured on 22 December 2026 with Wasmtime 51 on x86-64 Linux, two
+  cores, on modules made by copying the 31 functions of one end-to-end fixture 50 to 800 times, 172 KB to 2.8 MB of
+  WebAssembly: Cranelift took about 0.87 ms for each KB, Cranelift without its optimisations 0.64 ms and Winch
+  0.13 ms, at every size. Winch took all 25 end-to-end fixtures, ran `return_call` and `return_call_indirect` in
+  constant stack with epoch interruption on, gave a trap its frames, and wrote the same bytes each time. Its code
+  ran a loop of calls 1.15 times slower than Cranelift's and a loop over memory 1.5 times slower. Still to be
+  confirmed:
+  - the same on Wasmtime 48, which the compiler ships, and on arm64, where Winch had tail calls later than on x86-64;
+  - that wasmtime-dotnet can ask for Winch, or that the C API is called for it as it is for the profiler;
+  - a crash's places: in one small module the innermost frame's offset differed by two bytes between the compilers;
+  - how much longer the tests themselves take, which decides whether a run of every test, as CI's is, should be
+    Cranelift's.
+- **A tag's hash.** [Linking](#linking) has a tag's hash and order come from its name, so that its number can be
+  the link's own. Two ways: the link writes a table in static data, from a tag's number to a hash of its name, and
+  hashing a tag is a load from it; or the hash is a constant wherever the code knows which tag it has. The cost is
+  to be measured on a map with tags for keys. A module has at most 32,767 tags, by the 15 bits a tag's code has,
+  and in a development build the library's and the program's share them.
+- **Kept outcomes and a plain `nanyx test`.** Today a watching command runs only the tests an edit reaches, and any
+  other `nanyx test` runs every test, each time with a new seed. With `Outcome` kept on disk, a plain `nanyx test`
+  could run only what changed too. That is faster, and it is another promise: a test that draws random numbers
+  would not be given new ones until something it reaches changed. Whether a plain run uses kept outcomes, or only
+  `--watch` and `--impacted` do, is not settled.
+- **The library's module, the first time.** A development build compiles the whole library's module for the
+  machine, used or not, where today only what a program reaches is compiled: the library is 18,700 lines. That is
+  paid by a new install's first command, and again after each new build of the compiler. With Winch it is several
+  times less than with Cranelift. Shipping the module compiled, for each platform a release is built for, would
+  take it away, if Wasmtime takes code compiled on another machine of the same kind.
 - **A fingerprint without the bytes.** An answer's fingerprint is of its bytes, so every answer is written out to be
   fingerprinted, the typed bodies and the core IR among them, in a process that never saves them too. Either the
   answers are flat enough that the bytes are the answer as it is held in memory, or a fingerprint is made by
   walking the answer and its bytes are written only on a save. To be measured once `Checked` and `Lowered` are
   questions.
-- **What a command costs before it asks anything.** About 0.16 s of `nanyx hello`'s 0.98 s is none of the three
-  costs the table at the top names, and opening a store of 50,000 answers is 59 ms more, which together are most of
-  the 0.2 s and the 0.1 s the goals give. The index can be made to be read where it lies and not built into tables
-  on every open. For the process's own start, a build ahead of time to native code (Native AOT) is still .NET; the
-  language server, which leans on reflection, could stay a binary of its own. Neither is measured.
+- **What a command costs before it asks anything.** A command that finds its work kept takes 57 ms for a one-line
+  script and 64 ms for 10,000 lines today, on the machine the releases are timed on: the process's start and the
+  reading of its files together. So the process's start is no more than that, and a build ahead of time to native
+  code (Native AOT), which is still .NET, could save part of it at most. What the goals of 0.1 s and 0.2 s can't
+  afford on top of it is the store's index, 59 ms for 50,000 answers. The short way never opens it when nothing has
+  changed; after an edit it should be read where it lies, not built into tables on every open. About 0.16 s of
+  `nanyx hello`'s 0.98 s is none of the three costs the table at the top names, and where it goes is not measured.
 - **Checking from nothing.** The goals are all for work that is kept. A first build, a build on a machine that has
   no store, a change of branch and every new build of the compiler, whose store starts empty, check at today's
-  speed until stage 6, the last. Whether there should be a goal for it, as lines checked in a second from nothing,
-  and whether stage 6 should come sooner for it, is not settled.
+  speed until stage 6, the last: on the machine the releases are timed on, 4.7 s to check 10,000 lines from nothing,
+  6.3 s to build them and 8.5 s to test them. Whether there should be a goal for it, as lines checked in a second
+  from nothing, and whether stage 6 should come sooner for it, is not settled.
 - **A generic definition at each type.** Both kinds of build lower a generic definition apart for each type it is
   used at, which is the largest trade of compiling time for running time the language makes, and
   [the principle](#the-principle) would have a development build not make it. It can't be otherwise while a value
