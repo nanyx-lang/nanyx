@@ -75,9 +75,12 @@ any size, so a client keeps what it has read and not yet used, joined with what 
 server is the one named: a client connects, and secures the connection either at once or, as
 Postgres's and SMTP's protocols do, once the server has agreed to it.
 
+[`borrow`](#borrow) and [`giveBack`](#giveback) keep a connection open for whoever needs it next: under the HTTP host,
+a later request. A client that signs in once it has connected saves doing so again.
+
 The console host and the HTTP host provide `Tcp` to the program's entry point under `nanyx run`.
 [`fake`](#fake) runs a function under a `Tcp` whose connections are answered by a function, for a test;
-a `use` of `Tcp(openConnection = ..., writeBytes = ..., readBytes = ..., closeConnection = ...)` makes any
+a `use` of `Tcp(openConnection = ..., writeBytes = ..., ...)`, with each of its members, makes any
 other. Import the module as `import nanyx/tcp as tcp` to call `tcp.connect`, `tcp.write`,
 `tcp.read` and `tcp.close`.
 
@@ -119,11 +122,14 @@ context Tcp = (
   readBytes: [Async] Connection, int -> #some(array(UInt8)) | TcpError
   secureConnection: [Async] Connection, string, Trust -> ok | TcpError
   closeConnection: Connection -> ()
+  borrowConnection: [Async] string, string, int -> #some(Connection, #some(array(UInt8)) | #none) | #timeout | TcpError
+  returnConnection: Connection, array(UInt8) -> ()
 )
 ```
 
 Connections over TCP, which a host supplies. Its members are what a host implements; code calls
-[`connect`](#connect), [`write`](#write), [`read`](#read), [`secure`](#secure) and [`close`](#close), which are written on them.
+[`connect`](#connect), [`write`](#write), [`read`](#read), [`secure`](#secure), [`close`](#close), [`borrow`](#borrow) and [`giveBack`](#giveback), which are
+written on them.
 
 - `openConnection`: Opens a connection to `port` on `host`, waiting until it is open.
 - `writeBytes`: Writes `bytes` to `connection`, waiting until they are sent.
@@ -132,6 +138,10 @@ Connections over TCP, which a host supplies. Its members are what a host impleme
 - `secureConnection`: Secures `connection` with TLS, as the server named by the string, checking its certificate
   as `Trust` says, waiting until it is secured.
 - `closeConnection`: Closes `connection`.
+- `borrowConnection`: Lends a connection kept under the key, the first string, with the bytes it was given back
+  with, or one it opens to the port on the host, with `#none`; `#timeout` when as many as may be
+  stay lent for too long.
+- `returnConnection`: Takes back a borrowed `connection`, with the bytes its next borrower is given.
 
 ## `connect`
 
@@ -180,6 +190,34 @@ def close: [Tcp] Connection -> ()
 
 Closes `connection`. A read or a write on it afterwards fails.
 
+## `borrow`
+
+```nanyx fragment
+def borrow: [Async, Tcp] string, string, int -> #some(Connection, #some(array(UInt8)) | #none) | #timeout | TcpError
+```
+
+Borrows a connection to `port` on `host`, kept under `key`: one given back under the same key,
+with the bytes it was given back with, or, when none is idle, one just opened, with `#none`. No one
+else has it until it is given back with [`giveBack`](#giveback), or closed. It is `#timeout` when as many
+connections as the host allows under the key stay lent for too long.
+
+`key` says which connections are interchangeable, so it names everything that makes one unlike
+another: the server, and who is signed in, with something that proves it, such as a hash of the
+password. An idle connection the server has closed isn't lent, but one can still fail as it is
+used, as any can.
+
+## `giveBack`
+
+```nanyx fragment
+def giveBack: [Tcp] Connection, array(UInt8) -> ()
+```
+
+Gives back `connection`, which [`borrow`](#borrow) gave, for the next to borrow it, with `kept`, what they
+must know to go on using it. The connection is closed to whoever gives it back. Give back only
+one that the next can use as if it were new: with no reply still to read but those they expect,
+and nothing left over, such as an open transaction. Close any other. One that wasn't borrowed is
+closed.
+
 ## `fake`
 
 ```nanyx fragment
@@ -190,6 +228,7 @@ Runs `body` under a `Tcp` whose connections are answered by `answer`, with no ne
 gives the code it tests a server with no host. Each connection is opened at once, to any host and
 port, and secured at once, whatever its server's name, with nothing encrypted; each write on it is passed to `answer`, whose bytes the reads that follow give, up to as
 many as each read asks for. A read with nothing left to give gives no bytes, as when the other end
-has closed the connection.
+has closed the connection. A connection given back is kept until it is borrowed again, and any number
+may be borrowed.
 
 <!-- End of the generated reference. -->

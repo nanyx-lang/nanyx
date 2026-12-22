@@ -230,7 +230,7 @@ Under [`nanyx run --watch`](./command-line#nanyx-run), a change to a server's co
 the new build is compiled beside the one being served and, once it compiles, new requests go to it, while the listener
 goes on listening, so the port never closes and no connection is dropped. A request finishes on the build it started on,
 and a build is freed when the last request it answers ends, so for a moment requests of both builds run at once, and
-share the `KeyValue` store, which a reload never touches. A build that doesn't compile is never loaded: its errors are
+share the `KeyValue` store, which a reload never touches. The new build opens [connections](#keeping-a-connection-between-requests) of its own. A build that doesn't compile is never loaded: its errors are
 said where `nanyx run` runs, and the last build that compiled goes on serving. The watch's line for each change says
 which happened: `[watch] Run 2 reloaded the server in 0.41 s: new requests go to the new build`.
 
@@ -308,6 +308,31 @@ encrypts but takes any certificate. A certificate that fails the check is `#othe
 replays with no server running; a replay whose program writes something else to a connection than the request did stops
 there. A connection the program leaves open is closed when its run, or under the HTTP host its request, ends. A
 component doesn't provide `Tcp` yet ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
+
+### Keeping a connection between requests
+
+A connection `tcp.connect` opens lasts no longer than its request. One a request borrows with `tcp.borrow(key, host,
+port)` and gives back with `tcp.giveBack(connection, kept)` stays open for a later request, so that a client that signs in
+once it connects does so once, not for every request. A client's package does this for its users, with a function such as
+nanyx.postgres's `withClient`, which borrows a connection, runs a function with it and gives it back.
+
+```nanyx fragment
+match tcp.borrow("cache", "localhost", 6379)
+  | #some(connection, #none) -> ...         -- just opened: sign in
+  | #some(connection, #some(kept)) -> ...   -- an earlier request's, with what it gave back
+  | #timeout -> ...                         -- as many as may be are lent
+  | e -> ...
+```
+
+- **The key** says which connections are interchangeable: the server and who is signed in, with something that proves it,
+  such as a hash of the password. A request's trace holds it.
+- **`kept`** is bytes of the client's, what the next must know to go on using the connection.
+- **One request at a time** has a connection. One that isn't given back, as when the handler crashes, is closed.
+- **What a client gives back must be as good as new.** The host knows no protocol, so the client ends what was left
+  open, such as a transaction, and closes a connection it can't vouch for.
+- **Limits.** Under `nanyx run`, at most 10 connections are open under a key, and a borrower waits up to 15 seconds for
+  one. A connection is closed once it has been idle for 5 minutes, or is an hour old when it is given back or borrowed, or
+  the server at the other end closes it. A reload under `--watch` starts with none.
 
 [nanyx.redis](https://github.com/nanyx-lang/redis), from the package index, is such a client: a Redis client written
 over `Tcp`, with `fake.serve`, a Redis kept in memory, for tests.
