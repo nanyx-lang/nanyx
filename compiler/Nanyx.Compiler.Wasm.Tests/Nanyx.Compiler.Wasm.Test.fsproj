@@ -394,6 +394,8 @@
     <Compile Include="Features\StdLib\RunFormatTests.fs" />
     <Compile Include="Features\StdLib\RunScanTests.fs" />
     <Compile Include="Features\StdLib\RunRandomTests.fs" />
+    <Compile Include="Features\StdLib\RunEncodingTests.fs" />
+    <Compile Include="Features\StdLib\RunCryptoTests.fs" />
     <Compile Include="Features\StdLib\RunReduceTests.fs" />
     <Compile Include="Features\StdLib\RunFromSeqBuildTests.fs" />
     <Compile Include="Features\StdLib\RunListSeqFromToTests.fs" />
