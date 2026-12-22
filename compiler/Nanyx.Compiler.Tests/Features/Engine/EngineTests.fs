@@ -118,7 +118,7 @@ let ``Two askers that each ask for what the other is working out are a cycle, no
     second <- Question<string, int>("second", Key.text, intForm, fun asker name ->
         started ()
         asker.Ask(first, name) + 1)
-    let asking (work: unit -> int) = Task.Run(fun () -> try work () |> ignore; false with QuestionCycle _ -> true)
+    let asking (work: unit -> int) = onOwnThread (fun () -> try work () |> ignore; false with QuestionCycle _ -> true)
     let one = asking (fun () -> engine.Ask(first, "a"))
     let other = asking (fun () -> engine.Ask(second, "a"))
     Assert.True(Task.WaitAll([| one :> Task; other |], System.TimeSpan.FromSeconds 10.0), "the two askers wait for each other")

@@ -189,8 +189,8 @@ let ``Two askers that each begin one of a group both get its answers`` () =
             bothBegun.Wait(TimeSpan.FromSeconds 5.0) |> ignore
         let _, _, checked' = definitionsWith begun (Dictionary(dict [ "a", "b"; "b", "a" ]))
         let engine = Engine()
-        let one = Task.Run(fun () -> engine.Ask(checked', "a"))
-        let other = Task.Run(fun () -> engine.Ask(checked', "b"))
+        let one = onOwnThread (fun () -> engine.Ask(checked', "a"))
+        let other = onOwnThread (fun () -> engine.Ask(checked', "b"))
         Assert.True(Task.WaitAll([| one :> Task; other |], TimeSpan.FromSeconds 20.0), "the two askers wait for each other")
         Assert.Equal("a with a,b(b: together)", one.Result)
         Assert.Equal("b with a,b(a: together)", other.Result)
