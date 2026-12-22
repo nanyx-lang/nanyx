@@ -8,7 +8,7 @@
   on WASI 0.3 alone: [`Console`] on `wasi:cli`'s stdin, stdout and stderr, [`Env`] on
   `wasi:cli/environment` and `exit`, [`FileSystem`] on `wasi:filesystem` (see
   `cli.host.wasi.files.nyx`), [`Http`] on `wasi:http/client`, [`Clock`] on `wasi:clocks` and
-  [`Random`] on `wasi:random`, and `Async`: everything `cli.host` provides.
+  [`Random`] on `wasi:random`, and `Async`; and a [`MemoryCache`] that keeps nothing. It is what `cli.host` provides, but for `Tcp`.
 
   It calls WASI 0.3 through `@extern`s named as wit-component expects, and passes their values in
   the canonical ABI by hand, with `nanyx/host.memory`; what it shares with other hosts, such as
@@ -21,6 +21,7 @@ import (
   nanyx/clock as (Clock, wholeMilliseconds)
   nanyx/host as (cancelled)
   nanyx/host
+  nanyx/memorycache as (MemoryCache)
   nanyx/random as (Random)
   nanyx/string
   nanyx.cli/console as (Console, IoError)
@@ -122,7 +123,8 @@ def exitProcess: [HostRuntime] int -> undefined = { code ->
   clocks, a `Random` that draws from its random source, and `Async`, so that it may wait, and gives
   back what `f` returns. A component's export that requires contexts is called through it.
 export def provide
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random] () -> a) -> a
+  : [HostRuntime, Async]
+    ([Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random] () -> a) -> a
   = { f ->
     use Console(
       write = { text -> writeOut(stdout, text) }
@@ -169,6 +171,13 @@ export def provide
     use Http(sendRequest = { request -> sendThroughWasi(request) })
     use Random(bits = { _ -> wasiRandom.bits() })
 
+    -- A component has no cache of its runtime's, so this one cache forgets everything, as a cache may.
+    use MemoryCache(
+      cachedValue = { _ -> #notFound }
+      cacheValue = { _, _, _ -> () }
+      uncacheValue = { _ -> () }
+    )
+
     use Clock(
       now = { _ -> Instant.epoch \plus(clocks.timeOfDay()) }
       ticks = { _ -> clocks.ticks() }
@@ -181,7 +190,8 @@ export def provide
 --| Runs `entry`, the program's entry point, in the contexts [`provide`] provides. What `entry`
   returns is ignored.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random] () -> a) -> ()
+  : [HostRuntime, Async]
+    ([Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random] () -> a) -> ()
   = { entry ->
     ignore(provide(entry))
   }

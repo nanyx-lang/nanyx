@@ -33,7 +33,7 @@ on [Browser host](./browser-host).
 The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a `Request -> Response` handler, and
 `nanyx run` serves it with a fresh instance per request. What it still needs:
 
-- **More contexts.** It provides `Http`, `Async`, `Random`, `Clock`, `KeyValue` and `Tcp`. `Log` and `Env` are planned, and
+- **More contexts.** It provides `Http`, `Async`, `Random`, `Clock`, `KeyValue`, `MemoryCache` and `Tcp`. `Log` and `Env` are planned, and
   later perhaps a database. `Log` doesn't exist yet. `Env`'s members are written in the console host's root
   module; moved into the [host library](../standard-tools/hosts#host-libraries) `nanyx.wasi`, they could be shared. It won't
   provide `Console` or `FileSystem`.
@@ -79,8 +79,6 @@ The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a 
   [borrowed](../standard-tools/hosts#keeping-a-connection-between-requests).
 - **More of borrowed connections.** They are a prototype, which nanyx.postgres is the first to use. Still open:
   - the limits as `settings` of the host in the manifest, for whoever runs the server to choose;
-  - a value kept with no connection until it expires, such as the token SurrealDB's `signin` gives, which each request
-    asks for again;
   - in a component, which has no `Tcp` yet: a runtime that reuses an instance for one request after another could keep
     connections in the instance, behind the same two calls.
 - **Streamed bodies.** A body is a `string`. Streaming wants a lazy body, such as a

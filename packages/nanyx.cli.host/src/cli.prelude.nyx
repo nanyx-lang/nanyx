@@ -2,7 +2,7 @@
   `Console`, with `print`, `println`, `eprint` and `eprintln`; the process, `Env`, with `args`,
   `variable` and `exit`; the file system, `FileSystem`, with `Path` and `FsError`; outbound HTTP,
   `Http`, with `Request`, `Method`, `Response` and `HttpError`; `Async`, which the calls that wait
-  require, with `start` and `await`, attached to it, which start a task and wait for it; `Random`, the source of random numbers; `Clock`, the time; and `Tcp`, connections over TCP, whose functions are
+  require, with `start` and `await`, attached to it, which start a task and wait for it; `Random`, the source of random numbers; `Clock`, the time; `MemoryCache`, a cache that lasts as long as the run, whose functions are `nanyx/memorycache`'s; and `Tcp`, connections over TCP, whose functions are
   `nanyx/tcp`'s.
 export module cli.prelude
 
@@ -13,6 +13,7 @@ export nanyx.fs/path (Path)
 export nanyx/async (Async)
 export nanyx/random (Random)
 export nanyx/clock (Clock)
+export nanyx/memorycache (MemoryCache)
 export nanyx/tcp (Tcp)
 export nanyx.http/client (Http, HttpError)
 export nanyx.http/request (Request, Method)

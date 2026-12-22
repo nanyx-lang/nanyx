@@ -27,7 +27,7 @@ let ``The error at the call points back at @entry, with the contexts the host pr
     let diagnostic = Assert.Single((Compiler.compile source).Diagnostics)
     let span, note = Assert.Single(diagnostic.Related)
     Assert.Equal("@entry", textAt (normalized source) span)
-    Assert.Equal("'main' is the entry point, which the host runs with [Async, Clock, Console, Env, FileSystem, Http, Random, Tcp]", note)
+    Assert.Equal("'main' is the entry point, which the host runs with [Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random, Tcp]", note)
 
 [<Fact>]
 let ``Each call that needs the context is an error, through a def that writes no type too`` () =

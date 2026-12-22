@@ -13,8 +13,8 @@ is in `Nanyx.Compiler.Runtime/Recording`, and the command line's in `RecordComma
 # Wrappers and the trampoline
 
 A recorded or replayed run defines each import the program has of `wasi_snapshot_preview1`, and of the runtime's own
-HTTP client, wait, key-value store and TCP connections, `nanyx:http`, `nanyx:async` (see [Async](./async)),
-`nanyx:keyvalue` and `nanyx:tcp`, and
+HTTP client, wait, key-value store, cache and TCP connections, `nanyx:http`, `nanyx:async` (see [Async](./async)),
+`nanyx:keyvalue`, `nanyx:memorycache` and `nanyx:tcp`, and
 of a served program's `nanyx:serve`, as a wrapper of its own, instead of the
 real ones (`RecordedImports.define`). Wasmtime's WASI can't be called from .NET, since it reads and
 writes the memory of the WebAssembly instance that calls it, so a recording wrapper calls it through a trampoline: a
@@ -33,7 +33,7 @@ them said. A call that fails writes nothing. The HTTP client's calls have entrie
 `send` read the request, `poll`, once a request is answered, and `send` write the kind of answer and give its length,
 and `receive` writes the answer, as long as that length. So have the store's (`keyValueCalls`): `get` and `keys` give
 the length of what they kept, which `receive` writes, so a request's trace holds what it read from the store, and
-`set` and `delete` read their key and value and aren't made on a replay. So have the TCP connections' (`tcpCalls`):
+`set` and `delete` read their key and value and aren't made on a replay. The cache's are the same (`memoryCacheCalls`). So have the TCP connections' (`tcpCalls`):
 `connect` reads the host, `borrow` the key and the host, `giveBack` what it keeps, `write` the bytes it sends and `secure` the server's name and the authorities it trusts,
 which a replay checks, and `poll` and `receive` are the HTTP client's, so a request's trace holds what each connection
 read, decrypted, and replays with no server and no certificate. `answering` and

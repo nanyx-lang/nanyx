@@ -11,8 +11,9 @@
   `nanyx:http`, `Async`, so that the handler can wait on them, [`Random`], which draws from the
   operating system's random source, [`Clock`], which reads its clocks, and [`KeyValue`], a store
   on the runtime's `nanyx:keyvalue`, which `nanyx run` keeps in the project's `.nanyx`: what a
-  request keeps there, a later one reads, and [`Tcp`], connections over TCP on the runtime's
-  `nanyx:tcp`. It provides nothing else: no `Console` and no `FileSystem`.
+  request keeps there, a later one reads, [`MemoryCache`], a cache on the runtime's
+  `nanyx:memorycache`, which the requests share until the server stops, and [`Tcp`], connections over
+  TCP on the runtime's `nanyx:tcp`. It provides nothing else: no `Console` and no `FileSystem`.
 export module http.host
 
 import (
@@ -20,6 +21,7 @@ import (
   nanyx/clock as (Clock)
   nanyx/host
   nanyx/keyvalue as (KeyValue)
+  nanyx/memorycache as (MemoryCache)
   nanyx/random as (Random)
   nanyx/tcp as (Tcp)
   nanyx.http/client as (Http)
@@ -27,6 +29,7 @@ import (
   nanyx.http/response as (Response)
   nanyx.http/wire as (readRequest, writeResponse)
   nanyx.wasi/keyvalue as (getOnRuntime, setOnRuntime, deleteOnRuntime, keysOnRuntime)
+  nanyx.wasi/memorycache as (cachedOnRuntime, cacheOnRuntime, uncacheOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
   nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, secureOnRuntime, closeOnRuntime, borrowOnRuntime, giveBackOnRuntime)
@@ -63,11 +66,11 @@ def answer: [HostRuntime] Response -> () = { response ->
 
 --| Answers the request this instance was started for with `handle`, the program's entry point, in
   an `Http` that makes requests through the runtime and a `Random` that draws from the operating
-  system, a `Clock` that reads its clocks, a `KeyValue` on the runtime's store, and a `Tcp` that connects
-  through the runtime. A request the
-  runtime wrote wrongly is answered with a 400.
+  system, a `Clock` that reads its clocks, a `KeyValue` on the runtime's store, a `MemoryCache`
+  on its cache, and a `Tcp` that connects through the runtime. A request the runtime wrote wrongly is answered with a 400.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Http, KeyValue, Random, Tcp] Request -> Response) -> ()
+  : [HostRuntime, Async]
+    ([Async, Clock, Http, KeyValue, MemoryCache, Random, Tcp] Request -> Response) -> ()
   = { handle ->
     use Http(sendRequest = { request -> sendThroughRuntime(request) })
 
@@ -88,6 +91,12 @@ export def run
       set = { key, value -> setOnRuntime(key, value) }
       delete = { key -> deleteOnRuntime(key) }
       keys = { _ -> keysOnRuntime() }
+    )
+
+    use MemoryCache(
+      cachedValue = { key -> cachedOnRuntime(key) }
+      cacheValue = { key, value, time -> cacheOnRuntime(key, value, time) }
+      uncacheValue = { key -> uncacheOnRuntime(key) }
     )
 
     use Clock(
