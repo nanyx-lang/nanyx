@@ -1,3 +1,4 @@
+[<Xunit.Collection(Nanyx.TestTiming.collection)>]
 module ParserTests.Features.PhaseTiming
 
 open System
@@ -5,8 +6,8 @@ open System.Threading
 open Xunit
 open Nanyx
 
-// The phases' times are the process's, so these tests take turns: xunit runs a module's tests one after another. The
-// phases they time are ones nothing in the parser's tests is in, which other tests' parses, timed meanwhile, add nothing to.
+// These tests time naps, so a busy machine, as CI's Windows runner is, makes them fail on noise: they are in the Timing
+// category, which the Compiler workflow leaves out and the Timing workflow runs, one at a time, after the other tests.
 
 /// The time `phase` has in `spent`, or none.
 let private timeOf (phase: Phases.Phase) (spent: (Phases.Phase * TimeSpan) list) =
@@ -22,7 +23,7 @@ let private napped () =
     Thread.Sleep nap
     clock.Elapsed
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``Nothing is timed until a command starts timing`` () =
     Assert.Equal(1, Phases.time Phases.Linting (fun () -> 1))
     Phases.start ()
@@ -30,7 +31,7 @@ let ``Nothing is timed until a command starts timing`` () =
     Assert.Equal(TimeSpan.Zero, timeOf Phases.Linting spent)
     Assert.False(Phases.isTiming ())
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``A phase started inside another has its own time, taken off the other's`` () =
     Phases.start ()
     let clock = Diagnostics.Stopwatch.StartNew()
@@ -44,7 +45,7 @@ let ``A phase started inside another has its own time, taken off the other's`` (
     // Were the inner phase's time the outer's too, the two would add up to half as much again as the whole.
     Assert.True(timeOf Phases.Emitting spent + timeOf Phases.Linting spent <= elapsed + TimeSpan.FromMilliseconds 5.0)
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``Work run on a thread with a large stack is in the phase that ran it`` () =
     Phases.start ()
     let mutable outerNap, innerNap = TimeSpan.Zero, TimeSpan.Zero
@@ -57,7 +58,7 @@ let ``Work run on a thread with a large stack is in the phase that ran it`` () =
     Assert.True(timeOf Phases.Linting spent >= atLeast)
     Assert.True(timeOf Phases.Emitting spent < outerNap + innerNap)
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``Threads started to work at once aren't timed: the phase that waits for them is`` () =
     Phases.start ()
     Phases.time Phases.Emitting (fun () ->
@@ -71,7 +72,7 @@ let ``Threads started to work at once aren't timed: the phase that waits for the
 let private stepTimeOf (phase: Phases.Phase) (name: string) (spent: (Phases.Phase * string * TimeSpan) list) =
     spent |> List.tryFind (fun (ofPhase, ofName, _) -> ofPhase = phase && ofName = name) |> Option.map (fun (_, _, time) -> time) |> Option.defaultValue TimeSpan.Zero
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``A step's time is its own: a step inside it has its own, and the two are no more than the phase`` () =
     Phases.start ()
     let mutable outerNap, innerNap = TimeSpan.Zero, TimeSpan.Zero
@@ -88,7 +89,7 @@ let ``A step's time is its own: a step inside it has its own, and the two are no
     Assert.True(outer < outerNap + innerNap)
     Assert.True(outer + inner <= timeOf Phases.Emitting phases)
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``A step lasts until the next one named, and the step around them is back when they end`` () =
     Phases.start ()
     let mutable first, second, around = TimeSpan.Zero, TimeSpan.Zero, TimeSpan.Zero
@@ -109,7 +110,7 @@ let ``A step lasts until the next one named, and the step around them is back wh
     // The step the stages are named in has only the moment before the first is, not the first's nap.
     Assert.True(stepTimeOf Phases.Emitting "stages" steps < first)
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``A phase entered inside a step takes its time from the step, and has steps of its own`` () =
     Phases.start ()
     let mutable writing, linting = TimeSpan.Zero, TimeSpan.Zero
@@ -125,7 +126,7 @@ let ``A phase entered inside a step takes its time from the step, and has steps 
     Assert.True(stepTimeOf Phases.Linting "looking" steps >= atLeast)
     Assert.Equal(TimeSpan.Zero, stepTimeOf Phases.Emitting "looking" steps)
 
-[<Fact>]
+[<Fact; Trait(TestTiming.category, TestTiming.timing)>]
 let ``Work run on a thread with a large stack is in the step that ran it, and no step is timed outside a phase`` () =
     Phases.start ()
     Phases.step "outside" (fun () -> Thread.Sleep nap)
