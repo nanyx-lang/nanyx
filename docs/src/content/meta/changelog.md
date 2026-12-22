@@ -13,7 +13,8 @@ release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/re
 *22 December 2026*
 
 The standard library can now write a network protocol's bytes: hexadecimal and base64, integers in either byte order,
-SHA-256 and HMAC, and a reader that puts messages back together from what a connection sends. Programs that do a lot of
+SHA-256 and HMAC, and a reader that puts messages back together from what a connection sends. A server can also
+keep a value in memory from one request to the next, such as a token another server gave. Programs that do a lot of
 arithmetic run faster, too.
 
 **Language**
@@ -25,6 +26,11 @@ arithmetic run faster, too.
 
 **Standard library**
 
+- `nanyx/memorycache` is new. `memorycache.set(key, value, 55min)` keeps a string in the host's memory for a time, and
+  `memorycache.get(key)` gives it back, or `#notFound` once it has expired or been forgotten to make room. Under the
+  HTTP host every request shares one cache, until the server stops or reloads. The console and HTTP hosts provide its
+  context, `MemoryCache`, and `memorycache.fresh` gives a test a cache of its own
+  ([Caching between requests](../standard-tools/hosts#caching-between-requests), [`memorycache`](../stdlib/memorycache)).
 - `nanyx/encoding` is new. It writes and reads bytes as hexadecimal, base64 and URL-safe base64 (`encoding.toHex`,
   `encoding.fromBase64`), and integers of 1 to 8 bytes in either byte order (`encoding.toBigEndian`,
   `encoding.littleEndianAt`) ([`encoding`](../stdlib/encoding)).
