@@ -29,7 +29,7 @@ import (
   nanyx.wasi/keyvalue as (getOnRuntime, setOnRuntime, deleteOnRuntime, keysOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
-  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, secureOnRuntime, closeOnRuntime)
+  nanyx.wasi/tcp as (connectOnRuntime, writeOnRuntime, readOnRuntime, secureOnRuntime, closeOnRuntime, borrowOnRuntime, giveBackOnRuntime)
 )
 
 @extern("nanyx:serve", "requestLength")
@@ -77,6 +77,8 @@ export def run
       readBytes = { connection, max -> readOnRuntime(connection, max) }
       secureConnection = { connection, name, trust -> secureOnRuntime(connection, name, trust) }
       closeConnection = { connection -> closeOnRuntime(connection) }
+      borrowConnection = { key, host, port -> borrowOnRuntime(key, host, port) }
+      returnConnection = { connection, kept -> giveBackOnRuntime(connection, kept) }
     )
 
     use Random(bits = { _ -> systemBits() })

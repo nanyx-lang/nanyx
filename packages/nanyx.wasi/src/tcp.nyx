@@ -23,6 +23,12 @@ def tcpRead: [HostRuntime] Int32, Int32 -> Int32
 @extern("nanyx:tcp", "secure")
 def tcpSecure: [HostRuntime] Int32, Int32, Int32, Int32, Int32, Int32 -> Int32
 
+@extern("nanyx:tcp", "borrow")
+def tcpBorrow: [HostRuntime] Int32, Int32, Int32, Int32, Int32 -> Int32
+
+@extern("nanyx:tcp", "giveBack")
+def tcpGiveBack: [HostRuntime] Int32, Int32, Int32 -> ()
+
 @extern("nanyx:tcp", "poll")
 def tcpPoll: [HostRuntime] Int32, Int32 -> Int32
 
@@ -35,10 +41,10 @@ def tcpClose: [HostRuntime] Int32 -> ()
 @extern("nanyx:tcp", "receive")
 def tcpReceive: [HostRuntime] Int32 -> ()
 
--- `connect`, `write`, `read` and `secure` each start an operation and give a handle to it, and `poll` gives -1
+-- `connect`, `borrow`, `write`, `read` and `secure` each start an operation and give a handle to it, and `poll` gives -1
 -- while it is pending, and once it is done, the length of its answer, writing what kind of answer it
--- is at the address it is given: 0 when it was done, 1 when the connection couldn't be made, and 2
--- for another failure, whose answer is a message. A connection's answer is its number, an `i32`; a
+-- is at the address it is given: 0 when it was done, 1 when the connection couldn't be made, 2
+-- for another failure, whose answer is a message, and 3 when a borrow waited too long. A connection's answer is its number, an `i32`; a
 -- write's and a secure's are empty; a read's is the bytes it read. `secure` is told how to check the
 -- certificate as a number: 0 against the system's roots, 1 against the authorities in the text it is
 -- given, and 2 not at all.
@@ -167,6 +173,46 @@ export def secureOnRuntime
         | #some(kind, message) -> failure(kind, message)
         | #cancelled -> #cancelled
   }
+
+--| Borrows a connection kept under `key` through `nanyx:tcp`, or opens one to `port` on `host`: its
+  answer is the connection's number, a byte that is 1 when it was kept, and the bytes kept with it.
+export def borrowOnRuntime
+  : [Async, HostRuntime]
+    string, string, int -> #some(Connection, (#some(Array(UInt8)) | #none)) | #timeout | TcpError
+  = { key, host, port ->
+    if cancelled() then #cancelled else
+      match int.toInt32(port)
+        | #outOfRange -> #connectionFailed("{port} isn't a port")
+        | #some(at) ->
+          def handle = tcpBorrow(
+            addressOf(key)
+            byteLength(key)
+            addressOf(host)
+            byteLength(host)
+            at
+          )
+
+          keepAlive(key)
+          keepAlive(host)
+
+          match answerOf(handle)
+            | #some(0, bytes) ->
+              def connection = Connection(id = numberIn(array.take(bytes, 4)))
+              def wasKept = array.at(bytes, 4) is #some(1)
+              #some(connection, if wasKept then #some(array.skip(bytes, 5)) else #none)
+            | #some(3, _) -> #timeout
+            | #some(kind, bytes) -> failure(kind, bytes)
+            | #cancelled -> #cancelled
+  }
+
+--| Gives back `connection`, which was borrowed, through `nanyx:tcp`, with `kept` for its next borrower.
+export def giveBackOnRuntime: [HostRuntime] Connection, Array(UInt8) -> () = { connection, kept ->
+  def count = array.length(kept)
+  def buffer = allocate(Int32.fromInt(count + 1))
+  writeBytes(buffer, kept)
+  tcpGiveBack(Int32.fromInt(connection.id), buffer, Int32.fromInt(count))
+  free(buffer)
+}
 
 --| Closes `connection` through `nanyx:tcp`.
 export def closeOnRuntime: [HostRuntime] Connection -> () = { connection ->

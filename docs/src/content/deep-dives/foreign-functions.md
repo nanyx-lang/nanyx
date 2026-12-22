@@ -91,8 +91,11 @@ extern may be called without `HostRuntime` is [#2743](https://github.com/nanyx-l
   name: i32, length: i32, trust: i32, authority: i32, authorityLength: i32)` starts one more operation, which puts
   .NET's `SslStream` over the connection's stream, as the server `name`, so that later reads and writes go through
   TLS: `trust` is 0 to check the certificate against the system's roots, 1 against the PEM certificates at `authority`
-  alone (a custom root trust), and 2 not at all. A connection's answer is its
-  number, an `i32`; a write's and a secure's are empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
+  alone (a custom root trust), and 2 not at all. `borrow(key: i32, keyLength: i32, host: i32, hostLength: i32, port: i32)` starts
+  another, which lends a connection from the run's or the server's `ConnectionPool`, or opens one, and `giveBack(connection:
+  i32, kept: i32, length: i32)` gives one back with the bytes at `kept` for its next borrower. A connection's answer is its
+  number, an `i32`; a borrow's is that, a byte that is 1 for a connection that was kept, and what was kept with it, or of
+  kind 3 when it waited too long; a write's and a secure's are empty, since `write` copies the bytes when it starts; a read's is the bytes it read,
   up to `max` and at most 1 MiB, none once the other end has closed the connection; a failure's is the message saying
   why. A store's connections are a `TcpImport.Connections`, which `nanyx run` disposes when the run, or the request,
   ends, closing any the program left open. `nanyx.wasi/tcp` copies an `Array(UInt8)` into and out of memory a byte at a

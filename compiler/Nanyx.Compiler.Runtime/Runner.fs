@@ -315,7 +315,8 @@ module WasmRunner =
             use module' = module'
             use linker = new Linker(engine)
             use store = new Store(engine)
-            use connections = new TcpImport.Connections()
+            use pool = new ConnectionPool(PoolLimits.Standard)
+            use connections = new TcpImport.Connections(pool)
             let profiler = profiled |> Option.map (fun _ -> GuestProfiler(engine, module', profileInterval))
             profiler |> Option.iter (fun profiler -> profiler.Watch store)
             // A recorded run's calls of WASI go through wrappers, which `connect` connects to the real WASI once the

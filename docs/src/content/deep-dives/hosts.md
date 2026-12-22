@@ -223,15 +223,24 @@ flowchart TD
   and out of memory with `nanyx/host.memory`'s `writeBytes` and `bytesAt`.
 - **`Tcp`** is declared in the standard library's `nanyx/tcp`, and both hosts' preludes re-export it, so a script's top
   level and a def that infers its contexts have it, as they have `Http`. Its members are named `openConnection`, `writeBytes`,
-  `readBytes`, `secureConnection` and `closeConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
+  `readBytes`, `secureConnection`, `closeConnection`, `borrowConnection` and `returnConnection`, since the prelude makes them ambient names in every module, where a plain `open` or `send`
   would take the place of a name a program imports, and code calls the module's `connect`,
-  `write`, `read`, `secure` and `close`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
+  `write`, `read`, `secure`, `close`, `borrow` and `giveBack`, written on them. Each host writes them on the runtime's own import `nanyx:tcp`
   (`nanyx.wasi/tcp`), not on WASI (see [Foreign functions](./foreign-functions#whats-built)): a connect, a write, a
   read and a secure wait on the runtime as a request does, through `nanyx.wasi/runtime`'s `runtimeWait`. A connection carries
   `Array(UInt8)`, a byte to an element in one block, and an array literal with spreads joins two in one copy, so a client
   keeps its own buffer with no type of bytes beside the array. `tcp.fake` is the library's own `Tcp`, connections
   answered by a function, for a test, whose `secure` encrypts nothing. Neither host's component root provides it yet, so a component build of a program
   that requires it is `NYX0237` ([#3479](https://github.com/nanyx-lang/nanyx/issues/3479)).
+  `tcp.borrow` and `tcp.giveBack` are on a `ConnectionPool` (`TcpConnections.fs`), one for each run of a console program
+  and one for each build a server serves (`ServedBuild.Pool`), so that a reload, whose code may read what was kept
+  differently, starts with none, and a build's idle connections are closed when it is freed. A request's own table of
+  connections is where a borrowed one goes, so one that isn't given back, as when its handler crashes, is closed with the
+  request, which frees its place. Giving one back moves it to the pool with the driver's bytes, so its number means
+  nothing to the request any more. An idle connection has a read of the pool's own waiting on it: the other end closing it
+  is seen at once, though replies came before, and what arrived is what the next borrower reads first. One whose
+  borrower left an operation running, as a cancelled task leaves its read, is closed, since the read would take the next
+  borrower's reply. The limits are `PoolLimits.Standard`.
 - **`Random`** is declared in the standard library's `nanyx/random`, and both hosts' preludes re-export it. Each host
   writes its one member, `bits`, on WASI's `random_get`, which fills 8 bytes that `readI64` then reads: both call
   `systemBits` in the host library `nanyx.wasi` (`nanyx.wasi/preview1`), which their packages depend on.
@@ -257,7 +266,8 @@ flowchart TD
   listener binds its port again and finds it taken. An instance that traps or
   exits without responding is answered with a 500, the reason goes to standard error, and the server carries on.
   It also `use`s a `KeyValue`, declared in the standard library's `nanyx/keyvalue` and re-exported by its prelude, on
-  the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share, which
+  the runtime's `nanyx:keyvalue` (`nanyx.wasi/keyvalue`): the one thing the requests' instances share but for
+  the connections they give back, which
   `nanyx run` keeps in the project's `.nanyx/keyvalue` (`KeyValueImport.Store`, which `WasmServer.serve` is given).
   `keyvalue.inMemory` is the library's own `KeyValue`, a map in a `mut` cell, for a test.
   `Request.path` takes the path from the whole URL the runtime passes. Its component root, `http.host.wasi`, which

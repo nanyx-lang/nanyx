@@ -35,10 +35,12 @@ type ClientSite =
       Build: unit -> int }
 
 /// A build of a served program: its compiled module and its places, its number, from 1, and how many requests it is
-/// answering.
+/// answering. The connections its requests give back are kept in a pool of its own, closed when the build is freed: what
+/// a client gave back with one, another build may read differently.
 type ServedBuild internal (module': Module, table: SpanTable option, number: int) =
     member val internal Answering = 0 with get, set
     member val internal Superseded = false with get, set
+    member val internal Pool = new ConnectionPool(PoolLimits.Standard)
     member _.Module = module'
     member _.Table = table
     member _.Number = number
@@ -55,6 +57,7 @@ type ServedProgram internal (engine: Engine, first: ServedBuild) =
     /// Frees `build`, swapped out, once it answers no request.
     let freeIfDone (build: ServedBuild) =
         if build.Superseded && build.Answering = 0 then
+            (build.Pool :> IDisposable).Dispose()
             build.Module.Dispose()
             freed <- freed + 1
 
@@ -108,7 +111,8 @@ type ServedProgram internal (engine: Engine, first: ServedBuild) =
 /// - `respond(response: i32, length: i32)`, which gives the response written in the `length` bytes at `response`.
 ///
 /// What a program keeps from one request to the next it keeps in the store the server is given, through
-/// `nanyx:keyvalue` (see `KeyValueImport`): the one thing the requests' instances share.
+/// `nanyx:keyvalue` (see `KeyValueImport`), and the connections it gives back are kept for later requests (see
+/// `ConnectionPool`): the two things the requests' instances share.
 module WasmServer =
     /// The import module's name.
     [<Literal>]
@@ -150,12 +154,12 @@ module WasmServer =
         | ReplayedFrom of start: string * Entry list
 
     /// Answers `request`, a request written as `nanyx.http/wire` reads it, with a fresh instance of `module'`, run with
-    /// the standard streams `io` and the command-line arguments `arguments`, and the key-value store `keyValue`, its places
+    /// the standard streams `io` and the command-line arguments `arguments`, and the key-value store `keyValue`, the connections it borrows from `pool`, its places
     /// in `table`, its calls dealt with as `answering` says, and each `dbg` it reaches given to `dbg`. `gate` is held while
     /// what the instance wrote to redirected streams is copied to them. Under the debugger, its probes and its crash are
     /// given to `listener`. Gives how it ended, the response it gave, if it gave one, and its calls, ended by how it ended,
     /// when they were recorded.
-    let private answerRequest engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (answering: Answering) (listener: IProbeListener option) (dbg: DbgHit -> bool) (request: byte array) =
+    let private answerRequest engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (pool: ConnectionPool) (gate: obj) (answering: Answering) (listener: IProbeListener option) (dbg: DbgHit -> bool) (request: byte array) =
         let response = ref None
         let mutable finish = ignore
         use recorded = new MemoryStream()
@@ -179,7 +183,7 @@ module WasmServer =
             try
                 use linker = new Linker(engine)
                 use store = new Store(engine)
-                use connections = new TcpImport.Connections()
+                use connections = new TcpImport.Connections(pool)
                 // A traced or replayed request's calls, its request among them, go through wrappers, connected to the
                 // real calls once the instance is made, before its start function runs (see `RecordedImports`).
                 let session, start =
@@ -243,19 +247,19 @@ module WasmServer =
         | other -> string other
 
     /// Answers the request `context` holds with a fresh instance of `module'`, run with the standard streams `io` and
-    /// the command-line arguments `arguments`, and the key-value store `keyValue`; a request it doesn't answer is a 500,
+    /// the command-line arguments `arguments`, the key-value store `keyValue` and the connections of `pool`; a request it doesn't answer is a 500,
     /// and why is given to `report`, as is what its `dbg`s print. With `tracing`, its calls are recorded, and its trace
     /// given to `tracing.Save`. `gate` is held while what the instance wrote to redirected streams is copied to them.
     /// Under the debugger, its probes are given to `listener`. With `client`, a request the program answers with a 404 is
     /// answered with the client's file, if it names one (see `SiteServer.tryAnswer`).
-    let private answerWithProgram engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (listener: IProbeListener option) (client: ClientSite option) (context: HttpListenerContext) =
+    let private answerWithProgram engine (module': Module) (table: SpanTable option) io arguments (keyValue: KeyValueImport.Store) (pool: ConnectionPool) (gate: obj) (report: string -> unit) (tracing: RequestTracing option) (listener: IProbeListener option) (client: ClientSite option) (context: HttpListenerContext) =
         let what = $"{context.Request.HttpMethod} {context.Request.Url.PathAndQuery}"
         let answering = match tracing with Some tracing -> Traced tracing.Start | None -> Untraced
         // What the handler's `dbg` prints goes to the server's log, with the request, and never into the response.
         let dbg (hit: DbgHit) =
             if hit.Kind <> FunctionEntered then report $"dbg ({what}): {hit}"
             true
-        let outcome, response, calls = answerRequest engine module' table io arguments keyValue gate answering listener dbg (incoming context)
+        let outcome, response, calls = answerRequest engine module' table io arguments keyValue pool gate answering listener dbg (incoming context)
         // The request's trace, however it ended.
         match tracing, calls with
         | Some tracing, Some calls -> tracing.Save context.Request.HttpMethod context.Request.Url.PathAndQuery calls
@@ -274,10 +278,10 @@ module WasmServer =
     /// `answerWithProgram`, but that with `client`, the server's own paths are answered without the program: the number
     /// of the client's build at `SiteServer.reloadPath`, which the page asks for twice a second, and the relay of its
     /// timeline (see `SiteServer.isOwnPath`).
-    let private answer engine module' table io arguments keyValue gate report tracing listener (client: ClientSite option) (context: HttpListenerContext) =
+    let private answer engine module' table io arguments keyValue pool gate report tracing listener (client: ClientSite option) (context: HttpListenerContext) =
         match client with
         | Some client when SiteServer.isOwnPath context.Request.Url.AbsolutePath -> SiteServer.tryAnswer client.Directory client.Build context |> ignore
-        | _ -> answerWithProgram engine module' table io arguments keyValue gate report tracing listener client context
+        | _ -> answerWithProgram engine module' table io arguments keyValue pool gate report tracing listener client context
 
     /// A request's trace replayed (see `replay`): how the instance ended, the response it gave, as its status, headers and
     /// body, if it gave one, and each `dbg` and value it showed, in order.
@@ -297,12 +301,13 @@ module WasmServer =
         | Error error -> Error error
         | Ok module' ->
             use module' = module'
+            use pool = new ConnectionPool(PoolLimits.Standard)
             let hits = ResizeArray<DbgHit>()
             let dbg (hit: DbgHit) =
                 lock hits (fun () -> hits.Add hit)
                 true
             let outcome, response, _ =
-                ProgramStack.run (fun () -> answerRequest engine module' (WasmRunner.spanTable program) io arguments (KeyValueImport.Store.InMemory()) (obj ()) (ReplayedFrom(start, entries)) None dbg [||])
+                ProgramStack.run (fun () -> answerRequest engine module' (WasmRunner.spanTable program) io arguments (KeyValueImport.Store.InMemory()) pool (obj ()) (ReplayedFrom(start, entries)) None dbg [||])
             Ok { Outcome = outcome; Response = response |> Option.bind HttpImport.responseOf; Dbg = List.ofSeq hits }
 
     /// Serves `program` on `port` of this machine until `stop` is cancelled, answering each request with a fresh
@@ -351,7 +356,7 @@ module WasmServer =
                                     (fun () ->
                                         // The request finishes on the build it starts on, whatever is swapped in meanwhile.
                                         let build = served.Acquire()
-                                        try ProgramStack.run (fun () -> answer engine build.Module build.Table io arguments keyValue gate report tracing None client context)
+                                        try ProgramStack.run (fun () -> answer engine build.Module build.Table io arguments keyValue build.Pool gate report tracing None client context)
                                         finally served.Release build),
                                     TaskCreationOptions.LongRunning)
                             answering.TryAdd(task, ()) |> ignore
@@ -385,6 +390,7 @@ module WasmServer =
         | Error error -> Error error
         | Ok module' ->
             use module' = module'
+            use pool = new ConnectionPool(PoolLimits.Standard)
             match SiteServer.listen port with
             | Error reason -> Error(CannotServe(port, reason))
             | Ok(listener, address) ->
@@ -410,7 +416,7 @@ module WasmServer =
                     try
                         for number, context in waiting.GetConsumingEnumerable stop do
                             debugger.Starting number
-                            try ProgramStack.run (fun () -> answer engine module' table io arguments keyValue gate report None (Some debugger.Listener) None context)
+                            try ProgramStack.run (fun () -> answer engine module' table io arguments keyValue pool gate report None (Some debugger.Listener) None context)
                             finally debugger.Answered number
                     with :? OperationCanceledException -> ()
                 finally
