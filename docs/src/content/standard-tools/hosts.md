@@ -314,7 +314,7 @@ component doesn't provide `Tcp` yet ([#3479](https://github.com/nanyx-lang/nanyx
 A connection `tcp.connect` opens lasts no longer than its request. One a request borrows with `tcp.borrow(key, host,
 port)` and gives back with `tcp.giveBack(connection, kept)` stays open for a later request, so that a client that signs in
 once it connects does so once, not for every request. A client's package does this for its users, with a function such as
-nanyx.postgres's `withClient`, which borrows a connection, runs a function with it and gives it back.
+nanyx.postgres's or nanyx.redis's `connect`, which borrows a connection, runs a function with it and gives it back.
 
 ```nanyx fragment
 match tcp.borrow("cache", "localhost", 6379)
@@ -337,8 +337,8 @@ match tcp.borrow("cache", "localhost", 6379)
 [nanyx.redis](https://github.com/nanyx-lang/redis), from the package index, is such a client: a Redis client written
 over `Tcp`, with `fake.serve`, a Redis kept in memory, for tests.
 [`examples/todo.api`](https://github.com/nanyx-lang/nanyx/tree/main/examples/todo.api) keeps its todos in Redis with it,
-behind a `TodoStore` context of its own, so that only its `@entry` requires `Tcp`: its tests run the routes against a
-list in memory, and the Redis-backed store against `fake.serve`.
+behind a `TodoStore` context of its own, so that only its `@entry` requires `Tcp`, to borrow a connection for each
+request with `redis.connect`: its tests run the routes against a list in memory, and the Redis-backed store against `fake.serve`.
 
 # The playground host
 

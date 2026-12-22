@@ -130,7 +130,10 @@ It costs each protocol a client written in Nanyx, and the hosts sockets and TLS,
 **The first driver is Redis**: a `nanyx.redis` package over `Tcp`. Its protocol, RESP, is a few lines of text framing,
 against Postgres's authentication, extended query protocol and type encodings, and a local Redis needs no TLS, so it
 proves `Tcp` before TLS exists. It is useful straight away, as a cache or a store shared by a served program's requests.
-Postgres follows, once the approach is proven:
+Postgres followed, as [nanyx.postgres](https://github.com/nanyx-lang/postgres). Each is a context, `Redis` or `Postgres`,
+that the package's `connect` provides over a connection kept between requests
+([Keeping a connection between requests](../standard-tools/hosts#keeping-a-connection-between-requests)). What Postgres
+still lacks:
 
 - **A `query` that reads rows as a type**: SQL text with its parameters passed apart, never spliced in, and each row
   decoded by the row type's description, as `nanyx.json`'s decoders are. A linter package, not the compiler, checks a

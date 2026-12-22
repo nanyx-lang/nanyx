@@ -17,18 +17,15 @@ import (
   path a 404, each answered with an error object, `{"error": "..."}`.
 
   The HTTP host answers each request with a fresh instance of the program, so the todos are kept in Redis, with
-  nanyx.redis, over the `Tcp` the host provides: each request connects to the Redis on `127.0.0.1:6379`, where a later
-  request, and a restarted server, find them. With Docker, `docker run --rm -d -p 6379:6379 redis` starts one. The host
-  reads no settings a program could name another address in, so the address is fixed, and with no Redis there every
-  request is answered 503. Only `main` knows that: it answers with `todos.keptInRedis`'s `TodoStore`, and the routes
+  nanyx.redis, over the `Tcp` the host provides: each request borrows a connection to the Redis on `127.0.0.1:6379`,
+  which the host keeps for a later one, and a later request, and a restarted server, find the todos there. With Docker,
+  `docker run --rm -d -p 6379:6379 redis` starts one. The host reads no settings a program could name another address in,
+  so the address is fixed, and with no Redis there every request is answered 503. Only `main` knows that: it answers with `todos.keptInRedis`'s `TodoStore`, and the routes
   require only a `TodoStore`, so the tests run them against a list in memory.
 @entry
 def main: [Async, Tcp] Request -> Response = { request ->
-  match redis.connect(redisHost, redisPort)
-    | #some(client) ->
-      def response = todos.keptInRedis(client) { respond(request) }
-      redis.close(client)
-      response
+  match redis.connect(redisHost, redisPort) { todos.keptInRedis { respond(request) } }
+    | #some(response) -> response
     | e -> answer(
       503
       Problem(error = "The todos are kept in Redis, on {redisHost}:{redisPort}, which gave {e}")
