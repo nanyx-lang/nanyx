@@ -306,6 +306,7 @@
     <Compile Include="Features\Nominals\RunLocalTypeTests.fs" />
     <Compile Include="Features\Numbers\RunIntTests.fs" />
     <Compile Include="Features\Numbers\IntOverflowTests.fs" />
+    <Compile Include="Features\Numbers\IntRangeTests.fs" />
     <Compile Include="Features\Numbers\RunSizedIntegerTests.fs" />
     <Compile Include="Features\Numbers\RunDivisionTests.fs" />
     <Compile Include="Features\Numbers\RunF32Tests.fs" />

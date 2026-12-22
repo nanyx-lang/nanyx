@@ -42,7 +42,8 @@ type WasmOptions =
       /// Inline calls in the core IR (see `CoreIrInline`). Off only for working on the compiler (`--no-inline`): it
       /// tells whether a misbehaving program is the inliner's doing.
       Inline: bool
-      /// A release build (`--release`): `dbg(x)` compiles to `x`.
+      /// A release build (`--release`): `dbg(x)` compiles to `x`, and overflow checks that can't fail are left out (see
+      /// `CoreIrIntRanges`).
       Release: bool
       /// The root of the package the module is in, which a debug build's `dbg` names its file from (see
       /// `CoreIrLowerInput.DbgBuild`); none for a script, whose `dbg` names its file alone.

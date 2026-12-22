@@ -4,7 +4,8 @@ description: "How the WebAssembly backend's inliner and simplifier work"
 order: 6
 ---
 
-This page says how the inliner of the WebAssembly backend works (`CoreIrInline.fs` and `CoreIrSimplify.fs`). What it
+This page says how the inliner of the WebAssembly backend works (`CoreIrInline.fs` and `CoreIrSimplify.fs`), and how a release build
+[leaves out overflow checks](#overflow-checks-that-cant-fail) afterwards (`CoreIrIntRanges.fs`). What it
 means for users, and the `proc` block it compiles to a nested match, are in
 [Inlining](../meta/compiler-optimisations#inlining). It builds on [context calls](./context-calls). What is still
 planned or open is in issues: lowering only what a program reaches
@@ -176,6 +177,36 @@ between the two, so nothing moves. The reader may not be a temporary from loweri
 still, where it is read, but may be one made by this rule. It runs only once nothing more is inlined, since a temporary
 can be read only where it is computed, and would hide its value from a caller inlining the function. A local the
 source names (a block's `def`) is made one too: `y` in `def y = x + 1` followed by `y + 1`.
+
+## Overflow checks that can't fail
+
+An int `+`, `-` or `*` is emitted with a test of whether its result fits
+([memory management](memory-management.md#value-representation)). In a release build, `CoreIrIntRanges` turns each whose
+result always fits into the intrinsic that wraps around (`Intrinsics.wrappingAdd`, `wrappingSub` or `wrappingMul`), which is
+the instruction alone. It runs in `CodeGenCoreIr.optimised` once inlining is done, so that it sees the tests in functions
+such as `array.at` beside the arithmetic they guard, and before reference counting. A debug build skips it, since a debug
+build is made again after each edit. What it makes of a function is kept with the function (`FunctionMemo`).
+
+The pass walks a function once, forwards, with what is `Known` at each point:
+
+- **Ranges**: the least and the greatest value of each int variable. One that isn't there can be any int. The bounds of an
+  operator's result are worked out in 128 bits from its operands' bounds, and the check goes if they are both ints. If it
+  stays, the result is still an int, so its range is what the bounds leave of an int's: `length + n` is at least the
+  smallest `n`.
+- **Tests**: the expression each bool variable is worked out from. In a branch of an `if` on one, `assumed` narrows the
+  ranges of the variables the expression compares, through `not`, `and`, `or` and the nested `if`s that `and` and `or` are
+  lowered to. A `match` arm narrows its scrutinee by its pattern.
+- **Names**: which variable another is a copy of, so that a test of one narrows both.
+
+`i < n` is enough for `i + 1` though `n` may be any int, because `i` is then at most one less than the largest. No
+relation between two variables is kept beyond that, so `n - i` after the same test keeps its check: `i` may be the smallest
+int. A `for` over a range gives its element the range between its ends. A temporary is worked out where it is read, which
+may be further on than where it is bound, but what is known where it is bound still holds there, since only a cell changes,
+and nothing is recorded for a variable that anything assigns. A function's parameters and a call's result are any int.
+
+`IntRangeTests.fs` counts the checks left for each of these, and compiles made-up functions both ways to compare what they
+give, and where they stop, for ints near the edges. On PBKDF2 with 100,000 rounds, 23 of 42 checks go and the time falls
+from 222 ms to 197 ms.
 
 ## What it costs
 

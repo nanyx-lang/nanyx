@@ -318,7 +318,7 @@ whole, its lambdas lifted and its contexts laid out, and replaying the reads.
 
 A function the lowering or inlining cache gives back is the very object it gave before, so the passes after inlining
 keep what they make of each function with the function itself (`FunctionMemo.fs`): giving a function its temporaries,
-leaving out its unread closures and its unused regions, its owning entry, taking records apart to reuse their fields,
+leaving out its unread closures, its unused regions and, in a release build, its needless overflow checks, its owning entry, taking records apart to reuse their fields,
 and drop specialisation and reuse, each of which reads the function alone; and splitting tag returns, which reads the
 functions' result tags too, so it keeps what it made for the candidates it made it for, and those are the same object
 from one compile to the next while they are equal (`FunctionMemo.Interned`). A function an edit didn't touch is then

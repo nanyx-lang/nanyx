@@ -234,7 +234,7 @@ accepts the version locked), `nanyx build` and `nanyx run` choose versions again
 | Option | What it does |
 |--------|--------------|
 | `--out <path>`, `-o <path>` | Writes the program to another file, making its directory if need be. |
-| `--release` | Refuses any error, and leaves out every [`dbg`](../stdlib/console#dbg): `dbg(x)` compiles to `x`. Without it, a build is a debug build: type and name errors are deferred, and the program is written all the same. |
+| `--release` | Refuses any error, and leaves out every [`dbg`](../stdlib/console#dbg): `dbg(x)` compiles to `x`. It also leaves out [overflow checks](../meta/compiler-optimisations#overflow-checks) that can't fail. Without it, a build is a debug build: type and name errors are deferred, and the program is written all the same. |
 | `--core` | Writes a core module, rather than the component that a host with a component root otherwise has written. |
 | `--native` | Writes a native executable for this machine, to `out/<package name>` (`.exe` on Windows), with the component beside it. It needs no `nanyx` or Wasmtime to run, starts at once, and is as sandboxed as under `nanyx run`, with the current directory the only one it reaches. Only a command can be one yet, not a server or a library ([Native executables](../work-in-progress/native-executables)). `--out` names the executable. |
 | `--wat` | Writes WebAssembly text, to `out/<package name>.wat`, rather than the binary format: the same program, for reading. For a component, it is the core module the component wraps. |

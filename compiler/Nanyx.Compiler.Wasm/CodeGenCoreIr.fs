@@ -61,6 +61,14 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         let all = step "leaving out unused regions" (fun () -> CoreIrUnusedRegions.withoutUnused (definitionFunctions @ Option.toList startFunction))
         checkedAfter "pruning and regions" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
 
+    // The overflow checks that can't fail (see `CoreIrIntRanges`). A debug build keeps them, since it is compiled again after
+    // every edit and leaving them out makes a program only a little faster.
+    let definitionFunctions, startFunction =
+        if options.Release then
+            step "leaving out overflow checks" (fun () ->
+                checkedAfter "leaving out overflow checks" (definitionFunctions |> List.map CoreIrIntRanges.withoutNeedlessChecks, startFunction |> Option.map CoreIrIntRanges.withoutNeedlessChecks))
+        else definitionFunctions, startFunction
+
     // Reference counting, inserted over the whole module at once, since which parameters a function owns depends on
     // the functions it calls; then drop specialisation and reuse. Each function a closure is over gets its owning entry
     // first, and keeps it only if something can call it (see `CoreIrClosureEntries`).
