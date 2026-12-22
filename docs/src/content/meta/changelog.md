@@ -14,7 +14,8 @@ release are on the [GitHub releases page](https://github.com/nanyx-lang/nanyx/re
 
 A program can now encrypt a TCP connection with TLS, and keep a connection open from one request to the next, so a
 database client such as nanyx.postgres can reach a server that isn't on the same machine or a private network, and a
-request no longer has to connect and sign in each time. Watching a large package's tests got faster, too.
+request no longer has to connect and sign in each time. The standard library can now encode, hash and sign bytes, and
+watching a large package's tests got faster.
 
 **Language**
 
@@ -24,6 +25,10 @@ request no longer has to connect and sign in each time. Watching a large package
 
 **Standard library**
 
+- `nanyx/encoding` writes and reads bytes as hexadecimal and base64 (`toHex`, `fromHex`, `toBase64`, `fromBase64`,
+  `toBase64Url`, `fromBase64Url`), `nanyx/crypto` has SHA-256, HMAC, PBKDF2 and `constantTimeEquals`, and
+  `random.bytes(count)` makes random bytes, with no package ([`encoding`](../stdlib/encoding),
+  [`crypto`](../stdlib/crypto), [`random`](../stdlib/random)).
 - `tcp.secure(connection, serverName, trust)` puts TLS over an open connection, and checks the server's certificate
   against the authorities the system trusts (`#system`), against the ones a program gives (`#authority(pem)`), or not at
   all (`#unchecked`). The console and HTTP hosts provide it under `nanyx run`
