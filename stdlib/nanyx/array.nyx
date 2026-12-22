@@ -580,6 +580,35 @@ export def array.`++`: array(a), array(a) -> array(a) = { xs, ys ->
   )
 }
 
+--| An array of the elements of each of `pieces` in turn, from any collection of arrays. It copies each
+  element once, however many pieces there are, where joining them one by one with `++` copies the
+  first of them again for each that follows.
+
+  ```nanyx test
+  assert(array.concat([Array[1, 2], Array[], Array[3]]) == Array[1, 2, 3])
+  ```
+export def array.concat: [Iterable(c, elem = array(a))] c -> array(a) = { pieces ->
+  def arrays = list.fromIterable(pieces)
+  def count = list.fold(arrays, 0, { sum, xs -> sum + __nanyx_array_length(xs) })
+  concatFrom(arrays, __nanyx_array_new(count), 0)
+}
+
+-- `made`, a new array as long as `arrays` together, once the elements of each are written into it, from
+-- `at` on.
+def concatFrom: list(array(a)), array(a), int -> array(a) = { arrays, made, at ->
+  match arrays
+    | [] -> made
+    | [xs, ...rest] -> concatFrom(rest, copiedInto(xs, made, at, 0), at + __nanyx_array_length(xs))
+}
+
+-- `made`, once the elements of `xs` from `index` on are written into it, the first of `xs` at `at`.
+def copiedInto: array(a), array(a), int, int -> array(a) = { xs, made, at, index ->
+  if index < __nanyx_array_length(xs) then
+    __nanyx_array_write(made, at + index, __nanyx_array_get(xs, index))
+    copiedInto(xs, made, at, index + 1)
+  else made
+}
+
 --| An array of pairs of the elements of `xs` and `ys` at the same position, as long as the shorter.
 export def array.zip: array(a), array(b) -> array((a, b)) = { xs, ys ->
   array.init(

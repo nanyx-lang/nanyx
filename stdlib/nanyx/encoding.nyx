@@ -1,5 +1,5 @@
 --| Bytes written as text, and read back: in hexadecimal, two digits a byte, and in base64, four
-  characters to three bytes, as RFC 4648 defines them.
+  characters to three bytes, as RFC 4648 defines them; and integers written as bytes, and read back.
 
   Text is how bytes go where only text can: a hash in a log or a file name, a key in a setting, an
   image in JSON, a token in a URL. [`toHex`], [`toBase64`] and [`toBase64Url`] write an
@@ -9,6 +9,11 @@
   The readers take only what the encoding allows: no spaces or line breaks, no character from another
   alphabet, and no bits left over at the end. So two different base64 texts, padding aside, never read
   as the same bytes.
+
+  A file format or a network protocol writes an integer as a fixed number of bytes, the high one first,
+  which is big-endian, or the low one first, little-endian. [`toBigEndian`] and [`toLittleEndian`] write
+  one, and [`bigEndianAt`], [`signedBigEndianAt`], [`littleEndianAt`] and [`signedLittleEndianAt`] read one
+  from a place in an array.
 
   Import it with `import nanyx/encoding as encoding` to call `encoding.toHex(bytes)` as the docs do.
 export module encoding
@@ -228,4 +233,127 @@ export def fromBase64: string -> #some(Array(UInt8)) | #invalidBase64 = { text -
   ```
 export def fromBase64Url: string -> #some(Array(UInt8)) | #invalidBase64 = { text ->
   read(urlSafe, string.toUtf8(text), true)
+}
+
+-- Integers
+
+--| `size`, a number of bytes an `int` can be written in, or a crash that says `function` was given it.
+def checkedSize: string, int -> int = { function, size ->
+  if size < 1 or size > 8
+    then crash("encoding.{function} needs a size from 1 to 8 bytes, and was given {size}")
+    else size
+}
+
+--| The low `size` bytes of `n`, from 1 to 8, the high one first. A negative `n` is written in two's
+  complement, and one that needs more than `size` bytes loses its high ones. A size that isn't from 1
+  to 8 stops the program, as [`crash`] does.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.toBigEndian(258, 4) == Array[0, 0, 1, 2])
+  assert(encoding.toBigEndian(-1, 2) == Array[255, 255])
+  ```
+export def toBigEndian: int, int -> Array(UInt8) = { n, size ->
+  def last = checkedSize("toBigEndian", size) - 1
+  array.init(size, { i -> UInt8.fromInt(int.bitAnd(int.shiftRight(n, (last - i) * 8), 255)) })
+}
+
+--| The low `size` bytes of `n`, as [`toBigEndian`] gives them, but the low one first.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.toLittleEndian(258, 4) == Array[2, 1, 0, 0])
+  ```
+export def toLittleEndian: int, int -> Array(UInt8) = { n, size ->
+  array.init(
+    checkedSize("toLittleEndian", size)
+    { i -> UInt8.fromInt(int.bitAnd(int.shiftRight(n, i * 8), 255)) }
+  )
+}
+
+--| Whether `bytes` has all of the `size` bytes at `at`.
+def hasAll: Array(UInt8), int, int -> bool = { bytes, at, size ->
+  at >= 0 and at <= array.length(bytes) - size
+}
+
+--| The integer whose bytes from its high one to its low one are those of `bytes` from `i`, `step` apart,
+  `left` of them, after those read so far, `value`.
+def integerFrom: Array(UInt8), int, int, int, int -> int = { bytes, i, step, left, value ->
+  if left == 0
+    then value
+    else integerFrom(
+      bytes
+      i + step
+      step
+      left - 1
+      int.bitOr(int.shiftLeft(value, 8), byteAt(bytes, i))
+    )
+}
+
+--| `n`, whose low `size` bytes are an integer in two's complement, as that integer.
+def signed: int, int -> int = { n, size ->
+  int.shiftRight(int.shiftLeft(n, 64 - size * 8), 64 - size * 8)
+}
+
+--| The unsigned integer that the `size` bytes at `at` of `bytes` write, from 1 to 8 of them, the high
+  one first, or `#notFound` when `bytes` doesn't have them all. One of 8 bytes that is 2⁶³ or more
+  doesn't fit an `int`, and is given as the negative one of the same bits. A size that isn't from 1 to 8
+  stops the program, as [`crash`] does.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.bigEndianAt(Array[9, 1, 2], 1, 2) == #some(258))
+  assert(encoding.bigEndianAt(Array[9, 1, 2], 2, 2) == #notFound)
+  ```
+export def bigEndianAt: Array(UInt8), int, int -> #some(int) | #notFound = { bytes, at, size ->
+  if hasAll(bytes, at, checkedSize("bigEndianAt", size))
+    then #some(integerFrom(bytes, at, 1, size, 0))
+    else #notFound
+}
+
+--| The signed integer, in two's complement, that the `size` bytes at `at` of `bytes` write, as
+  [`bigEndianAt`] gives the unsigned one.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.signedBigEndianAt(Array[255, 254], 0, 2) == #some(-2))
+  ```
+export def signedBigEndianAt: Array(UInt8), int, int -> #some(int) | #notFound = {
+  | bytes, at, size ->
+    if hasAll(bytes, at, checkedSize("signedBigEndianAt", size))
+      then #some(signed(integerFrom(bytes, at, 1, size, 0), size))
+      else #notFound
+}
+
+--| The unsigned integer that the `size` bytes at `at` of `bytes` write, as [`bigEndianAt`] gives it, but
+  the low one first.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.littleEndianAt(Array[9, 1, 2], 1, 2) == #some(513))
+  ```
+export def littleEndianAt: Array(UInt8), int, int -> #some(int) | #notFound = { bytes, at, size ->
+  if hasAll(bytes, at, checkedSize("littleEndianAt", size))
+    then #some(integerFrom(bytes, at + size - 1, -1, size, 0))
+    else #notFound
+}
+
+--| The signed integer, in two's complement, that the `size` bytes at `at` of `bytes` write, as
+  [`littleEndianAt`] gives the unsigned one.
+
+  ```nanyx test
+  import nanyx/encoding as encoding
+
+  assert(encoding.signedLittleEndianAt(Array[254, 255], 0, 2) == #some(-2))
+  ```
+export def signedLittleEndianAt: Array(UInt8), int, int -> #some(int) | #notFound = {
+  | bytes, at, size ->
+    if hasAll(bytes, at, checkedSize("signedLittleEndianAt", size))
+      then #some(signed(integerFrom(bytes, at + size - 1, -1, size, 0), size))
+      else #notFound
 }
