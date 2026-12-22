@@ -185,10 +185,7 @@ type private FunctionEmitter(context: EmitContext) =
     let probeBudgetBefore = lazy (freshLocal "__probe_budget" "i32")
 
     // The locals its arithmetic on ints checks for overflow with.
-    let intScratch: IntArithmeticCode.Scratch =
-        { Left = lazy (freshLocal "__checked_left" "i64")
-          Right = lazy (freshLocal "__checked_right" "i64")
-          Result = lazy (freshLocal "__checked" "i64") }
+    let intScratch = IntArithmeticCode.scratch freshLocal
 
     // The split points of the function, when it is a state machine (see `CoreIrSplitPoints`), its name and its result,
     // and the locals it keeps its state in and the temporaries it keeps in locals (see `TaskLowering`).
@@ -661,24 +658,7 @@ type private FunctionEmitter(context: EmitContext) =
                 operands
                 |> List.mapi (fun index operand ->
                     join "\n    " [ atomsAfter (index > 0) [ operand ]; (if atomType operand = IrInt then "" else "i64.extend_i32_s") ])
-            let code =
-                match operands, operandCodes with
-                | [ left; right ], [ leftCode; rightCode ] when (IntArithmeticCode.helperOf op).IsSome ->
-                    let readAs (operand: Atom) =
-                        match operand with
-                        | AInt value -> IntArithmeticCode.Constant value
-                        | AVar v when v.Kind <> Temp && v.Type = IrInt -> IntArithmeticCode.Held(localName v)
-                        | _ -> IntArithmeticCode.OnStack
-                    IntArithmeticCode.checkedOperation helper intScratch op (readAs left, leftCode) (readAs right, rightCode)
-                | _ ->
-                    let instruction =
-                        match op with
-                        | "//" | "%" -> $"call ${helper (DivisionCode.intHelper op).Value}"
-                        | _ ->
-                            match wasmIntInstruction op with
-                            | Some instruction -> instruction
-                            | None -> internalError $"no instruction for the operator `{op}` on ints"
-                    operandCodes @ [ instruction ]
+            let code = IntArithmeticCode.operation helper intScratch op (List.zip operands operandCodes)
             // Arithmetic gives an int and a comparison a bool, taken as the type the expression has.
             let given = if arithmetic.Contains op then IrInt else IrBool
             join "\n    " (code @ [ conversion given expr.Type ])

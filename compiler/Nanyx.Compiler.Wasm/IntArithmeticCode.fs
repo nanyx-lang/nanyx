@@ -5,7 +5,10 @@
 /// gives back the same result.
 module internal Transpiler.Wasm.IntArithmeticCode
 
+open Transpiler.Wasm.CoreIr
+open Transpiler.Wasm.CoreIrEmitLocals
 open Transpiler.Wasm.WasmRuntime
+open Transpiler.Wasm.Wat
 
 /// How an operand can be read.
 type Operand =
@@ -22,8 +25,14 @@ type Scratch =
       Right: Lazy<string>
       Result: Lazy<string> }
 
+/// A function's `Scratch`, its locals made by `freshLocal` from a prefix and a WebAssembly type.
+let scratch (freshLocal: string -> string -> string) : Scratch =
+    { Left = lazy (freshLocal "__checked_left" "i64")
+      Right = lazy (freshLocal "__checked_right" "i64")
+      Result = lazy (freshLocal "__checked" "i64") }
+
 /// The helper that does `op`, `+`, `-` or `*`, and stops the program on an overflow.
-let helperOf (op: string) : string option =
+let private helperOf (op: string) : string option =
     match op with
     | "+" -> Some Helpers.intAdd
     | "-" -> Some Helpers.intSub
@@ -75,7 +84,7 @@ let private mayOverflowProduct (left: Operand) (right: Operand) =
 
 /// The code of `op`, one of those `helperOf` has a helper for, on `left` and `right`, each given with the code that
 /// evaluates it, which is run in order. `helper` gives the name of a helper, which the module then has.
-let checkedOperation (helper: string -> string) (scratch: Scratch) (op: string) (left: Operand * string) (right: Operand * string) : string list =
+let private checkedOperation (helper: string -> string) (scratch: Scratch) (op: string) (left: Operand * string) (right: Operand * string) : string list =
     let call = $"call ${helper (helperOf op).Value}"
     match left, right with
     // Worked out already unless it overflows (see `CoreIrConstants`).
@@ -109,3 +118,24 @@ let checkedOperation (helper: string -> string) (scratch: Scratch) (op: string) 
           "drop"
           "end"
           $"local.get ${result}" ]
+
+/// How `atom` can be read, once the code that evaluates it has run.
+let private operandOf (atom: Atom) : Operand =
+    match atom with
+    | AInt value -> Constant value
+    | AVar v when v.Kind <> Temp && v.Type = IrInt -> Held(localName v)
+    | _ -> OnStack
+
+/// The code of the operator `op` on ints, given each operand with the code that leaves its value on the stack as an
+/// `i64`. `helper` gives the name of a helper, which the module then has.
+let operation (helper: string -> string) (scratch: Scratch) (op: string) (operands: (Atom * string) list) : string list =
+    match operands with
+    | [ left, leftCode; right, rightCode ] when (helperOf op).IsSome ->
+        checkedOperation helper scratch op (operandOf left, leftCode) (operandOf right, rightCode)
+    | _ ->
+        let instruction =
+            match DivisionCode.intHelper op, wasmIntInstruction op with
+            | Some division, _ -> $"call ${helper division}"
+            | None, Some instruction -> instruction
+            | None, None -> internalError $"no instruction for the operator `{op}` on ints"
+        List.map snd operands @ [ instruction ]

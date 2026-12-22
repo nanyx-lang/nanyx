@@ -23,7 +23,6 @@
     <Compile Include="WasmAllocator.fs" />
     <Compile Include="WasmRegions.fs" />
     <Compile Include="WasmRuntime.fs" />
-    <Compile Include="IntArithmeticCode.fs" />
     <Compile Include="ComponentEntry.fs" />
     <Compile Include="ComponentAbi.fs" />
     <Compile Include="Interpolation.fs" />
@@ -101,6 +100,7 @@
     <Compile Include="ComponentCallback.fs" />
     <Compile Include="CoreIrEmitIntrinsics.fs" />
     <Compile Include="CoreIrEmitLocals.fs" />
+    <Compile Include="IntArithmeticCode.fs" />
     <Compile Include="CoreIrEmitArms.fs" />
     <Compile Include="CoreIrEmitStoreWalk.fs" />
     <Compile Include="CoreIrEmitImports.fs" />
