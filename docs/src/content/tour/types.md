@@ -53,7 +53,7 @@ There is no separate `number` type. Generic code over numbers requires a [contex
 
 `char` is one Unicode scalar value. It has no literal of its own: a string literal is a `char` where one is expected, as `200` is a `UInt8` where one is expected ([Characters](../language-guide/types-in-depth#characters)).
 
-The lowercase names are aliases, keywords that each mean a capitalised type: `string` is `Utf8String`, `int` is `Int64`, `list` is `List` ([Built-in type names](../language-guide/types-in-depth#built-in-type-names)).
+The lowercase names are aliases, keywords that each mean a capitalised type: `string` is `Utf8String`, `int` is `Int64`, `byte` is `UInt8`, `list` is `List` ([Built-in type names](../language-guide/types-in-depth#built-in-type-names)).
 
 # Record types
 

@@ -412,24 +412,92 @@ let unitAt (result: CompileResult) (offset: int) : HoverInfo option =
         literal |> Option.orElseWith inType |> Option.orElseWith declaration
     | _ -> None
 
+/// What is before the dot of the qualified name at `offset`, where `offset` is on it, with its span: `int` in
+/// `int.toString(n)`, `n \int.toString`, `int.toString` as a value, or `def int.double`. `None` for a local value's
+/// name, as `list` in `{ list -> list.length }`.
+let private qualifierAt (syntax: Module) (typed: TypedModule) (offset: int) : (Identifier * SourceSpan) option =
+    let before (name: Identifier) (span: SourceSpan) =
+        match name.LastIndexOf '.' with
+        | dot when dot > 0 ->
+            let qualifier = { span with End = span.Start + dot }
+            if contains offset qualifier then Some (name.Substring(0, dot), qualifier) else None
+        | _ -> None
+    let used () =
+        expressionsAt offset syntax
+        |> List.tryPick (fun expr ->
+            match expr.Kind with
+            | FunctionCall(name, Some span, _)
+            | Pipe(_, name, Some span, _) -> before name span
+            | MemberAccess({ Kind = IdentifierExpr name } as target, _, _) when contains offset target.Span -> Some (name, target.Span)
+            | IdentifierExpr name -> before name expr.Span
+            | _ -> None)
+    let declared () =
+        typed.Declared
+        |> Map.toSeq
+        |> Seq.tryPick (fun ((_, declarer), names) -> if declarer = DefValue then names |> List.tryPick (fun (name, span) -> before name span) else None)
+    let isLocal (name: Identifier) =
+        typed.Scopes
+        |> Map.exists (fun id scope ->
+            contains offset scope
+            && (let symbol = typed.Symbols.[id]
+                symbol.Name = name && (symbol.Kind = LocalValue || symbol.Kind = Parameter || symbol.Kind = PatternVariable)))
+    used () |> Option.orElseWith declared |> Option.filter (fst >> isLocal >> not)
+
 /// The hover on a built-in type's name, such as `int`, `Int64` or `List`, written in a type in the compiled root module at
-/// `offset`: what the type is (see `BuiltInTypeHover`). `None` when none is there, or when the module defines a type of
-/// that name, which is that type.
+/// `offset`, or before the dot of a definition attached to it: what the type is, and what a shorthand stands for (see
+/// `BuiltInTypeHover`). `None` when none is there, or when the module defines a type of that name, which is that type.
 let builtInTypeAt (result: CompileResult) (offset: int) : HoverInfo option =
     match result.Syntax, result.Typed with
     | Some syntax, Some typed ->
+        let named (name: Identifier) (span: SourceSpan) =
+            if contains offset span && not (typed.TypeDefs.ContainsKey name) then
+                BuiltInTypeHover.describe name |> Option.map (fun (written, note) -> { Type = written; Span = span; Note = Some note })
+            else
+                None
         typeExprsAt offset syntax
         |> List.tryPick (fun typeExpr ->
-            let named (name: Identifier) (span: SourceSpan) =
-                if contains offset span && not (typed.TypeDefs.ContainsKey name) then
-                    BuiltInTypeHover.describe name |> Option.map (fun (written, note) -> { Type = written; Span = span; Note = Some note })
-                else
-                    None
             match typeExpr.Kind with
             | TypeName name -> named name typeExpr.Span
             | TypeApply(name, _) -> named name { typeExpr.Span with End = typeExpr.Span.Start + name.Length }
             | _ -> None)
+        |> Option.orElseWith (fun () -> qualifierAt syntax typed offset |> Option.bind (fun (name, span) -> named name span))
     | _ -> None
+
+/// The hover on an `ok` at `offset` in the compiled root module, in a value, a pattern or a type: that it is `#some()`.
+/// `None` elsewhere, and on a `#some()` written out, which the parser reads as the same tag but is longer.
+let okAt (result: CompileResult) (offset: int) : HoverInfo option =
+    match result.Syntax with
+    | None -> None
+    | Some syntax ->
+        let isWritten (tag: Identifier) (span: SourceSpan) =
+            tag = OkSyntax.tag && contains offset span && span.End - span.Start = OkSyntax.keyword.Length
+        let around = expressionsAt offset syntax
+        let inPatterns (patterns: Pattern list) =
+            patterns
+            |> List.collect Pattern.within
+            |> List.tryPick (fun pattern ->
+                match pattern.Kind with
+                | TagPattern(tag, _) when isWritten tag pattern.Span -> Some (false, pattern.Span)
+                | _ -> None)
+        let inExpression () =
+            around
+            |> List.tryPick (fun expr ->
+                match expr.Kind with
+                | TagExpr(tag, _) when isWritten tag expr.Span -> Some (false, expr.Span)
+                | Match(_, arms)
+                | Except(_, arms) -> arms |> List.collect fst |> inPatterns
+                | _ -> None)
+        let inType () =
+            typeExprsAt offset syntax
+            |> List.tryPick (fun typeExpr ->
+                match typeExpr.Kind with
+                | TypeTag(tag, _) when isWritten tag typeExpr.Span -> Some (true, typeExpr.Span)
+                | _ -> None)
+        inExpression ()
+        |> Option.orElseWith inType
+        |> Option.map (fun (isType, span) ->
+            let written, note = BuiltInTypeHover.describeOk isType
+            { Type = written; Span = span; Note = Some note })
 
 /// The hover on a `???` at `offset` in the compiled root module whose expected type the code around it says (see
 /// `TypedHoles`): that type, with made-up type variables named by `names`, and what would fill it. `None` on anything
