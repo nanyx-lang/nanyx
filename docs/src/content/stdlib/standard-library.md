@@ -45,6 +45,8 @@ The standard library is the modules under `nanyx/`. The [prelude](./prelude) is 
 - [clock](./clock) — `Clock`, the time of day from `now`, a timer from `ticks`, and `sleep` (`nanyx/clock`)
 - [keyvalue](./keyvalue) — `KeyValue`, a store of strings by key, which keeps state between a server's requests
   (`nanyx/keyvalue`)
+- [memorycache](./memorycache) — `MemoryCache`, a cache of strings by key, each kept for a time, which a server's
+  requests share (`nanyx/memorycache`)
 - [tcp](./tcp) — `Tcp`, connections over TCP that read and write bytes, on which a network protocol's client is written
   (`nanyx/tcp`)
 - [host](./host) — what a host package is written on, which a program never imports (`nanyx/host`):

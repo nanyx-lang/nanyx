@@ -5,13 +5,14 @@
   [`Console`], which reads and writes the standard streams, [`Env`], [`FileSystem`], which reads
   and writes files, [`Http`], which makes HTTP requests, [`Random`], which draws from the operating
   system's random source, [`Clock`], which reads its clocks, [`Tcp`], which opens connections over
-  TCP, and `Async`, which the calls that wait require. `Console`, `Env`, `FileSystem`, `Random` and `Clock` are written on WASI's
-  functions, and `Http` and `Tcp` on the `nanyx` runtime's own `nanyx:http` and `nanyx:tcp`, since
-  WASI preview 1 has no networking. They are written in the host library `nanyx.wasi`, which declares WASI's functions
+  TCP, [`MemoryCache`], which keeps values for a time, and `Async`, which the calls that wait require.
+  `Console`, `Env`, `FileSystem`, `Random` and `Clock` are written on WASI's functions, and `Http`,
+  `Tcp` and `MemoryCache` on the `nanyx` runtime's own `nanyx:http`, `nanyx:tcp` and
+  `nanyx:memorycache`, since WASI preview 1 has no networking. They are written in the host library `nanyx.wasi`, which declares WASI's functions
   with `@extern` and calls them with the [`HostRuntime`] the toolchain provides to it, passing their
   buffers in memory with `nanyx/host.memory`: `Console`, `Env` and `FileSystem` in its
   `preview1.system`, which the test host's `@test(#io)` tests run with too, and the random source,
-  the clocks, `nanyx:http` and `nanyx:tcp`, which the HTTP host shares.
+  the clocks and the runtime's own imports, which the HTTP host shares.
 export module cli.host
 
 import (
@@ -19,12 +20,14 @@ import (
   nanyx/clock as (Clock)
   nanyx/host as (cancelled)
   nanyx/host
+  nanyx/memorycache as (MemoryCache)
   nanyx/random as (Random)
   nanyx/tcp as (Tcp)
   nanyx.cli/console as (Console)
   nanyx.cli/env as (Env)
   nanyx.fs/filesystem as (FileSystem)
   nanyx.http/client as (Http)
+  nanyx.wasi/memorycache as (cachedOnRuntime, cacheOnRuntime, uncacheOnRuntime)
   nanyx.wasi/preview1 as (timeOn, systemBits)
   nanyx.wasi/preview1.system as wasiSystem
   nanyx.wasi/runtime as (sendThroughRuntime, sleepOnRuntime)
@@ -36,10 +39,11 @@ import (
   the program was started with, a `Clock` that reads the operating system's clocks, a `FileSystem`
   that reads and writes the directories the runtime opened for it, an `Http` that makes requests
   through the runtime, a `Random` that draws from the operating system, a `Tcp` that connects
-  through the runtime, and `Async`, so that it may wait, and gives back what `f` returns. A component's export that requires contexts is called
-  through it.
+  through the runtime, a `MemoryCache` in the runtime's memory, and `Async`, so that it may wait, and
+  gives back what `f` returns. A component's export that requires contexts is called through it.
 export def provide
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a) -> a
+  : [HostRuntime, Async]
+    ([Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random, Tcp] () -> a) -> a
   = { f ->
     -- As `nanyx.wasi`'s `preview1.system.provide` loads them, written here so that a crash's stack has no
     -- frame for a function that loads them.
@@ -105,6 +109,12 @@ export def provide
 
     use Random(bits = { _ -> systemBits() })
 
+    use MemoryCache(
+      cachedValue = { key -> cachedOnRuntime(key) }
+      cacheValue = { key, value, time -> cacheOnRuntime(key, value, time) }
+      uncacheValue = { key -> uncacheOnRuntime(key) }
+    )
+
     use Clock(
       now = { _ -> Instant.epoch \plus(timeOn(0)) }
       ticks = { _ -> timeOn(1) }
@@ -117,7 +127,8 @@ export def provide
 --| Runs `entry`, the program's entry point, in the contexts [`provide`] provides. What `entry`
   returns is ignored.
 export def run
-  : [HostRuntime, Async] ([Async, Clock, Console, Env, FileSystem, Http, Random, Tcp] () -> a) -> ()
+  : [HostRuntime, Async]
+    ([Async, Clock, Console, Env, FileSystem, Http, MemoryCache, Random, Tcp] () -> a) -> ()
   = { entry ->
     ignore(provide(entry))
   }

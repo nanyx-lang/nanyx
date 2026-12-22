@@ -206,6 +206,7 @@
     <Compile Include="Features\Hosts\RunTcpTests.fs" />
     <Compile Include="Features\Hosts\RunTcpReaderTests.fs" />
     <Compile Include="Features\Hosts\RunConnectionPoolTests.fs" />
+    <Compile Include="Features\Hosts\RunMemoryCacheTests.fs" />
     <Compile Include="Features\Hosts\RunTlsTests.fs" />
     <Compile Include="Features\Hosts\RunHostMemoryTests.fs" />
     <Compile Include="Features\Hosts\ChooseHostTests.fs" />

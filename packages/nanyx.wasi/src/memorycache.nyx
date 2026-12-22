@@ -1,0 +1,47 @@
+--| The `nanyx` runtime's own `nanyx:memorycache`, a cache in the memory of the process that runs the
+  program, on which the hosts' core roots provide `MemoryCache` under `nanyx run`. It outlives the
+  program's instance, so that one request of a served program finds what an earlier one kept.
+export module memorycache
+
+import nanyx/host
+
+@extern("nanyx:memorycache", "get")
+def cacheGet: [HostRuntime] Int32, Int32 -> Int32
+
+@extern("nanyx:memorycache", "receive")
+def cacheReceive: [HostRuntime] Int32 -> ()
+
+@extern("nanyx:memorycache", "set")
+def cacheSet: [HostRuntime] Int32, Int32, Int32, Int32, int -> ()
+
+@extern("nanyx:memorycache", "delete")
+def cacheDelete: [HostRuntime] Int32, Int32 -> ()
+
+-- Keys and values are passed as UTF-8. `get` keeps the value it finds, and gives its length, which
+-- `receive` then copies to where the program has made room for it, or -1 when it finds none.
+
+--| The value the cache keeps under `key`, or `#notFound` when there is none.
+export def cachedOnRuntime: [HostRuntime] string -> #some(string) | #notFound = { key ->
+  def length = cacheGet(addressOf(key), byteLength(key))
+  keepAlive(key)
+
+  if length < 0 then #notFound else
+    def buffer = allocate(length + 1)
+    cacheReceive(buffer)
+    def value = stringAt(buffer, length)
+    free(buffer)
+    #some(value)
+}
+
+--| Keeps `value` under `key` in the cache for `time`, in place of what was kept there.
+export def cacheOnRuntime: [HostRuntime] string, string, Time(int) -> () = { key, value, time ->
+  cacheSet(addressOf(key), byteLength(key), addressOf(value), byteLength(value), time // 1ns)
+  keepAlive(key)
+  keepAlive(value)
+}
+
+--| Removes what the cache keeps under `key`, if anything is.
+export def uncacheOnRuntime: [HostRuntime] string -> () = { key ->
+  cacheDelete(addressOf(key), byteLength(key))
+  keepAlive(key)
+}
