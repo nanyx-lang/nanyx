@@ -16,6 +16,12 @@ A program can now encrypt a TCP connection with TLS, and keep a connection open 
 database client such as nanyx.postgres can reach a server that isn't on the same machine or a private network, and a
 request no longer has to connect and sign in each time. Watching a large package's tests got faster, too.
 
+**Language**
+
+- `byte` is another name for `UInt8`, as `int` is for `Int64`: in a type (`array(byte)`), before a dot (`byte.toInt`) and
+  in `def byte.double`. A value named `byte` or `seq` still reads its own fields
+  ([Sized numbers](../language-guide/sized-numbers)).
+
 **Standard library**
 
 - `tcp.secure(connection, serverName, trust)` puts TLS over an open connection, and checks the server's certificate
@@ -41,6 +47,8 @@ request no longer has to connect and sign in each time. Watching a large package
 - The formatter drops brackets the parser doesn't need: around a `match` on a tuple, around a tuple pattern that is a
   whole arm, and around an `if`, `match`, `for` or `:=` that is an arm's result when more arms follow
   ([Formatter](../standard-tools/formatter)).
+- Hovering a shorthand type, such as `byte`, `list` or `seq`, says what it stands for, as `type byte = UInt8`, also
+  before a dot, and hovering `ok` shows `#some()`.
 
 **Performance**
 
