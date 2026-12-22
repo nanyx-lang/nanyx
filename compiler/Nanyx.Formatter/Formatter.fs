@@ -83,7 +83,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | IsSyntax.Test(_, _, None) -> isOperator.Precedence < position.Prec
         | IsSyntax.Test(_, _, Some _) -> precedence "and" < position.Prec
         // `yield x`, `try x` and `return x` end at the line break, so an arm's body, which is on a line of its own, needs no
-        // brackets around one; its value is bracketed instead if it takes the arms after it (see `workflowValuePosition`).
+        // brackets around one (see `workflowValuePosition`).
         | WorkflowBindExpr _
         | WorkflowReturnExpr _ when position.Inline -> position.Prec >= prefixPrecedence
         | _ when isOpenEnded e -> not position.Tail || position.Prec >= prefixPrecedence
@@ -105,7 +105,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
 
     /// Where the value of `yield x`, `try x` or `return x` printed at `position` goes: anything goes, but on a statement's
     /// spine, where the keyword is not bracketed, a value that takes everything after it is bracketed unless nothing
-    /// follows, as in `| a -> yield (match x ...)` before another arm. A keyword there ends at the line break as its
+    /// follows, as nothing does an arm's body. A keyword there ends at the line break as its
     /// value does, so `| a -> return try b` keeps the spine's position.
     and workflowValuePosition (position: Position) (value: Expression) =
         match value.Kind with
@@ -154,7 +154,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | WithSyntax.Call(record, updates) -> cat [ expr operandPosition record; text " with "; exprBare full updates ]
         | ForSyntax.Call(iterables, loop, parameters, _) when parameters = List.init iterables.Length (fun index -> (ForSyntax.element (index + 1), None)) ->
             forDoc iterables loop
-        | WhileSyntax.Call(condition, body) -> cat [ text "while "; expr { full with Tail = false } condition; armBody true body ]
+        | WhileSyntax.Call(condition, body) -> cat [ text "while "; expr { full with Tail = false } condition; armBody body ]
         | MapSyntax.Call entries -> mapDoc e.Span entries
         | FunctionCall(n, _, [ Kind (RecordExpr fields) ]) when n = SpreadSyntax.builtIn -> recordFieldsDoc true e.Span.Start e.Span.End fields
         | AssignSyntax.Call(target, value) -> cat [ expr operandPosition target; text " := "; expr { full with Tail = position.Tail } value ]
@@ -293,6 +293,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
           Block = block
           StatementsInSequence = statementsInSequence
           SemicolonLine = semicolonLine
+          UnbracketedTuple = unbracketedTuple
           ArmsInSequence = armsInSequence
           Pattern = pattern
           TypeExpr = typeExpr }
@@ -308,9 +309,9 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
     /// Branching constructs in the module, with their parts printed as the rest of the module's are.
     and branches () : BranchPrinter = BranchPrinter(options.IndentSize, sourceText, placement, parts ())
 
-    and armsInSequence (start: int) (finish: int) (arms: MatchArm list) : Doc = (branches ()).ArmsInSequence start finish arms
+    and armsInSequence (tuples: ArmTuples) (start: int) (finish: int) (arms: MatchArm list) : Doc = (branches ()).ArmsInSequence tuples start finish arms
 
-    and armBody (isLast: bool) (body: Expression) : Doc = (branches ()).ArmBody isLast body
+    and armBody (body: Expression) : Doc = (branches ()).ArmBody body
 
     /// Whether `e` is a block of statements as written, not one the parser made up for a call on a call's result (see
     /// `CallResultSyntax`), which is written as that call.
@@ -468,7 +469,7 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
         | Block _ when isWrittenBlock value -> cat [ head; underHead (nest (cat [ hard; block value ])) ]
         | Lambda(parameters, body, _) when typeOpt.IsSome && not (isTrivial (snd ((lambdas ()).WrittenLambda value parameters body))) ->
             cat [ head; underHead (cat [ text " "; lambdaDoc value parameters body true ]) ]
-        | _ -> cat [ head; underHead (cat [ text " "; defValueDoc value ]) ]
+        | _ -> cat [ head; underHead (cat [ text " "; unbracketedTuple value ]) ]
 
     /// A custom pattern's declaration (see `PatternSyntax`): `pattern`, its type, and its body after the `=`.
     and patternDoc (isExport: bool) (signatureType: TypeExpr) (value: Expression) : Doc =
@@ -489,11 +490,11 @@ let rec private render (unbracketed: bool) (options: Options) (parsed: SourceMod
             let patternText = sourceText.WrittenPattern span |> Option.defaultWith (fun () -> rebuiltPattern bindings)
             defDocNamed isExport "def" (text patternText) None value
 
-    /// A def's value that is a tuple, which needs no brackets after the `=`, `def point = 3, 4`: none where it fits on
+    /// A tuple where it needs no brackets, after a def's `=`, `def point = 3, 4`, or after `match`: none where it fits on
     /// the line and none of its items is an `if`, a `match` or a block, which would take in the items after it, else
     /// in brackets, as a tuple is broken over lines anywhere else (#2653). One with a comment among its items is always in
     /// brackets, which keep the comment (#4013).
-    and defValueDoc (value: Expression) : Doc =
+    and unbracketedTuple (value: Expression) : Doc =
         match value.Kind with
         | TupleExpr items when
             items |> List.forall (fun item -> match item.Kind with IfExpr _ | Match _ | Except _ | Block _ -> false | _ -> true)

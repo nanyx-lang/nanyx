@@ -21,8 +21,8 @@ export def shelfFor: string -> #some(string) | #none = { extension ->
 --| The shelf the file at `at` goes on. A hidden file, whose name starts with `.`, such as Tidy's own
   journal, has none.
 export def shelfOf: Path -> #some(string) | #none = { at ->
-  match (path.fileName(at), path.extension(at))
-    | (#some(name), #some(extension)) ->
+  match path.fileName(at), path.extension(at)
+    | #some(name), #some(extension) ->
       if string.startsWith(name, ".") then #none else shelfFor(extension)
     | _ -> #none
 }

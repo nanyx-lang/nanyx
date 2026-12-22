@@ -52,12 +52,12 @@ def spotsOf: list(list(Cell)), Cell -> list(Spot) = { rows, wanted ->
 export def Level.read: string, list(string) -> #some(Level) | #invalid(string) = { name, text ->
   def rows = text \map { line -> line \chars \map(cellOf) }
 
-  match (spotsOf(rows, #start), spotsOf(rows, #desk))
-    | ([start], [desk]) ->
+  match spotsOf(rows, #start), spotsOf(rows, #desk)
+    | [start], [desk] ->
       #some(
         Level(name = name, rows = rows, books = spotsOf(rows, #book), desk = desk, start = start)
       )
-    | ([_], _) -> #invalid("A plan needs one returns desk, D")
+    | [_], _ -> #invalid("A plan needs one returns desk, D")
     | _ -> #invalid("A plan needs one start, S")
 }
 

@@ -50,7 +50,7 @@ let ``A workflow keyword that is an arm's body is written without brackets, as i
     unchanged "def f = proc {\n  match x\n    | 1 -> try a\n    | _ -> try b\n}\n"
 
 [<Fact>]
-let ``A workflow keyword's value that takes the arms after it is bracketed in an arm that is not the last`` () =
+let ``A workflow keyword's value that ends in arms needs no brackets in an arm that is not the last`` () =
     let source (open': string) (close: string) =
         lines [
             "def f = seq {"
@@ -62,4 +62,5 @@ let ``A workflow keyword's value that takes the arms after it is bracketed in an
             "}"
         ]
         |> _.TrimEnd('\n')
-    formatsTo (source "yield (" ")") (source "(yield " ")")
+    formatsTo (source "yield " "") (source "(yield " ")")
+    formatsTo (source "yield " "") (source "yield (" ")")

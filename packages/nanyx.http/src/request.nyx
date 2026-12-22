@@ -43,9 +43,9 @@ export def Request.bodyText: Request -> #some(string) | #invalidUtf8 = { request
   `http://localhost:3000/hello/ada?greeting=hi`, and `/` for a URL with no path.
 export def Request.path: Request -> string = { request ->
   def afterScheme = match string.splitOnce(request.url, on = "://")
-    | #some(_, rest) -> (match string.indexOf(rest, "/")
+    | #some(_, rest) -> match string.indexOf(rest, "/")
       | #some(at) -> string.skip(rest, at)
-      | #notFound -> "/")
+      | #notFound -> "/"
     | #notFound -> request.url
 
   def withoutQuery = match string.splitOnce(afterScheme, on = "?")

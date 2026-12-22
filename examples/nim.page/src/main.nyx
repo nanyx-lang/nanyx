@@ -12,9 +12,9 @@ import (
   `Move` the turn is played in.
 def computerTurn: [Random] Strategy, Game -> Game = { strategy, game ->
   match strategy
-    | #perfect -> (use Move(move = perfect) in turn(game))
-    | #random -> (use Move(move = randomly) in turn(game))
-    | #cheating -> (use Move(move = cheating) in turn(game))
+    | #perfect -> use Move(move = perfect) in turn(game)
+    | #random -> use Move(move = randomly) in turn(game)
+    | #cheating -> use Move(move = cheating) in turn(game)
     | #human -> game
 }
 

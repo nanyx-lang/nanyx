@@ -176,8 +176,8 @@ export def mapEntries: Expr -> #some(list((Expr, Expr))) | #none = { e ->
 
   match e.kind
     | #call(c) ->
-      match (c.name, c.arguments)
-        | ("__map", [entries]) ->
+      match c.name, c.arguments
+        | "__map", [entries] ->
           match entries.kind
             | #list(items) ->
               def pairs = list.filterMap(items, entry)

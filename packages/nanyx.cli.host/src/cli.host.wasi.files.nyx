@@ -368,7 +368,7 @@ def writeWith
         written
       | e ->
         match kindAt(at)
-          | #some(kind) -> (if kind == directoryType then #isDirectory else e)
+          | #some(kind) -> if kind == directoryType then #isDirectory else e
           | _ -> e
   }
 

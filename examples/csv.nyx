@@ -34,8 +34,8 @@ def toCsvLine: Stock -> string = { s ->
 def fromCsvLine: string -> #some(Stock) | #malformed = { line ->
   match line \string.split(on = ",")
     | [ticker, name, price, change, pct] ->
-      match (float.fromString(price), float.fromString(change), float.fromString(pct))
-        | (#some(price), #some(change), #some(pct)) ->
+      match float.fromString(price), float.fromString(change), float.fromString(pct)
+        | #some(price), #some(change), #some(pct) ->
           #some(
             Stock(ticker = ticker, name = unquote(name), price = price, change = change, pct = pct)
           )

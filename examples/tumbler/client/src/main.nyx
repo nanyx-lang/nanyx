@@ -47,20 +47,20 @@ def played: Board, Msg -> (Board, (#send(string) | #none)) = { board, msg ->
   Enter does in the lobby or once a vault is finished; the server's vault becomes the board; and
   any other message plays the board, counting it in the record if that finishes it.
 def step: Model, Msg -> (Model, Ask) = { model, msg ->
-  match (model.screen, msg)
-    | (#opening, #opened(vault)) -> (model with (screen = #vault(Board.new(vault))), #none)
-    | (#opening, #unopened(why)) -> (model with (screen = #lobby(#some(why))), #none)
-    | (#opening, _) -> (model, #none)
-    | (_, #start(kind)) -> (model with (screen = #opening), #open(kind))
-    | (#lobby(_), #submit) -> (model with (screen = #opening), #open(#random))
-    | (#lobby(_), _) -> (model, #none)
-    | (#vault(board), _) ->
+  match model.screen, msg
+    | #opening, #opened(vault) -> (model with (screen = #vault(Board.new(vault))), #none)
+    | #opening, #unopened(why) -> (model with (screen = #lobby(#some(why))), #none)
+    | #opening, _ -> (model, #none)
+    | _, #start(kind) -> (model with (screen = #opening), #open(kind))
+    | #lobby(_), #submit -> (model with (screen = #opening), #open(#random))
+    | #lobby(_), _ -> (model, #none)
+    | #vault(board), _ ->
       if Board.over(board) and msg is #submit then (
         model with (screen = #opening)
         #open(#random)
       ) else
         match played(board, msg)
-          | (next, sent) ->
+          | next, sent ->
             def screened = Model(
               screen = #vault(next)
               stats = Stats.after(model.stats, board, next)
@@ -75,7 +75,7 @@ def step: Model, Msg -> (Model, Ask) = { model, msg ->
   whose answer comes back as a message.
 def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
   match step(model, msg)
-    | (next, ask) ->
+    | next, ask ->
       -- `later` is called here, not in a function of its own, which can't be compiled yet (#3756).
       match ask
         | #open(kind) ->
@@ -167,7 +167,7 @@ def stepped: Model, list(Msg) -> Model = { model, msgs ->
 --| The ask of `msg` in `model`.
 def asked: Model, Msg -> Ask = { model, msg ->
   match step(model, msg)
-    | (_, ask) -> ask
+    | _, ask -> ask
 }
 
 @test

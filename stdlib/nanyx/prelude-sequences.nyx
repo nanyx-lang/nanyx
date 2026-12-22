@@ -712,9 +712,7 @@ export def seq.takeWhile: ([c] seq(a)), ([d] a -> bool) -> [c, d] seq(a) = { s, 
   Sequence(
     next = {
       match s.next()
-        | #next(x, rest) -> (if predicate(x)
-          then #next(x, seq.takeWhile(rest, predicate))
-          else #done)
+        | #next(x, rest) -> if predicate(x) then #next(x, seq.takeWhile(rest, predicate)) else #done
         | #done -> #done
     }
   )
@@ -772,7 +770,7 @@ export def list.fromSeq: [c] ([c] seq(a)) -> list(a) = { s ->
   > 50 }` is `#some(8)`. It pulls `s` up to that element.
 export def seq.find: [c, d] ([c] seq(a)), ([d] a -> bool) -> #some(a) | #notFound = { s, matches ->
   match s.next()
-    | #next(x, rest) -> (if matches(x) then #some(x) else seq.find(rest, matches))
+    | #next(x, rest) -> if matches(x) then #some(x) else seq.find(rest, matches)
     | #done -> #notFound
 }
 
@@ -781,9 +779,9 @@ def seq.findIndexFrom
   : [c, d] ([c] seq(a)), ([d] a -> bool), int -> #some(int) | #notFound
   = { s, matches, index ->
     match s.next()
-      | #next(x, rest) -> (if matches(x)
+      | #next(x, rest) -> if matches(x)
         then #some(index)
-        else seq.findIndexFrom(rest, matches, index + 1))
+        else seq.findIndexFrom(rest, matches, index + 1)
       | #done -> #notFound
   }
 
@@ -835,7 +833,7 @@ export def seq.head: [c] ([c] seq(a)) -> #some(a) | #empty = { s ->
 export def seq.at: [c] ([c] seq(a)), int -> #some(a) | #notFound = { s, index ->
   if index < 0 then #notFound else
     match s.next()
-      | #next(x, rest) -> (if index == 0 then #some(x) else seq.at(rest, index - 1))
+      | #next(x, rest) -> if index == 0 then #some(x) else seq.at(rest, index - 1)
       | #done -> #notFound
 }
 

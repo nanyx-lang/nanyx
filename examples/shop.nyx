@@ -61,9 +61,9 @@ def parseLine: string -> #some(OrderLine) | #badLine(string) | #badQuantity(stri
 
 def parseQuantity = { text, sku, qty ->
   match int.fromString(qty)
-    | #some(n) -> (if n > 0
+    | #some(n) -> if n > 0
       then #some(OrderLine(sku = string.uppercase(sku), qty = n))
-      else #badQuantity(text))
+      else #badQuantity(text)
     | #invalidInt -> #badQuantity(text)
 }
 
@@ -187,8 +187,8 @@ def applyOp: string, int, int -> Calc(int) = { op, a, b ->
     | "+" -> #some(a + b)
     | "-" -> #some(a - b)
     | "*" -> #some(a * b)
-    | "/" -> (if b == 0 then #divideByZero else #some(a // b))
-    | "%" -> (if b == 0 then #divideByZero else #some(a % b))
+    | "/" -> if b == 0 then #divideByZero else #some(a // b)
+    | "%" -> if b == 0 then #divideByZero else #some(a % b)
     | "max" -> #some(math.max(a, b))
     | "min" -> #some(math.min(a, b))
     | other -> #unknownToken(other)

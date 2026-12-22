@@ -132,7 +132,7 @@ type OperatorPrinter(indentSize: int, source: string, sourceText: SourceText, pl
             | Match([ value ], arms) ->
                 match sourceText.PipedMatchAt e value with
                 | Some at ->
-                    let doc = cat [ text "\\match"; nest (cat [ hard; armsInSequence value.Span.End e.Span.End arms ]) ]
+                    let doc = cat [ text "\\match"; nest (cat [ hard; armsInSequence Unbracketed value.Span.End e.Span.End arms ]) ]
                     collect value ((value, at, true, doc) :: steps)
                 | None -> e, steps
             | _ -> e, steps

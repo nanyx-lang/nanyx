@@ -39,7 +39,7 @@ def isDrive: string -> bool = { text ->
   that is itself `..` is kept, and so is a `..` with none before it in a relative path.
 def upFrom: bool, list(string) -> list(string) = { rooted, kept ->
   match kept
-    | [] -> (if rooted then [] else [".."])
+    | [] -> if rooted then [] else [".."]
     | [latest, ...rest] -> if latest == ".." then ["..", ...kept] else rest
 }
 

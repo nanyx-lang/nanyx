@@ -81,6 +81,18 @@ but for a table, whose columns are the point of writing one.
 It never renames anything or reorders anything but imports. It changes whitespace and where lines break, puts back
 the brackets precedence needs and drops those it doesn't, and adds or removes blank lines.
 
+Brackets go where the code would mean something else, or nothing, without them. So a def's tuple, a `match` on a tuple
+and a tuple pattern that is a whole arm of a `match` or a `for` lose theirs, as do an `if` and a `match` that are an
+arm's result. A tuple that is an arm's or a function's result keeps its brackets, as the language needs them there:
+
+```nanyx
+def compared: int, int -> (string, int) = { a, b ->
+  match a, b
+    | 0, _ | _, 0 -> ("zero", 0)
+    | x, y -> if x < y then ("less", y - x) else ("more", x - y)
+}
+```
+
 ## Definitions
 
 A definition whose signature fits on the def's line stays on it, even when its value spans lines. One whose signature

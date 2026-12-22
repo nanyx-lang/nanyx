@@ -64,7 +64,7 @@ def picked: Board, string -> Board = { board, word ->
   def answer = if phase is #jammed then #some("abbey") else #none
 
   match Board.submit(typed)
-    | (sent, _) ->
+    | sent, _ ->
       Board.scored(
         sent
         Scored(marks = score("abbey", word), phase = phase, left = pickLimit - n, answer = answer)
@@ -81,7 +81,7 @@ def counted: Stats, list(string) -> Stats = { stats, words ->
   }
 
   match words \fold((stats, fresh), step)
-    | (s, _) -> s
+    | s, _ -> s
 }
 
 @test

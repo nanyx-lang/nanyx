@@ -47,7 +47,7 @@ def headerLines: list((string, string)) -> string = { headers ->
 --| Where the first `\n` in `bytes` at or after `at` is.
 def newlineFrom: Array(UInt8), int -> #some(int) | #notFound = { bytes, at ->
   match array.at(bytes, at)
-    | #some(byte) -> (if UInt8.toInt(byte) == 10 then #some(at) else newlineFrom(bytes, at + 1))
+    | #some(byte) -> if UInt8.toInt(byte) == 10 then #some(at) else newlineFrom(bytes, at + 1)
     | #notFound -> #notFound
 }
 
@@ -124,8 +124,8 @@ export def readRequest: Array(UInt8) -> #some(Request) | #malformed = { bytes ->
   match lineIn(bytes, 0)
     | #malformed -> #malformed
     | #some(name, next) ->
-      match (methodOf(name), lineIn(bytes, next))
-        | (#some(method), #some(url, after)) ->
+      match methodOf(name), lineIn(bytes, next)
+        | #some(method), #some(url, after) ->
           match numberLine(bytes, after)
             | #malformed -> #malformed
             | #some(timeout, more) ->

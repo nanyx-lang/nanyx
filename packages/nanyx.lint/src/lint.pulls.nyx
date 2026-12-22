@@ -94,7 +94,7 @@ def calleeOf: [Analysis] int, Symbol -> #some(Callee) | #none = { arity, called 
         match list.head(a.arguments)
           | #some(first) ->
             match first
-              | #variable(name) -> (if a.name == "Iterable" then #some(name) else #skip)
+              | #variable(name) -> if a.name == "Iterable" then #some(name) else #skip
               | _ -> #skip
           | #empty -> #skip
       | _ -> #skip
@@ -108,7 +108,7 @@ def calleeOf: [Analysis] int, Symbol -> #some(Callee) | #none = { arity, called 
 
           def parameter: Ty -> Parameter = { t ->
             match unaliased(t)
-              | #variable(name) -> (if list.contains(iterable, name) then #iterable else #other)
+              | #variable(name) -> if list.contains(iterable, name) then #iterable else #other
               | other -> if isSeq(other) then #seq else #other
           }
 
@@ -138,7 +138,7 @@ def writtenArguments: list(Expr) -> list(Expr) = { arguments ->
       match single.kind
         | #tuple(items) ->
           match list.head(items)
-            | #some(first) -> (if first.span.start == single.span.start then items else arguments)
+            | #some(first) -> if first.span.start == single.span.start then items else arguments
             | #empty -> arguments
         | _ -> arguments
     | _ -> arguments
@@ -198,7 +198,7 @@ def whileLoop: Expr -> #some(Expr, Expr) | #none = { e ->
   match e.kind
     | #call(c) ->
       match c.arguments
-        | [condition, body] -> (if c.name == "__while" then #some(condition, body) else #none)
+        | [condition, body] -> if c.name == "__while" then #some(condition, body) else #none
         | _ -> #none
     | _ -> #none
 }
@@ -252,7 +252,7 @@ def sources: [Analysis] MadeFrom, Expr -> Set(SymbolId) = { madeFrom, e ->
 
   def yielding =
     match forLoop(e)
-      | #some(loop) -> (if yields(loop.body) then #some(loop.iterables) else #none)
+      | #some(loop) -> if yields(loop.body) then #some(loop.iterables) else #none
       | #none -> #none
 
   match yielding
@@ -344,7 +344,7 @@ def pullsOf: [Analysis] MadeFrom, Expr -> Pulls = { madeFrom, e ->
 
   def walking =
     match forLoop(e)
-      | #some(loop) -> (if yields(loop.body) then #none else #some(loop))
+      | #some(loop) -> if yields(loop.body) then #none else #some(loop)
       | #none -> #none
 
   def calls = { () ->
@@ -450,8 +450,8 @@ def fixFor
           list.filterMap(
             withParameters(call)
             { entry ->
-              match (entry.0, entry.1.kind)
-                | (#seq, #name(_)) ->
+              match entry.0, entry.1.kind
+                | #seq, #name(_) ->
                   match symbolOf(entry.1.id)
                     | #some(named) ->
                       if named.id == held.id then
@@ -528,8 +528,8 @@ export def repeatedPulls: [Analysis] Module -> list(Report) = { m ->
   )
 
   def reportOf = { entry ->
-    match (entry.1, symbol(entry.0))
-      | ([first, again], #some(held)) ->
+    match entry.1, symbol(entry.0)
+      | [first, again], #some(held) ->
         def contexts = string.join(list.map(seqContextsOf(held.id), describe), ", ")
 
         def how =

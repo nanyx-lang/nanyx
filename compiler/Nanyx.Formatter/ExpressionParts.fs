@@ -4,6 +4,15 @@ module internal Nanyx.Formatter.ExpressionParts
 open Parser.Program
 open Nanyx.Formatter.Position
 
+/// How a tuple pattern that is all of an arm's pattern is written.
+type ArmTuples =
+    /// `| a, b -> ...`: in a `match` and a `for`, which take several patterns and a tuple of them alike (see
+    /// `PatternSpace.ofArm`).
+    | Unbracketed
+    /// `| (a, b) -> ...`: in a lambda, `{ | ... }`, which takes as many arguments as its arms have patterns, and in an
+    /// `except`.
+    | Bracketed
+
 /// The expression printer's functions that the printers taken out of it call back into, as `TypePrinter` and
 /// `CallPrinter` call back into `expr`.
 type ExpressionParts =
@@ -21,7 +30,11 @@ type ExpressionParts =
       /// A block written as statements separated by `;` on one line, as `a; b` with each `;` and the space after it a
       /// line break when its group is broken: the function building it. `None` for any other expression.
       SemicolonLine: Expression -> (unit -> Doc) option
-      /// Match arms one per line, with the comments between the offsets put back among them.
-      ArmsInSequence: int -> int -> MatchArm list -> Doc
+      /// A tuple without its brackets, or in them where it needs them: when it is broken over lines, or an item or a
+      /// comment in it would take in what is after it.
+      UnbracketedTuple: Expression -> Doc
+      /// Match arms one per line, with the comments between the offsets put back among them, a tuple pattern that is a
+      /// whole arm's written with or without its brackets.
+      ArmsInSequence: ArmTuples -> int -> int -> MatchArm list -> Doc
       Pattern: Pattern -> Doc
       TypeExpr: TypeExpr -> Doc }

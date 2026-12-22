@@ -73,10 +73,10 @@ def memoryBody: Expr -> #some(Expr) | #none = { e ->
   and then `__result`.
 def annotatedResult: list(Statement) -> #some(Expr) | #none = {
   | [defined, result] ->
-    match (defined.kind, result.kind)
-      | (#def(d), #expr(value)) ->
-        match (d.annotation, value.kind)
-          | (#some(_), #name(name)) ->
+    match defined.kind, result.kind
+      | #def(d), #expr(value) ->
+        match d.annotation, value.kind
+          | #some(_), #name(name) ->
             if d.name == "__result" and name == "__result" then #some(d.value) else #none
           | _ -> #none
       | _ -> #none

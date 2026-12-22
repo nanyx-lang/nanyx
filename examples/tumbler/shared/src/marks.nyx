@@ -60,7 +60,7 @@ export def opens: list(Mark) -> bool = { marks ->
 --| The lower-case letter of a key's text, if it is one letter from A to Z.
 export def letterOf: string -> #some(char) | #notALetter = { name ->
   match string.chars(string.lowercase(name))
-    | [c] -> (if c >= "a" and c <= "z" then #some(c) else #notALetter)
+    | [c] -> if c >= "a" and c <= "z" then #some(c) else #notALetter
     | _ -> #notALetter
 }
 

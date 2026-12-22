@@ -16,18 +16,18 @@ let ``Loops, ranges and with are printed as written`` () =
 }""")
     unchanged "def h = { r -> r with (a = 1, b = 2) }\n"
 
-// A loop on a match arm's line parses as the loop (#1835); the formatter brackets it, as it does any open-ended body of
-// an arm that isn't the last, which parses the same.
+// A loop on a match arm's line parses as the loop (#1835), which ends at the next arm's line, so brackets around it are
+// dropped.
 [<Fact>]
-let ``A for loop with arms in an arm that isn't the last is bracketed`` () =
+let ``A for loop with arms in an arm that isn't the last needs no brackets`` () =
     let source = """def f = { x ->
   match x
-    | #some(lines) -> for lines | line -> println(line)
+    | #some(lines) -> (for lines | line -> println(line))
     | #error(_) -> println("error")
 }"""
     let expected = """def f = { x ->
   match x
-    | #some(lines) -> (for lines | line -> println(line))
+    | #some(lines) -> for lines | line -> println(line)
     | #error(_) -> println("error")
 }"""
     Assert.Equal(normalized expected, format (normalized source))

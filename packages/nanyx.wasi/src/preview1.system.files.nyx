@@ -274,7 +274,7 @@ export def writeWith
         result
       | e ->
         match kindAt(at)
-          | #some(kind) -> (if kind == directoryKind then #isDirectory else e)
+          | #some(kind) -> if kind == directoryKind then #isDirectory else e
           | _ -> e
   }
 

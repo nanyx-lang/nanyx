@@ -367,7 +367,7 @@ def rank: Json -> int = {
 --| Whether `a` comes before `b`, after it, or is the same, in the order `sort` puts values in.
 export def compare: Json, Json -> #less | #equal | #greater = { a, b ->
   match a, b
-    | #number(x), #number(y) -> (if x < y then #less else if x > y then #greater else #equal)
+    | #number(x), #number(y) -> if x < y then #less else if x > y then #greater else #equal
     | #string(x), #string(y) -> string.compare(x, y)
     | #array(xs), #array(ys) -> compareLists(xs, ys)
     | _ ->

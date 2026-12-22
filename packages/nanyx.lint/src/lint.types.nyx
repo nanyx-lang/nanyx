@@ -61,7 +61,7 @@ def variablesInOrder: Ty -> list(string) = { ty ->
   def inOrder =
     match ty
       | #variable(name) -> [name]
-      | #named(n) -> (if n.isNominal then [] else list.flatMap(n.arguments, variablesInOrder))
+      | #named(n) -> if n.isNominal then [] else list.flatMap(n.arguments, variablesInOrder)
       | #function(f) -> list.flatMap([...f.contexts, f.input, f.output], variablesInOrder)
       | _ -> list.flatMap(parts(ty), variablesInOrder)
 
@@ -90,8 +90,8 @@ export def closedTags: [Analysis] Ty -> #some(list(string)) | #none = { ty ->
   false (or always true).
 export def noTagInCommon: [Analysis] Module -> list(Report) = { m ->
   def compared: string, Span, Ty, Ty -> #some(Report) | #skip = { operator, span, left, right ->
-    match (closedTags(left), closedTags(right))
-      | (#some(leftTags), #some(rightTags)) ->
+    match closedTags(left), closedTags(right)
+      | #some(leftTags), #some(rightTags) ->
         if list.any(leftTags, { name -> list.contains(rightTags, name) }) then
           #skip
         else
@@ -121,8 +121,8 @@ export def noTagInCommon: [Analysis] Module -> list(Report) = { m ->
       match e.kind
         | #binary(b) ->
           if b.operator == "==" or b.operator == "!=" then
-            match (typeOf(b.left.id), typeOf(b.right.id))
-              | (#some(left), #some(right)) -> compared(b.operator, e.span, left, right)
+            match typeOf(b.left.id), typeOf(b.right.id)
+              | #some(left), #some(right) -> compared(b.operator, e.span, left, right)
               | _ -> #skip
           else
             #skip
@@ -163,8 +163,8 @@ export def unannotatedExports: [Analysis] Module -> list(Report) = { m ->
   }
 
   def reportFor: Symbol -> #some(Report) | #skip = { symbol ->
-    match (symbol.declaration, signatureOf(symbol.id))
-      | (#some(at), #some(written)) ->
+    match symbol.declaration, signatureOf(symbol.id)
+      | #some(at), #some(written) ->
         def fix = (
           title = "Write the type of `{symbol.name}`"
           edits = [(span = spanBetween(text, at.end, at.end), newText = ": {written}")]
@@ -192,7 +192,7 @@ export def unannotatedExports: [Analysis] Module -> list(Report) = { m ->
         else
           -- A def's own name is the only top-level symbol declared within it.
           match list.find(topLevel, { symbol -> declaredWithin(item.span, #topLevel, symbol) })
-            | #some(symbol) -> (if symbol.isExported then reportFor(symbol) else #skip)
+            | #some(symbol) -> if symbol.isExported then reportFor(symbol) else #skip
             | #notFound -> #skip
       }
     )
@@ -283,8 +283,8 @@ export def resultOnlyTypeVariable: [Analysis] Module -> list(Report) = { _ ->
     list.filterMap(
       symbols()
       { symbol ->
-        match (symbol.kind, symbol.declaration)
-          | (#topLevel, #some(at)) ->
+        match symbol.kind, symbol.declaration
+          | #topLevel, #some(at) ->
             match typeOfSymbol(symbol.id)
               | #some(ty) -> reportFor(symbol, at, ty)
               | #unknown -> #skip
@@ -556,9 +556,9 @@ export def redundantTypeNames: [Analysis] Module -> list(Report) = { m ->
         match e.kind
           | #pipe(p) ->
             match p.nameSpan
-              | #some(nameSpan) -> (if redundantTypeName(e.id)
+              | #some(nameSpan) -> if redundantTypeName(e.id)
                 then reportAt(p.name, nameSpan)
-                else #skip)
+                else #skip
               | #none -> #skip
           | _ -> #skip
       }

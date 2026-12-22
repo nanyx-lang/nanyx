@@ -41,9 +41,9 @@ import nanyx.json/json as json
 def data = '{"name": "Alice", "age": 30}'
 
 match json.parse(data)
-  | #some(#object(user)) -> (match (json.member(user, "name"), json.member(user, "age"))
-    | (#some(#string(name)), #some(#number(age))) -> println("Hello, {name}, aged {age}!")
-    | _ -> println("Who are you?"))
+  | #some(#object(user)) -> match json.member(user, "name"), json.member(user, "age")
+    | #some(#string(name)), #some(#number(age)) -> println("Hello, {name}, aged {age}!")
+    | _ -> println("Who are you?")
   | #some(_) -> println("Expected an object")
   | #invalidJson(e) -> println("Invalid JSON at line {e.line}, column {e.column}: {e.message}")
 

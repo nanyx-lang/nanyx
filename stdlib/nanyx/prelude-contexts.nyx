@@ -22,7 +22,7 @@ export def __equals: a, a -> bool = { x, y ->
   compared element by element through that `Eq`. `!=` is `not` of it.
 export def __listEquals: [Eq(a)] list(a), list(a) -> bool = {
   | [], [] -> true
-  | [x, ...xs], [y, ...ys] -> (if x == y then __listEquals(xs, ys) else false)
+  | [x, ...xs], [y, ...ys] -> if x == y then __listEquals(xs, ys) else false
   | _, _ -> false
 }
 

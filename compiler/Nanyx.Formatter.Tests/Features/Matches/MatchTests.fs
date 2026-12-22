@@ -9,8 +9,8 @@ let ``A range pattern is printed with .. or ..< as written`` () =
     unchanged (lines [ "def f = { n ->"; "  match n"; "    | 0..<10 -> 1"; "    | 10..99 -> 2"; "    | -9..<0 -> 3"; "    | _ -> 4"; "}" ])
 
 [<Fact>]
-let ``A match that is not the last arm's body is bracketed`` () =
-    unchanged (lines [ "def f = { x, y ->"; "  match x"; "    | 0 -> (match y"; "      | 0 -> 1"; "      | _ -> 2)"; "    | _ -> 3"; "}" ])
+let ``A match that is not the last arm's body needs no brackets`` () =
+    unchanged (lines [ "def f = { x, y ->"; "  match x"; "    | 0 -> match y"; "      | 0 -> 1"; "      | _ -> 2"; "    | _ -> 3"; "}" ])
 
 [<Fact>]
 let ``A match on the lines after an arm ends at the arm indented back to the outer match`` () =

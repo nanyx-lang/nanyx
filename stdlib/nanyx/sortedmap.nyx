@@ -76,7 +76,7 @@ def balance: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, ri
 --| [`balance`] when `right` is the heavy side, so it holds two keys or more.
 def rotateLeft: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
   match right
-    | #bin(_, rightKey, rightValue, inner, outer) -> (if sizeOf(inner) < 2 * sizeOf(outer) then bin(
+    | #bin(_, rightKey, rightValue, inner, outer) -> if sizeOf(inner) < 2 * sizeOf(outer) then bin(
       rightKey
       rightValue
       bin(key, value, left, inner)
@@ -89,14 +89,14 @@ def rotateLeft: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left,
           bin(key, value, left, innerLeft)
           bin(rightKey, rightValue, innerRight, outer)
         )
-        | #tip -> bin(key, value, left, right))
+        | #tip -> bin(key, value, left, right)
     | #tip -> bin(key, value, left, right)
 }
 
 --| [`balance`] when `left` is the heavy side, so it holds two keys or more.
 def rotateRight: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left, right ->
   match left
-    | #bin(_, leftKey, leftValue, outer, inner) -> (if sizeOf(inner) < 2 * sizeOf(outer) then bin(
+    | #bin(_, leftKey, leftValue, outer, inner) -> if sizeOf(inner) < 2 * sizeOf(outer) then bin(
       leftKey
       leftValue
       outer
@@ -109,7 +109,7 @@ def rotateRight: k, v, Tree(k, v), Tree(k, v) -> Tree(k, v) = { key, value, left
           bin(leftKey, leftValue, outer, innerLeft)
           bin(key, value, innerRight, right)
         )
-        | #tip -> bin(key, value, left, right))
+        | #tip -> bin(key, value, left, right)
     | #tip -> bin(key, value, left, right)
 }
 
@@ -288,7 +288,7 @@ def combined: [Ord(k)] list(Combining(k, v)), list(Tree(k, v)) -> Tree(k, v) = {
         | [] -> tip
     | [part, ...rest] ->
       match part
-        | #union(a, b) -> (match a, b
+        | #union(a, b) -> match a, b
           | #tip, _ -> combined(rest, [b, ...done])
           | _, #tip -> combined(rest, [a, ...done])
           | #bin(_, key, value, left, right), _ ->
@@ -298,11 +298,8 @@ def combined: [Ord(k)] list(Combining(k, v)), list(Tree(k, v)) -> Tree(k, v) = {
               | #some(other) -> other
               | #notFound -> value
 
-            combined(
-              [#union(left, below), #union(right, above), #linked(key, kept), ...rest]
-              done
-            ))
-        | #intersection(a, b) -> (match a, b
+            combined([#union(left, below), #union(right, above), #linked(key, kept), ...rest], done)
+        | #intersection(a, b) -> match a, b
           | #tip, _ -> combined(rest, [tip, ...done])
           | _, #tip -> combined(rest, [tip, ...done])
           | #bin(_, key, value, left, right), _ ->
@@ -312,17 +309,17 @@ def combined: [Ord(k)] list(Combining(k, v)), list(Tree(k, v)) -> Tree(k, v) = {
               | #some(_) -> #linked(key, value)
               | #notFound -> #joined
 
-            combined([#intersection(left, below), #intersection(right, above), put, ...rest], done))
-        | #difference(a, b) -> (match a, b
+            combined([#intersection(left, below), #intersection(right, above), put, ...rest], done)
+        | #difference(a, b) -> match a, b
           | #tip, _ -> combined(rest, [tip, ...done])
           | _, #tip -> combined(rest, [a, ...done])
           | _, #bin(_, key, _, left, right) ->
             def (below, _, above) = splitAt(a, key)
 
-            combined([#difference(below, left), #difference(above, right), #joined, ...rest], done))
-        | #linked(key, value) -> (match done
+            combined([#difference(below, left), #difference(above, right), #joined, ...rest], done)
+        | #linked(key, value) -> match done
           | [right, left, ...older] -> combined(rest, [link(key, value, left, right), ...older])
-          | _ -> combined(rest, done))
+          | _ -> combined(rest, done)
         | #joined -> match done
           | [right, left, ...older] -> combined(rest, [joinTrees(left, right), ...older])
           | _ -> combined(rest, done)
@@ -406,11 +403,11 @@ def collectIn
   : [Ord(k)] Tree(k, v), Interval(k), list((k, v, Tree(k, v))), list((k, v)) -> list((k, v))
   = { tree, within, pending, found ->
     match tree
-      | #bin(_, key, value, left, right) -> (if Interval.endsBefore(within, key)
+      | #bin(_, key, value, left, right) -> if Interval.endsBefore(within, key)
         then collectIn(left, within, pending, found)
         else if Interval.startsAfter(within, key)
           then collectIn(right, within, pending, found)
-          else collectIn(right, within, [(key, value, left), ...pending], found))
+          else collectIn(right, within, [(key, value, left), ...pending], found)
       | #tip ->
         match pending
           | [] -> found

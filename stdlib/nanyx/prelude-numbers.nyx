@@ -444,8 +444,8 @@ def powOfLn: float, float, float -> float = { y, lnHi, lnLo ->
   if rough != rough or rough > 746.0 or rough < -746.0
     then __floatExp(rough)
     else match twoProduct(y, lnHi)
-      | (p, e) -> match twoSum(p, e + y * lnLo)
-        | (z, tail) -> expPlus(z, tail)
+      | p, e -> match twoSum(p, e + y * lnLo)
+        | z, tail -> expPlus(z, tail)
 }
 
 -- Arithmetic with twice a float's precision: a number is a pair of floats, `(hi, lo)`, whose sum it
@@ -481,8 +481,8 @@ def twoProduct: float, float -> (float, float) = { a, b ->
   [`splitFloat`]) are exact.
 def productError: float, float, float -> float = { a, b, product ->
   match splitFloat(a)
-    | (aHi, aLo) -> match splitFloat(b)
-      | (bHi, bLo) -> aHi * bHi - product + aHi * bLo + aLo * bHi + aLo * bLo
+    | aHi, aLo -> match splitFloat(b)
+      | bHi, bLo -> aHi * bHi - product + aHi * bLo + aLo * bHi + aLo * bLo
 }
 
 --| `x ** y`, with the natural logarithm of `x`, a finite float above zero, worked out with twice a
@@ -502,7 +502,7 @@ def lnReducedPrecise: float, int, float -> float = { m, k, y ->
   def f = m - 1.0
 
   match twoSum(2.0, f)
-    | (denominatorHi, denominatorLo) -> lnOfQuotient(f, denominatorHi, denominatorLo, k, y)
+    | denominatorHi, denominatorLo -> lnOfQuotient(f, denominatorHi, denominatorLo, k, y)
 }
 
 --| [`lnReducedPrecise`] with `m - 1`, `f`, and `m + 1`, `(denominatorHi, denominatorLo)`.
@@ -512,7 +512,7 @@ def lnOfQuotient
     def sHi = f / denominatorHi
 
     match twoProduct(sHi, denominatorHi)
-      | (p, e) -> lnOfS(sHi, (f - p - e - sHi * denominatorLo) / denominatorHi, k, y)
+      | p, e -> lnOfS(sHi, (f - p - e - sHi * denominatorLo) / denominatorHi, k, y)
   }
 
 --| `x ** y`, with `ln(x)` as `2 * atanh(s) + k * ln(2)` for `s`, `(sHi, sLo)`: `2 * s + 2 * s ** 3 *
@@ -521,15 +521,15 @@ def lnOfQuotient
   parts on, so that no pair is allocated: this one works out `s ** 2`.
 def lnOfS: float, float, int, float -> float = { sHi, sLo, k, y ->
   match twoProduct(sHi, sHi)
-    | (p, e) -> match twoSum(p, e + 2.0 * sHi * sLo)
-      | (s2Hi, s2Lo) -> lnOfSquare(sHi, sLo, s2Hi, s2Lo, k, y)
+    | p, e -> match twoSum(p, e + 2.0 * sHi * sLo)
+      | s2Hi, s2Lo -> lnOfSquare(sHi, sLo, s2Hi, s2Lo, k, y)
 }
 
 --| [`lnOfS`], with `s ** 2`: `s ** 3`.
 def lnOfSquare: float, float, float, float, int, float -> float = { sHi, sLo, s2Hi, s2Lo, k, y ->
   match twoProduct(s2Hi, sHi)
-    | (p, e) -> match twoSum(p, e + s2Hi * sLo + s2Lo * sHi)
-      | (s3Hi, s3Lo) -> lnOfCube(sHi, sLo, s2Hi, s3Hi, s3Lo, k, y)
+    | p, e -> match twoSum(p, e + s2Hi * sLo + s2Lo * sHi)
+      | s3Hi, s3Lo -> lnOfCube(sHi, sLo, s2Hi, s3Hi, s3Lo, k, y)
 }
 
 --| [`lnOfS`], with `s ** 3`: `1/3 + s ** 2 * c`.
@@ -537,8 +537,8 @@ def lnOfCube
   : float, float, float, float, float, int, float -> float
   = { sHi, sLo, s2Hi, s3Hi, s3Lo, k, y ->
     match twoSum(0.3333333333333333, s2Hi * atanhTail(s2Hi, 1.0, 0.0, 0))
-      | (sum, error) -> match twoSum(sum, error + 1.850371707708594e-17)
-        | (bHi, bLo) -> lnOfBracket(sHi, sLo, s3Hi, s3Lo, bHi, bLo, k, y)
+      | sum, error -> match twoSum(sum, error + 1.850371707708594e-17)
+        | bHi, bLo -> lnOfBracket(sHi, sLo, s3Hi, s3Lo, bHi, bLo, k, y)
   }
 
 --| [`lnOfS`], with `s ** 3` and the bracket `b`: `s ** 3 * b`.
@@ -546,26 +546,23 @@ def lnOfBracket
   : float, float, float, float, float, float, int, float -> float
   = { sHi, sLo, s3Hi, s3Lo, bHi, bLo, k, y ->
     match twoProduct(s3Hi, bHi)
-      | (p, e) -> match twoSum(p, e + s3Hi * bLo + s3Lo * bHi)
-        | (tHi, tLo) -> lnOfTerms(sHi, sLo, tHi, tLo, k, y)
+      | p, e -> match twoSum(p, e + s3Hi * bLo + s3Lo * bHi)
+        | tHi, tLo -> lnOfTerms(sHi, sLo, tHi, tLo, k, y)
   }
 
 --| [`lnOfS`], with `t = s ** 3 * b`: `ln(m)`, `2 * (s + t)`.
 def lnOfTerms: float, float, float, float, int, float -> float = { sHi, sLo, tHi, tLo, k, y ->
   match twoSum(2.0 * sHi, 2.0 * tHi)
-    | (sum, error) -> match twoSum(sum, error + 2.0 * sLo + 2.0 * tLo)
-      | (mHi, mLo) -> lnOfParts(mHi, mLo, k, y)
+    | sum, error -> match twoSum(sum, error + 2.0 * sLo + 2.0 * tLo)
+      | mHi, mLo -> lnOfParts(mHi, mLo, k, y)
 }
 
 --| [`lnOfS`], with `ln(m)`: `ln(x)`, `k * ln(2) + ln(m)`, then `x ** y` of it.
 def lnOfParts: float, float, int, float -> float = { mHi, mLo, k, y ->
   match twoProduct(int.toFloat(k), 0.6931471805599453)
-    | (kHi, kLo) -> match twoSum(kHi, mHi)
-      | (sum, error) -> match twoSum(
-        sum
-        error + kLo + int.toFloat(k) * 2.3190468138462996e-17 + mLo
-      )
-        | (lnHi, lnLo) -> powOfLn(y, lnHi, lnLo)
+    | kHi, kLo -> match twoSum(kHi, mHi)
+      | sum, error -> match twoSum(sum, error + kLo + int.toFloat(k) * 2.3190468138462996e-17 + mLo)
+        | lnHi, lnLo -> powOfLn(y, lnHi, lnLo)
 }
 
 --| The series `1/5 + s2 / 7 + s2 ** 2 / 9 + ...`, from the term with `power`, `s2 ** j`, on, with

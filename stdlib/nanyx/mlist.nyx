@@ -100,9 +100,9 @@ export def MList.set
 -- `MList`'s own, as they are for `add`.
 def setHeadAt: list(a), int, a -> () = { cells, index, value ->
   match cells
-    | [_, ...rest] -> (if index == 0
+    | [_, ...rest] -> if index == 0
       then __nanyx_list_set_head(cells, value)
-      else setHeadAt(rest, index - 1, value))
+      else setHeadAt(rest, index - 1, value)
     | [] -> ()
 }
 

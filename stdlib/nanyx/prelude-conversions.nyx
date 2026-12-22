@@ -437,7 +437,7 @@ def readIntIn: string, int, int -> #some(int) | #invalid = { s, low, high ->
   if low == 0 and __nanyx_string_byte_at(s, 0) == 45
     then #invalid
     else match int.fromString(s)
-      | #some(n) -> (if n >= low and n <= high then #some(n) else #invalid)
+      | #some(n) -> if n >= low and n <= high then #some(n) else #invalid
       | #invalidInt -> #invalid
 }
 

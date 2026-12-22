@@ -176,7 +176,7 @@ def takeUntil
     def done = string.fromChars(list.reverse(taken)), chars
 
     match chars
-      | [c, ...rest] -> (if stop(c) then done else takeUntil(rest, stop, [c, ...taken]))
+      | [c, ...rest] -> if stop(c) then done else takeUntil(rest, stop, [c, ...taken])
       | [] -> done
   }
 
@@ -213,7 +213,7 @@ def fieldsOf
       list.skip(chars, 1)
     ) else
       match takeUntil(chars, { c -> char.toString(c) == "=" }, [])
-        | (name, [_, ...valueChars]) ->
+        | name, [_, ...valueChars] ->
           match writtenOf(valueChars)
             | #some(value, [c, ...rest]) ->
               match char.toString(c)
@@ -238,7 +238,7 @@ def writtenOf: list(char) -> #some(Written, list(char)) | #malformed = { chars -
             | #malformed -> #malformed
         | "#" ->
           match takeUntil(rest, { each -> ends(each) or char.toString(each) == "(" }, [])
-            | (name, after) ->
+            | name, after ->
               if not startsWith(after, "(") then #some(#tag(name, #fields([])), after) else
                 match writtenOf(list.skip(after, 1))
                   | #some(payload, left) ->
@@ -248,8 +248,8 @@ def writtenOf: list(char) -> #some(Written, list(char)) | #malformed = { chars -
                   | #malformed -> #malformed
         | _ ->
           match takeUntil(chars, ends, [])
-            | ("", _) -> #malformed
-            | (atom, after) -> #some(#atom(atom), after)
+            | "", _ -> #malformed
+            | atom, after -> #some(#atom(atom), after)
 }
 
 --| `text` read as a value's structure, if it is one, with nothing after it.

@@ -35,8 +35,8 @@ export def plan: [Async, FileSystem] Path -> #some(list(Move)) | FsError = { fol
       def planned = entries \list.fold(
         Planned(seen = Map.empty, moves = [])
         { state, at ->
-          match (shelves.shelfOf(at), file.read(at))
-            | (#some(shelf), #some(text)) ->
+          match shelves.shelfOf(at), file.read(at)
+            | #some(shelf), #some(text) ->
               match Map.at(state.seen, text)
                 | #some(first) ->
                   state with (

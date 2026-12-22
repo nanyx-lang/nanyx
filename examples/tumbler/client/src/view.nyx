@@ -93,7 +93,7 @@ def pickRow: int, Pick -> Html(Msg) = { row, pick ->
       def letters = pick.word \chars
 
       div([class("row picked"), property("aria-label", pick.word)]) {
-        for letters \zip(pick.marks) | (letter, mark) ->
+        for letters \zip(pick.marks) | letter, mark ->
           div([class("dial mark-{markName(mark)}"), property("title", markSaid(mark))]) {
             span([class("letter")]) { text(char.toString(letter)) }
             span([class("pin")]) { }
@@ -198,16 +198,16 @@ def noticeView: Board -> Html(Msg) = { board ->
     p([class("notice"), property("role", "status")]) { text(line) }
   }
 
-  match (board.sending, board.notice)
-    | (#checking(_), _) ->
+  match board.sending, board.notice
+    | #checking(_), _ ->
       p([class("notice checking"), property("role", "status")]) { text("Checking…") }
-    | (#failed(_, why), _) ->
+    | #failed(_, why), _ ->
       p([class("notice"), property("role", "status")]) {
         text("The lock didn't answer ({why}). ")
         button([class("retry"), onClick(retried)]) { text("Try again") }
       }
-    | (_, #short) -> said("A pick needs five letters.")
-    | (_, #unknown(word)) -> said("“{string.uppercase(word)}” isn't in the locksmith's book.")
+    | _, #short -> said("A pick needs five letters.")
+    | _, #unknown(word) -> said("“{string.uppercase(word)}” isn't in the locksmith's book.")
     | _ -> said(" ")
 }
 

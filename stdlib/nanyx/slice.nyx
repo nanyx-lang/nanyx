@@ -252,9 +252,9 @@ def findIndexFrom
   : [c] Slice(a), int, ([c] a -> bool) -> #some(int) | #notFound
   = { s, index, matches ->
     match Slice.at(s, index)
-      | #some(element) -> (if matches(element)
+      | #some(element) -> if matches(element)
         then #some(index)
-        else findIndexFrom(s, index + 1, matches))
+        else findIndexFrom(s, index + 1, matches)
       | #notFound -> #notFound
   }
 
