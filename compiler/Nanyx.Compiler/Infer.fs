@@ -1044,7 +1044,7 @@ and private inferLambdaAfterTypeOfs (env: TypeEnv) (state: InferState) (lambda: 
         | _, Some expected -> TypeMatches.expectResult body expected current
         | _ -> current
     named
-    |> Result.bind (fun (env', current) -> inferExpr env' (LambdaContexts.enter lambda current |> expectReturned) body)
+    |> Result.bind (fun (env', current) -> inferExpr env' (LambdaContexts.enter lambda current |> ContextNames.recordNamed body |> expectReturned) body)
     |> function
     | Ok (bodyExpr, next) when (TypeDescriptions.escapingParameters next parameters bodyExpr.Type body.Span).IsSome ->
         Error [ (TypeDescriptions.escapingParameters next parameters bodyExpr.Type body.Span).Value ]

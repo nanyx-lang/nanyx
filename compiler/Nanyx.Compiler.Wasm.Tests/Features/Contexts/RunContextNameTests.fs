@@ -124,3 +124,58 @@ def main = {
 main()
 """
     runSource source |> assertRan "40\n"
+
+/// Handlers of a plain context and of one with a parameter, for the tests below.
+let private handlers = """context Db = (ask: () -> int)
+
+def with: [c] int, ([c, Db] () -> a) -> a = { n, f -> use Db(ask = { n }) in f() }
+
+context Show(a) = (show: a -> string)
+
+def showing: [c] string, ([c, Show(int)] () -> a) -> a = { mark, f ->
+  use Show(int)(show = { n -> "{mark}{n}" }) in f()
+}
+
+def asked: [Db] () -> int = { ask() }
+"""
+
+[<Fact>]
+let ``Run - a lambda that names the context it is given and doesn't use it is given it`` () =
+    let source =
+        handlers
+        + """
+def main = {
+  with(1) { context a: Db -> println("plain") }
+  showing("#") { context s: Show(int) -> println("parameterised") }
+}
+
+main()
+"""
+    runSource source |> assertRan "plain\nparameterised\n"
+
+[<Fact>]
+let ``Run - handlers of one context within each other, each instance loaded by its name`` () =
+    let source =
+        handlers
+        + """
+def main = {
+  with(1) { context first: Db ->
+    with(2) { context second: Db ->
+      def a = use first in asked()
+      def b = use second in ask()
+      println("{a} {b} {asked()}")
+    }
+  }
+
+  showing("#") { context first: Show(int) ->
+    showing("$") { context second: Show(int) ->
+      def a = use first in show(1)
+      def b = use second in show(2)
+      println("{a} {b}")
+    }
+  }
+}
+
+main()
+"""
+    runSource source |> assertRan "1 2 2\n#1 $2\n"
