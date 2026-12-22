@@ -16,6 +16,7 @@ println(written)
 match encoding.fromBase64(written)
   | #some(bytes) -> println(string.fromUtf8(bytes) ?? "not text")
   | #invalidBase64 -> println("not base64")
+
 -- SGVsbG8sIE5hbnl4IQ==
 -- Hello, Nanyx!
 ```

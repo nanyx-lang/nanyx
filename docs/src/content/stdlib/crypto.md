@@ -30,8 +30,9 @@ def isSigned: string, string -> bool = { text, code ->
 }
 
 match sign("user=ada") \string.splitOnce(on = ".")
-  | #some(text, code) -> println((isSigned(text, code), isSigned("user=grace", code)))
+  | #some(text, code) -> println(isSigned(text, code), isSigned("user=grace", code))
   | #notFound -> println("not signed")
+
 -- (true, false)
 ```
 
