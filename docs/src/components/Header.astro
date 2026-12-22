@@ -10,8 +10,9 @@ const { sidebar = true } = Astro.props;
 const onPlayground = Astro.url.pathname.replace(/\.html$/, "") === "/playground";
 ---
 
-<!-- Kept across page swaps, with the sidebar, so the buttons' listeners stay bound. -->
-<header class="docs-header" transition:persist>
+<!-- Kept across page swaps, but only between pages that both have the sidebar or both don't: a header without the menu
+     button must not be carried into a docs page. -->
+<header class="docs-header" transition:persist={sidebar ? "docs-header" : "site-header"}>
   <div class="docs-header-inner">
     {
       sidebar && (
@@ -80,7 +81,11 @@ const onPlayground = Astro.url.pathname.replace(/\.html$/, "") === "/playground"
 </header>
 
 <script>
-  document.getElementById("search-trigger")?.addEventListener("click", () => {
-    document.dispatchEvent(new CustomEvent("nanyx:open-search"));
+  // This script runs once per visit, but the header is a new one after a page without it (the home page), so the
+  // click is caught on the document, which every page shares.
+  document.addEventListener("click", (event) => {
+    if ((event.target as Element).closest("#search-trigger")) {
+      document.dispatchEvent(new CustomEvent("nanyx:open-search"));
+    }
   });
 </script>
