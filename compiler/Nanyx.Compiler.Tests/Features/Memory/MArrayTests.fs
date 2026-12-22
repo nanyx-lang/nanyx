@@ -63,12 +63,12 @@ let ``create requires a Default of the element type`` () =
         """
 import nanyx/collections.mutable
 def n = memory {
-  def fs: MArray(int -> int) = MArray.create(2)
+  def fs: MArray(int -> int) = MArray.defaults(2)
   MArray.length(fs)
 }
 """
     let message, at = missingContext (normalized source)
-    Assert.Equal("MArray.create", at)
+    Assert.Equal("MArray.defaults", at)
     Assert.Contains("'Default'", message)
 
 [<Fact>]

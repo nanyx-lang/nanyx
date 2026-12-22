@@ -12,7 +12,7 @@ let private program =
 def made: int -> int = { n -> array.length(array.init(n, { i -> i })) }
 
 def created: int -> int = { n ->
-  def xs: Array(int) = array.create(n)
+  def xs: Array(int) = array.defaults(n)
   array.length(xs)
 }
 

@@ -18,7 +18,7 @@ def churn: [Memory] MArray(int), int, int -> int = {{ xs, i, acc ->
 }}
 
 println(memory {{
-  churn(MArray.create(1000), {steps}, 0)
+  churn(MArray.defaults(1000), {steps}, 0)
 }})
 """
 

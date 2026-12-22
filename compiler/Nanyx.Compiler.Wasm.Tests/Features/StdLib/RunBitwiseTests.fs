@@ -78,7 +78,7 @@ let ``Run - every sized number has a default, so an MArray of them can be create
     let source =
         normalized """import nanyx/collections.mutable
 
-def two: [Default(a)] () -> Array(a) = { () -> memory { MArray.toArray(MArray.create(2)) } }
+def two: [Default(a)] () -> Array(a) = { () -> memory { MArray.toArray(MArray.defaults(2)) } }
 
 """
         + (types |> List.map (fun ty -> $"def of{ty}: Array({ty}) = two()\nprintln(of{ty})\n") |> String.concat "")

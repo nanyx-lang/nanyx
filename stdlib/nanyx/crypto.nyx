@@ -135,7 +135,7 @@ def blockAt: Array(UInt8), int -> Array(UInt32) = { bytes, offset ->
 --| The 64 words of the schedule of `block`, 16 words.
 def schedule: Array(UInt32) -> Array(UInt32) = { block ->
   memory {
-    def w: MArray(UInt32) = MArray.create(64)
+    def w: MArray(UInt32) = MArray.defaults(64)
     def get = { i -> MArray.at(w, i) ?? 0 }
 
     for 0..15 | i -> ignore(MArray.set(w, i, wordAt(block, i)))

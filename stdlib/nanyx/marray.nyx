@@ -22,10 +22,16 @@ export def MArray.init: [Memory, c] int, ([c] int -> a) -> MArray(a) = { count, 
   MArray(fillFrom(__nanyx_marray_new(count), 0, f))
 }
 
---| A new array of `count` elements, each the [`Default`] of its type: `MArray.create(3)` of ints
+--| A new array of `count` elements, each the [`Default`] of its type: `MArray.defaults(3)` of ints
   holds three `0`s. A `count` of 0 or less makes an empty array.
-export def MArray.create: [Memory, Default(a)] int -> MArray(a) = { count ->
-  MArray(fillWithDefaultFrom(__nanyx_marray_new(count), 0))
+export def MArray.defaults: [Memory, Default(a)] int -> MArray(a) = { count ->
+  MArray(fillWithFrom(__nanyx_marray_new(count), 0, default))
+}
+
+--| A new array of `count` elements, each of them `x`: `MArray.replicate(-1, count = 3)` holds three
+  `-1`s. A `count` of 0 or less makes an empty array.
+export def MArray.replicate: [Memory] (a, count: int) -> MArray(a) = { x, count ->
+  MArray(fillWithFrom(__nanyx_marray_new(count), 0, x))
 }
 
 -- Each helper that fills a new array writes each of its elements once, from `index` on, and gives
@@ -39,12 +45,11 @@ def fillFrom: [c] marray(a), int, ([c] int -> a) -> marray(a) = { made, index, f
   else made
 }
 
--- `made`, a new array, once the default of its element type is written at each index from `index`
--- on.
-def fillWithDefaultFrom: [Default(a)] marray(a), int -> marray(a) = { made, index ->
+-- `made`, a new array, once `x` is written at each index from `index` on.
+def fillWithFrom: marray(a), int, a -> marray(a) = { made, index, x ->
   if index < __nanyx_marray_length(made) then
-    __nanyx_marray_write(made, index, default)
-    fillWithDefaultFrom(made, index + 1)
+    __nanyx_marray_write(made, index, x)
+    fillWithFrom(made, index + 1, x)
   else made
 }
 

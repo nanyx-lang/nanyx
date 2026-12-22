@@ -50,3 +50,23 @@ let ``A second test build in the process gives the test root it made, until a mo
     Assert.NotSame(first, edited)
     Assert.Equal<string list>([ "doubles" ], edited.Tests |> List.map _.Name)
     Assert.Same(edited, root ())
+
+[<Fact>]
+let ``A second test build gives the test root it made when another compile has since read more of the library`` () =
+    // The checks of the library's modules are shared by every compile in the process, and made when one asks for them. One
+    // that the first build's compile never asked for, and another program's did after it, had the second build compile the
+    // package's module again, though nothing it had read was different. A test run beside the one above did that to it.
+    let files =
+        [ "app.nyxp", $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry})"""
+          "src/checks.nyx", "module checks\n\nexport def twice: int -> int = { n -> n * 2 }\n\n@test\ndef `doubles` = {\n  assert(twice(2) == 4)\n}\n" ]
+    use package = new TempPackage(files)
+    let store = SeededPackages.user ()
+    let root () =
+        let found = Package.findIn store package.Root |> Result.defaultWith (String.concat "\n" >> failwith)
+        let build = Package.testBuild store false found |> Result.defaultWith failwith
+        (Package.testResult build).Value.Typed.Value
+    let first = root ()
+    let other =
+        "module main\n\nimport nanyx/collections.mutable\nimport nanyx/collections\nimport nanyx.cli/console\n\n@entry\ndef main = {\n  println(memory { MArray.length(MArray.init(3, { i -> i })) })\n}\n"
+    Assert.Empty((compileWithConsoleCore other).Diagnostics)
+    Assert.Same(first, root ())

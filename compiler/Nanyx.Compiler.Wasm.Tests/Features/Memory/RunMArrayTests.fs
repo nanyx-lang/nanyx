@@ -51,20 +51,40 @@ def main = {
     runSource (source.ReplaceLineEndings "\n") |> assertRan "([a, b, c], [y, c, b], [y, c, z])\n"
 
 [<Fact>]
-let ``Run - create fills each element with its type's default`` () =
+let ``Run - defaults fills each element with its type's default`` () =
     let source = """
 import nanyx/collections.mutable
 
 @entry
 def main = {
   def result = memory {
-    def counts: MArray(int) = MArray.create(3)
-    def names: MArray(string) = MArray.create(2)
+    def counts: MArray(int) = MArray.defaults(3)
+    def names: MArray(string) = MArray.defaults(2)
     def changed = names \set(1, "n")
-    def empty: MArray(int) = MArray.create(0)
+    def empty: MArray(int) = MArray.defaults(0)
     (MArray.toList(counts), MArray.toList(names), MArray.length(empty))
   }
   println(result)
 }
 """
     runSource (source.ReplaceLineEndings "\n") |> assertRan "([0, 0, 0], [, n], 0)\n"
+
+[<Fact>]
+let ``Run - replicate fills each element with the value it is given`` () =
+    let source = """
+import nanyx/collections.mutable
+
+@entry
+def main = {
+  def name = "a" ++ "b"
+  def result = memory {
+    def marks: MArray(int) = MArray.replicate(-1, count = 3)
+    def names = MArray.replicate(name, count = 2)
+    def changed = names \set(1, "n")
+    def empty = MArray.replicate(name, count = 0)
+    (MArray.toList(marks), MArray.toList(names), MArray.length(empty))
+  }
+  println((result, name))
+}
+"""
+    runSource (source.ReplaceLineEndings "\n") |> assertRan "(([-1, -1, -1], [ab, n], 0), ab)\n"

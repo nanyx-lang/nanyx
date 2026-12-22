@@ -3,7 +3,8 @@
   An `Array(a)` holds its elements in one block, so [`array.at`] reads any of them in the same time,
   where `at` on a list walks to it. Nothing about an array changes once it is made, so it needs no
   `Memory`. Write one as a literal, `Array[1, 2, 3]`, or make it from a list with [`array.fromList`],
-  from its indices with [`array.init`], or filled with each slot's default with [`array.create`].
+  from its indices with [`array.init`], or filled with one value with [`array.replicate`] or its type's
+  default with [`array.defaults`].
 
   Each function is attached to `array`, so it is in scope wherever arrays are, without an import, and is called as
   `array.length(xs)`, or as `xs \length` when `xs` is known to be an array. `==` compares two arrays
@@ -51,10 +52,16 @@ export def array.init: [c] int, ([c] int -> a) -> array(a) = { count, f ->
   fillFrom(__nanyx_array_new(count), 0, f)
 }
 
---| An array of `count` elements, each the [`Default`] of its type: `array.create(3)` of ints is
+--| An array of `count` elements, each the [`Default`] of its type: `array.defaults(3)` of ints is
   `[0, 0, 0]`. A `count` of 0 or less makes an empty array.
-export def array.create: [Default(a)] int -> array(a) = { count ->
-  fillWithDefaultFrom(__nanyx_array_new(count), 0)
+export def array.defaults: [Default(a)] int -> array(a) = { count ->
+  fillWithFrom(__nanyx_array_new(count), 0, default)
+}
+
+--| An array of `count` elements, each of them `x`: `array.replicate(-1, count = 3)` is
+  `[-1, -1, -1]`. A `count` of 0 or less makes an empty array.
+export def array.replicate: (a, count: int) -> array(a) = { x, count ->
+  fillWithFrom(__nanyx_array_new(count), 0, x)
 }
 
 --| An array of `f` of each element of `xs`, in order. When nothing else refers to `xs` and each
@@ -85,12 +92,11 @@ def fillFrom: [c] array(a), int, ([c] int -> a) -> array(a) = { made, index, f -
   else made
 }
 
--- `made`, a new array, once the default of its element type is written at each index from `index`
--- on.
-def fillWithDefaultFrom: [Default(a)] array(a), int -> array(a) = { made, index ->
+-- `made`, a new array, once `x` is written at each index from `index` on.
+def fillWithFrom: array(a), int, a -> array(a) = { made, index, x ->
   if index < __nanyx_array_length(made) then
-    __nanyx_array_write(made, index, default)
-    fillWithDefaultFrom(made, index + 1)
+    __nanyx_array_write(made, index, x)
+    fillWithFrom(made, index + 1, x)
   else made
 }
 

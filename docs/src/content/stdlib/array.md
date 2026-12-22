@@ -25,7 +25,7 @@ println(xs \map({ x -> x // 10 }))
 
 An array is callable: `xs(i)` is `array.at(xs, i)`, so it gives `#some(a) | #notFound` and never traps. Use it as `xs(0) ?? fallback`. `array.at` is in the prelude, so a call of an array works in a module that doesn't import `nanyx/collections`.
 
-`array.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: Array(int) = array.create(3)`. `==` compares two arrays element by element. An array has no order and no hash, so it can't be sorted against another, or put in a set or used as a map's key.
+`array.defaults(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: Array(int) = array.defaults(3)`. `==` compares two arrays element by element. An array has no order and no hash, so it can't be sorted against another, or put in a set or used as a map's key.
 
 # Reference
 
@@ -36,7 +36,8 @@ Arrays: immutable, fixed-length sequences with constant-time indexing.
 An `Array(a)` holds its elements in one block, so [`array.at`](prelude-arrays#arrayat) reads any of them in the same time,
 where `at` on a list walks to it. Nothing about an array changes once it is made, so it needs no
 `Memory`. Write one as a literal, `Array[1, 2, 3]`, or make it from a list with [`array.fromList`](#arrayfromlist),
-from its indices with [`array.init`](#arrayinit), or filled with each slot's default with [`array.create`](#arraycreate).
+from its indices with [`array.init`](#arrayinit), or filled with one value with [`array.replicate`](#arrayreplicate) or its type's
+default with [`array.defaults`](#arraydefaults).
 
 Each function is attached to `array`, so it is in scope wherever arrays are, without an import, and is called as
 `array.length(xs)`, or as `xs \length` when `xs` is known to be an array. `==` compares two arrays
@@ -99,14 +100,23 @@ def array.init: [c] int, ([c] int -> a) -> array(a)
 An array of `count` elements, the one at each index `f` of it: `array.init(3, { i -> i * i })`
 is `[0, 1, 4]`. A `count` of 0 or less makes an empty array.
 
-## `array.create`
+## `array.defaults`
 
 ```nanyx fragment
-def array.create: [Default(a)] int -> array(a)
+def array.defaults: [Default(a)] int -> array(a)
 ```
 
-An array of `count` elements, each the `Default` of its type: `array.create(3)` of ints is
+An array of `count` elements, each the `Default` of its type: `array.defaults(3)` of ints is
 `[0, 0, 0]`. A `count` of 0 or less makes an empty array.
+
+## `array.replicate`
+
+```nanyx fragment
+def array.replicate: (a, count: int) -> array(a)
+```
+
+An array of `count` elements, each of them `x`: `array.replicate(-1, count = 3)` is
+`[-1, -1, -1]`. A `count` of 0 or less makes an empty array.
 
 ## `array.map`
 

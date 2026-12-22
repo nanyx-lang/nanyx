@@ -16,7 +16,7 @@ def xs = memory {
 }
 ```
 
-`MArray.create(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: MArray(int) = MArray.create(3)`. `set` and `swap` give `ok`, or `#outOfRange` for an index out of range, and leave the array as it was.
+`MArray.defaults(n)` fills each slot with the [`Default`](prelude-contexts#default) of the element type, so it needs to know that type: `def zeros: MArray(int) = MArray.defaults(3)`. `set` and `swap` give `ok`, or `#outOfRange` for an index out of range, and leave the array as it was.
 
 # Reference
 
@@ -52,14 +52,23 @@ def MArray.init: [Memory, c] int, ([c] int -> a) -> MArray(a)
 A new array of `count` elements, the one at each index `f` of it: `MArray.init(3, { i -> i * i })`
 holds `0`, `1` and `4`. A `count` of 0 or less makes an empty array.
 
-## `MArray.create`
+## `MArray.defaults`
 
 ```nanyx fragment
-def MArray.create: [Memory, Default(a)] int -> MArray(a)
+def MArray.defaults: [Memory, Default(a)] int -> MArray(a)
 ```
 
-A new array of `count` elements, each the `Default` of its type: `MArray.create(3)` of ints
+A new array of `count` elements, each the `Default` of its type: `MArray.defaults(3)` of ints
 holds three `0`s. A `count` of 0 or less makes an empty array.
+
+## `MArray.replicate`
+
+```nanyx fragment
+def MArray.replicate: [Memory] (a, count: int) -> MArray(a)
+```
+
+A new array of `count` elements, each of them `x`: `MArray.replicate(-1, count = 3)` holds three
+`-1`s. A `count` of 0 or less makes an empty array.
 
 ## `MArray.fromList`
 
