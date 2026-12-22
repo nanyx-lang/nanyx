@@ -39,8 +39,10 @@ gives them in an `Array` of their own. [`Slice.take`](#slicetake) and [`Slice.sk
 array, as [`Slice.slice`](#sliceslice) does, and copy nothing.
 
 Each function is attached to `Slice`, so with `import nanyx/collections` it is called as
-`Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`, and the
-literal `Slice[1, 2, 3]` a slice of all of a new array.
+`Slice.length(s)`, or as `s \length`; `xs \slice(1..<4)` makes a slice of the array `xs`.
+
+A slice is only ever taken of an array there already is, so there is no `Slice.fromList` or
+`Slice[1, 2, 3]`: make an `Array`, and `xs \slice(0..)` is all of it.
 
 ## `Slice`
 
@@ -58,22 +60,6 @@ The elements of `xs` at the indices `indices` takes, sharing `xs`'s storage: `xs
 is the elements from index 1 up to but not including 4, and `xs \slice(1..)` everything after
 the first. The indices are moved into `0` to the length of `xs`, so a slice past the end is
 shorter.
-
-## `Slice.fromArray`
-
-```nanyx fragment
-def Slice.fromArray: array(a) -> Slice(a)
-```
-
-All of `xs`, as a slice that shares its storage. The literal `Slice[1, 2, 3]` is made with it.
-
-## `Slice.fromList`
-
-```nanyx fragment
-def Slice.fromList: list(a) -> Slice(a)
-```
-
-The elements of `xs`, in order, as a slice of all of a new array.
 
 ## `Slice.length`
 

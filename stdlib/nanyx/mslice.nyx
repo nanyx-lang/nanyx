@@ -16,6 +16,9 @@
 
   Each function is attached to `MSlice`, so with `import nanyx/collections.mutable` it is called as
   `MSlice.sort(s)`, or as `s \sort`; `xs \slice(0..<3)` makes a slice of the mutable array `xs`.
+  A slice is only ever taken of an array there already is, so there is no `MSlice.fromList`: make
+  an `MArray`, and `xs \slice(0..)` is all of it.
+
   Sorting a whole array is here too, as the sort of the slice of all of it: `MArray.sort(xs)`,
   `MArray.sortBy(xs, key)` and the rest, each stable.
 module mslice
@@ -39,17 +42,6 @@ def within
   the length of `xs`.
 export def MArray.slice: [Memory] MArray(a), Interval(int) -> MSlice(a) = { xs, indices ->
   within(xs, 0, MArray.length(xs), indices)
-}
-
---| A slice of all of a new [`MArray`](marray) of the elements of `xs`, in order.
-export def MSlice.fromList: [Memory] list(a) -> MSlice(a) = { xs ->
-  whole(MArray.fromList(xs))
-}
-
---| A slice of all of a new [`MArray`](marray) of a copy of the elements of `xs`, in order: changing
-  it leaves `xs` as it is.
-export def MSlice.fromArray: [Memory] Array(a) -> MSlice(a) = { xs ->
-  whole(MArray.fromArray(xs))
 }
 
 -- The slice of all of `items`.

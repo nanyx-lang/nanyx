@@ -17,19 +17,6 @@ def none = Array[9, 4, 7] \slice(2..<2)
 let private runWithSlices (body: string) = runSource (slices + body.ReplaceLineEndings "\n")
 
 [<Fact>]
-let ``Run - Slice.fromArray, Slice.fromList and a Slice literal make a slice of a whole array`` () =
-    runWithSlices
-        """
-def literal: Slice(int) = Slice[1, 2, 3]
-
-println("{Slice.toArray(literal)}")
-println("{Slice.toArray(Slice.fromArray(Array[4, 5]))}")
-println("{Slice.toArray(Slice.fromList([6, 7]))}")
-println(Slice.isEmpty(Slice.fromList([])))
-"""
-    |> assertRan "[1, 2, 3]\n[4, 5]\n[6, 7]\ntrue\n"
-
-[<Fact>]
 let ``Run - Slice.filter and Slice.filterMap keep the elements of the slice they hold for`` () =
     runWithSlices
         """
@@ -124,12 +111,12 @@ let private allocations =
 def source: int -> Array(int) = { n -> array.init(n, { i -> i }) }
 
 def sliced: int -> int = { n ->
-  def s = Slice.fromArray(source(n))
+  def s = source(n) \slice(0..)
   Slice.length(Slice.slice(Slice.slice(s, 10..), 0..<500))
 }
 
 def takenAndSkipped: int -> int = { n ->
-  def s = Slice.fromArray(source(n))
+  def s = source(n) \slice(0..)
   Slice.length(Slice.take(Slice.skip(s, 10), 500))
 }
 """

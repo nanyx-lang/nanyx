@@ -58,7 +58,7 @@ memory {
   println(all(MArray.fromList([1, 2])))
   println(all(MList.fromList([3, 4])))
   println(all(MStack.fromList([5, 6])))
-  println(all(MSlice.fromList([7, 8])))
+  println(all(MArray.fromList([7, 8]) \slice(0..)))
 }
 """
         )
