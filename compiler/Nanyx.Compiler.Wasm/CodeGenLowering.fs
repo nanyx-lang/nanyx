@@ -116,7 +116,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         let defs = module' |> List.choose (function Kind (Def (ValueDef(_, name, typeOpt, expr))) -> Some(name, typeOpt, expr) | _ -> None)
         contextMemberKeys defs contextLayouts typeLayouts
     // A function that is passed context members where it is called: one whose type requires contexts, or context variables,
-    // or a local function that requires parameterised ones, whose call may be passed one the def around it has.
+    // or a local function that requires contexts, whose call may be passed one the def around it has.
     let localsRequiringContexts =
         typed.LocalContexts |> Map.keys |> Seq.choose (fun symbol -> typed.Symbols |> Map.tryFind symbol |> Option.map _.Name) |> Set.ofSeq
     let requiresContexts (name: string) =
@@ -126,8 +126,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
            | Some (TyFunc(_, _, contexts)) -> not (Unifier.writtenContexts contexts).IsEmpty
            | _ -> false
     // A lambda is passed the members of the contexts its type requires at each call, so it does not capture them, and
-    // a local function those of the parameterised contexts it requires too, which its lambda's type leaves out (see
-    // `localContextOf`). Those are keyed as the local writes them (`Eq_b_==`), as a lifted local has them in scope (see
+    // a local function those of the contexts it requires too, which its lambda's type leaves out (see `localContextOf`).
+    // Those of a parameterised context are keyed as the local writes them (`Eq_b_==`), as a lifted local has them in scope (see
     // `CoreIrLowerInstances.byWrittenKeys`), since a key needs the type variable's name: a lambda inside the local
     // captures them from it by those keys (#2813). So is a lambda's of a context at a type variable of its owner's, by
     // the name the owner's signature gives the variable (see `CoreIrLowerInstances.namedKeys`).
@@ -140,7 +140,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         let ofLocal =
             local
             |> Option.bind (fun local -> localContextOf typed checkedTypes local lambda)
-            |> Option.map (fun (_, written, _, _) -> CoreIrLowerInstances.writtenKeys contextLayouts written)
+            |> Option.map (fun (_, written, _, contexts) ->
+                let plain = contexts |> List.filter (function FunctionContexts.PlainContext _ -> true | _ -> false)
+                (CoreIrLowerTypes.contextMembersOf contextLayouts plain |> List.map fst) @ CoreIrLowerInstances.writtenKeys contextLayouts written)
             |> Option.defaultValue []
         ofType @ ofLocal |> Set.ofList
     // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
@@ -153,7 +155,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         localContexts
         |> Map.fold (fun (acc: Map<NodeId, Ty>) node (_, _, lambdaTy, contexts) ->
             match Unifier.unalias lambdaTy with
-            | TyFunc(input, output, own) -> acc |> Map.add node (TyFunc(input, output, own @ List.filter carried contexts))
+            | TyFunc(input, output, own) -> acc |> Map.add node (TyFunc(input, output, own @ List.filter carried contexts |> List.distinct))
             | _ -> acc) exprTypes
     // Each name that refers to one of those functions, by its node, with the contexts it requires and its lambda's type.
     let localCallees =

@@ -109,8 +109,11 @@ function does ([#1368](https://github.com/nanyx-lang/nanyx/issues/1368)). So:
   that names a top-level function that requires contexts does (`requiresContexts` in `CodeGenLowering.fs`,
   [#1397](https://github.com/nanyx-lang/nanyx/issues/1397)). The type checker keeps such a context out of the function's type (it records it beside
   it, `TypedModule.ContextTypes`), so the backend puts it into the type of the function's lambda, in the lambda's own
-  type variables (`localContexts` in `CodeGenLowering.fs`). So does one that writes a context variable of the def around it,
-  as `def go: [c] int -> int` inside a `[c]` def: the type checker records the variable as the def around it's
+  type variables (`localContexts` in `CodeGenLowering.fs`). It does the same for a context without parameters that
+  the function writes, as in `def body: [Db] () -> int = { run() }`: each call passes its members, and the function
+  captures none of them from around its `def` ([#4315](https://github.com/nanyx-lang/nanyx/issues/4315)). And it does
+  so for a context variable of the def around it that the function writes, as in `def go: [c] int -> int` inside a
+  `[c]` def: the type checker records the variable as the def around it's
   (`InferState.LocalContextVariables`), so the members it stands for at each call of that def are passed to the local
   function ([#2465](https://github.com/nanyx-lang/nanyx/issues/2465)). A function generic in variables of its own has a closure for each
   type it is used at (`GenericLocal`), each taking the members of the instances at that type. A call to the function
