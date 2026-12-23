@@ -493,6 +493,9 @@ type InferState =
             /// as written (`area`, or `g.area` under `as g`), each with the symbol of the definition it stands for and
             /// the name that definition is inlined under.
             ImportedBlockNames: Map<string, SymbolId * string>;
+            /// The name each definition the imports bring in is inlined under, by its symbol, where that is not the
+            /// name it is written by: what a reference the checker resolved to it is written as for the backend.
+            ImportedNames: Map<SymbolId, string>;
             /// The imports each imported definition is brought in by, as where they are written: a `module name =`
             /// block's imports are its own. An import the compiler made up (the prelude's) has no place.
             ImportSites: Map<SymbolId, SourceSpan list>;
@@ -756,6 +759,7 @@ let emptyState =
             BlockAliases = Map.empty;
             MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
+            ImportedNames = Map.empty;
             ImportSites = Map.empty;
             LocalImports = Map.empty;
             ContextInstances = Map.empty;

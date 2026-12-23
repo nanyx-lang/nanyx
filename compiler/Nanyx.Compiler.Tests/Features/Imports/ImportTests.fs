@@ -193,6 +193,24 @@ let ``A definition imported in several ways is inlined once, under its one name`
     Assert.Equal<string list>([ "test/util:helper"; "test/util:twice" ], List.sort names)
 
 [<Fact>]
+let ``A definition of the standard library is inlined once, under its one name, however it is imported`` () =
+    let modules = [ "viaAlias.nyx", "module viaAlias\nimport nanyx/math as m\nexport def aliased = { m.sign(-2) }" ]
+    let result = compileImportingAll modules "module main\nimport nanyx/math as (sign)\nimport viaAlias\ndef x = sign(3) + aliased()"
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names =
+        result.Typed.Value.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "sign" -> Some name | _ -> None)
+    Assert.Equal<string list>([ "nanyx/math:sign" ], names)
+
+[<Fact>]
+let ``A helper of the standard library that the compiler calls keeps the name it calls it by`` () =
+    let result = Compiler.compile (normalized "def x = 1\ndef shown = \"{x}\"")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names = valueDefinitionNames result
+    Assert.Contains("__interpolate", names)
+    Assert.DoesNotContain("nanyx/prelude:__interpolate", names)
+
+[<Fact>]
 let ``An attached name two imports define is ambiguous where it is used`` () =
     let modules =
         [ "one.nyx", "module one\nexport def string.shout: string -> string = { s -> s }"

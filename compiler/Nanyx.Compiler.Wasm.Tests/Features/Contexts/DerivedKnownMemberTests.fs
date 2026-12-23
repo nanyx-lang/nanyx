@@ -22,7 +22,7 @@ printed("c")
 """
     let wat = transpileWat source
     let name =
-        let start = wat.IndexOf "(func $prelude_loopStepping#"
+        let start = wat.IndexOf "(func $nanyx/prelude:loopStepping#"
         Assert.True(start >= 0, "no loopStepping")
         wat.Substring(start + 7, wat.IndexOf(" ", start + 6) - start - 7)
     Assert.EndsWith("$known", name)

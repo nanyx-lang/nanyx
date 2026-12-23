@@ -142,11 +142,12 @@ module internal ImportMerging =
           CarriedTypeDefs: (string * TypeDefInfo) list
           /// The names of the contexts it brings in that its host provides, as imported.
           HostContexts: string list
-          /// The block names it brings in (see `InferState.ImportedBlockNames`): those of the module's blocks, and each
-          /// value it brings in unqualified by the name its definition is inlined under, which is added only where no
-          /// name of it is there already.
+          /// The block names it brings in (see `InferState.ImportedBlockNames`): those of the module's blocks.
           BlockNames: (string * (SymbolId * string)) list
-          UnqualifiedBlockNames: (string * (SymbolId * string)) list
+          /// Each value it brings in, by the name the importer writes it by, with its symbol and the name its
+          /// definition is inlined under, where that is another (see `InferState.ImportedNames`). It is among the
+          /// importer's block names too, where no name of it is there already.
+          InlinedNames: (string * (SymbolId * string)) list
           KeepsDimension: Set<SymbolId>
           CheckedRests: (SymbolId * Map<Identifier, int list>) list
           ParameterDefaults: (SymbolId * NamedDefaults) list
@@ -346,19 +347,17 @@ module internal ImportMerging =
                 | None, Some symbol -> Some (written, (symbol, target))
                 | None, None -> None)
           // A name an import brings in, under its alias or unqualified, is written as the name its definition is
-          // inlined under, where that is another: its one name, but for the standard library's.
-          UnqualifiedBlockNames =
-            if qualifies then
-                selectedValues
-                |> Set.toList
-                |> List.choose (fun name ->
-                    match exports |> Map.tryFind name with
-                    | Some symbol ->
-                        let inlined = renames name
-                        let written = ModuleLinking.importedName qualifier name
-                        if inlined = written then None else Some (written, (symbol.Id, inlined))
-                    | None -> None)
-            else []
+          // inlined under, where that is another: its one name.
+          InlinedNames =
+            selectedValues
+            |> Set.toList
+            |> List.choose (fun name ->
+                match exports |> Map.tryFind name with
+                | Some symbol ->
+                    let inlined = renames name
+                    let written = ModuleLinking.importedName qualifier name
+                    if inlined = written then None else Some (written, (symbol.Id, inlined))
+                | None -> None)
           KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey
           CheckedRests = imported.CheckedRests |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
           // A direct call of an imported function fills in its parameters' defaults, each given by a private function of
@@ -622,7 +621,8 @@ module internal ImportMerging =
                 AmbiguousUnits = ambiguousUnits
                 ImportedBlockNames =
                     let names = state.ImportedBlockNames |> addAll contribution.BlockNames
-                    contribution.UnqualifiedBlockNames |> List.fold (fun acc (name, found) -> if acc.ContainsKey name then acc else acc |> Map.add name found) names
+                    contribution.InlinedNames |> List.fold (fun acc (name, found) -> if acc.ContainsKey name then acc else acc |> Map.add name found) names
+                ImportedNames = contribution.InlinedNames |> List.fold (fun acc (_, (symbol, inlined)) -> acc |> Map.add symbol inlined) state.ImportedNames
                 // A call to an imported conversion marked `@keepsDimension` keeps a measured value's dimension.
                 KeepsDimension = Set.union contribution.KeepsDimension state.KeepsDimension
                 // A call to an imported function checks what it compares the rests of its unions with as a

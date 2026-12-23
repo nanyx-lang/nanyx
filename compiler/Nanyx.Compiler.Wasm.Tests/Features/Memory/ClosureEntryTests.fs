@@ -62,7 +62,7 @@ let ``Closure entry - a closure that dies at a tail call is passed to its owning
     let apply = functionText "apply" wat
     Assert.Contains("i32.load\n    i32.const 1\n    i32.add\n    return_call_indirect", apply.ReplaceLineEndings "\n")
     Assert.Equal(0, countOccurrences "call $__nanyx_drop" apply)
-    Assert.Contains("$main_loop$lambda0 $main_loop$lambda0$owned", wat)
+    Assert.Contains("$loop$lambda0 $loop$lambda0$owned", wat)
 
 [<Fact>]
 let ``Closure entry - a function with no closure that dies at a tail call has no owning entry`` () =

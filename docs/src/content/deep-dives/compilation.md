@@ -58,23 +58,25 @@ backend when a linter's rule is configured as an error.
   writes it itself (`EmitContext.DbgToRuntime`, `Probing.defineDbg`). `WasmOptions.DbgToEmbedder` gives the import
   without the probes, for an embedder such as a page that keeps `dbg` apart from what the program writes.
 - A module's imports are inlined into it, so the backend compiles one module: each import's definitions, and what
-  they inlined in turn, under the names `ModuleLinking.inlinedRenames` gives them. A definition of a module that
-  isn't the standard library's is inlined under its one name, its package, module and definition
-  (`app/helpers:helper`, see `DefinitionNames` and [The compiler's architecture](../work-in-progress/compiler-architecture#names)),
-  whether it is exported or private and however it is imported, under an alias, whole or selected; the importer's
-  references to it are written so (`writeBlockAliases`). So a definition two modules import in two ways is in the
+  they inlined in turn, under the names `ModuleLinking.inlinedRenames` gives them. A definition is inlined under
+  its one name, its package, module and definition (`app/helpers:helper`, `nanyx/math:sign`, see `DefinitionNames`
+  and [The compiler's architecture](../work-in-progress/compiler-architecture#names)), whether it is exported or
+  private and however it is imported, under an alias, whole or selected. The importer's references to it are written
+  so, each by the symbol the type checker resolved it to (`InferState.ImportedNames`, `writeBlockAliases`); an
+  expression read as a part of it that never returns, as `println(crash("no"))` is read as the `crash`, is that part
+  under its own id, so the part's symbol is the one looked for. So a definition two modules import in two ways is in the
   program once, a host that imports `within` from another module doesn't carry it into the program beside or in
   place of a `within` of the program's own ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)), and a
   program's own `import utils` doesn't bring its `ignore` in beside the prelude's
   ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). Not yet named so, and still named as they were: the
   definitions of an import the compiler itself writes, the host's and those of a test build's root, which it refers
-  to by the alias it gave the import (`host.run`, `__test0.perimeter`); the standard library's, which keep the one
-  name every module shares; and a definition attached to a type (`Regex.toString`), which an instance finds by its
-  type's name. A module's own
-  top-level definition named like one of the library's inlined into it is named after the module in the backend
-  (`main.ignore`, `CheckedModule.OwnRenames`), and its references to it are written so: the library's definition is
-  kept, so the library's code, and the host's, which calls `ignore(provide(entry))`, still reach it. Its importers read
-  the module by the names it writes.
+  to by the alias it gave the import (`host.run`, `__test0.perimeter`); the standard library's definitions whose
+  names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`); and a
+  definition attached to a type (`Regex.toString`), which an instance finds by its type's name. A module's own
+  top-level definition named like one of those inlined into it is named after the module in the backend
+  (`main.__less`, `CheckedModule.OwnRenames`), and its references to it are written so: the other definition is kept,
+  so the code that calls it still reaches it. A module's own `ignore` needs no such name, now that the prelude's is
+  `nanyx/prelude:ignore`. Its importers read the module by the names it writes.
 - An import written in a block, a function's body say, is merged with the module's own imports, ahead of them so that
   none replaces theirs (`ImportMerging.mergeLocal`), and its module is inlined with theirs. The names it brings in are
   noted with the span from the import to the end of its block (`InferState.LocalImport`), and the block declares them

@@ -106,7 +106,7 @@ module internal ModuleLinking =
     /// is rewritten, not a local that shadows it. So is each context a def's type requires (`Tx`, as `db.Tx`), whose
     /// members the backend finds by the context's layout, which the block's type definition has under its own name.
     let internal writeBlockAliases (state: NyxCompiler.Infer.InferState) (module': Module) : Module =
-        if state.BlockAliases.IsEmpty && state.ImportedBlockNames.IsEmpty then
+        if state.BlockAliases.IsEmpty && state.ImportedBlockNames.IsEmpty && state.ImportedNames.IsEmpty then
             module'
         else
             let declaredContext (context: TypeExpr) =
@@ -125,9 +125,23 @@ module internal ModuleLinking =
                 // A block's re-export of a name another module defines (`export util (double)`) is no alias of its own.
                 | Some qualified, Some symbol when symbol.Name = qualified && qualified <> name -> qualified
                 | _ ->
-                    match state.ImportedBlockNames |> Map.tryFind name with
-                    | Some (symbol, inlined) when reference = Some symbol -> inlined
-                    | _ -> name
+                    // The symbol the checker resolved the node to, where the name could be written for it. An
+                    // expression read as a part of it that never returns, as `println(crash("no"))` is read as the
+                    // `crash`, is that part under its own id (see `Unreached`), so the part's symbol is looked for too.
+                    let writtenFor (symbol: Symbol) = name = symbol.Name || name.EndsWith("." + symbol.Name)
+                    let rec symbolOf (id: NodeId) =
+                        match state.References |> Map.tryFind id |> Option.bind (fun found -> state.Symbols |> Map.tryFind found) with
+                        | Some symbol when writtenFor symbol -> Some symbol
+                        | _ ->
+                            match state.ReadAs |> Map.tryFind id with
+                            | Some read when read.Id <> id -> symbolOf read.Id
+                            | _ -> None
+                    match symbolOf node.Id |> Option.bind (fun symbol -> state.ImportedNames |> Map.tryFind symbol.Id) with
+                    | Some inlined -> inlined
+                    | None ->
+                        match state.ImportedBlockNames |> Map.tryFind name with
+                        | Some (symbol, inlined) when reference = Some symbol -> inlined
+                        | _ -> name
             let rewrite =
                 mapExpressionKinds (fun current kind ->
                     match kind with
@@ -390,15 +404,16 @@ module internal ModuleLinking =
         item.Alias |> Option.exists (fun alias -> alias = Hosts.importAlias || MadeUpNames.isMadeUp alias)
 
     /// The names an importer inlines a module's own value definitions under, for the backend (see
-    /// `inlinedItemsForImport`). A definition of a module that isn't the standard library's (`qualified`) is inlined
-    /// under its one name (see `DefinitionNames`), whatever the import, so it can't collide with a definition of the
-    /// importer's, of the library's, or of another module's, and is the same definition in every module that imports
-    /// it; the importer's references to it are written as that name (see `writeBlockAliases`).
+    /// `inlinedItemsForImport`). A definition is inlined under its one name (see `DefinitionNames`), whatever the
+    /// import, so it can't collide with a definition of the importer's or of another module's, and is the same
+    /// definition in every module that imports it; the importer's references to it are written as that name (see
+    /// `writeBlockAliases`).
     ///
     /// Not so yet, and named as they were: a definition attached to a type (`Regex.toString`), which an instance finds
-    /// by its type's name; the definitions of an import the compiler made (see `madeImport`); and the standard
-    /// library's. Of those, an export takes the import's alias as a qualifier, and a private definition the module's
-    /// own name; the standard library's exports otherwise keep their names, which every module shares.
+    /// by its type's name; the definitions of an import the compiler made (see `madeImport`); and, of the standard
+    /// library's (not `qualified`), those whose names start `__`, which the compiler and the backend call by those
+    /// names (`__interpolate`, `__less`). Of those, an export takes the import's alias as a qualifier, and a private
+    /// definition the module's own name; a `__` definition the library exports keeps its name.
     let private inlinedRenamesAfresh (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let qualifier = importQualifier item
         let moduleName =
@@ -409,7 +424,7 @@ module internal ModuleLinking =
         checkedModule.Own
         |> List.choose (function
             // A definition of a module that isn't the standard library's has its one name, however it is imported.
-            | Kind (Def (ValueDef(_, name, _, _))) when qualified && not (madeImport item) && not (isAttachedName checkedModule.Typed.TypeDefs.ContainsKey name) ->
+            | Kind (Def (ValueDef(_, name, _, _))) when not (madeImport item) && (qualified || not (name.StartsWith "__")) && not (isAttachedName checkedModule.Typed.TypeDefs.ContainsKey name) ->
                 Some (name, string (DefinitionNames.nameOf checkedModule.Names name))
             | Kind (Def (ValueDef(true, name, _, _))) ->
                 match qualifier, selected with
