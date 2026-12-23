@@ -83,8 +83,50 @@ def annotatedResult: list(Statement) -> #some(Expr) | #none = {
   | _ -> #none
 }
 
---| The calls in tail position in a function's body, by node: calls, pipes and context member
-  calls that are the last thing the function does. The branches of an `if`, the arms of a
+--| Whether evaluating an expression does nothing: a name or a literal.
+def isPlain: Expr -> bool = { e ->
+  match e.kind
+    | #name(_) -> true
+    | #literal(_) -> true
+    | #unit -> true
+    | _ -> false
+}
+
+--| The call whose result an expression puts straight into the object it makes, when nothing else is
+  left to do after it: the rest of a list, `[x, ...f(xs)]`, or a tag's payload, or a part of one,
+  `#node(left, x, f(right))`, with only names and literals after it. When such a call is the
+  function's own, the compiler makes the object first and fills it in a loop, so it uses no stack.
+def fillingCalls: Expr -> list(NodeId) = { e ->
+  match e.kind
+    | #call(_) -> [e.id]
+    | #pipe(_) -> [e.id]
+    | #tag(t) ->
+      match t.payload
+        | #some(payload) -> fillingCalls(payload)
+        | #none -> []
+    | #tuple(_) -> lastFilling(e)
+    | #record(_) -> lastFilling(e)
+    | #binary(b) ->
+      -- `[x, ...rest]` is parsed as `[x] ++ rest`.
+      match b.left.kind
+        | #list(_) -> if b.operator == "++" then fillingCalls(b.right) else []
+        | _ -> []
+    | _ -> []
+}
+
+--| `fillingCalls` of the last part of a tuple or a record that isn't a name or a literal.
+def lastFilling: Expr -> list(NodeId) = { e ->
+  def (parts, _) = childrenOf(e)
+
+  match list.last(list.filter(parts, { part -> not isPlain(part) }))
+    | #some(part) -> fillingCalls(part)
+    | #empty -> []
+}
+
+--| The calls in a function's body that use no stack when they are of the function itself, by node:
+  those in tail position, and those whose result goes straight into the object the function gives
+  back (see `fillingCalls`). Calls, pipes and context member calls are in tail position when they
+  are the last thing the function does. The branches of an `if`, the arms of a
   `match` or an `except`, the last expression of a block, the body of a `use ... in` and a
   lambda's annotated result are in tail position when the expression they belong to is; nothing
   else is.
@@ -107,7 +149,7 @@ def tailCalls: Expr -> list(NodeId) = { e ->
                 | _ -> []
             | #empty -> []
     | #useIn(u) -> tailCalls(u.body)
-    | _ -> []
+    | _ -> fillingCalls(e)
 }
 
 --| The children of an expression that are in tail position when it is.
@@ -210,7 +252,8 @@ def localFunctions: Expr -> list(Function) = { e ->
 
 --| `nonTailRecursion`: a function that calls itself other than in tail position, where each call
   keeps a stack frame until it returns. A tail call uses no stack, so a function that only calls
-  itself in tail position can recurse to any depth. Calls within a lambda written in the function
+  itself in tail position can recurse to any depth, and so can one that puts the call's result
+  straight into a list or a tag it gives back, `[x, ...copy(rest)]` (see `fillingCalls`). Calls within a lambda written in the function
   (a workflow block, a `for` loop's body) are left alone: they are calls from that lambda, not the
   function. A `memory` block's are not.
 export def nonTailRecursion: [Analysis] Module -> list(Report) = { m ->

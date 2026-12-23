@@ -53,13 +53,13 @@ let internal foreignFunctions (typed: TypedModule) : Map<string, Extern> * TopLe
 // A specialisation is only called by the functions compiled with it; a definition that is not generic is exported,
 // unless the function is one of its specialisations on known context members (see `CoreIrLowerKnown`), or the
 // definition declares contexts, whose members no host could pass, or the function is a second version that gives a tag's
-// parts (see `CoreIrTagReturns`), which only the module's own code calls.
+// parts (see `CoreIrTagReturns`) or fills a hole with its result (see `CoreIrTailCons`), which only the module's own code calls.
 let internal exportNameOf (functionContextRequirements: Map<string, ContextMemberKey list>) (specialisations: Set<string>) (func: CoreIr.Function) =
     if func.TypeArguments.IsEmpty
        && not (specialisations.Contains func.Name)
        && not (functionContextRequirements.ContainsKey func.Source)
        && not (CoreIrTagReturns.isPartsName func.Name)
-       && not (CoreIrTailCons.isIntoName func.Name) then
+       && not (Nanyx.MadeFunctions.isFilling func.Name) then
         Some func.Source
     else None
 

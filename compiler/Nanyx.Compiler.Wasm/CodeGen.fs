@@ -141,10 +141,11 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           FrameDrops = ResizeArray<int * string>() }
     let usedHelpers = emission.UsedHelpers
 
-    let nameMarkers = nameMarkers options typed prepared.DefinitionFunctions
     let definitionFunctions, startFunction, owningEntries, ownership =
         optimised options cachedNames (exportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
     let all = definitionFunctions @ Option.toList startFunction
+    // Those inlined away too, whose names the places of their code have, and those made since (see `CoreIrTailCons`).
+    let nameMarkers = nameMarkers options typed (prepared.DefinitionFunctions @ (definitionFunctions |> List.filter (fun func -> Nanyx.MadeFunctions.isFilling func.Name)))
     Nanyx.Phases.nextStep "the module's tables, imports and memory"
 
     // The tags, strings and dbg forms of exactly the functions emitted below.

@@ -209,7 +209,8 @@ module Helpers =
     /// How the helper `name` uses its operand at `index`. A helper borrows its operands and gives back a value of its
     /// own, except `listCons`, which takes both over, `listConcat`, which copies the first list's cells and makes the
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
-    /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
+    /// cell's tail or head, which take the value over, those that fill a hole and give back an object whose holes are filled,
+    /// which take the value and the object over, the one that says whether a value is held exclusively, which takes
     /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
     /// which take the array over, those that give a task or a handled block what it keeps, and those that
     /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).

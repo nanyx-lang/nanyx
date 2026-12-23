@@ -657,7 +657,7 @@
   (global $items__built (mut i32) (i32.const 0))
   (global $items__value (mut i32) (i32.const 0))
 
-  (func $prelude_reverseOnto#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $list_filter#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__made_10 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
@@ -669,7 +669,7 @@
       (then
         local.get $__match_tmp_0
     call $__nanyx_drop_list_int
-    local.get $__match_tmp_1
+    i32.const 0
       )
       (else
         local.get $__match_tmp_0
@@ -706,14 +706,40 @@
       i32.const 0
       local.set $__reuse_1
     end
-    local.get $__payload_rest
-    local.get $__reuse_1
+    local.get $__match_tmp_1
     local.get $__payload_x_i64
     local.get $__match_tmp_1
+    i32.load
+    call_indirect (type $ctx_fn_2_i32_i64_to_i32)
+    (if (result i32)
+      (then
+        local.get $__reuse_1
+    local.get $__payload_x_i64
+    i32.const 0
     call $__nanyx_list_cons_at_i64
+    local.set $__made_10
+    local.get $__payload_rest
+    local.get $__match_tmp_1
+    local.get $__made_10
+    i32.const 8
+    i32.add
+    call $list_filter#int$into
+    drop
+    local.get $__made_10
+      )
+      (else
+        local.get $__reuse_1
+    if
+      local.get $__reuse_1
+      call $__nanyx_free
+    end
+    local.get $__payload_rest
+    local.get $__match_tmp_1
     local.set $arg2
     local.set $arg1
     br $__again
+      )
+    )
       )
       (else
         unreachable
@@ -724,21 +750,22 @@
     )
   )
 
-  (func $prelude_filterReversed#int (param $arg1 i32) (param $arg2 i32) (param $arg3 i32) (result i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__match_tmp_2 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $list_filter#int$into (param $arg1 i32) (param $arg2 i32) (param $__into_12 i32) (result i32) (local $__made_15 i32) (local $__hole_at_16 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
     local.get $arg2
     local.set $__match_tmp_1
-    local.get $arg3
-    local.set $__match_tmp_2
     local.get $__match_tmp_0
       i32.eqz
     (if (result i32)
       (then
         local.get $__match_tmp_0
     call $__nanyx_drop_list_int
-    local.get $__match_tmp_2
+    local.get $__into_12
+    i32.const 0
+    i32.store
+    i32.const 0
       )
       (else
         local.get $__match_tmp_0
@@ -775,8 +802,6 @@
       i32.const 0
       local.set $__reuse_1
     end
-    local.get $__payload_rest
-    local.get $__match_tmp_1
     local.get $__match_tmp_1
     local.get $__payload_x_i64
     local.get $__match_tmp_1
@@ -786,8 +811,22 @@
       (then
         local.get $__reuse_1
     local.get $__payload_x_i64
-    local.get $__match_tmp_2
+    i32.const 0
     call $__nanyx_list_cons_at_i64
+    local.tee $__made_15
+    i32.const 8
+    i32.add
+    local.set $__hole_at_16
+    local.get $__into_12
+    local.get $__made_15
+    i32.store
+    local.get $__payload_rest
+    local.get $__match_tmp_1
+    local.get $__hole_at_16
+    local.set $__into_12
+    local.set $arg2
+    local.set $arg1
+    br $__again
       )
       (else
         local.get $__reuse_1
@@ -795,13 +834,13 @@
       local.get $__reuse_1
       call $__nanyx_free
     end
-    local.get $__match_tmp_2
-      )
-    )
-    local.set $arg3
+    local.get $__payload_rest
+    local.get $__match_tmp_1
     local.set $arg2
     local.set $arg1
     br $__again
+      )
+    )
       )
       (else
         unreachable
@@ -900,50 +939,6 @@
     local.get $p
   )
 
-  (func $__nanyx_drop_fn_int_to_bool (param $p i32)
-    ;; (int -> bool)
-    local.get $p
-    i32.const 8
-    i32.sub
-    call $__nanyx_release
-    i32.eqz
-    if
-      return
-    end
-    global.get $__nanyx_dropping
-    if
-      local.get $p
-      i32.const 8
-      i32.sub
-      global.get $__nanyx_drop_pending_fn_int_to_bool
-      i32.store
-      local.get $p
-      global.set $__nanyx_drop_pending_fn_int_to_bool
-      return
-    end
-    i32.const 1
-    global.set $__nanyx_dropping
-    local.get $p
-    call $__nanyx_drop_dead_fn_int_to_bool
-    call $__nanyx_drop_pending
-    i32.const 0
-    global.set $__nanyx_dropping
-  )
-
-  (func $__nanyx_drop_dead_fn_int_to_bool (param $p i32)
-    local.get $p
-    local.get $p
-    i32.const 4
-    i32.sub
-    i32.load
-    call_indirect (type $ctx_fn_1)
-    drop
-    local.get $p
-    i32.const 8
-    i32.sub
-    call $__nanyx_free
-  )
-
   (func $__nanyx_drop_string (param $p i32)
     ;; string
     local.get $p
@@ -961,38 +956,11 @@
   (global $__nanyx_dropping (mut i32) (i32.const 0))
   (global $__nanyx_drop_pending_fn_int_to_bool (mut i32) (i32.const 0))
 
-  (func $__nanyx_drop_pending
-    (local $p i32)
-    loop $next
-      global.get $__nanyx_drop_pending_fn_int_to_bool
-      local.tee $p
-      if
-        local.get $p
-        i32.const 8
-        i32.sub
-        i32.load
-        global.set $__nanyx_drop_pending_fn_int_to_bool
-        local.get $p
-        call $__nanyx_drop_dead_fn_int_to_bool
-        br $next
-      end
-    end
-  )
-
-  (func $__nanyx_start (local $__inlined9__in1__in1__in3 i32) (local $keep__in1__in1__in1__in3 i32) (local $__inlined14__in1__in1__in3 i32) (local $__match_tmp_0__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__for_cursor_0__in1__in1__in3 i32) (local $__for_end_0__in1__in1__in3_i64 i64) (local $__for___for_element_0__in1__in1__in3_i64 i64) (local $__owned_0 i32)
+  (func $__nanyx_start (local $__match_tmp_0__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__for_cursor_0__in1__in1__in3 i32) (local $__for_end_0__in1__in1__in3_i64 i64) (local $__for___for_element_0__in1__in1__in3_i64 i64) (local $__owned_0 i32) (local $__owned_1 i32)
     call $items
-    local.set $__inlined9__in1__in1__in3
     i32.const 308
-    local.set $keep__in1__in1__in1__in3
-    local.get $__inlined9__in1__in1__in3
-    local.get $keep__in1__in1__in1__in3
-    i32.const 0
-    call $prelude_filterReversed#int
-    local.get $keep__in1__in1__in1__in3
-    call $__nanyx_drop_fn_int_to_bool
-    i32.const 0
-    call $prelude_reverseOnto#int
-    local.tee $__inlined14__in1__in1__in3
+    call $list_filter#int
+    local.tee $__owned_0
     local.set $__for_cursor_0__in1__in1__in3
     block $__for_done_0
       loop $__for_next_0
@@ -1018,9 +986,9 @@
     call $__nanyx_int_text_write
     drop
     local.get $__interp_base
-    local.tee $__owned_0
+    local.tee $__owned_1
     call $dbg_str
-    local.get $__owned_0
+    local.get $__owned_1
     call $__nanyx_drop_string
         local.get $__for_cursor_0__in1__in1__in3
         i32.load offset=8
@@ -1028,7 +996,7 @@
         br $__for_next_0
       end
     end
-    local.get $__inlined14__in1__in1__in3
+    local.get $__owned_0
     call $__nanyx_drop_list_int
     global.get $items__built
     if

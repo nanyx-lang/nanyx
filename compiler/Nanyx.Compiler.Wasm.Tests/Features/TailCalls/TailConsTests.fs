@@ -100,3 +100,38 @@ def main: [Async, Clock, Console] () -> () = {
 }
 """
     runSource source |> assertRan "100000 488895\n"
+
+[<Fact>]
+let ``a debug build's probes leave the recursion a loop`` () =
+    let source = normalized "println([1..100000] \\list.map { x -> x + 1 } \\list.length)\n"
+    Assert.Equal(Ok "100000\n", runProbed source)
+
+[<Fact>]
+let ``a local function that builds a list calls itself in a loop`` () =
+    let source =
+        normalized
+            """def upTo: int -> list(int) = { n ->
+  rec go = { i -> if i > n then [] else [i, ...go(i + 1)] }
+  go(1)
+}
+
+println(list.sum(upTo(100000)))
+"""
+    runSource source |> assertRan "5000050000\n"
+
+[<Fact>]
+let ``the call that fills a list is a jump, and a list held once is rewritten in place`` () =
+    let source =
+        normalized
+            """def copy: list(int) -> list(int) = {
+  | [] -> []
+  | [x, ...rest] -> [x + 1, ...copy(rest)]
+}
+
+println(copy([1, 2]) \list.length)
+"""
+    let wat = transpileWatWith { checkedOptions with Inline = false } source
+    let filling = functionText "copy$into" wat
+    Assert.Contains("br $__again", filling)
+    Assert.DoesNotContain("call $copy", filling)
+    Assert.Contains("call $__nanyx_list_cons_at_i64", filling)

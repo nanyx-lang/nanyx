@@ -4,7 +4,7 @@ open System
 
 /// The names of the functions the backend makes for a definition: a lambda lifted out of it, a local function that
 /// calls itself, the wrapper that lets it be called as a value, its owning entry, its second version that returns the
-/// parts of a tag, and its specialisations. Each is the definition's name with what it was made as after it, a type
+/// parts of a tag, the one that fills a hole in a new object, and its specialisations. Each is the definition's name with what it was made as after it, a type
 /// it is specialised at after a `#` and any other part after a `$`: `total$lambda0`, `id#int`, `count$rec0_go#int`.
 ///
 /// So a made name is read back by its parts, whatever the definition is called: no definition's name has a `#` or a
@@ -33,6 +33,14 @@ module MadeFunctions =
     /// The function `name` is the second version of, if it is one (see `parts`).
     let ofParts (name: string) : string option =
         if name.EndsWith(partsSuffix, StringComparison.Ordinal) then Some(name.Substring(0, name.Length - partsSuffix.Length)) else None
+
+    let private fillingSuffix = "$into"
+
+    /// The second version of the function `name`, which fills a hole in a new object with its result.
+    let filling (name: string) = name + fillingSuffix
+
+    /// Whether `name` is of a second version that fills a hole (see `filling`).
+    let isFilling (name: string) = name.EndsWith(fillingSuffix, StringComparison.Ordinal)
 
     /// The function `name` specialised on context members that are known.
     let known (name: string) = name + "$known"

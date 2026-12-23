@@ -7,9 +7,11 @@
 -- Attached to `list`, so they are called as `list.map(xs, f)`, or as `xs \map(f)` when `xs` is
 -- known to be a list. Lists are immutable: every function gives back a new list.
 --
--- Every function here that walks a list is stack-safe: it calls itself only in tail position, so it
--- works on a list of any length. Those that build a list build it in reverse and reverse it at the
--- end, until tail recursion modulo cons exists (see docs/src/content/work-in-progress/tail-calls.md).
+-- Every function here that walks a list is stack-safe, so it works on a list of any length: it calls
+-- itself only in tail position, or straight into the list it gives back, `[f(x), ...list.map(rest, f)]`,
+-- which the compiler makes a loop (see "Recursion that builds" in
+-- docs/src/content/deep-dives/tail-calls.md). Those that can't be written so build a list in reverse
+-- and reverse it at the end.
 
 --| `xs` itself: a list is already one. With it, code written over any collection's `toList` works
   for a list too.

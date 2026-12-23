@@ -376,6 +376,8 @@ The guarantee covers every kind of call: a function calling itself, two function
 
 Recursion that is _not_ in tail position gets no such promise. `factorial` and `length` above multiply or add after the recursive call returns, so each call keeps a stack frame, and a deep enough input runs out of stack: the program stops with an error that names the function. The [official linter](../standard-tools/official-linter#recursion-not-in-tail-position) points such calls out.
 
+One kind of call outside tail position uses no stack in practice: one whose result goes straight into a list or a tag that the function gives back, as in `[x * 2, ...double(rest)]`. The compiler builds the list front to back in a loop, so the obvious way to write a function like `map` works on a list of any length. See [Recursion that builds](../deep-dives/tail-calls#recursion-that-builds).
+
 A common pattern is to nest a helper function that carries an accumulator:
 
 ```nanyx
