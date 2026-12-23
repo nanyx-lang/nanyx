@@ -708,7 +708,9 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                     changed <- wasChanged
                     None
 
-    /// `e` with every variable it binds made new, under a name of its own, as a copy of `e` beside it needs.
+    /// `e` with every variable it binds made new, under a name of its own, as a copy of `e` beside it needs. What the
+    /// pass gathered about how each is used is true of its copy too. A box whose copy it knew nothing about would be read as
+    /// the value it was made with, whatever was written to it since.
     member _.Fresh (e: Expr) : Expr =
         let renamed = Dictionary<int, Var>()
         for v in boundIn e do
@@ -716,7 +718,11 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                 nextId <- nextId + 1
                 let fresh = { v with Id = nextId; Name = $"{v.Name}__c{nextId}" }
                 bound.[(fresh.Kind, fresh.Name)] <- 1
-                if assigned.Contains v.Id then assigned.Add fresh.Id |> ignore
+                for uses in [ assigned; usedWhole; onlyTagged; probed ] do
+                    if uses.Contains v.Id then uses.Add fresh.Id |> ignore
+                match readCounts.TryGetValue v.Id with
+                | true, count -> readCounts.[fresh.Id] <- count
+                | _ -> ()
                 renamed.[v.Id] <- fresh
         mapVars (fun v -> match renamed.TryGetValue v.Id with | true, fresh -> fresh | _ -> v) id e
 

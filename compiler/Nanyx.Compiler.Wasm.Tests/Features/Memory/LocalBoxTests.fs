@@ -116,3 +116,41 @@ let ``A box a closure keeps is shared with it still`` () =
 [<Fact>]
 let ``A box that holds functions stays on its region`` () =
     Assert.NotEqual(0, checkRun "functions" 4 10)
+
+// The code after `size` is copied into each branch of its `if`, where `size` is known, and the copies make boxes of their own.
+let private writtenAfterABranch =
+    normalized """import nanyx/memory
+
+def referred: int -> int = { n ->
+  def size = if n > 5 then #big else #small
+  memory {
+    def count = MRef.new(0)
+    MRef.set(count, n)
+    match size
+      | #big -> MRef.get(count) + 100
+      | #small -> MRef.get(count)
+  }
+}
+
+def captured: int -> int = { n ->
+  def size = if n > 5 then #big else #small
+  memory {
+    mut count = 0
+    def add = { i -> count := count + n * i }
+    add(1)
+    add(2)
+    match size
+      | #big -> count + 100
+      | #small -> count
+  }
+}
+"""
+
+[<Theory>]
+[<InlineData("referred", 3, 3)>]
+[<InlineData("referred", 7, 107)>]
+[<InlineData("captured", 3, 9)>]
+[<InlineData("captured", 7, 121)>]
+let ``A box made after a branch is read as what was last written to it, in each branch`` (name: string, input: int, expected: int) =
+    use program = instantiateWasm writtenAfterABranch []
+    Assert.Equal(expected, snd (allocationsOf program name input))
