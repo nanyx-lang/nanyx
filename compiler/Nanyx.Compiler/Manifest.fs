@@ -421,15 +421,44 @@ module Manifest =
             None
         | _ -> None
 
-    /// Checks the `settings` and the `runner` of the `host` field of the manifest's `package`, which declares the package
-    /// a host (see `HostPackages`), whose manifest is in `root`: the rest of it is checked by its type. The runner is a
-    /// directory in the package, since it is packed with it.
+    /// Checks the `entries` of a host's declaration, `value`: a record of the attributes that mark a program's entry points,
+    /// each `#one` or `#optional`, at least one of them `#one`, and none an attribute the compiler has a meaning for.
+    let private checkHostEntries (problems: Problems) (value: DataValue) =
+        let kinds = $"`#{HostPackages.oneEntry}`, one def, or `#{HostPackages.optionalEntry}`, one that may be left out"
+        match value.Data with
+        | DataRecord fields ->
+            let checkEntry (field: DataField) =
+                if List.contains field.Name Attributes.ownAttributes then
+                    problems.Add
+                        DiagnosticCodes.InvalidManifestValue
+                        field.NameSpan
+                        $"A host can't name `@{field.Name}` among its `entries`, since the compiler gives that attribute a meaning of its own: give it another name"
+                match field.Value.Data with
+                | DataTag(tag, None) when tag = HostPackages.oneEntry || tag = HostPackages.optionalEntry -> ()
+                | _ -> problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"How many defs `@{field.Name}` marks must be {kinds}, not {DataValue.describe field.Value}"
+            List.iter checkEntry fields
+            let isOne (field: DataField) = match field.Value.Data with DataTag(tag, None) -> tag <> HostPackages.optionalEntry | _ -> true
+            if not (List.exists isOne fields) then
+                problems.Add
+                    DiagnosticCodes.InvalidManifestValue
+                    value.Location
+                    $"A host's `entries` must have an attribute that is `#{HostPackages.oneEntry}`, since a program with nothing marked has nothing to run"
+        | _ ->
+            problems.Add
+                DiagnosticCodes.InvalidManifestValue
+                value.Location
+                $"A host's `entries` must be a record of the attributes that mark a program's entry points, `(model = #one, view = #one)`, each {kinds}, not {DataValue.describe value}"
+
+    /// Checks the `settings`, the `entries` and the `runner` of the `host` field of the manifest's `package`, which
+    /// declares the package a host (see `HostPackages`), whose manifest is in `root`: the rest of it is checked by its
+    /// type. The runner is a directory in the package, since it is packed with it.
     let private checkHostDeclaration (problems: Problems) (root: string) (value: DataValue) =
         match DataValue.field HostPackages.settingsField (fieldsOf value) with
         | Some { DataField.Value = { DataValue.Data = DataRecord _ } }
         | None -> ()
         | Some field ->
             problems.Add DiagnosticCodes.InvalidManifestValue field.Value.Location $"A host's `settings` must be a record of the settings it takes with their defaults, `(port = 3000)`, not {DataValue.describe field.Value}"
+        DataValue.field HostPackages.entriesField (fieldsOf value) |> Option.iter (fun field -> checkHostEntries problems field.Value)
         match DataValue.field HostPackages.runnerField (fieldsOf value) with
         | Some ({ DataField.Value = { DataValue.Data = DataString runner } } as field) ->
             let full = Path.GetFullPath(Path.Combine(root, runner))

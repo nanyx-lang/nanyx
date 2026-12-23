@@ -144,7 +144,7 @@ internal static partial class CliCommands
         if (entry is null)
         {
             // With no program to write, the build is only a check, and errors fail it.
-            shell.Out.WriteLine($"{Checked(package)}; it has no @entry, so no program was written.");
+            shell.Out.WriteLine($"{Checked(package)}; it has no {Hosts.shownEntries(package.Host).Replace("`", "")}, so no program was written.");
             return deferred ? 1 : 0;
         }
 

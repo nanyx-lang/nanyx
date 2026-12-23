@@ -5,12 +5,12 @@ open System.Collections.Concurrent
 open System.IO
 open Parser.Program
 
-/// What a source file declares at its top: the module it names, if it names one, with whether it exports it, and whether
-/// it declares an `@entry`. A package's build reads both of every file, and the checked library has them for the files
-/// of the packages the compiler ships.
+/// What a source file declares at its top: the module it names, if it names one, with whether it exports it, and the
+/// defs it marks with an attribute that may be a host's (see `EntryRoots.marked`), an `@entry` among them. A package's
+/// build reads both of every file, and the checked library has them for the files of the packages the compiler ships.
 type FileDeclaration =
     { Module: (string * bool) option
-      DeclaresEntry: bool }
+      Marked: MarkedDef list }
 
 /// A package's modules by the names its source files declare, which the imports in its files are resolved through:
 /// `import greetings` and `import acme.web/greetings` both reach the file that declares `module greetings`, wherever
@@ -59,7 +59,11 @@ type PackageModules =
       /// In a test build, the test host, which the build's root runs under, with its package's modules; the program's
       /// own modules keep `Host`, whose prelude they see. An editor's check of a test file has it with no `TestRoot`, so
       /// that it compiles as a test build does, but with no def it didn't write. None for any other build.
-      TestHost: (Host * PackageModules) option }
+      TestHost: (Host * PackageModules) option
+      /// For the build of a program made of parts (see `Host.TakesParts`), the root the compiler makes up for it, a file
+      /// of the package but for its `Files`, and the parts it passes to the host. None for any other build, and for an
+      /// editor's check of one file.
+      EntryRoot: EntryRoot option }
 
 module PackageModules =
     /// Whether two full paths name the same file: file names differ only in case on Windows and macOS, and an editor
@@ -85,7 +89,7 @@ module PackageModules =
         parse filePath source
         |> Option.map (fun (declaration, exported, syntax) ->
             { Module = declaration |> Option.map (fun (name, _) -> name, exported)
-              DeclaresEntry = syntax |> List.exists (function Kind (Attribute(name, _)) -> name = Attributes.entryAttribute | _ -> false) })
+              Marked = EntryRoots.marked syntax })
 
     /// What the file at `filePath` declares as it is on disk; None if it does not parse.
     let private readDeclaration (filePath: string) : FileDeclaration option =
@@ -131,9 +135,9 @@ module PackageModules =
     /// The module name the file at `filePath` declares as it is on disk, and whether it exports it.
     let internal declaredModule (filePath: string) = readDeclaration filePath |> Option.bind _.Module
 
-    /// Whether the file at `filePath`, as it is on disk, declares an `@entry`. A file that does not parse does not;
-    /// building it reports why. It is parsed at most once for this and its module (#2308).
-    let internal declaresEntry (filePath: string) = readDeclaration filePath |> Option.exists _.DeclaresEntry
+    /// The defs the file at `filePath`, as it is on disk, marks with an attribute that may be a host's. A file that does
+    /// not parse marks none; building it reports why. It is parsed at most once for this and its module (#2308).
+    let internal markedIn (filePath: string) : MarkedDef list = readDeclaration filePath |> Option.map _.Marked |> Option.defaultValue []
 
     /// The module name the file at `filePath` declares as it is on disk.
     let private declaredName (filePath: string) = declaredModule filePath |> Option.map fst
@@ -174,6 +178,7 @@ module PackageModules =
           DeclaresHost = false
           TestRoot = None
           TestHost = None
+          EntryRoot = None
           Modules = Map.empty }
         |> declaring (files |> List.choose (fun file -> declaredModule file |> Option.map (fun moduleName -> moduleName, file)))
 
@@ -193,12 +198,16 @@ module PackageModules =
                 parse file (readFile file)
                 |> Option.bind (fun (declaration, exported, _) -> declaration |> Option.map (fun (moduleName, _) -> (moduleName, exported), file))))
 
-    /// Whether `filePath` is one of the package's source files, or, in a package's test build, its root, which is
-    /// compiled as a file of the package, so that its imports name the package's modules. A script has no files of its
-    /// own (see `Script`).
+    /// Whether `filePath` is the root the compiler makes up for the package's program (see `PackageModules.EntryRoot`).
+    let internal isEntryRoot (modules: PackageModules) (filePath: string) = modules.EntryRoot |> Option.exists (fun root -> samePath filePath root.Path)
+
+    /// Whether `filePath` is one of the package's source files, or the root of its test build, or of its program made of
+    /// parts, which is compiled as a file of the package, so that its imports name the package's modules. A script has
+    /// no files of its own (see `Script`).
     let contains (modules: PackageModules) (filePath: string) =
         modules.Files |> List.exists (samePath filePath)
         || not modules.Script && modules.TestRoot |> Option.exists (samePath filePath)
+        || isEntryRoot modules filePath
 
     /// The package of the build `modules` that `filePath` is a source file of: the package itself, or one it depends
     /// on, directly or through others.

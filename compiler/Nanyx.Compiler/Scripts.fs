@@ -37,7 +37,8 @@ module Scripts =
                   Name = "the script"
                   Host = host
                   Argument = SourceSpan.none
-                  Call = [ call.Id ] }
+                  Call = [ call.Id ]
+                  Parts = [] }
             let items = module' |> List.filter (fun item -> not (isStatement item) && not (isEntryCall item))
             // A script sees the host's prelude, as any module of a program does: only the host is imported for it.
             let hostImport = if entries.IsEmpty then [ Attributes.hostImport host ] else []

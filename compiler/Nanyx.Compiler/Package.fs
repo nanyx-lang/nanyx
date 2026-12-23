@@ -17,6 +17,11 @@ type Package =
       Entry: string option
       /// In the order its manifest lists them.
       Dependencies: Package list
+      /// The root of its program, if its host takes the program's parts and it marks them (see `EntryRoots`); its `Entry`
+      /// is then the root's path.
+      EntryRoot: EntryRoot option
+      /// What keeps its entry points from being a program under its host, which its build reports, but for a test build.
+      EntryErrors: Diagnostic list
       /// The files from GitHub its manifest lists, each a module of the package: its module name, and the full path of
       /// the file it is fetched to.
       ReferencedFiles: (string * string) list
@@ -89,7 +94,8 @@ module Package =
         matches manifest manifest.Sources filePath || matches manifest manifest.Tests filePath
 
     /// Whether the module at `path` declares an `@entry`, as `PackageModules` reads it with the module it declares.
-    let private declaresEntry (path: string) = PackageModules.declaresEntry path
+    let private declaresEntry (path: string) =
+        PackageModules.markedIn path |> List.exists (fun mark -> mark.Attribute = Attributes.entryAttribute)
 
     /// The packages a build has read so far, by name, each with its manifest's path: a build has one of each.
     type private Reached = Collections.Generic.Dictionary<string, string>
@@ -132,6 +138,30 @@ module Package =
                   manifest.PackageSpan
                   $"'{manifest.Name}' is a library, since its manifest names no host, but it exports no module: export at least one, by declaring it with `export module`"
               |> Diagnostics.about manifest.Name ]
+
+    /// `package` with its entry points under its host, found among the defs its source files mark (see `EntryRoots`): the
+    /// file of the one def its host takes, or the root of the parts it takes. A def too many is a problem with the
+    /// package, and a part missing one with its build. A test package has no sources, and so no entry point.
+    let private withEntries (package: Package) : Result<Package, Problem list> =
+        let files: EntryRoots.MarkedFile list =
+            package.Sources
+            |> List.map (fun file -> { File = file; Module = PackageModules.declaredModule file |> Option.map fst; Marked = PackageModules.markedIn file })
+        let manifest = package.Manifest
+        match EntryRoots.repeated (PackageModules.relativePath manifest.Root) package.Host files with
+        | [] ->
+            match package.Host with
+            | Some host when host.TakesParts ->
+                let root = EntryRoots.make manifest.Root host files
+                // A file that doesn't parse may mark the part that is missing, which its own errors then say.
+                let missing =
+                    if package.Sources |> List.exists (PackageModules.declaration >> Option.isNone) then None
+                    else EntryRoots.missing (manifest.Host |> Option.map _.Span |> Option.defaultValue SourceSpan.none) host files
+                Result.Ok { package with Entry = root |> Option.map _.Path; EntryRoot = root; EntryErrors = Option.toList missing }
+            | host ->
+                let attribute = (Hosts.entriesOf host).Head.Name
+                let entry = files |> List.tryFind (fun file -> file.Marked |> List.exists (fun mark -> mark.Attribute = attribute))
+                Result.Ok { package with Entry = entry |> Option.map _.File; EntryRoot = None; EntryErrors = [] }
+        | errors -> Result.Error(errors |> List.map AtManifest)
 
     /// The problem with the GitHub reference `what`, written at `span`, that `failure` kept from being fetched.
     let private notFetched (span: SourceSpan) (what: string) (failure: FetchFailure) : Problem =
@@ -303,32 +333,29 @@ module Package =
             | [] -> []
             | both ->
                 [ AboutPackage(DiagnosticCodes.InvalidManifestValue, $"""'{manifest.Path}' selects {both |> List.map (display >> sprintf "'%s'") |> Diagnostics.listed} with both `sources` and `tests`, but a test file is part of the package only in a test build: select it with one of them""") ]
-        let entry =
-            // A test package has no sources, and so no `@entry`.
-            if Manifest.isTestPackage manifest then Result.Ok None
+        let noSources =
+            if Manifest.isTestPackage manifest then []
             elif manifest.Sources.IsEmpty then
-                Result.Error [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"'{manifest.Path}' selects no sources and no tests: select its sources with `sources`, or its test files with `tests`") ]
+                [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"'{manifest.Path}' selects no sources and no tests: select its sources with `sources`, or its test files with `tests`") ]
             elif files.IsEmpty then
-                Result.Error [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"""'{manifest.Path}' selects its sources with {manifest.Sources |> List.map (sprintf "'%s'") |> Diagnostics.listed}, which match no file""") ]
+                [ AboutPackage(DiagnosticCodes.NoSourceFiles, $"""'{manifest.Path}' selects its sources with {manifest.Sources |> List.map (sprintf "'%s'") |> Diagnostics.listed}, which match no file""") ]
             else
                 PackageModules.readAhead files
-                match files |> List.filter declaresEntry with
-                | [] -> Result.Ok None
-                | [ entry ] -> Result.Ok(Some entry)
-                | several ->
-                    Result.Error [ AboutPackage(DiagnosticCodes.SeveralEntryPoints, $"""More than one file of '{manifest.Path}' declares an `@entry`, {several |> List.map (display >> sprintf "'%s'") |> Diagnostics.listed}, but a package has one: keep one of them""") ]
+                []
         let exports = exportErrors manifest files |> List.map AtManifest
         let moduleFiles, filePackages, filePackageErrors = filePackages lookup.Store manifest.Files
         let referenced =
             referencedFiles lookup.Store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None files).Modules moduleFiles
             |> afterProblems filePackageErrors
-        match entry, dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) (manifest.Dependencies @ filePackages), hostIn lookup reached manifest.Host with
-        | Result.Ok entry, Result.Ok dependencies, Result.Ok host when exports.IsEmpty && referenced.IsOk && testsAmongSources.IsEmpty ->
-            Result.Ok
+        match dependenciesIn lookup reached ((manifest.Path, manifest.Name) :: chain) (manifest.Dependencies @ filePackages), hostIn lookup reached manifest.Host with
+        | Result.Ok dependencies, Result.Ok host when noSources.IsEmpty && exports.IsEmpty && referenced.IsOk && testsAmongSources.IsEmpty ->
+            withEntries
                 { Manifest = manifest
                   Sources = files
                   TestFiles = tests
-                  Entry = entry
+                  Entry = None
+                  EntryRoot = None
+                  EntryErrors = []
                   Dependencies = dependencies
                   ReferencedFiles = Result.defaultValue [] referenced
                   Host = host |> Option.map fst
@@ -337,9 +364,9 @@ module Package =
                   TestHost = None
                   LinterPackages = []
                   Linters = manifest.Linters }
-        | entry, dependencies, host ->
+        | dependencies, host ->
             let errorsOf = function Result.Error errors -> errors | Result.Ok _ -> []
-            Result.Error(errorsOf entry @ exports @ testsAmongSources @ errorsOf referenced @ errorsOf dependencies @ errorsOf host)
+            Result.Error(noSources @ exports @ testsAmongSources @ errorsOf referenced @ errorsOf dependencies @ errorsOf host)
 
     /// The host `entry` names, if there is one, read from the manifest of its package, which must declare it a host (see
     /// `HostPackages`), with that package: one from the index, found as a dependency from the index is (see `locked`), or
@@ -556,7 +583,9 @@ module Package =
         | Some renamed when entry.Path.IsNone -> Result.Error renamed
         | _ ->
             match hostIn { Store = store; Locked = Lockfile.empty } (Reached()) (Some entry) with
-            | Result.Ok host -> Result.Ok { package with Host = host |> Option.map fst; HostPackage = host |> Option.map snd }
+            | Result.Ok host ->
+                withEntries { package with Host = host |> Option.map fst; HostPackage = host |> Option.map snd }
+                |> Result.mapError (List.map describe >> String.concat "; ")
             | Result.Error problems -> Result.Error(problems |> List.map describe |> String.concat "; ")
 
     /// The host `package` that a manifest in `root` names, found by its `path`, relative to `root`, or else from the index at
@@ -666,7 +695,9 @@ module Package =
             HostLibrary = package.Manifest.HostLibrary
             DeclaresHost = package.Manifest.Declares.IsSome
             TestRoot = package.TestHost |> Option.map (fun _ -> testRootIn package.Manifest)
-            TestHost = package.TestHost |> Option.map (fun (host, hostPackage) -> host, modules hostPackage) }
+            TestHost = package.TestHost |> Option.map (fun (host, hostPackage) -> host, modules hostPackage)
+            // A test build runs the package's tests, and not its program.
+            EntryRoot = if package.TestHost.IsSome then None else package.EntryRoot }
         |> PackageModules.withReferenced package.ReferencedFiles
 
     /// `package` as a test build has it, with the test host found in `store`, or why the test host can't be read: its
@@ -746,6 +777,8 @@ module Package =
                       Sources = sources
                       TestFiles = tests
                       Entry = None
+                      EntryRoot = None
+                      EntryErrors = []
                       Dependencies = dependencies
                       ReferencedFiles =
                         referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources @ tests)).Modules moduleFiles
@@ -791,6 +824,13 @@ module Package =
         let files, filePackages, filePackageErrors = filePackages store files
         let referenced = referencedFiles store.GitHub Map.empty files |> afterProblems filePackageErrors
         match hostIn lookup reached (Some host), dependenciesIn lookup reached [] (dependencies @ filePackages), referenced with
+        | Result.Ok (Some (host, _)), Result.Ok _, Result.Ok _ when host.TakesParts ->
+            let attributes = host.Entries |> List.map (fun entry -> $"`@{entry.Name}`") |> Diagnostics.listed
+            Result.Error
+                [ Diagnostics.at
+                      DiagnosticCodes.InvalidManifestValue
+                      span
+                      $"The host '{host.Package}' runs a package, whose defs marked {attributes} are its program, not a script: make the script a package" ]
         | Result.Ok (Some (host, hostPackage)), Result.Ok dependencies, Result.Ok referenced ->
             Result.Ok(
                 { PackageModules.ofFiles "" (Path.GetDirectoryName(Path.GetFullPath filePath)) (Some host) [] with
@@ -922,12 +962,26 @@ module Package =
     let compileSourceWith (store: PackageStore) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileSourceReporting store CompileListener.none options filePath source
 
+    /// `result`, the compile of the file at `file` of `modules`, with the diagnostics of the root of a program made of parts
+    /// said at the parts (see `EntryRoots.placed`). Parts that don't fit their host are no program, so the root's own
+    /// errors aren't deferred to run time, as those of the modules it imports may be.
+    let private withPartsPlaced (modules: PackageModules) (file: string) (result: CompileResult) : CompileResult =
+        match modules.EntryRoot with
+        | Some root when root.Path = file ->
+            let isOwn (diagnostic: Diagnostic) = Diagnostics.isError diagnostic && diagnostic.Import.IsNone
+            { result with
+                Diagnostics = EntryRoots.placed root result.Diagnostics
+                ErrorsDeferred = result.ErrorsDeferred && not (List.exists isOwn result.Diagnostics) }
+        | _ -> result
+
     /// Checks every source file of `package`, running its linters (`Package.Linters`) over each. `listener` is told
     /// each file's full path as its compile starts, in the order the files are compiled, and each module's check as it
     /// starts and ends, so a caller can show where a slow build is and how long each module took.
     let buildReporting (listener: CompileListener) (package: Package) : PackageBuild =
         let modules = modules package
-        let sources = package.Sources |> List.map (fun file -> file, SharedFiles.readText file)
+        // The root of a program made of parts is compiled last, when what it imports is checked.
+        let root = modules.EntryRoot |> Option.map _.Path |> Option.toList
+        let sources = package.Sources @ root |> List.map (fun file -> file, SharedFiles.readText file)
         let results =
             compileAll listener SharedFiles.readText modules package.Linters sources
             |> List.map2 (fun (_, source) (file, result) ->
@@ -935,7 +989,9 @@ module Package =
                 file,
                 { result with
                     Diagnostics = directives @ result.Diagnostics
-                    ErrorsDeferred = result.ErrorsDeferred && directives.IsEmpty }) sources
+                    ErrorsDeferred = result.ErrorsDeferred && directives.IsEmpty }
+                |> withPartsPlaced modules file) sources
+        let entryErrors = if package.TestHost.IsSome then [] else package.EntryErrors
         // A file's errors are deferred when it did not type-check and each of its errors was placed; a linter rule
         // configured as an error, in a file that did type-check, is not deferred.
         let deferred (result: CompileResult) =
@@ -943,8 +999,8 @@ module Package =
         { Package = package
           Results = results
           // A file's errors are reported once, though each file that imports it reports them too.
-          Diagnostics = results |> List.collect (fun (_, result) -> result.Diagnostics |> List.map Diagnostics.inItsModule) |> List.distinct
-          ErrorsDeferred = results |> List.forall (snd >> deferred) }
+          Diagnostics = entryErrors @ (results |> List.collect (fun (_, result) -> result.Diagnostics |> List.map Diagnostics.inItsModule) |> List.distinct)
+          ErrorsDeferred = entryErrors.IsEmpty && results |> List.forall (snd >> deferred) }
 
     /// `buildReporting`, telling nobody.
     let build (package: Package) : PackageBuild = buildReporting CompileListener.none package

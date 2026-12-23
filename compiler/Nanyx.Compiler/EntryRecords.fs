@@ -57,6 +57,9 @@ let checkFields (name: Identifier) (value: Expression) (state: InferState) : Inf
             | Some expected, Some found ->
                 let isLiteral =
                     match fieldValue.Kind with
+                    // An optional part of a program, as the compiler's root passes it (see `EntryRoots`), is no literal the
+                    // program wrote.
+                    | TagExpr(_, Some (Kind (IdentifierExpr name))) when MadeUpNames.isMadeUp name -> false
                     | RecordExpr _ | TupleExpr _ | ListExpr _ | TagExpr _ | LiteralExpr _ -> true
                     | _ -> false
                 let field = { Entry = name; Field = fieldName; IsLiteral = isLiteral; Expected = expected; Found = found }

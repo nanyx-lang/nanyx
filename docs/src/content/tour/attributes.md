@@ -38,6 +38,8 @@ def main = {
 }
 ```
 
+A [host](../standard-tools/hosts#naming-its-entry-points) can name attributes of its own in its place, such as `@model` and `@view`, for a program made of several parts.
+
 See [Hello, World!](../getting-started/hello-world) and [Entrypoints](./packages#entrypoints).
 
 ## `@partial`

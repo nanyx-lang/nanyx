@@ -28,8 +28,9 @@ module Attributes =
           /// The defs marked `@keepsDimension`, by name (see `keepsDimensionAttribute`).
           KeepDimension: Identifier list }
 
-    /// The attribute that marks a definition as the program's entry point: `@entry def main = { ... }`.
-    let entryAttribute = "entry"
+    /// The attribute that marks a definition as the program's entry point, unless its host names another (see
+    /// `Host.Entries`): `@entry def main = { ... }`.
+    let entryAttribute = Hosts.entryAttribute
 
     /// The attribute that marks a definition as a test, which a test build runs and every other build leaves out:
     /// `` @test def `adds points` = { ... } ``.
@@ -99,6 +100,18 @@ module Attributes =
             parts |> List.fold (fun acc part -> acc |> Option.bind (fun acc -> one part |> Option.bind (combined acc))) (Some none)
         | Some argument -> one argument
 
+    /// The name of the def the root of a program made of parts reads the part marked `attribute` by: `__entry_model`.
+    let standInName (attribute: string) = $"__entry_{attribute}"
+
+    /// Whether `name` is that of a `standInFor` a part of a program. No source writes one.
+    let isStandIn (name: Identifier) = name.StartsWith "__entry_"
+
+    /// `export def __entry_model = start`, for the def `name` that `attribute`, written at `span`, marks as a part of its
+    /// program: what the build's root imports (see `EntryRoots`), since the def itself needn't be exported. Its type, and
+    /// the contexts it requires, are inferred to be the def's.
+    let private standInFor (attribute: string) (span: SourceSpan) (name: Identifier) : TopLevelItem =
+        TopLevelItem.at span (Def (ValueDef(true, standInName attribute, None, Expression.at span (IdentifierExpr name))))
+
     /// The def a test build adds to each of its program's modules that has tests, which the build's root calls to run
     /// one: exported, `int -> ()`, requiring the contexts its tests require, which are among those the test host provides
     /// (`Hosts.testContexts`), it runs the module's test at the index it is given, in the order they are written. No other build has it.
@@ -130,17 +143,19 @@ module Attributes =
     /// gives it, or a `TestCases.helper`. No source writes one.
     let isAddedForTests (name: Identifier) = name = testDispatcher || TestCases.isHelper name
 
-    /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test build
-    /// gave it, if it did, at the first test, and of each `TestCases.helper`, where its attribute's argument starts, with
-    /// nothing written there, so that the editor shows it nowhere: each def's name and its parameter. Inference finds a
-    /// def's symbol, and the contexts an unannotated one requires, by where it is declared.
-    let withDispatcherDeclared (declared: DeclaredNames) (module': Module) : DeclaredNames =
+    /// `declared`, the names `module'` declares as the parser found them, with those of the `testDispatcher` a test
+    /// build gave it, if it did, at the first test, and of each `TestCases.helper` and `standInFor`, where its
+    /// attribute's argument, or its attribute, starts, with nothing written there, so that the editor shows it nowhere:
+    /// each def's name and its parameter. Inference finds a def's symbol, and the contexts an unannotated one requires,
+    /// by where it is declared.
+    let withMadeUpDeclared (declared: DeclaredNames) (module': Module) : DeclaredNames =
         module'
         |> List.choose (function
             | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when name = testDispatcher ->
                 Some (name, value.Id, value.Span, parameters)
             | Kind (Def (ValueDef(_, name, _, ({ Kind = Lambda(parameters, _, _) } as value)))) when TestCases.isHelper name ->
                 Some (name, value.Id, { value.Span with End = value.Span.Start }, parameters)
+            | Kind (Def (ValueDef(_, name, _, value))) when isStandIn name -> Some (name, value.Id, { value.Span with End = value.Span.Start }, [])
             | _ -> None)
         |> List.fold (fun declared (name, id, span, parameters) ->
             declared
@@ -229,6 +244,21 @@ module Attributes =
             span
             $"It takes the linter rules it allows, separated by commas, as `@{allowAttribute}(default/unusedBindings)`"
         |> Diagnostics.about $"@{allowAttribute}"
+
+    /// The attributes the compiler gives a meaning of its own, which a host can't name among its `entries`. `@entry` isn't
+    /// one: it is what a host that names none has.
+    let ownAttributes =
+        [ testAttribute
+          Externs.attribute
+          componentAttribute
+          componentImportAttribute
+          keepsDimensionAttribute
+          allowAttribute
+          customKeywordTypeAttribute
+          ResumesSyntax.attribute
+          UnitSyntax.baseUnitAttribute
+          UnitSyntax.storageUnitAttribute
+          TopLevelItem.partialAttribute ]
 
     /// The error for the attribute `name`, written at `span`, that no definition follows.
     let private misplaced (name: Identifier) (span: SourceSpan) =
@@ -569,34 +599,42 @@ module Attributes =
               Name = name
               Host = host
               Argument = attribute.Span
-              Call = SyntaxTree.expressionsWithin provide |> List.map _.Id }
+              Call = SyntaxTree.expressionsWithin provide |> List.map _.Id
+              Parts = [] }
         def, entry
 
-    /// Resolves `@attribute` lines. `@entry` on a definition appends a call of the host's `run` with that definition
-    /// at the end of the module, so it runs as the program's start function, and imports the host and the modules of
-    /// the contexts it provides (see `Host`). `@extern("module", "name")` on a definition written with a type and no
-    /// value makes it a foreign function (see `Externs`): its value becomes the import's module and name (see
-    /// `ExternSyntax`). Any other attribute, an attribute that does not precede a value definition, or a definition with
-    /// no value and no `@extern`, is an error. `@entry` takes no argument. `@component`, which takes none either, marks an
-    /// exported def as one a component built from the program exports: it is left as it is, and given back by name, with
-    /// where it is written; one whose written type requires contexts also gets a def that calls it under the host's,
-    /// which the component exports in its place, and the host's import (see `providedExport`). `@import("interface", "name", ["parameter", ...])` on a def written with a type and no value makes
-    /// it a function another component exports: its value becomes the interface, the function and the names of its
-    /// parameters (see `ComponentImportSyntax`). The host is `host`: the package's, or the
-    /// console host for a file in no package. A package with no host is a library, so an `@entry` in it is an error. With the module, each entry point (see `EntryPoint`) and each def marked `@component`. An attribute before
-    /// a member of a context declaration is checked here too, and stays where it is (see `fieldAttributeErrors`), as is
-    /// one in a block (see `statementAttributeErrors`). `@allow` is for the linters: it is checked and left out (see
-    /// `withoutAllows`). `@test` marks a test, which is left as it is and given back by name, with where it is written;
-    /// one marked `@test(#cases(rows))` takes its row apart by the rows' fields (`TestCases.withRowFields`) and gets the
-    /// def that runs it with them (`TestCases.helper`). In a test build, `testBuild`, a module with tests also gets its
-    /// `testDispatcher`, and an `@entry` is a def like any other.
-    let applyAttributes (host: Host option) (testBuild: bool) (module': Module) : Result<Module * EntryPoint list * ComponentDefs, Diagnostic list> =
+    /// Resolves `@attribute` lines. `@entry` on a definition, or the attribute its host names in its place, appends a
+    /// call of the host's `run` with that definition at the end of the module, so it runs as the program's start
+    /// function, and imports the host and the modules of the contexts it provides (see `Host`). `@extern("module",
+    /// "name")` on a definition written with a type and no value makes it a foreign function (see `Externs`): its value
+    /// becomes the import's module and name (see `ExternSyntax`). Any other attribute, an attribute that does not
+    /// precede a value definition, or a definition with no value and no `@extern`, is an error. `@entry` takes no
+    /// argument. Under a host that takes a program's parts (`Host.TakesParts`), a def marked with one of its attributes
+    /// is left as it is, and where the build has a root that passes the parts to the host (`hasEntryRoot`), it gets the
+    /// exported stand-in the root imports (`standInFor`). `@component`, which takes none either, marks an exported def
+    /// as one a component built from the program exports: it is left as it is, and given back by name, with where it is
+    /// written; one whose written type requires contexts also gets a def that calls it under the host's, which the
+    /// component exports in its place, and the host's import (see `providedExport`). `@import("interface", "name",
+    /// ["parameter", ...])` on a def written with a type and no value makes it a function another component exports:
+    /// its value becomes the interface, the function and the names of its parameters (see `ComponentImportSyntax`). The
+    /// host is `host`: the package's, or the console host for a file in no package. A package with no host is a
+    /// library, so an `@entry` in it is an error. With the module, each entry point (see `EntryPoint`) and each def
+    /// marked `@component`. An attribute before a member of a context declaration is checked here too, and stays where
+    /// it is (see `fieldAttributeErrors`), as is one in a block (see `statementAttributeErrors`). `@allow` is for the
+    /// linters: it is checked and left out (see `withoutAllows`). `@test` marks a test, which is left as it is and
+    /// given back by name, with where it is written; one marked `@test(#cases(rows))` takes its row apart by the rows'
+    /// fields (`TestCases.withRowFields`) and gets the def that runs it with them (`TestCases.helper`). In a test
+    /// build, `testBuild`, a module with tests also gets its `testDispatcher`, and an `@entry` is a def like any other.
+    let applyAttributes (host: Host option) (testBuild: bool) (hasEntryRoot: bool) (module': Module) : Result<Module * EntryPoint list * ComponentDefs, Diagnostic list> =
         // The defs marked `@component` and `@import`, each with where it is written, as `loop` finds them.
         let components = ResizeArray<string * SourceSpan>()
         let imports = ResizeArray<string * SourceSpan>()
         let provided = ResizeArray<TopLevelItem * EntryPoint>()
         let tests = ResizeArray<MarkedTest>()
         let keepDimension = ResizeArray<Identifier>()
+        let standIns = ResizeArray<TopLevelItem>()
+        let entryAttributes = Hosts.entriesOf host |> List.map _.Name
+        let isEntry (name: string) = List.contains name entryAttributes
         let rec loop (remaining: TopLevelItem list) (acc: TopLevelItem list) (entries: (EntryPoint * TopLevelItem) list) (externs: (string * Extern * SourceSpan) list) (errors: Diagnostic list) =
             match remaining with
             | [] -> List.rev acc, List.rev entries, List.rev externs, List.rev errors
@@ -685,19 +723,24 @@ module Attributes =
             // declaration, after them, is checked with (see `Units`).
             | attribute :: (next :: _ as rest) when UnitSyntax.isUnitAttributeDeclaration attribute next ->
                 loop rest (attribute :: acc) entries externs errors
-            | Kind (Attribute(name, _)) as attribute :: rest when name <> entryAttribute && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute && name <> keepsDimensionAttribute ->
+            | Kind (Attribute(name, _)) as attribute :: rest when not (isEntry name) && name <> Externs.attribute && name <> componentAttribute && name <> componentImportAttribute && name <> testAttribute && name <> keepsDimensionAttribute ->
+                let hostAttributes = entryAttributes |> List.map (fun entry -> $"'@{entry}'") |> String.concat ", "
                 let error =
                     Diagnostics.at DiagnosticCodes.UnknownAttribute attribute.Span
-                        $"A definition can have '@{entryAttribute}', '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}', '@{keepsDimensionAttribute}' or '@{allowAttribute}'"
+                        $"A definition can have {hostAttributes}, '@{testAttribute}', '@{Externs.attribute}', '@{componentAttribute}', '@{componentImportAttribute}', '@{keepsDimensionAttribute}' or '@{allowAttribute}'"
                     |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
-            | Kind (Attribute(name, Some argument)) :: rest when name = entryAttribute ->
+            | Kind (Attribute(name, Some argument)) :: rest when isEntry name ->
                 let error = Diagnostics.at DiagnosticCodes.UnexpectedAttributeArgument argument.Span "It takes no argument" |> Diagnostics.about $"@{name}"
                 loop rest acc entries externs (error :: errors)
             // A test build runs the program's tests, from its root, rather than the program.
-            | Kind (Attribute(attributeName, None)) :: (Kind (Def _) as def) :: rest when attributeName = entryAttribute && testBuild ->
+            | Kind (Attribute(attributeName, None)) :: (Kind (Def _) as def) :: rest when isEntry attributeName && testBuild ->
                 loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ errors)
-            | Kind (Attribute(attributeName, _)) as attribute :: (Kind (Def (ValueDef(_, name, _, _))) as def) :: rest when attributeName = entryAttribute && host.IsNone ->
+            // A part of a program is passed to the host by the build's root, with the others.
+            | Kind (Attribute(attributeName, None)) as attribute :: (Kind (Def (ValueDef(_, name, _, _))) as def) :: rest when isEntry attributeName && host |> Option.exists _.TakesParts ->
+                if hasEntryRoot then standIns.Add(standInFor attributeName attribute.Span name)
+                loop rest (def :: acc) entries externs (List.rev (bodilessErrors [ def ]) @ errors)
+            | Kind (Attribute(attributeName, _)) as attribute :: (Kind (Def (ValueDef(_, name, _, _))) as def) :: rest when isEntry attributeName && host.IsNone ->
                 let error =
                     Diagnostics.at
                         DiagnosticCodes.EntryInLibrary
@@ -705,7 +748,7 @@ module Attributes =
                         $"'{name}' is an entry point, but its package names no host, so it is a library, which has none: to make it an application, name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\")`"
                     |> Diagnostics.about name
                 loop rest (def :: acc) entries externs (error :: errors)
-            | Kind (Attribute(attributeName, _)) as attribute :: (Kind (Def (ValueDef(_, name, _, value))) as def) :: rest when attributeName = entryAttribute ->
+            | Kind (Attribute(attributeName, _)) as attribute :: (Kind (Def (ValueDef(_, name, _, value))) as def) :: rest when isEntry attributeName ->
                 // The call is made up for the def, and reported there. The entry point passed to `run` is at the
                 // attribute, so that a mismatch with the host's `run` is told apart from any other.
                 let argument = Expression.at attribute.Span (IdentifierExpr name)
@@ -716,7 +759,8 @@ module Attributes =
                       Name = name
                       Host = host.Value
                       Argument = attribute.Span
-                      Call = SyntaxTree.ofItem call |> List.collect SyntaxTree.expressionsWithin |> List.map _.Id }
+                      Call = SyntaxTree.ofItem call |> List.collect SyntaxTree.expressionsWithin |> List.map _.Id
+                      Parts = [] }
                 loop rest (def :: acc) ((entry, call) :: entries) externs (List.rev (bodilessErrors [ def ]) @ errors)
             | Kind (Attribute(name, _)) as attribute :: rest ->
                 loop rest acc entries externs (misplaced name attribute.Span :: errors)
@@ -736,5 +780,5 @@ module Attributes =
                       Tests = List.ofSeq tests
                       KeepDimension = List.ofSeq keepDimension }
                 let dispatcher = if testBuild && tests.Count > 0 then [ dispatcherOf (List.ofSeq tests) ] else []
-                Ok (entryImport @ items @ wrappers @ dispatcher @ List.map snd entries, List.map fst entries, components)
+                Ok (entryImport @ items @ List.ofSeq standIns @ wrappers @ dispatcher @ List.map snd entries, List.map fst entries, components)
             | errors -> Error errors

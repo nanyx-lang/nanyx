@@ -4,11 +4,14 @@ description: "How a host names the attributes that mark a program's entry points
 order: 3
 ---
 
-> **Status: proposal.** Nothing here is built. It answers [#3687](https://github.com/nanyx-lang/nanyx/issues/3687), and
-> the questions still open are at the end.
+> **Status: part built.** A host can [name its attributes](../standard-tools/hosts#naming-its-entry-points), and take the
+> defs they mark as the parts of one program ([#4339](https://github.com/nanyx-lang/nanyx/issues/4339)). This page is
+> about the rest: the browser host's own attributes ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)), and
+> attributes that mark any number of defs ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)). The questions still
+> open are at the end.
 
-A host takes one entry point today: the def marked `@entry`, which the compiler passes to the host's `run`. That suits a
-command-line program. It suits other programs less well:
+A program under most hosts has one entry point, the def marked `@entry`. That suits a command-line program. It suits
+other programs less well:
 
 - **A browser app** is three things, a model, an update and a view, and has to gather them into a record to have one def
   to mark.
@@ -16,8 +19,8 @@ command-line program. It suits other programs less well:
   its own: a request, a schedule, a message on a queue. The platform has to know the triggers before it runs anything.
   This page calls that host [NxFn](https://github.com/nanyx-lang/nxfn), a working title.
 
-So the attributes should be the host's to name. `@entry` is what the console host calls its one entry point, not a word
-of the language:
+So the attributes are the host's to name. `@entry` is what the console host calls its one entry point, not a word of the
+language. These are the ones each host would have:
 
 | Host | Attributes | How many of each |
 | --- | --- | --- |
@@ -64,37 +67,22 @@ Each is still an ordinary def. A test calls `takeOrder` with an `Order`, and nee
 
 # What a host declares
 
-A host's manifest names its attributes, in a new field, `entries`:
+A host's manifest names its attributes in `entries`. `#one` and `#optional` attributes are built: they mark the parts of
+one program, which the compiler passes to the host's `run` as a record
+([Naming its entry points](../standard-tools/hosts#naming-its-entry-points)). The browser host's would be:
 
 ```nanyx fragment
--- nanyx.cli.host, and any host that leaves the field out
-host = (root = "cli.host", entries = (entry = #one))
-
 -- nanyx.browser.host
 host = (root = "browser.host", entries = (model = #one, update = #one, view = #one))
+```
 
--- NxFn
+`#many` is new, and would be NxFn's:
+
+```nanyx fragment
 host = (root = "nxfn.host", entries = (trigger = #many))
 ```
 
-They are in the manifest, not in the root's code, because the compiler reads the manifest before it checks any module.
-An attribute the host doesn't have can then be reported with the ones it does, and the editor can complete them.
-
-There are two kinds, and they differ in who puts the entry points together.
-
-## `#one`: the parts of one program
-
-Each `#one` attribute marks exactly one def in the package, and the compiler passes them all to the host's `run`: the
-def itself where the host has one attribute, as today, and otherwise a record with a field for each attribute. The
-browser app above becomes:
-
-```nanyx fragment
-__host.run((model = start, update = step, view = draw))
-```
-
-`run`'s type relates the parts to each other, as the browser host's does now: one type variable for the model and one
-for the messages, so a `view` of another model than `update`'s is an error. An `#optional` attribute is a field that
-[may be absent](../tour/records#fields-that-may-be-absent), such as a browser host's subscriptions.
+They differ in who puts the entry points together.
 
 ## `#many`: entry points of their own
 
@@ -218,25 +206,18 @@ flowchart TD
 # How the compiler builds it
 
 A test build already does most of this for `@test`: it finds marked defs in every module, gives each an index, calls the
-one the host asks for, and lists them in the module ([Test builds](../deep-dives/test-builds)). This makes that
-machinery general:
+one the host asks for, and lists them in the module ([Test builds](../deep-dives/test-builds)). The parts of one program
+use some of it already: the marked defs are found before anything is checked, and a root of the compiler's making imports
+them ([Hosts](../deep-dives/hosts)). What `#many` adds:
 
-1. `Attributes.applyAttributes` takes the names of the host's attributes, in place of `@entry` alone, and records each
-   def they mark, as it records tests. A name the compiler gives a meaning to, such as `@test` or `@component`, can't be
-   a host's.
-2. For a `#many` attribute, each module with marked defs gets a def that makes the call at an index, as
-   `Attributes.testDispatcher` does.
-3. The build's root, a file of the compiler's making as a test build's and a library component's are, imports those
-   modules and calls `run` or `dispatch`. The parts of one program can then be in several modules.
-4. The backend writes the list, as `WasmBinary.withTests` does.
+1. Each module with marked defs gets a def that makes the call at an index, as `Attributes.testDispatcher` does.
+2. The root imports those modules and calls `dispatch`.
+3. The backend writes the list, as `WasmBinary.withTests` does.
 
 Every source file of the package is searched, whether or not another imports it. A dependency's are not: a library has
 no host, so it has no entry points, and an application that wants a library's handler marks a def that calls it.
 
-`NYX0043`, more than one entry point in a package, becomes the error for a second def marked with any `#one` attribute.
-A missing one is a new error, at the manifest's host.
-
-In a test build the attributes mark nothing, as `@entry` doesn't today.
+In a test build the attributes mark nothing, as `@entry` doesn't.
 
 ## What was tried
 
@@ -292,15 +273,17 @@ The last two keep the trigger in one file and the function in another, and nothi
 
 # Plan
 
-1. **Hosts name their attributes**, `#one` only: `entries` in the manifest, with `@entry` the default, and several
-   passed to `run` as a record.
-2. **The browser host takes `@model`, `@update` and `@view`**, and its examples and docs move to them.
-3. **`#many`**: the calls, `dispatch`, and the list in the module and in `program.json`.
-4. **A first NxFn**, with HTTP and timer triggers under `nanyx run`, and a way to fire one entry point by hand with an
+1. **The browser host takes `@model`, `@update` and `@view`**
+   ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)), and its examples and docs move to them. The editor has to
+   learn of them too: its **Run** links and live mode look for `@entry`, a part that doesn't fit is reported by a build
+   and not yet as you type, and a script, as the playground runs, can't have parts yet.
+2. **`#many`** ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)): the calls, `dispatch`, and the list in the
+   module and in `program.json`.
+3. **A first NxFn**, with HTTP and timer triggers under `nanyx run`, and a way to fire one entry point by hand with an
    event from a file.
-5. **A platform**, chosen then: what turns the list into its files, and carries its events to the module.
+4. **A platform**, chosen then: what turns the list into its files, and carries its events to the module.
 
-The first two are useful with no functions host at all.
+The first is useful with no functions host at all.
 
 # Open questions
 

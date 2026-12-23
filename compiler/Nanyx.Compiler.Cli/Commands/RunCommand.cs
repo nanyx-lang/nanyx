@@ -246,7 +246,7 @@ internal static partial class CliCommands
         {
             var nothing = package.Host is null
                 ? $"It names no host, so it is a library, which can't be run: name the host its `@entry` runs under in its manifest, as `host = (package = \"{Hosts.consolePackage}\")`"
-                : "It has no `@entry`, so there is nothing to run";
+                : $"It has no {Hosts.shownEntries(package.Host)}, so there is nothing to run";
             PrintDiagnostics(compiling, General(DiagnosticCodes.NothingToRun, package.Manifest.Name, nothing), compiling.Error);
             return 1;
         }

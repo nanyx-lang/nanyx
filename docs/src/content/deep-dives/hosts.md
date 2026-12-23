@@ -19,6 +19,8 @@ flowchart TD
   named(["The host a manifest or a script names<br/>(Manifest.check, Script.readFrom)"]) --> read["Read the host's own manifest<br/>(Package.hostIn)"]
   read --> prelude["Import the host's prelude into each module of the program<br/>(Library.checkModule)"]
   prelude --> entry["Append __host.run(main) for the @entry<br/>(Attributes.applyAttributes)"]
+  prelude -->|"a host that takes several parts"| root["Make a root that passes their record<br/>(EntryRoots.make)"]
+  root --> entry
   entry --> fit["Check the entry fits run's parameter, or NYX0237<br/>(Hosts.entryMismatch)"]
   fit --> inline["Inline run and the entry into the start<br/>(CoreIrInline.inlineCalls)"]
   inline --> reach["Keep what the start reaches<br/>(CoreIrReach.reachedFrom)"]
@@ -27,7 +29,8 @@ flowchart TD
 
 - **A host declares itself.** A host package's manifest has `host = (root = "...", prelude = "...")` in its `package`
   (`Manifest.checkHostDeclaration` checks it, `HostPackages.ofManifest` reads it into `Manifest.Declares`). `Host`
-  (`Hosts.fs`) is what the compiler knows of one: its package, its root module, its prelude and its directory. The
+  (`Hosts.fs`) is what the compiler knows of one: its package, its root module, its prelude, its directory and the
+  attributes that mark a program's entry points. The
   compiler keeps no table of hosts: a host is a package like any other, found by its version from the package index,
   the version the compiler ships among them, or by its path, and read from its manifest
   ([Shipped packages](./shipped-packages#how-shipped-packages-are-built)). `HostPackages.console` is the console host, read
@@ -63,6 +66,24 @@ flowchart TD
   (`__host`), so that it can't clash with the program's names, and appends `__host.run(main)` to the module as its
   start. The entry point passed to `run` is at the attribute's span, so a mismatch there is the entry not fitting the
   host: `NYX0237`, reported at `@entry`, with the type the host expects and the one the entry has.
+- **A host may name the attributes.** `Host.Entries` is what its manifest's `entries` names, checked by
+  `Manifest.checkHostEntries` as a value, since its fields are the host's own (`ManifestTypes.isUntyped`), or `@entry`
+  alone. With one attribute, the module that declares the def calls `run`, as above. With several (`Host.TakesParts`),
+  each marks a part of the program, and the parts may be in different modules, so none of them can make the call: the
+  build has a root of the compiler's making, as a [test build](./test-builds) has.
+  - `EntryRoots.marked` reads the defs each source file marks from its syntax, as the file's module is read
+    (`FileDeclaration.Marked`), before anything is checked. `Package.withEntries` finds the package's entry points among
+    them, once its host is known: a repeated one is `NYX0043`, and a missing one is `NYX0061`, which the build reports
+    and a test build doesn't.
+  - The root is `__entry.nyx` in the package's directory, which isn't on disk (`EntryRoots.make`,
+    `SharedFiles.generate`). It imports the parts and marks their record: `@entry def __program = (model = __entry_model,
+    view = __entry_view)`. From there it is any entry point that is a record.
+  - A part needn't be exported, so `Attributes.standInFor` gives its module an exported def that is it,
+    `export def __entry_model = start`, which only the root imports. A build without a root, as an editor's check of one
+    file is, has none.
+  - The root is compiled last, from the modules the build has checked. What doesn't fit is said at the part
+    (`EntryPoint.Parts`, `Hosts.fieldMismatch`), and any other error in the root's text, which nobody wrote, at the part
+    whose field it is in (`EntryRoots.placed`). These errors aren't deferred to run time, since there is no program to run.
 - **The host fixes an unannotated entry's contexts.** A def that writes no type is inferred to require what its body
   needs, so an entry point is too, but the host decides which contexts it has, as a written type would. Inference records
   where each unannotated def comes to need each context (`InferState.ContextNeeds`): a call needing an ambient context

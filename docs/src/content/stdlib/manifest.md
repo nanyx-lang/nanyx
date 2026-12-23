@@ -130,7 +130,10 @@ Declares the package a host: its `root` module, which exports `run`; the module 
 every module of a program it runs sees, its `prelude`; the `component` root a WASI 0.3
 component is built from; the root that runs a program with its files in memory; when a core
 module runs its program; and the directory of files that run a program built for it. The
-`settings` it takes, each with its default, are checked as values.
+`settings` it takes, each with its default, are checked as values, and so are its `entries`,
+the attributes that mark a program's entry points: each `#one`, or `#optional` if a program may
+leave it out, as in `entries = (model = #one, update = #one, view = #one)`. A host without them
+has `@entry`.
 
 ## `Component`
 

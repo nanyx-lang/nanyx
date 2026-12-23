@@ -144,15 +144,20 @@ let typeText (typeDefs: Map<string, TypeDefInfo>) (ty: Ty) : string option =
         | _ -> Ty.children ty |> List.exists hasVariable
     if hasVariable ty then None else Some (Unifier.tyToDisplayStringIn typeDefs Source ty)
 
-/// The text of `source`, the file at `filePath`, with its `@entry` blanked, as a module the expression's module imports
-/// is read, so that the copy's only entry is the expression's block's. The text is the same if it doesn't parse.
+/// Whether the attribute `name` may mark an entry point: `@entry`, or one its package's host names, which are the ones the
+/// compiler has no meaning for.
+let private mayMarkEntry (name: string) = not (List.contains name Attributes.ownAttributes)
+
+/// The text of `source`, the file at `filePath`, with its `@entry`, or its host's attributes in its place, blanked, as
+/// a module the expression's module imports is read, so that the copy's only entry is the expression's block's. The
+/// text is the same if it doesn't parse.
 let withoutEntry (filePath: string) (source: string) : string =
     match parseModuleFile filePath source with
     | Result.Ok items ->
         let text = StringBuilder(source.ReplaceLineEndings "\n")
         for item in items do
             match item.Kind with
-            | Attribute(name, _) when name = Attributes.entryAttribute ->
+            | Attribute(name, _) when mayMarkEntry name ->
                 for index in item.Span.Start .. min (text.Length - 1) (item.Span.End - 1) do
                     if text.[index] <> '\n' then text.[index] <- ' '
             | _ -> ()
@@ -175,7 +180,7 @@ let snippetSource (inModule: bool) (source: string) (items: TopLevelItem list) (
     for item in items do
         match item.Kind with
         | Expr _ -> blank item.Span
-        | Attribute(name, _) when inModule && name = Attributes.entryAttribute -> blank item.Span
+        | Attribute(name, _) when inModule && mayMarkEntry name -> blank item.Span
         | Def (ValueDef(_, name, _, value)) when entryValues.Contains name -> replaced.Add((value.Span.Start, value.Span.End, "???"))
         | _ -> ()
     // From the end, so that each span is where it was.
