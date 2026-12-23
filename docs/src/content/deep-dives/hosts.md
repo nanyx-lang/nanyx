@@ -78,6 +78,9 @@ flowchart TD
   - The root is `__entry.nyx` in the package's directory, which isn't on disk (`EntryRoots.make`,
     `SharedFiles.generate`). It imports the parts and marks their record: `@entry def __program = (model = __entry_model,
     view = __entry_view)`. From there it is any entry point that is a record.
+  - A module's check is kept for as long as its package is the same, so the package's modules know only the root's path
+    and its attributes (`PackageModules.EntryRoot`). Where each part is marked is in `Package.EntryRoot`, since an edit
+    above an attribute moves it.
   - A part needn't be exported, so `Attributes.standInFor` gives its module an exported def that is it,
     `export def __entry_model = start`, which only the root imports. A build without a root, as an editor's check of one
     file is, has none.

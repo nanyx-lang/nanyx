@@ -697,7 +697,9 @@ module Package =
             TestRoot = package.TestHost |> Option.map (fun _ -> testRootIn package.Manifest)
             TestHost = package.TestHost |> Option.map (fun (host, hostPackage) -> host, modules hostPackage)
             // A test build runs the package's tests, and not its program.
-            EntryRoot = if package.TestHost.IsSome then None else package.EntryRoot }
+            EntryRoot =
+                if package.TestHost.IsSome then None
+                else package.EntryRoot |> Option.map (fun root -> { Path = root.Path; Attributes = root.Parts |> List.map _.Def.Attribute }) }
         |> PackageModules.withReferenced package.ReferencedFiles
 
     /// `package` as a test build has it, with the test host found in `store`, or why the test host can't be read: its
@@ -962,11 +964,11 @@ module Package =
     let compileSourceWith (store: PackageStore) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileSourceReporting store CompileListener.none options filePath source
 
-    /// `result`, the compile of the file at `file` of `modules`, with the diagnostics of the root of a program made of parts
+    /// `result`, the compile of the file at `file` of `package`, with the diagnostics of the root of a program made of parts
     /// said at the parts (see `EntryRoots.placed`). Parts that don't fit their host are no program, so the root's own
     /// errors aren't deferred to run time, as those of the modules it imports may be.
-    let private withPartsPlaced (modules: PackageModules) (file: string) (result: CompileResult) : CompileResult =
-        match modules.EntryRoot with
+    let private withPartsPlaced (package: Package) (file: string) (result: CompileResult) : CompileResult =
+        match package.EntryRoot with
         | Some root when root.Path = file ->
             let isOwn (diagnostic: Diagnostic) = Diagnostics.isError diagnostic && diagnostic.Import.IsNone
             { result with
@@ -990,7 +992,7 @@ module Package =
                 { result with
                     Diagnostics = directives @ result.Diagnostics
                     ErrorsDeferred = result.ErrorsDeferred && directives.IsEmpty }
-                |> withPartsPlaced modules file) sources
+                |> withPartsPlaced package file) sources
         let entryErrors = if package.TestHost.IsSome then [] else package.EntryErrors
         // A file's errors are deferred when it did not type-check and each of its errors was placed; a linter rule
         // configured as an error, in a file that did type-check, is not deferred.

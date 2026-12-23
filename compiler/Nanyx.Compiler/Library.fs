@@ -350,7 +350,7 @@ module Compiler =
                     let isEntryRoot = match origin, checkedModules.Package with SourceFile path, Some package -> PackageModules.isEntryRoot package path | _ -> false
                     Attributes.applyAttributes (if isEntryRoot then host |> Option.map EntryRoots.hostOfRoot else host) testBuild entryRoot.IsSome desugaredAst
                     |> Result.map (fun (desugared, entries, components) ->
-                        let entries = if isEntryRoot then entries |> List.map (fun entry -> { entry with Parts = entryRoot.Value.Parts |> List.map _.Part }) else entries
+                        let entries = if isEntryRoot then entries |> List.map (fun entry -> { entry with Parts = entryRoot.Value.Attributes }) else entries
                         // A module's statements run as an entry point of their own (see `Scripts`), but in a test build,
                         // which runs its tests and nothing else.
                         let desugared, script =

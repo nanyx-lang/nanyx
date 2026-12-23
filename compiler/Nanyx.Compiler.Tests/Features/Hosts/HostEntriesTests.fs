@@ -64,6 +64,48 @@ let ``Parts in one module are a program`` () =
     Assert.Empty(reported [ "main.nyx", "module main\n\n@model\ndef start = 1\n\n@view\ndef draw = { count -> \"{count}\" }\n\n@update\ndef step = { count -> count + 1 }\n" ])
 
 [<Fact>]
+let ``A part in a module block is the block's def, whatever else has its name`` () =
+    let host = hostWith ", entries = (model = #one, view = #one)" "(model: m, view: (m -> string))"
+    let blockDraw = "draw.nyx", "module draw\n\ndef draw = 1\n\nmodule inner =\n  @view\n  def draw = { state -> \"drawn\" }\n"
+    Assert.Empty(reportedUnder host [ state; blockDraw ])
+
+[<Fact>]
+let ``An edit that moves a part's attribute leaves the other modules' checks to be reused`` () =
+    use package = appOf host [ state; step; draw ]
+    let checks = System.Collections.Concurrent.ConcurrentQueue<string>()
+    let listener =
+        { new CompileListener with
+            member _.FileStarted _ = ()
+            member _.ModuleStarted key = checks.Enqueue(Path.GetFileName key)
+            member _.ModuleFinished(_, _) = ()
+            member _.ModuleReused _ = () }
+    let checked () =
+        checks.Clear()
+        Assert.Empty((Package.buildReporting listener (found package)).Diagnostics)
+        checks |> Seq.filter (fun name -> List.contains name [ "state.nyx"; "step.nyx"; "draw.nyx" ]) |> Seq.sort |> List.ofSeq
+    Assert.Equal<string list>([ "draw.nyx"; "state.nyx"; "step.nyx" ], checked ())
+    let path = package.Path "app/src/state.nyx"
+    File.WriteAllText(path, (File.ReadAllText path).Replace("@model", "-- Where the app starts.\n@model"))
+    Assert.Equal<string list>([ "state.nyx" ], checked ())
+
+[<Fact>]
+let ``A file of the package named as the root would be isn't hidden by it`` () =
+    use package = appOf host [ state; step; draw ]
+    File.WriteAllText(package.Path "app/__entry.nyx", "module mine\n")
+    let app = found package
+    Assert.Equal(Some(package.Path "app/__entry2.nyx"), app.Entry)
+    Assert.Empty((Package.build app).Diagnostics)
+
+[<Fact>]
+let ``A program's own host has no entries`` () =
+    let text = "package = (name = \"app\", version = \"0.1.0\")\nhost = (package = \"nanyx.cli.host\", entries = (model = #one))\n"
+    match Manifest.check "app.nyxp" text with
+    | Result.Error [ error ] ->
+        Assert.Equal("entries", textAt text (spanOf error))
+        Assert.Contains("entries", error.Message + error.Title)
+    | other -> failwith $"Expected one error, got %A{other}"
+
+[<Fact>]
 let ``A package that marks nothing has no program, and no error`` () =
     use package = appOf host [ "a.nyx", "module a\n\nexport def one = 1\n" ]
     let build = Package.build (found package)
@@ -107,7 +149,8 @@ let ``An attribute the host doesn't have is unknown, and the error lists the hos
 
 [<Fact>]
 let ``An attribute with an argument is an error at the argument`` () =
-    let code, at, _ = reported [ state; step; "draw.nyx", "module draw\n\n@view(1)\ndef draw = { state -> \"\" }\n" ] |> List.head
+    // It is the only error: the root's import of the part, which no source wrote, isn't reported.
+    let code, at, _ = Assert.Single(reported [ state; step; "draw.nyx", "module draw\n\n@view(1)\ndef draw = { state -> \"\" }\n" ])
     Assert.Equal(DiagnosticCodes.UnexpectedAttributeArgument.Code, code)
     Assert.Equal("draw.nyx: 1", at)
 

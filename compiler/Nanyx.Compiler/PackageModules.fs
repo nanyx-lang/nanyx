@@ -61,9 +61,9 @@ type PackageModules =
       /// that it compiles as a test build does, but with no def it didn't write. None for any other build.
       TestHost: (Host * PackageModules) option
       /// For the build of a program made of parts (see `Host.TakesParts`), the root the compiler makes up for it, a file
-      /// of the package but for its `Files`, and the parts it passes to the host. None for any other build, and for an
+      /// of the package but for its `Files`, and the attributes of its parts. None for any other build, and for an
       /// editor's check of one file.
-      EntryRoot: EntryRoot option }
+      EntryRoot: EntryRootFile option }
 
 module PackageModules =
     /// Whether two full paths name the same file: file names differ only in case on Windows and macOS, and an editor

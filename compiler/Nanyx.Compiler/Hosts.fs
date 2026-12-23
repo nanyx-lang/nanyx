@@ -88,15 +88,6 @@ type Host =
     /// host's has. `nanyx run` builds such a program and serves the directory it wrote, rather than running it.
     member host.RunsInPage = host.Runner |> Option.exists (fun runner -> System.IO.File.Exists(System.IO.Path.Combine(runner, "index.html")))
 
-/// A def that is a part of its program, under a host that takes several (see `Host.TakesParts`).
-type EntryPart =
-    { /// The attribute that marks it, without its `@`, which names its field in the record `run` takes: `model`.
-      Attribute: string
-      /// The name of the def.
-      Name: string
-      /// Where the attribute is, in the part's own file: where it is said not to fit the host.
-      Span: SourceSpan }
-
 /// A definition marked `@entry`, or with the attribute its host names in its place, and the call of its host's `run`
 /// with it that `Attributes.applyAttributes` made up.
 type EntryPoint =
@@ -109,9 +100,10 @@ type EntryPoint =
       Argument: SourceSpan
       /// The nodes of the call.
       Call: NodeId list
-      /// The defs that are the fields of the entry point, where it is the record of a program's parts, which the compiler
-      /// made up (see `EntryRoots`); none for one the program wrote.
-      Parts: EntryPart list }
+      /// The attributes of the defs that are the fields of the entry point, where it is the record of a program's parts,
+      /// which the compiler made up (see `EntryRoots`), each named as its field is: `model`. None for one the program
+      /// wrote. What is reported of them is at their places in the root's text, for `EntryRoots.placed` to move.
+      Parts: string list }
 
 module Hosts =
     /// The attribute that marks a program's entry point under a host whose manifest names no attributes of its own:
@@ -246,16 +238,13 @@ module Hosts =
                 members |> List.tryPick (function TyTag("some", Some taken) -> Some(taken, given) | _ -> None) |> Option.defaultValue (expected, found)
             | _ -> expected, found
         let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
-        // A part of a program is reported as the def it is, at its attribute.
-        let span, name, what =
-            match entry.Parts |> List.tryFind (fun part -> part.Attribute = field) with
-            | Some part -> part.Span, part.Name, "It"
-            | None -> span, entry.Name, $"Its field '{field}'"
+        // A part of a program is reported as the def it is (see `EntryRoots.placed`), not as a field.
+        let what = if List.contains field entry.Parts then "It" else $"Its field '{field}'"
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             span
             $"{what} doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
-        |> Diagnostics.about name
+        |> Diagnostics.about entry.Name
 
     /// The error for an entry point that does not fit its host's `run`: `found` is the entry point's type, `required`
     /// the contexts it requires, and `expected` the type of `run`'s parameter, where they are known. It names each context
@@ -273,15 +262,15 @@ module Hosts =
         // Shown together, so that the variables are named alike in both.
         let shown = Unifier.tysToDisplayStrings Source [ defaultArg expected unknown; defaultArg withRequired unknown ]
         // A program's parts together don't fit only where the host's `run` takes other fields than its manifest names.
-        let span, name, what =
+        let what =
             match entry.Parts with
-            | [] -> entry.Argument, entry.Name, "It doesn't"
-            | first :: _ -> first.Span, first.Name, $"""With the defs marked {entry.Parts |> List.map (fun part -> $"`@{part.Attribute}`") |> Diagnostics.listed}, it doesn't"""
+            | [] -> "It doesn't"
+            | parts -> $"""With the defs marked {parts |> List.map (fun part -> $"`@{part}`") |> Diagnostics.listed}, it doesn't"""
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
-            span
+            entry.Argument
             $"{what} fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
-        |> Diagnostics.about name
+        |> Diagnostics.about entry.Name
 
     /// The errors for `entry`, whose def writes no type, at each call in its body that needs a context its host doesn't
     /// provide it (see `InferState.ContextNeeds`), as a def whose type is written is told at each call that needs one

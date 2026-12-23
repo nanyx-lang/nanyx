@@ -10,15 +10,20 @@ type MarkedDef =
       Name: string
       Span: SourceSpan }
 
+/// A part of a program: the module that declares it, the def its attribute marks, and where the root's text gives it to
+/// the record it passes, from the first character of its field to the one after its last.
+type ModulePart = { Module: string; Def: MarkedDef; Field: int * int }
+
+/// What the check of a module may depend on of the root of a program made of parts (see `EntryRoot`): its path, and the
+/// attributes of the parts it passes to the host. Where the parts are marked is left out, since a check kept for a
+/// package is reused only while the package is the same, and any edit above an attribute moves it.
+type EntryRootFile = { Path: string; Attributes: string list }
+
 /// The root the compiler makes up for a program made of parts: a file of the package, at `Path`, which no file on disk
 /// is, that imports each part from the module it is in and passes them to the host.
 type EntryRoot =
     { Path: string
       Parts: ModulePart list }
-
-/// A part of a program, the module that declares it, and where the root's text gives it to the record it passes, from the
-/// first character of its field to the one after its last.
-and ModulePart = { Module: string; Part: EntryPart; Field: int * int }
 
 /// The entry points of a package, found among the defs its source files mark. A host with one attribute is passed the def
 /// it marks by the module that declares it (see `Attributes.applyAttributes`). The parts of a program under a host with
@@ -32,7 +37,11 @@ module EntryRoots =
           Module: string option
           Marked: MarkedDef list }
 
-    /// The defs `module'`, a file's syntax, marks with an attribute the compiler has no meaning of its own for: each
+    /// Whether the attribute `name` may mark an entry point, as far as a file alone says: `@entry`, or any other the
+    /// compiler has no meaning of its own for, which its package's host may name.
+    let mayMark (name: string) = not (List.contains name Attributes.ownAttributes)
+
+    /// The defs `module'`, a file's syntax, marks with an attribute that `mayMark` an entry point: each
     /// before the def, perhaps with other attributes between.
     let marked (module': Module) : MarkedDef list =
         let rec from (items: TopLevelItem list) (waiting: MarkedDef list) (found: MarkedDef list) =
@@ -40,7 +49,7 @@ module EntryRoots =
             | [] -> List.rev found
             | item :: rest ->
                 match item.Kind with
-                | Attribute(name, _) when not (List.contains name Attributes.ownAttributes) ->
+                | Attribute(name, _) when mayMark name ->
                     from rest ({ Attribute = name; Name = ""; Span = item.Span } :: waiting) found
                 | Attribute _ -> from rest waiting found
                 | Def (ValueDef(_, name, _, _)) -> from rest [] ((waiting |> List.map (fun mark -> { mark with Name = name })) @ found)
@@ -84,8 +93,11 @@ module EntryRoots =
             Some(error |> Diagnostics.about $"@{missing.Head.Name}")
         | _ -> None
 
-    /// The name of the file a program's root is compiled as, in its package's directory: no file of the package's.
-    let private rootFile = "__entry.nyx"
+    /// The path a program's root is compiled as, in `directory`, its package's: `__entry.nyx`, or, where there is a file
+    /// of that name, whose text the root's would hide, `__entry2.nyx`, and so on.
+    let private rootPath (directory: string) =
+        Seq.initInfinite (fun index -> Path.Combine(directory, (if index = 0 then "__entry.nyx" else $"__entry{index + 1}.nyx")))
+        |> Seq.find (File.Exists >> not)
 
     /// The name of the def, in the root, that is the record of the program's parts.
     let private recordName = "__program"
@@ -99,11 +111,11 @@ module EntryRoots =
             parts
             |> List.groupBy _.Module
             |> List.map (fun (moduleName, parts) ->
-                let names = parts |> List.map (fun part -> Attributes.standInName part.Part.Attribute) |> String.concat ", "
+                let names = parts |> List.map (fun part -> Attributes.standInName part.Def.Attribute) |> String.concat ", "
                 $"import {moduleName} as ({names})\n")
             |> String.concat ""
         let field (attribute: EntryAttribute) =
-            match parts |> List.exists (fun part -> part.Part.Attribute = attribute.Name), attribute.Optional with
+            match parts |> List.exists (fun part -> part.Def.Attribute = attribute.Name), attribute.Optional with
             | true, false -> Some $"{attribute.Name} = {Attributes.standInName attribute.Name}"
             | true, true -> Some $"{attribute.Name}? = #some({Attributes.standInName attribute.Name})"
             | false, _ -> None
@@ -117,7 +129,7 @@ module EntryRoots =
                     source + written, (attribute.Name, (source.Length, source.Length + written.Length)) :: placed
                 | None -> source, placed) (start, [])
         let places = Map.ofList placed
-        source + ")\n", parts |> List.map (fun part -> { part with Field = places[part.Part.Attribute] })
+        source + ")\n", parts |> List.map (fun part -> { part with Field = places[part.Def.Attribute] })
 
     /// The root of the program the package in `directory` is under `host`, which takes its parts, from what its source
     /// files, `files`, mark, with its source made up at its path (see `SharedFiles.generate`): none if a part is missing,
@@ -128,10 +140,10 @@ module EntryRoots =
             |> List.collect (fun attribute ->
                 markedWith attribute.Name files
                 |> List.choose (fun (file, mark) ->
-                    file.Module |> Option.map (fun moduleName -> { Module = moduleName; Part = { Attribute = mark.Attribute; Name = mark.Name; Span = mark.Span }; Field = (0, 0) })))
-        let isHere (attribute: EntryAttribute) = parts |> List.exists (fun part -> part.Part.Attribute = attribute.Name)
+                    file.Module |> Option.map (fun moduleName -> { Module = moduleName; Def = mark; Field = (0, 0) })))
+        let isHere (attribute: EntryAttribute) = parts |> List.exists (fun part -> part.Def.Attribute = attribute.Name)
         if host.TakesParts && not parts.IsEmpty && host.Entries |> List.forall (fun attribute -> attribute.Optional || isHere attribute) then
-            let path = Path.Combine(directory, rootFile)
+            let path = rootPath directory
             let source, parts = rootSource host parts
             SharedFiles.generate path source
             Some { Path = path; Parts = parts }
@@ -143,7 +155,8 @@ module EntryRoots =
     let hostOfRoot (host: Host) = { host with Entries = Hosts.defaultEntries }
 
     /// The diagnostics of the compile of `root`, each error said where the program's own code can mend it, and nothing else:
-    /// an error in the root's own text, which nobody wrote, is said at the part whose field it is in, or else at the first.
+    /// an error in the root's own text, which nobody wrote, is said of the part whose field it is in, or else of the first,
+    /// at its attribute.
     let placed (root: EntryRoot) (diagnostics: Diagnostic list) : Diagnostic list =
         let isRoot (span: SourceSpan) = span.File = root.Path
         let partAt (span: SourceSpan option) =
@@ -154,5 +167,7 @@ module EntryRoots =
         diagnostics
         |> List.choose (fun diagnostic ->
             if not (isRoots diagnostic) then Some { diagnostic with Import = diagnostic.Import |> Option.filter (isRoot >> not) }
-            elif Diagnostics.isError diagnostic then Some { diagnostic with Span = Some (partAt diagnostic.Span).Part.Span; Related = []; Fixes = [] }
+            elif Diagnostics.isError diagnostic then
+                let part = (partAt diagnostic.Span).Def
+                Some { diagnostic with Span = Some part.Span; Subject = Some part.Name; Related = []; Fixes = [] }
             else None)
