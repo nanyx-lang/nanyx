@@ -156,18 +156,21 @@ module EntryRoots =
 
     /// The diagnostics of the compile of `root`, each error said where the program's own code can mend it, and nothing else:
     /// an error in the root's own text, which nobody wrote, is said of the part whose field it is in, or else of the first,
-    /// at its attribute.
+    /// at its attribute, and points to the other parts it is about at theirs.
     let placed (root: EntryRoot) (diagnostics: Diagnostic list) : Diagnostic list =
         let isRoot (span: SourceSpan) = span.File = root.Path
-        let partAt (span: SourceSpan option) =
-            root.Parts
-            |> List.tryFind (fun part -> span |> Option.exists (fun span -> fst part.Field <= span.Start && span.End <= snd part.Field))
-            |> Option.defaultValue root.Parts.Head
+        let partIn (span: SourceSpan) = root.Parts |> List.tryFind (fun part -> fst part.Field <= span.Start && span.End <= snd part.Field)
+        let partAt (span: SourceSpan option) = span |> Option.bind partIn |> Option.defaultValue root.Parts.Head
+        // What an error points to in the root's text is a part too, or nothing the program wrote.
+        let related (diagnostic: Diagnostic) =
+            diagnostic.Related
+            |> List.choose (fun (span, message) ->
+                if isRoot span then partIn span |> Option.map (fun part -> part.Def.Span, message) else Some(span, message))
         let isRoots (diagnostic: Diagnostic) = diagnostic.Span |> Option.forall isRoot
         diagnostics
         |> List.choose (fun diagnostic ->
             if not (isRoots diagnostic) then Some { diagnostic with Import = diagnostic.Import |> Option.filter (isRoot >> not) }
             elif Diagnostics.isError diagnostic then
                 let part = (partAt diagnostic.Span).Def
-                Some { diagnostic with Span = Some part.Span; Subject = Some part.Name; Related = []; Fixes = [] }
+                Some { diagnostic with Span = Some part.Span; Subject = Some part.Name; Related = related diagnostic; Fixes = [] }
             else None)

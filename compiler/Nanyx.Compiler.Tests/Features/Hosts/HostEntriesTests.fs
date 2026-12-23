@@ -32,6 +32,9 @@ let private appOf (host: (string * string) list) (files: (string * string) list)
 
 let private found (package: TempPackage) = okOf (Package.findIn (SeededPackages.user ()) (package.Path "app"))
 
+/// The full path of the file at `relative` in `package`, as the compiler gives it: with one kind of slash on Windows too.
+let private pathIn (package: TempPackage) (relative: string) = Path.GetFullPath(package.Path relative)
+
 /// Each diagnostic of the build of an app whose source files are `files`: its code, the line it is at, as `file: text`,
 /// and its message.
 let private reportedUnder (host: (string * string) list) (files: (string * string) list) =
@@ -56,7 +59,7 @@ let ``Parts in different modules, none exported, are a program, built from a roo
     let app = found package
     let build = Package.build app
     Assert.Empty(build.Diagnostics)
-    Assert.Equal(Some(package.Path "app/__entry.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/__entry.nyx"), app.Entry)
     Assert.True((Package.entryResult build).Value.Typed.IsSome)
 
 [<Fact>]
@@ -93,7 +96,7 @@ let ``A file of the package named as the root would be isn't hidden by it`` () =
     use package = appOf host [ state; step; draw ]
     File.WriteAllText(package.Path "app/__entry.nyx", "module mine\n")
     let app = found package
-    Assert.Equal(Some(package.Path "app/__entry2.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/__entry2.nyx"), app.Entry)
     Assert.Empty((Package.build app).Diagnostics)
 
 [<Fact>]
@@ -161,10 +164,35 @@ let ``A part that doesn't fit the host is an error at its attribute, with the ty
     let diagnostic = Assert.Single(build.Diagnostics)
     Assert.Equal(DiagnosticCodes.EntryDoesNotFitHost.Code, diagnostic.Code)
     Assert.Equal(Some "draw", diagnostic.Subject)
-    Assert.Equal((package.Path "app/src/draw.nyx", 2), ((spanOf diagnostic).File, (spanOf diagnostic).StartLine))
-    Assert.Equal("It doesn't fit the host 'acme.loop.host/loop.host'\n  expected: State -> string\n  found:    string -> string", diagnostic.Message)
+    Assert.Equal((pathIn package "app/src/draw.nyx", 2), ((spanOf diagnostic).File, (spanOf diagnostic).StartLine))
+    Assert.Equal("It doesn't fit the def marked `@model`, which the host 'acme.loop.host/loop.host' runs it with\n  expected: State -> string\n  found:    string -> string", diagnostic.Message)
+    let at, label = Assert.Single(diagnostic.Related)
+    Assert.Equal((pathIn package "app/src/state.nyx", 4, "`@model` is here"), (at.File, at.StartLine, label))
     // There is no program to run, so the error isn't left to run time.
     Assert.False(build.ErrorsDeferred)
+
+/// A host whose `run` takes an update and a view of one type of message.
+let private messagesHost = hostWith ", entries = (update = #one, view = #one)" "(update: ([Log] (string, m) -> string), view: (string -> list(m)))"
+
+[<Fact>]
+let ``Parts that disagree on a type the host gives them in common are told so, and where the other is`` () =
+    let step = "step.nyx", "module step\n\n@update\ndef step = { (text, message) ->\n  match message\n    | #clear -> \"\"\n    | #keep -> text\n}\n"
+    let view (messages: string) = "draw.nyx", $"module draw\n\n@view\ndef draw = {{ text -> [{messages}] }}\n"
+    Assert.Empty(reportedUnder messagesHost [ step; view "#clear, #keep" ])
+    let code, at, message = Assert.Single(reportedUnder messagesHost [ step; view "#clera" ])
+    Assert.Equal(DiagnosticCodes.EntryDoesNotFitHost.Code, code)
+    Assert.Equal("draw.nyx: @view", at)
+    Assert.StartsWith("It doesn't fit the def marked `@update`, which the host 'acme.loop.host/loop.host' runs it with\n", message)
+
+[<Fact>]
+let ``Two types of one name are told apart`` () =
+    let step = "step.nyx", "module step\n\ntype Msg = #clear | #keep\n\n@update\ndef step: string, Msg -> string = { text, message -> text }\n"
+    let view = "draw.nyx", "module draw\n\ntype Msg = #clear | #close\n\n@view\ndef draw: string -> list(Msg) = { text -> [#clear] }\n"
+    let _, _, message = Assert.Single(reportedUnder messagesHost [ step; view ])
+    Assert.EndsWith("\n  the two 'Msg' are different types: the one expected is `#clear | #keep`, and the one found is `#clear | #close`", message)
+    let nominal (name: string, text: string) = name, text.Replace("type Msg = #clear | #keep", "export type Msg = private (int)").Replace("type Msg = #clear | #close", "export type Msg = private (int)").Replace("[#clear]", "[]")
+    let _, _, message = Assert.Single(reportedUnder messagesHost [ nominal step; nominal view ])
+    Assert.EndsWith("\n  the two 'Msg' are different types: the one expected is defined in 'step.nyx', and the one found is defined in 'draw.nyx'", message)
 
 [<Fact>]
 let ``A part that requires a context the host doesn't give it is an error at its attribute, which names the context`` () =
@@ -194,7 +222,7 @@ let ``A host with one attribute of its own is passed its def as it is`` () =
     use package = appOf host [ "main.nyx", "module main\n\n@handler\ndef main = { (count: int) -> \"{count}\" }\n" ]
     let app = found package
     Assert.Empty((Package.build app).Diagnostics)
-    Assert.Equal(Some(package.Path "app/src/main.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/src/main.nyx"), app.Entry)
 
 [<Fact>]
 let ``In a test build the attributes mark nothing`` () =

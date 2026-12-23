@@ -748,8 +748,9 @@ A host that names one attribute, `entries = (handler = #one)`, is passed its def
 - A second def with one attribute is an error at it ([`NYX0043`](./errors#nyx0043)). A program that marks some of its
   parts but not all is an error where its manifest names the host ([`NYX0061`](./errors#nyx0061)), and one that marks
   none has nothing to run.
-- A part that doesn't fit `run` is an error at its attribute ([`NYX0237`](./errors#nyx0237)), with the type the others
-  give it.
+- A part that doesn't fit `run`, or the other parts, is an error at its attribute ([`NYX0237`](./errors#nyx0237)). The
+  type of `run` is how a host says what its parts must agree on: under the one above, a `@view` of another model than
+  `@model`'s is told it doesn't fit the def marked `@model`, and where that is.
 - `@entry` is unknown under a host that names others.
 - A host can't name an attribute the compiler has a meaning for, such as `@test` or `@component`, and at least one of
   its attributes is `#one`.

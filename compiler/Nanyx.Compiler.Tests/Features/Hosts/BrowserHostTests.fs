@@ -141,7 +141,7 @@ def main = (init = (count = 0, message = ""), update = update, view = view)
         Assert.Equal(DiagnosticCodes.EntryDoesNotFitHost.Code, diagnostic.Code)
         Assert.Equal("Host can't run the entry point 'main'", Diagnostics.headline diagnostic)
         Assert.Equal(
-            """Its field 'view' doesn't fit the host 'nanyx.browser.host/browser.host'
+            """Its field 'view' doesn't fit its fields 'init' and 'update', which the host 'nanyx.browser.host/browser.host' runs it with
   expected: [Clock, Random] State -> Html(Msg)
   found:    int -> Html(Msg)""".ReplaceLineEndings "\n",
             diagnostic.Message)

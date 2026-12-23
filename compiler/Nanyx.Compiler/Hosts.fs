@@ -229,8 +229,9 @@ module Hosts =
 
     /// The error for the field `field` of `entry`, an entry point that is a record, whose value, at `span`, is of type
     /// `found` where its host's `run` expects `expected` (see `EntryRecords`). It names each context the field requires
-    /// that `run` doesn't provide.
-    let fieldMismatch (entry: EntryPoint) (span: SourceSpan) (field: string) (found: Ty) (expected: Ty) =
+    /// that `run` doesn't provide. Where the field would fit the host but for `conflicts`, other fields that `run`'s type
+    /// gives a type in common with it (see `EntryRecords.conflicts`), it is said not to fit those, and points to them.
+    let fieldMismatch (entry: EntryPoint) (span: SourceSpan) (field: string) (conflicts: (string * SourceSpan) list) (found: Ty) (expected: Ty) =
         // An `#optional` part is passed in `#some`, which its program doesn't write.
         let expected, found =
             match Unifier.unalias expected, Unifier.unalias found with
@@ -239,12 +240,25 @@ module Hosts =
             | _ -> expected, found
         let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
         // A part of a program is reported as the def it is (see `EntryRoots.placed`), not as a field.
-        let what = if List.contains field entry.Parts then "It" else $"Its field '{field}'"
-        Diagnostics.at
-            DiagnosticCodes.EntryDoesNotFitHost
-            span
-            $"{what} doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
-        |> Diagnostics.about entry.Name
+        let isPart = List.contains field entry.Parts
+        let what = if isPart then "It" else $"Its field '{field}'"
+        let headline =
+            match conflicts with
+            | [] -> $"{what} doesn't fit the host '{entry.Host.Import}'"
+            | _ when isPart ->
+                let others = conflicts |> List.map (fun (other, _) -> $"`@{other}`") |> Diagnostics.listed
+                $"""It doesn't fit the {(if conflicts.Length = 1 then "def" else "defs")} marked {others}, which the host '{entry.Host.Import}' runs it with"""
+            | _ ->
+                let others = conflicts |> List.map (fun (other, _) -> $"'{other}'") |> Diagnostics.listed
+                $"""{what} doesn't fit its {(if conflicts.Length = 1 then "field" else "fields")} {others}, which the host '{entry.Host.Import}' runs it with"""
+        let error =
+            Diagnostics.at
+                DiagnosticCodes.EntryDoesNotFitHost
+                span
+                $"{headline}\n  expected: {shown.[0]}\n  found:    {shown.[1]}{Namesakes.lines expected found}{missingContextLines entry.Host (Some expected) (Some found) []}"
+            |> Diagnostics.about entry.Name
+        conflicts
+        |> List.fold (fun error (other, at) -> Diagnostics.withRelated at (if isPart then $"`@{other}` is here" else $"'{other}' is given here") error) error
 
     /// The error for an entry point that does not fit its host's `run`: `found` is the entry point's type, `required`
     /// the contexts it requires, and `expected` the type of `run`'s parameter, where they are known. It names each context
