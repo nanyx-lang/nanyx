@@ -3,6 +3,7 @@ module Nanyx.Compiler.Tests.Features.StdLib.StandardLibraryCache
 open System.IO
 open Xunit
 open NyxCompiler
+open Parser.Program
 open Nanyx.Compiler.Tests.TestSupport
 
 // The standard library is checked once per process and shared by every compilation after (#694). These programs use
@@ -432,7 +433,7 @@ let ``The checked library has the module each file of the console host's package
         Assert.Equal(Some file.Declares, PackageModules.declaration file.Path)
 
 /// What a file declares, as a module `name` it doesn't export, with no `@entry`.
-let private declaring (name: string) : FileDeclaration = { FileDeclaration.Module = Some(name, false); DeclaresEntry = false }
+let private declaring (name: string) : FileDeclaration = { FileDeclaration.Module = Some(name, false); Marked = [] }
 
 [<Fact>]
 let ``A file's declaration is taken from elsewhere only while the file reads the same`` () =
@@ -444,10 +445,11 @@ let ``A file's declaration is taken from elsewhere only while the file reads the
         let known = Path.Combine(dir, "known.nyx")
         File.WriteAllText(known, "module shapes\n")
         // The text is the file's, so the declaration given is taken, and the file is not parsed for it.
-        PackageModules.knowDeclaration known "module shapes\n" { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }
-        Assert.Equal(Some { FileDeclaration.Module = Some("taken", true); DeclaresEntry = true }, PackageModules.declaration known)
-        // Whether it declares an `@entry` is taken with its module, so that isn't parsed for either (#2308).
-        Assert.True(PackageModules.declaresEntry known))
+        let taken = { FileDeclaration.Module = Some("taken", true); Marked = [ { Attribute = "entry"; Name = "main"; Span = SourceSpan.none } ] }
+        PackageModules.knowDeclaration known "module shapes\n" taken
+        Assert.Equal(Some taken, PackageModules.declaration known)
+        // What it marks `@entry` is taken with its module, so that isn't parsed for either (#2308).
+        Assert.Equal<MarkedDef list>(taken.Marked, PackageModules.markedIn known))
 
 [<Fact>]
 let ``A file's @entry is read with its module`` () =
@@ -458,8 +460,8 @@ let ``A file's @entry is read with its module`` () =
         File.WriteAllText(shapes, "module shapes\n\nexport def area = { side -> side * side }\n")
         let broken = Path.Combine(dir, "broken.nyx")
         File.WriteAllText(broken, "module broken\n\n@entry\ndef main = {\n")
-        Assert.Equal(Some { FileDeclaration.Module = Some("main", false); DeclaresEntry = true }, PackageModules.declaration main)
-        Assert.True(PackageModules.declaresEntry main)
-        Assert.False(PackageModules.declaresEntry shapes)
+        Assert.Equal(Some(Some("main", false)), PackageModules.declaration main |> Option.map _.Module)
+        Assert.Equal<(string * string) list>([ "entry", "main" ], PackageModules.markedIn main |> List.map (fun mark -> mark.Attribute, mark.Name))
+        Assert.Empty(PackageModules.markedIn shapes)
         // A file that doesn't parse declares nothing; building it reports why.
-        Assert.False(PackageModules.declaresEntry broken))
+        Assert.Empty(PackageModules.markedIn broken))

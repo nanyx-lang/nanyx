@@ -418,9 +418,9 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
         | FunctionCall(name, _, args) when Intrinsics.isIntrinsic name && not (scope.Vars.ContainsKey name) ->
             // A compiler intrinsic (only the standard library can call these, and a built-in property such as
             // `s.length` is one): the runtime helper of the same name. A mutable array is a box on a region, and is
-            // lowered by `CoreIrRegions.mutableArray`. The cells of a list an `MList` changes aren't on a region, so the
-            // element `__nanyx_list_set_head` gives one goes onto the outermost one. `__nanyx_list_set_tail` needs no
-            // barrier: `MList.add` stores the new cell into its reference to the last cell too, which promotes it.
+            // lowered by `CoreIrRegions.mutableArray`, and one that changes a list's cell by `CoreIrLowerLists`, but for
+            // `__nanyx_list_set_tail`, which needs no barrier: `MList.add` stores the new cell into its reference to the
+            // last cell too, which promotes it.
             let ty = tyOf expr
             let stored = newLocal "__stored"
             match CoreIrLowerDivision.negativePower name (SyntaxTree.flattenCallArgs args |> List.map tyOf) ty with
@@ -429,7 +429,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             this.Atoms scope (SyntaxTree.flattenCallArgs args) (fun atoms ->
                 let call atoms = k (Expr.make (CallRuntime(name, atoms, not (Intrinsics.returnsUnit name))) ty)
                 if CoreIrRegions.isMutableArrayIntrinsic name then CoreIrRegions.mutableArray stored name atoms ty k
-                elif name = Intrinsics.listSetHead || name = Intrinsics.listFillHole then CoreIrRegions.withBarrier stored WasmRegions.Names.regionStoreOutermost atoms call
+                elif CoreIrLowerLists.isIntrinsic name then CoreIrLowerLists.lower stored name atoms ty k
                 elif CoreIrLowerDivision.isSameType name atoms ty then k (Expr.make (Atom atoms.Head) ty)
                 // The scheduler calls a task's function with nothing but itself, so it holds the members it requires.
                 elif name = Intrinsics.taskStart then CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrUnit, IrUnit, [], true)) (fun task -> call [ task ])

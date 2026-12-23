@@ -155,6 +155,12 @@ module Helpers =
     let retain = Names.retain
     let reuseObject = "__nanyx_reuse_object"
     let listConsAt = "__nanyx_list_cons_at"
+    /// A place in a new object that is filled in later (see `CoreIrTailCons`): the value that stands in it, the address of
+    /// the one at an offset in an object, filling the one at an address, and an object whose holes are all filled.
+    let holeEmpty = "__nanyx_hole_empty"
+    let holeAddress = "__nanyx_hole_address"
+    let holeFill = "__nanyx_hole_fill"
+    let holeFilled = "__nanyx_hole_filled"
     let tagBoxAt = "__nanyx_tag_box_at"
     /// A string in double quotes, escaped as a string literal is written: what `dbg` prints a string as.
     let stringQuote = "__nanyx_string_quote"
@@ -203,12 +209,15 @@ module Helpers =
     /// How the helper `name` uses its operand at `index`. A helper borrows its operands and gives back a value of its
     /// own, except `listCons`, which takes both over, `listConcat`, which copies the first list's cells and makes the
     /// second their tail, the intrinsics that write an array's element, change a mutable array's element and a list
-    /// cell's tail or head, which take the value over, the one that says whether a value is held exclusively, which takes
+    /// cell's tail or head, which take the value over, those that fill a hole and give back an object whose holes are filled,
+    /// which take the value and the object over, the one that says whether a value is held exclusively, which takes
     /// over the reference it counts, those that give an array to write into in place, or as an array of another type,
     /// which take the array over, those that give a task or a handled block what it keeps, and those that
     /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).
     let operandUse (name: string) (index: int) =
         if name = listCons
+           || (name = holeFill && index = 1)
+           || name = holeFilled
            || (name = listConcat && index = 1)
            || (name = NyxCompiler.Intrinsics.marraySet && index = 2)
            || (name = NyxCompiler.Intrinsics.arrayWrite && index = 2)
@@ -218,7 +227,6 @@ module Helpers =
            || name = NyxCompiler.Intrinsics.arrayRetyped
            || (name = NyxCompiler.Intrinsics.listSetTail && index = 1)
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
-           || (name = NyxCompiler.Intrinsics.listFillHole && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive
            || name = NyxCompiler.Intrinsics.taskStart || name = NyxCompiler.Intrinsics.taskFinish
            || NyxCompiler.Intrinsics.handlerTakesOver name index

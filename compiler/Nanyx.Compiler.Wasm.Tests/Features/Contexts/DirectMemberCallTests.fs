@@ -34,7 +34,7 @@ let ``A use whose members are all called directly makes neither its instance nor
     let forSelected, count = allocationsOf program "selected" 0
     Assert.Equal(2, count)
     let forListed, _ = allocationsOf program "listed" 0
-    // Beyond the list it selects from: the two cells it emits and the three blocks of `list.build`'s `memory` block. The
+    // Beyond the list it selects from: the two cells it emits and the region of `list.build`'s `memory` block. The
     // instance of `Emit` and the closure of its `emit` were two more.
-    Assert.Equal(forListed + 5, forSelected)
+    Assert.Equal(forListed + 3, forSelected)
     Assert.Equal(liveBefore, program.LiveBlocks)

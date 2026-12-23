@@ -854,6 +854,11 @@ type private FunctionEmitter(context: EmitContext) =
                 $"i32.const {context.ArrayDataAddress(element, values)}\n    i32.const {size * values.Length}"
                 touching "memory.copy"
                 "i32.const 0" ]
+        // The holes of `CoreIrTailCons`.
+        | CallRuntime(name, [], _) when name = Helpers.holeEmpty -> "i32.const 0"
+        | CallRuntime(name, [ cell; AInt offset ], _) when name = Helpers.holeAddress -> join "\n    " [ atoms [ cell ]; $"i32.const {offset}\n    i32.add" ]
+        | CallRuntime(name, [ hole; value ], _) when name = Helpers.holeFill -> join "\n    " [ atoms [ hole; value ]; store (atomType value) 0; "i32.const 0" ]
+        | CallRuntime(name, [ value ], _) when name = Helpers.holeFilled -> atoms [ value ]
         // A list cell's tail is given up and the list, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; tail ], _) when name = Intrinsics.listSetTail ->
             let listTy = atomType cell
@@ -871,11 +876,6 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.get ${at}\n    {load listTy offset}\n    {dropValue listTy}"
                 $"local.get ${at}\n    local.get ${held}\n    {store listTy offset}"
                 "i32.const 0" ]
-        | CallRuntime(name, [ cell ], _) when name = Intrinsics.listHole ->
-            let offset = match atomType cell with IrList element -> CoreIrLayout.tailOffset element | _ -> internalError "a hole of no list"
-            join "\n    " [ atoms [ cell ]; $"i32.const {offset}\n    i32.add" ]
-        | CallRuntime(name, [ hole; list ], _) when name = Intrinsics.listFillHole ->
-            join "\n    " [ atoms [ hole; list ]; "i32.store"; "i32.const 0" ]
         // A list cell's head is given up and the value, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; value ], _) when name = Intrinsics.listSetHead ->
             let element =
@@ -907,6 +907,11 @@ type private FunctionEmitter(context: EmitContext) =
         | CallRuntime(name, [ container; value ], _) when name = WasmRegions.Names.regionStore ->
             let promote = if CoreIrRegions.canHoldMutable (atomType value) then [ atoms [ value ]; atomsAfter true [ container ]; touching $"i32.load offset={WasmRegions.ownerOffset}"; $"call ${CoreIrRegions.promoteName (atomType value)}" ] else []
             join "\n    " [ yield! promote; "i32.const 0" ]
+        | CallRuntime(name, _, _) when name = WasmRegions.Names.regionCurrent ->
+            helper WasmRegions.Names.regionGlobals |> ignore
+            $"global.get {WasmRegions.innermostGlobal}"
+        | CallRuntime(name, [ region; value ], _) when name = WasmRegions.Names.regionStoreOn ->
+            join "\n    " [ atoms [ value ]; atomsAfter true [ region ]; $"call ${CoreIrRegions.promoteName (atomType value)}"; "i32.const 0" ]
         | CallRuntime(name, [ value ], _) when name = WasmRegions.Names.regionStoreOutermost ->
             let promote = if CoreIrRegions.canHoldMutable (atomType value) then [ atoms [ value ]; $"global.get {WasmRegions.outermostGlobal}"; $"call ${CoreIrRegions.promoteName (atomType value)}" ] else []
             helper WasmRegions.Names.regionGlobals |> ignore

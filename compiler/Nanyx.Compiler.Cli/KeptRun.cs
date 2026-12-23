@@ -314,7 +314,7 @@ internal sealed class KeptRun : IDisposable
             compiler, RuntimeInformation.RuntimeIdentifier, target, // A run names nothing by where it was run from; what the others write does.
             path.Length == 0 || command != "run" ? shell.Directory : "", command, options,
             Path.GetFullPath(shell.Packages.Cache), shell.Packages.Index,
-            Environment.GetEnvironmentVariable("NANYX_CHECK_IR") ?? "", Environment.GetEnvironmentVariable("NANYX_SPIKE_BOXES") ?? "", Environment.GetEnvironmentVariable("NANYX_SPIKE_REPORT") ?? "", Environment.GetEnvironmentVariable("NANYX_SPIKE_DUMP") ?? "", Environment.GetEnvironmentVariable("CI") ?? "");
+            Environment.GetEnvironmentVariable("NANYX_CHECK_IR") ?? "", Environment.GetEnvironmentVariable("CI") ?? "");
     }
 
     private static string FileOf(Shell shell, string key) =>

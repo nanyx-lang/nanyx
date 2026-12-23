@@ -292,17 +292,16 @@ A builder that takes every value at once has no use for laziness, so it doesn't 
 export def list.build: [c] ([c, Emit(a)] () -> ()) -> list(a) = { block ->
   memory {
     mut first = []
-    mut last = []
+    -- Where the last cell keeps its tail, or 0 before there is one.
+    mut hole: Int32 = 0
+    def region = __nanyx_region_current()
 
     use Emit(
       emit = { y ->
         def cell = [y]
-
-        match last
-          | [] -> (first := cell)
-          | previous -> __nanyx_list_set_tail(previous, cell)
-
-        last := cell
+        def next = __nanyx_list_hole(cell)
+        if hole == 0 then (first := cell) else __nanyx_list_fill_hole(region, hole, cell)
+        hole := next
       }
     ) in block()
 

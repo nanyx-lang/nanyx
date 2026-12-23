@@ -175,12 +175,6 @@ let withTemporaries (e: Expr) : Expr =
         <| mapNested walk last
     walk e
 
-/// SPIKE: NANYX_SPIKE_BOXES=0 turns off reading through to boxes, and NANYX_SPIKE_BOXES=1 leaves it out too.
-let private followsBoxes =
-    match System.Environment.GetEnvironmentVariable "NANYX_SPIKE_BOXES" with
-    | "0" | "1" -> false
-    | _ -> true
-
 /// How many core IR nodes the code after a branch may grow by when it is copied into each branch (see `Simplifier.Sequence`).
 let private copyLimit = 40
 
@@ -336,7 +330,8 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
     // Of those, the variables read whole only as a tag's payload, as `#next(x, rest)` reads its tuple.
     let onlyTagged = HashSet<int>()
     // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
-    // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
+    // to, nor as the fields of the records they are: a probe reads none of its locals, so a local whose reads were all
+    // literals or fields would go, and the debugger with it.
     let probed = HashSet<int>()
     // How often each variable is read.
     let readCounts = reads f.Body
@@ -359,9 +354,9 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                         Pattern.guards pattern |> List.iter (fst >> bind)
             | ForEach loop -> ForLoop.locals loop |> List.iter bind
             | Assign(v, _) -> assigned.Add v.Id |> ignore
-            // A variable that is a box is the same box whatever is written into it, so what is made of the box can be read
-            // through to it. Its contents aren't known from its binding: tracking it reads it whole.
-            | SetField(v, _, _) when followsBoxes && (match v.Type with CoreIrRegions.RegionBox _ -> true | _ -> false) -> ()
+            // A variable that is a box is the same box whatever is written into it, so it can be read again. What the box
+            // holds is never known from its binding, since putting it on its region reads it whole.
+            | SetField({ Type = CoreIrRegions.RegionBox _ }, _, _) -> ()
             | SetField(v, _, _) -> assigned.Add v.Id |> ignore
             | Probe(_, locals) -> locals |> List.iter (fun local -> probed.Add local.Var.Id |> ignore)
             | _ -> ()
@@ -713,7 +708,9 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                     changed <- wasChanged
                     None
 
-    /// `e` with every variable it binds made new, under a name of its own, as a copy of `e` beside it needs.
+    /// `e` with every variable it binds made new, under a name of its own, as a copy of `e` beside it needs. What the
+    /// pass gathered about how each is used is true of its copy too. A box whose copy it knew nothing about would be read as
+    /// the value it was made with, whatever was written to it since.
     member _.Fresh (e: Expr) : Expr =
         let renamed = Dictionary<int, Var>()
         for v in boundIn e do
@@ -721,7 +718,11 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                 nextId <- nextId + 1
                 let fresh = { v with Id = nextId; Name = $"{v.Name}__c{nextId}" }
                 bound.[(fresh.Kind, fresh.Name)] <- 1
-                if assigned.Contains v.Id then assigned.Add fresh.Id |> ignore
+                for uses in [ assigned; usedWhole; onlyTagged; probed ] do
+                    if uses.Contains v.Id then uses.Add fresh.Id |> ignore
+                match readCounts.TryGetValue v.Id with
+                | true, count -> readCounts.[fresh.Id] <- count
+                | _ -> ()
                 renamed.[v.Id] <- fresh
         mapVars (fun v -> match renamed.TryGetValue v.Id with | true, fresh -> fresh | _ -> v) id e
 
@@ -744,7 +745,7 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
             let field =
                 match factOf facts record with
                 | Some(Closure(_, captured)) when slot >= 1 && slot <= captured.Length -> captured.[slot - 1]
-                | Some(Record fields) when slot < fields.Length && (slot = 0 || followsBoxes) -> fields.[slot]
+                | Some(Record fields) when slot < fields.Length -> fields.[slot]
                 | _ -> None
             match field with
             | Some value when atomType value = e.Type ->

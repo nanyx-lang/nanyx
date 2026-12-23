@@ -33,7 +33,8 @@ module internal ShippedHostChecks =
           HostLibrary = false
           DeclaresHost = false
           TestRoot = None
-          TestHost = None }
+          TestHost = None
+          EntryRoot = None }
 
     /// Each host the compiler ships but the console host, as a script under it is compiled, with its package's modules.
     let private otherHosts () : (PackageModules * PackageModules) list =

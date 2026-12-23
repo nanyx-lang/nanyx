@@ -8,9 +8,8 @@ A call in tail position uses no stack. The guarantee and the rules for tail posi
 [Tail recursion](../tour/functions#tail-recursion), why it is a guarantee in
 [Compiler optimisations](../meta/compiler-optimisations#optimisation-model), and the linter's rule in
 [Recursion not in tail position](../standard-tools/official-linter#recursion-not-in-tail-position). This page says how
-the compiler keeps the guarantee. What is still planned or open is in issues:
-`@tailrec` ([#2723](https://github.com/nanyx-lang/nanyx/issues/2723)) and tail recursion modulo cons
-([#2724](https://github.com/nanyx-lang/nanyx/issues/2724)).
+the compiler keeps the guarantee, and how it makes [recursion that builds a list](#recursion-that-builds) use no stack
+either. `@tailrec` is still open ([#2723](https://github.com/nanyx-lang/nanyx/issues/2723)).
 
 # Code generation
 
@@ -35,6 +34,41 @@ runtime helpers and host functions stay plain calls; they do not recurse into Na
 The guarantee holds in browsers too, in the [playground](../standard-tools/playground) and the tour's examples:
 `return_call` is in Chrome, Edge and Firefox, and in Safari from 18.2. A browser without WebAssembly tail calls gets a
 message saying so, not a program that runs out of stack ([Playground](./playground#the-page)).
+
+# Recursion that builds
+
+A function that puts the result of a call of itself straight into a new object isn't tail-recursive, since the object is
+made after the call returns:
+
+```nanyx
+def double: list(int) -> list(int) = {
+  | [] -> []
+  | [x, ...rest] -> [x * 2, ...double(rest)]
+}
+```
+
+The compiler makes the object first, with a hole where the result goes, and lets the call fill the hole (`CoreIrTailCons.fs`).
+This is known as tail recursion modulo cons. The function becomes two:
+
+- `double` makes the first cell, calls the second version with the address of the cell's tail, and gives back the cell.
+- `double$into` takes that address as a parameter more. Where `double` gives a value, it writes the value there. Where
+  `double` makes a cell around a call of itself, it makes the cell, writes it there, and calls itself with the address of
+  the new cell's tail. That is a tail call, so it is a jump.
+
+So the list is built front to back in one walk. It works for a tag or a record as it does for a list: in `#node(left, x,
+insert(right, y))` the hole is the last field of the payload. It applies when the call is the last thing evaluated but for
+making the objects around it, so `#node(double(left), double(right))` fills only its right side, and the left call uses stack.
+
+The pass runs on the core IR before [inlining](./inlining), so the first version, which no longer calls itself, can be
+inlined, and before reference counting, so a list held only here has its cells rewritten in place as any other `match` does. It
+runs with inlining off too, since the standard library relies on it.
+
+Nothing else can see an object with a hole, but a function that can stop part way (see [Async](./async)) may be dropped
+with one. A hole in a list holds the empty list until it is filled, so what was made so far is dropped as any list is. A
+function that can stop and builds anything else is left as it is. So would a function that can be resumed more than once have to
+be, as it would fill the same hole twice, but no such call compiles yet ([Resuming handlers](./resuming-handlers)).
+
+This is an optimisation, not part of the guarantee: the rules for tail position don't change.
 
 # Reference counting
 
@@ -87,13 +121,16 @@ Nanyx has no `defer`; these are the constructs, each with a test in `RunTailCall
 
 The official linter's `nonTailRecursion` rule reports a function that calls itself other than in tail position. It
 applies the backend's rules to the syntax (`tailCalls` in `nanyx.lint`'s `lint.recursion`), so a call it does not
-report is one the backend lowers to a tail call. It looks at one function at a time, so a call from a lambda written in the function,
+report is one the backend lowers to a tail call, or one that [fills a hole](#recursion-that-builds) in a list or a tag
+(`fillingCalls`). It can't tell that a function can stop, so it doesn't report one that builds a tag and waits, though that
+one uses stack. It looks at one function at a time, so a call from a lambda written in the function,
 and mutual recursion, are not reported. A `memory` block's lambda is the exception: the block runs in the function, so a
 call in it is reported, as no tail call.
 
 # The standard library
 
 Every standard-library function that walks a collection is stack-safe: `default/nonTailRecursion` reports nothing in
-`stdlib/nanyx`, which a test checks. The functions that build a list build it in reverse with an accumulator and
-reverse the result. `++` on lists copies the cells of its left operand in a loop, writing each new cell's tail once
+`stdlib/nanyx`, which a test checks. Most functions that build a list, such as `list.map` and `list.filter`, are written
+as plain recursion, which the compiler [makes a loop](#recursion-that-builds). The others build it in reverse with an
+accumulator and reverse the result. `++` on lists copies the cells of its left operand in a loop, writing each new cell's tail once
 the next cell exists.

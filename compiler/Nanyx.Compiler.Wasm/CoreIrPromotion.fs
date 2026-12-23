@@ -16,7 +16,10 @@ open Transpiler.Wasm.WatText
 
 /// The runtime helpers a store, and the result of a block, are lowered to (see `promoting`).
 let private storing (name: string) =
-    name = WasmRegions.Names.regionStore || name = WasmRegions.Names.regionStoreOutermost || name = WasmRegions.Names.regionExit
+    name = WasmRegions.Names.regionStore
+    || name = WasmRegions.Names.regionStoreOutermost
+    || name = WasmRegions.Names.regionStoreOn
+    || name = WasmRegions.Names.regionExit
 
 /// The value a store or a block's result promotes: the last operand.
 let private promoted (name: string) (args: Atom list) =

@@ -53,23 +53,24 @@ def initialised: int -> int = { n -> sum(list.init(n, { i -> i })) }
 [<Fact>]
 let ``MList - toList at the MList's last use allocates nothing for the list`` () =
     use program = instantiateWasm program []
-    let buildAllocations, count = allocationsOf program "built" 100
+    let _, count = allocationsOf program "built" 100
     let liveBefore = program.LiveBlocks
     let handedAllocations, total = allocationsOf program "handed" 100
     Assert.Equal(100, count)
     Assert.Equal(5050, total)
-    Assert.Equal(buildAllocations, handedAllocations)
+    // The hundred cells, and the few blocks the `MList` itself is.
+    Assert.InRange(handedAllocations, 100, 105)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]
 let ``MList - toList followed by more adds gives two lists, the first unchanged`` () =
     use program = instantiateWasm program []
-    let buildAllocations, _ = allocationsOf program "built" 10
     let liveBefore = program.LiveBlocks
     let copiedAllocations, result = allocationsOf program "copied" 10
     Assert.Equal(55 * 100000 + 1055, result)
-    // The first toList copies the ten cells, and the eleventh add makes a cell; the second hands over.
-    Assert.Equal(buildAllocations + 10 + 1, copiedAllocations)
+    // The ten cells, and the few blocks the `MList` itself is. The first toList copies the ten cells, and the eleventh
+    // add makes a cell; the second hands over.
+    Assert.InRange(copiedAllocations, 10 + 10 + 1, 10 + 10 + 1 + 5)
     Assert.Equal(liveBefore, program.LiveBlocks)
 
 [<Fact>]

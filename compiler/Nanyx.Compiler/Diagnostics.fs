@@ -134,6 +134,7 @@ module DiagnosticCodes =
     let UnknownResumption = code 59 "Unknown resumption" Severity.Error
     /// A member marked `@resumes` whose type doesn't end with its continuation and give what it gives.
     let ResumesMemberType = code 60 "Capturing member whose type doesn't declare its continuation" Severity.Error
+    let MissingEntryPoint = code 61 "Program with an entry point missing" Severity.Error
 
     // Resolving names.
     let UnknownIdentifier = code 101 "Unknown identifier" Severity.Error
@@ -335,7 +336,7 @@ module DiagnosticCodes =
           NamedModuleImportedByPath; EntrypointImported; ScriptInPackage; DuplicateModule; UnknownKeywordKind
           CodeInManifest; UnknownManifestField; InvalidManifestValue; UnsupportedManifestField
           ModuleNotPublic; IndirectDependency; PackageCycle; PackageReachedTwice; VersionNotShipped; DefinitionWithoutValue; EntryInLibrary; ContextsJoined
-          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackagesNotSeeded; CheckedLibraryOfAnotherBuild; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
+          LibraryExportsNothing; TomlManifest; OldFormDirective; LintWithoutLinter; LookAlikeCharacter; GitHubReferenceNotPinned; GitHubReferenceNotPublishable; InvalidReferencedFile; PackageNotDownloaded; NoSourceFiles; SeveralEntryPoints; InvalidLockfile; NothingToRun; KeywordMemberType; VersionConflict; DependencyNotLocked; PackageFileNotUtf8; KeywordsOutOfOrder; UnlistedVersion; ShippedPackageDiffers; ShippedPackagesNotSeeded; CheckedLibraryOfAnotherBuild; NeedsOtherCompiler; HostNameConvention; RenamedPackage; UnclosedTripleQuotedString; TextAfterOpeningQuotes; LineLeftOfClosingQuotes; QuotesInTripleQuotedString; UnknownResumption; ResumesMemberType; MissingEntryPoint; UnknownIdentifier; UnknownFunction; UnknownMember; NotExported; AmbiguousName; AmbiguousAttachedFunction
           UnknownAttachedType; UnknownContext; UnknownType; OutsideModuleBlock; NotImplemented
           DuplicateDefinition; NotABuiltInType; InitialisationCycle; InvalidTypeName; DuplicateField; UnknownPattern; AmbiguousPattern; ReExportClash
           OutsideLocalImport; ExposedUnexportedType

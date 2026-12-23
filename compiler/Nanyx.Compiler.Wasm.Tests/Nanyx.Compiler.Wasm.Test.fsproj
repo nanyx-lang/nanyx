@@ -215,6 +215,7 @@
     <Compile Include="Features\Hosts\HostLibraryTests.fs" />
     <Compile Include="Features\Hosts\HostGenericContextTests.fs" />
     <Compile Include="Features\Hosts\HostRunnerTests.fs" />
+    <Compile Include="Features\Hosts\RunHostEntriesTests.fs" />
     <Compile Include="Features\Hosts\RunScriptTests.fs" />
     <Compile Include="Features\Hosts\RunHostImportNameTests.fs" />
     <Compile Include="Features\Hosts\BrowserPage.fs" />
@@ -268,6 +269,7 @@
     <Compile Include="Features\Memory\RecordFieldReuseTests.fs" />
     <Compile Include="Features\Memory\TupleParameterTests.fs" />
     <Compile Include="Features\Memory\UnprobedMemoryBlockTests.fs" />
+    <Compile Include="Features\Memory\LocalBoxTests.fs" />
     <Compile Include="Features\Memory\RecordUpdateTests.fs" />
     <Compile Include="Features\Memory\MemoryDeclarationTests.fs" />
     <Compile Include="Features\Memory\CellTests.fs" />
@@ -277,6 +279,7 @@
     <Compile Include="Features\Memory\MListHandOverTests.fs" />
     <Compile Include="Features\Memory\MArrayHandOverTests.fs" />
     <Compile Include="Features\Memory\MListSetTests.fs" />
+    <Compile Include="Features\Memory\ListBuildTests.fs" />
     <Compile Include="Features\Memory\MListAddTests.fs" />
     <Compile Include="Features\Memory\RunMArrayTests.fs" />
     <Compile Include="Features\Memory\RunMVectorTests.fs" />
@@ -435,6 +438,7 @@
     <Compile Include="Features\Tags\PackedPayloadTests.fs" />
     <Compile Include="Features\TailCalls\RunTailCallTests.fs" />
     <Compile Include="Features\TailCalls\SelfTailCallTests.fs" />
+    <Compile Include="Features\TailCalls\TailConsTests.fs" />
     <Compile Include="Features\TailCalls\StackOverflowTests.fs" />
     <Compile Include="Features\Types\RunTypeMatchTests.fs" />
     <Compile Include="Features\Types\RunTypeBuildTests.fs" />

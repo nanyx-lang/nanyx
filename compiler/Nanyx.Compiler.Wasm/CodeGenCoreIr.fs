@@ -23,6 +23,12 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitionFunctions = step "taking unit payloads off tags" (fun () -> definitionFunctions |> List.map withoutUnitPayloads.Of)
     let startFunction = startFunction |> Option.map withoutUnitPayloads.Of
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
+    // A function that puts the result of a call of itself into a new object fills it in a loop instead (see
+    // `CoreIrTailCons`): before inlining, which can then inline the function, as it no longer calls itself there. Not an
+    // optimisation to turn off with inlining, since the library's walks rely on it to use no stack.
+    let definitionFunctions =
+        step "filling holes in loops" (fun () -> CoreIrTailCons.rewrite cachedNames CoreIrLowerInput.startFunctionName definitionFunctions startFunction)
+    let definitionFunctions, startFunction = checkedAfter "filling holes in loops" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
     let definitionFunctions, startFunction =
@@ -48,11 +54,10 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         step "finding what the program reaches" (fun () ->
             definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported)
 
-    // The `mut` variables only the function that makes them can reach (see `CoreIrLocalBoxes`).
-    CoreIrLocalBoxes.dump "inlined" (definitionFunctions @ Option.toList startFunction)
+    // The captured `mut`s and the `MRef`s that nothing outside their function can reach any more (see `CoreIrLocalBoxes`).
     let definitionFunctions, startFunction =
-        step "keeping boxes in locals" (fun () ->
-            checkedAfter "keeping boxes in locals" (CoreIrLocalBoxes.inLocals definitionFunctions, startFunction |> Option.map (fun f -> List.head (CoreIrLocalBoxes.inLocals [ f ]))))
+        let all = step "keeping boxes in locals" (fun () -> CoreIrLocalBoxes.inLocals (definitionFunctions @ Option.toList startFunction))
+        checkedAfter "keeping boxes in locals" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
 
     // The mutable arrays that stay in the `memory` block they are made in, which need no region (see `CoreIrBlockArrays`).
     let definitionFunctions, startFunction =
@@ -90,7 +95,6 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let counted =
         step "reference counting" (fun () -> CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting")
         |> fun counted -> step "reusing blocks" (fun () -> CoreIrReuse.insert counted |> CoreIrCheck.after "reuse")
-    CoreIrLocalBoxes.dump "counted" counted
     let start = startFunction |> Option.map (fun _ -> List.last counted)
     let definitionFunctions =
         step "closures' owning entries" (fun () -> CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted))

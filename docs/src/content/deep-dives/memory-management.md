@@ -81,7 +81,7 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
 - **The second version** (`half$parts` for `half`) returns the tag's code, an `i32`, and leaves the payload of a tag
   that has one in a global of the payload's WebAssembly type, `$__nanyx_return_i32`, `_i64`, `_f32` or `_f64`, which it
   hands over to the caller as a function's result is. Its body is the function's, with each tag it makes leaving its
-  payload in the slot, each call in tail position of a function with a second version calling that one, still a tail
+  payload in the slot, each call in tail position calling the second version of the function it calls, still a tail
   call, and any other value it gives taken apart.
 - **A call that takes the tag apart at once**, `let t = f(args)` followed by a `match t` that reads `t` nowhere else,
   calls the second version, and each arm reads the payload from its slot before anything else, so that no other call
@@ -96,8 +96,14 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
   ([Async](./async)), whose result its caller reads only once it carries on, nor a cached value's. Nor one that gives a
   value of another union held alike where its own is given, with a tag whose payload is held otherwise: `allSome` gives
   an element of a `list(#some(int) | #none)`, a `#none`, as its own `#some(list(int)) | #none`, whose `#some` would leave
-  an `i64` where its caller takes an `i32`. Leaving one out takes apart the tail calls to it in the others.
+  an `i64` where its caller takes an `i32`. Nor one with a tail call that gives the tag itself, a call of a function
+  value or of a function with no second version: the result would be taken apart after the call, which would then use
+  stack ([Tail calls](./tail-calls), [#4329](https://github.com/nanyx-lang/nanyx/issues/4329)). So leaving one out
+  leaves out those that tail-call it too.
 - **Only after inlining.** With `--no-inline` no function has a second version, so the two can be compared.
+
+The redesign gives each function one form instead
+([Giving back a tag](../work-in-progress/compiler-architecture#giving-back-a-tag)).
 
 A loop of 1,000 calls of a recursive `half: int -> #some(int) | #none` matched at once allocates nothing, and nor do
 1,000 `Map.get`s that find their keys (`TagReturnTests.fs`). A `Map.get` that finds its key went from 1,513 fuel and
@@ -709,6 +715,16 @@ counting gives up a box's last reference, its drop function takes it off its reg
 before it drops its value and frees it, as any record's does, so a box that is not in a cycle is freed as early as it
 ever was.
 
+**Boxes that become locals.** A captured cell or an `MRef` needs its box only while something can share it. Once inlining
+is done, a box is often used nowhere but in the function that makes it: the lambda that captured the cell, or the function
+that was given the reference, is inlined there. `CoreIrLocalBoxes` makes such a box a local that is assigned (`x := atom`),
+as a cell no lambda captures is, with no block, no place on a region and no count for the box itself. Every use of the box,
+under any name it is given, has to be putting it on its region, reading its value or writing it. Capturing it, passing it
+on or storing it leaves it a box, and so does a debug build's probe that writes it, or a type of value that can hold a
+mutable object, which a store has to promote onto the box's region. So a `mut` changed in a `list.build` block or by the
+handler of an inlined `use` usually costs what one changed in a loop does, and one a handler keeps while it calls a function
+value stays a box.
+
 **Arrays that stay in their block.** An `MArray` of numbers or bools that nothing can refer to once its `memory` block
 ends is one object rather than two, isn't on a region, and is never counted (`CoreIrBlockArrays`, once inlining is
 done). `__nanyx_block_array_new` makes the box and its array in one block of memory, laid out as they are apart, so
@@ -743,7 +759,9 @@ every region inside the target onto it (`__nanyx_region_merge`). A cell no lambd
 lives no longer than the block it is in, so `:=` on one promotes nothing. The cells of a list an `MList` changes aren't
 on a region. A new cell that `MList.add` makes the last one's tail is stored into the `MList`'s reference to its last
 cell too, which promotes it onto the `MList`'s region, so `__nanyx_list_set_tail` has no barrier of its own; a value
-`MList.set` stores into a cell is promoted onto the outermost region. Since a box made in a
+`MList.set` stores into a cell is promoted onto the outermost region. `list.build` holds only its first cell, and fills
+the tail of the last by its address (`__nanyx_list_fill_hole`), given the region it runs in, which is where what the new
+cell holds is promoted to. Since a box made in a
 block can only stay reachable after the block ends through its result or a store into an outer block's box, both of
 which move it out, nothing the program can still reach refers to what is left on a block's region when it ends. This
 holds whatever the type checker allows, so a hole in the escape check

@@ -7,9 +7,11 @@
 -- Attached to `list`, so they are called as `list.map(xs, f)`, or as `xs \map(f)` when `xs` is
 -- known to be a list. Lists are immutable: every function gives back a new list.
 --
--- Every function here that walks a list is stack-safe: it calls itself only in tail position, so it
--- works on a list of any length. Those that build a list build it in reverse and reverse it at the
--- end, until tail recursion modulo cons exists (see docs/src/content/work-in-progress/tail-calls.md).
+-- Every function here that walks a list is stack-safe, so it works on a list of any length: it calls
+-- itself only in tail position, or straight into the list it gives back, `[f(x), ...list.map(rest, f)]`,
+-- which the compiler makes a loop (see "Recursion that builds" in
+-- docs/src/content/deep-dives/tail-calls.md). Those that can't be written so build a list in reverse
+-- and reverse it at the end.
 
 --| `xs` itself: a list is already one. With it, code written over any collection's `toList` works
   for a list too.
@@ -132,28 +134,22 @@ def reverseOnto: list(a), list(a) -> list(a) = {
   | [x, ...rest], tail -> reverseOnto(rest, [x, ...tail])
 }
 
---| `f` applied to each element of `xs`, last first, in front of `acc`.
-def mapReversed: [c] list(a), ([c] a -> b), list(b) -> list(b) = {
-  | [], _, acc -> acc
-  | [x, ...rest], f, acc -> mapReversed(rest, f, [f(x), ...acc])
-}
-
 --| `f` applied to each element, in order. Stack-safe: it works on a list of any length.
-export def list.map: [c] list(a), ([c] a -> b) -> list(b) = { xs, f ->
-  reverseOnto(mapReversed(xs, f, []), [])
-}
-
---| `f` applied to each element of `xs` and its position, counting `xs` as starting at `index`, last
-  first, in front of `acc`.
-def mapIndexedReversed: [c] list(a), int, ([c] int, a -> b), list(b) -> list(b) = {
-  | [], _, _, acc -> acc
-  | [x, ...rest], index, f, acc -> mapIndexedReversed(rest, index + 1, f, [f(index, x), ...acc])
+export def list.map: [c] list(a), ([c] a -> b) -> list(b) = {
+  | [], _ -> []
+  | [x, ...rest], f -> [f(x), ...list.map(rest, f)]
 }
 
 --| `f` applied to each element's position, counting from 0, and the element, in order. Stack-safe:
   it works on a list of any length.
 export def list.mapIndexed: [c] list(a), ([c] int, a -> b) -> list(b) = { xs, f ->
-  reverseOnto(mapIndexedReversed(xs, 0, f, []), [])
+  mapIndexedFrom(xs, 0, f)
+}
+
+--| `f` applied to each element of `xs` and its position, counting `xs` as starting at `index`.
+def mapIndexedFrom: [c] list(a), int, ([c] int, a -> b) -> list(b) = {
+  | [], _, _ -> []
+  | [x, ...rest], index, f -> [f(index, x), ...mapIndexedFrom(rest, index + 1, f)]
 }
 
 --| The lists `f` gives for each element, joined end to end. Stack-safe: it works however long the
@@ -162,29 +158,21 @@ export def list.flatMap: [c] list(a), ([c] a -> list(b)) -> list(b) = { xs, f ->
   reverseOnto(list.fold(xs, [], { acc, x -> reverseOnto(f(x), acc) }), [])
 }
 
---| The elements of `xs` that `keep` holds for, last first, in front of `acc`.
-def filterReversed: [c] list(a), ([c] a -> bool), list(a) -> list(a) = {
-  | [], _, acc -> acc
-  | [x, ...rest], keep, acc -> filterReversed(rest, keep, if keep(x) then [x, ...acc] else acc)
-}
-
 --| The elements `keep` holds for, in order. Stack-safe: it works on a list of any length.
-export def list.filter: [c] list(a), ([c] a -> bool) -> list(a) = { xs, keep ->
-  reverseOnto(filterReversed(xs, keep, []), [])
-}
-
---| The values `f` gives as `#some` for the elements of `xs`, last first, in front of `acc`.
-def filterMapReversed: [c] list(a), ([c] a -> #some(b) | #skip), list(b) -> list(b) = {
-  | [], _, acc -> acc
-  | [x, ...rest], f, acc -> match f(x)
-    | #some(y) -> filterMapReversed(rest, f, [y, ...acc])
-    | #skip -> filterMapReversed(rest, f, acc)
+export def list.filter: [c] list(a), ([c] a -> bool) -> list(a) = {
+  | [], _ -> []
+  | [x, ...rest], keep -> if keep(x)
+    then [x, ...list.filter(rest, keep)]
+    else list.filter(rest, keep)
 }
 
 --| The values `f` gives as `#some`, in order, leaving out the elements it gives `#skip` for: a `map`
   and a `filter` in one walk. Stack-safe: it works on a list of any length.
-export def list.filterMap: [c] list(a), ([c] a -> #some(b) | #skip) -> list(b) = { xs, f ->
-  reverseOnto(filterMapReversed(xs, f, []), [])
+export def list.filterMap: [c] list(a), ([c] a -> #some(b) | #skip) -> list(b) = {
+  | [], _ -> []
+  | [x, ...rest], f -> match f(x)
+    | #some(y) -> [y, ...list.filterMap(rest, f)]
+    | #skip -> list.filterMap(rest, f)
 }
 
 --| The elements of `xs` that `test` holds for and those it fails for, `xs` taken last first: each in
@@ -213,17 +201,19 @@ export def list.find: [c] list(a), ([c] a -> bool) -> #some(a) | #notFound = {
   the end of the list, so a `for` loop in it stays a loop and nothing else is made per value.
 export def list.build: [c] ([c, Emit(a)] () -> ()) -> list(a) = { block ->
   -- Built front to back: each value emitted goes in a new cell that becomes the tail of the last
-  -- one. Nothing else sees the cells until the list is given back. This is what an `MList` does,
-  -- written out by hand because the prelude can't import `nanyx/mlist`, which imports the prelude.
+  -- one. Nothing else sees the cells until the list is given back. Only `first` holds them: the last
+  -- one's tail is filled by its address, so nothing is counted for a value.
   memory {
     mut first = []
+    -- Where the last cell keeps its tail, or 0 before there is one.
     mut hole: Int32 = 0
+    def region = __nanyx_region_current()
 
     use Emit(
       emit = { y ->
         def cell = [y]
         def next = __nanyx_list_hole(cell)
-        if hole == 0 then (first := cell) else __nanyx_list_fill_hole(hole, cell)
+        if hole == 0 then (first := cell) else __nanyx_list_fill_hole(region, hole, cell)
         hole := next
       }
     ) in block()
@@ -286,9 +276,9 @@ export def list.foldWhile: [c] list(a), b, ([c] b, a -> #some(b) | r) -> #some(b
 }
 
 --| `xs` with `x` added at the end.
-export def list.append: list(a), a -> list(a) = { xs, x ->
-  -- Not written `xs ++ [x]`, since `++` copies its left operand by recursing once per element (#558).
-  reverseOnto(reverseOnto(xs, []), [x])
+export def list.append: list(a), a -> list(a) = {
+  | [], x -> [x]
+  | [y, ...rest], x -> [y, ...list.append(rest, x)]
 }
 
 --| The lists of `xss` joined end to end. Stack-safe: it works however long the lists are.
@@ -296,29 +286,17 @@ export def list.flatten: list(list(a)) -> list(a) = { xss ->
   reverseOnto(list.fold(xss, [], { acc, xs -> reverseOnto(xs, acc) }), [])
 }
 
---| The first `count` elements of `xs`, last first, in front of `acc`.
-def takeReversed: list(a), int, list(a) -> list(a) = {
-  | [], _, acc -> acc
-  | [x, ...rest], count, acc -> if count <= 0
-    then acc
-    else takeReversed(rest, count - 1, [x, ...acc])
-}
-
 --| The first `count` elements (all of them when there are fewer). Stack-safe: it works on a list of
   any length.
-export def list.take: list(a), int -> list(a) = { xs, count ->
-  reverseOnto(takeReversed(xs, count, []), [])
-}
-
---| The elements of `xs` before the first one `keep` fails for, last first, in front of `acc`.
-def takeWhileReversed: [c] list(a), ([c] a -> bool), list(a) -> list(a) = {
-  | [], _, acc -> acc
-  | [x, ...rest], keep, acc -> if keep(x) then takeWhileReversed(rest, keep, [x, ...acc]) else acc
+export def list.take: list(a), int -> list(a) = {
+  | [], _ -> []
+  | [x, ...rest], count -> if count <= 0 then [] else [x, ...list.take(rest, count - 1)]
 }
 
 --| The elements before the first one `keep` fails for. Stack-safe: it works on a list of any length.
-export def list.takeWhile: [c] list(a), ([c] a -> bool) -> list(a) = { xs, keep ->
-  reverseOnto(takeWhileReversed(xs, keep, []), [])
+export def list.takeWhile: [c] list(a), ([c] a -> bool) -> list(a) = {
+  | [], _ -> []
+  | [x, ...rest], keep -> if keep(x) then [x, ...list.takeWhile(rest, keep)] else []
 }
 
 --| All the elements but the last (no elements for an empty list). Stack-safe: it works on a list of
@@ -342,29 +320,19 @@ export def list.skipWhile: [c] list(a), ([c] a -> bool) -> list(a) = {
   | [x, ...rest], test -> if test(x) then list.skipWhile(rest, test) else [x, ...rest]
 }
 
---| Pairs of the elements of `xs` and `ys` at the same position, last first, in front of `acc`.
-def zipReversed: list(a), list(b), list((a, b)) -> list((a, b)) = {
-  | [x, ...xs], [y, ...ys], acc -> zipReversed(xs, ys, [(x, y), ...acc])
-  | _, _, acc -> acc
-}
-
 --| Pairs of the elements at the same position, as long as the shorter list. Stack-safe: it works on
   lists of any length.
-export def list.zip: list(a), list(b) -> list((a, b)) = { xs, ys ->
-  reverseOnto(zipReversed(xs, ys, []), [])
-}
-
---| `f` applied to the elements of `xs` and `ys` at the same position, last first, in front of `acc`.
-def zipWithReversed: [c] list(a), list(b), ([c] a, b -> d), list(d) -> list(d) = {
-  | [x, ...xs], [y, ...ys], f, acc -> zipWithReversed(xs, ys, f, [f(x, y), ...acc])
-  | _, _, _, acc -> acc
+export def list.zip: list(a), list(b) -> list((a, b)) = {
+  | [x, ...xs], [y, ...ys] -> [(x, y), ...list.zip(xs, ys)]
+  | _, _ -> []
 }
 
 --| `f` applied to the elements of `xs` and `ys` in pairs, stopping at the end of the shorter, as
   [`list.zip`] does: `[1, 2, 3] \zipWith([10, 20]) { + }` is `[11, 22]`. Stack-safe: it works on
   lists of any length.
-export def list.zipWith: [c] list(a), list(b), ([c] a, b -> d) -> list(d) = { xs, ys, f ->
-  reverseOnto(zipWithReversed(xs, ys, f, []), [])
+export def list.zipWith: [c] list(a), list(b), ([c] a, b -> d) -> list(d) = {
+  | [x, ...xs], [y, ...ys], f -> [f(x, y), ...list.zipWith(xs, ys, f)]
+  | _, _, _ -> []
 }
 
 --| The elements of `xs`, each after `separator`, last first, in front of `acc`.

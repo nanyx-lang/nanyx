@@ -196,6 +196,22 @@ def run: int -> int = { n -> apply({ m -> m + n }, 1) }
     Assert.Equal(0, inlinedAllocations)
 
 [<Fact>]
+let ``Any field read from a record made where it is known is the value it was made with`` () =
+    let source =
+        normalized """def total: (a: int, b: int, c: int) -> int = { r -> r.a * 100 + r.b * 10 + r.c }
+
+def run: int -> int = { n -> total((a = n, b = n + 1, c = n + 2)) }
+"""
+    use inlined = instantiateWasm source []
+    use notInlined = instantiateWat (transpileWatWith { checkedOptions with Inline = false } source) []
+    let inlinedAllocations, inlinedResult = allocationsOf inlined "run" 1
+    let notInlinedAllocations, _ = allocationsOf notInlined "run" 1
+    Assert.Equal(123, inlinedResult)
+    // Inlined, each field is the value the record was made with, the ones after the first too, so nothing reads the record.
+    Assert.Equal(1, notInlinedAllocations)
+    Assert.Equal(0, inlinedAllocations)
+
+[<Fact>]
 let ``A match on a tag made where it is known takes its arm`` () =
     let source =
         normalized """def orZero: (#some(int) | #none) -> int = { option ->

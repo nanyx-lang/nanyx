@@ -82,7 +82,7 @@ let promoteName (ty: IrType) = "__nanyx_promote_" + Identifiers.sanitizeIdentifi
 
 /// `k` of `operands`, each temporary among them held in a local, made by `newLocal`, first: so that code that reads
 /// them may run before what `k` makes, which reads them too.
-let private settled (newLocal: IrType -> Var) (operands: Atom list) (k: Atom list -> Expr) : Expr =
+let settled (newLocal: IrType -> Var) (operands: Atom list) (k: Atom list -> Expr) : Expr =
     let bindings =
         operands
         |> List.map (fun atom ->
@@ -97,13 +97,13 @@ let private settled (newLocal: IrType -> Var) (operands: Atom list) (k: Atom lis
 
 /// `k` of `operands`, a store's (the stored value last), after the barrier `helper` promotes the stored value (see
 /// `CoreIrPromotion`), when it can hold a mutable object: `regionStore` onto the region of the object, the first operand,
-/// or `regionStoreOutermost` onto the outermost region. The barrier reads its operands as the store does, so each
+/// `regionStoreOn` onto the region that is the first operand, or `regionStoreOutermost` onto the outermost region. The barrier reads its operands as the store does, so each
 /// temporary among them is held in a local, made by `newLocal`, first.
 let withBarrier (newLocal: IrType -> Var) (helper: string) (operands: Atom list) (k: Atom list -> Expr) : Expr =
     match List.tryLast operands with
     | Some value when canHoldMutable (atomType value) ->
         settled newLocal operands (fun operands ->
-            let barrierOperands = if helper = WasmRegions.Names.regionStore then [ operands.Head; List.last operands ] else [ List.last operands ]
+            let barrierOperands = if helper <> WasmRegions.Names.regionStoreOutermost then [ operands.Head; List.last operands ] else [ List.last operands ]
             let stored = newLocal IrUnit
             let body = k operands
             Expr.make (Let(stored, Expr.make (CallRuntime(helper, barrierOperands, false)) IrUnit, body)) body.Type)

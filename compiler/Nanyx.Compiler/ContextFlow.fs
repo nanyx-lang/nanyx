@@ -22,7 +22,8 @@ type FlowEntry = { Context: string; Name: string; Source: InfoView.CallSource; S
 /// compiler builds, in the order of the first call each serves.
 type Flow = { Def: string; Entries: FlowEntry list }
 
-/// What the editor highlights at a position: the spans of the providers, and those of the calls they serve.
+/// What the editor highlights at a position: the spans of the providers, a `use`'s being only its head (see `useHead`),
+/// and those of the calls they serve.
 type Highlights = { Providers: SourceSpan list; Calls: SourceSpan list }
 
 /// What the info view shows of contexts at a position: the flow through the def around it, if any, and what the editor
@@ -152,22 +153,38 @@ let private flowOf (typed: TypedModule) (names: TypeNotation) (rename: Ty -> Ty)
             entries
             written }
 
+/// The head of a `use`, which is what the editor highlights of it, since the instance it loads may be many lines long:
+/// from the keyword to the end of the context's name, with its types, as `use Log` in `use Log(log = ...)` and
+/// `use Show(Point)` in `use Show(Point)(show = ...)`, or of the name a lambda binds with `context l`, `use l`. `value`
+/// is the value it loads, and nothing else is one (see `UseDischarge.notLoadable`), so for any other it is the keyword.
+let private useHead (value: Expression, useSpan: SourceSpan) : SourceSpan =
+    match value.Kind with
+    | UseInstanceSyntax.Instance(context, _) -> SourceSpan.between useSpan context.Span
+    | IdentifierExpr _ -> SourceSpan.between useSpan value.Span
+    | FunctionCall(_, Some name, _) -> SourceSpan.between useSpan name
+    | _ -> { useSpan with End = useSpan.Start + "use".Length }
+
 /// What the editor highlights at `offset` in the def `entriesAt` found there: on a `use` or a context of the def's
 /// signature, that provider and the calls it serves; else, on the innermost call around it that one of the def's
-/// providers serves, the call and those providers. Empty elsewhere.
+/// providers serves, the call and those providers. A `use` is highlighted by its head. Empty elsewhere.
 let private highlightsOf (syntax: Module) (offset: int) (_, _, entries, calls) : Highlights =
+    let around = Hover.expressionsAt offset syntax
+    // A `use` that serves a call is in a block or a `use ... in` around the call.
+    let uses = usesIn around
+    let highlighted (span: SourceSpan) =
+        uses |> List.tryFind (fun (value, _) -> value.Span = span) |> Option.map useHead |> Option.defaultValue span
     match entries |> List.tryFind (fun (_, trigger, _) -> Hover.contains offset trigger) with
-    | Some ((_, _, span), _, served') -> { Providers = [ span ]; Calls = served' |> List.map (fun call -> (served call).Span) }
+    | Some ((_, _, span), _, served') -> { Providers = [ highlighted span ]; Calls = served' |> List.map (fun call -> (served call).Span) }
     | None ->
         let atCall =
-            Hover.expressionsAt offset syntax
+            around
             |> List.filter InfoView.isCall
             |> List.tryPick (fun call ->
                 calls
                 |> List.tryFind (fun (found: Expression, providers: _ list) -> found.Id = call.Id && not providers.IsEmpty))
         match atCall with
         | Some (call, providers) ->
-            { Providers = providers |> List.map (fun (_, _, span) -> span) |> List.distinct; Calls = [ (served call).Span ] }
+            { Providers = providers |> List.map (fun (_, _, span) -> highlighted span) |> List.distinct; Calls = [ (served call).Span ] }
         | None -> { Providers = []; Calls = [] }
 
 /// The flow of contexts through the innermost def around `offset` in the compiled root module, with made-up type

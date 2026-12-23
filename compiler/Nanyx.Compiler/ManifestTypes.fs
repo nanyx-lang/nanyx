@@ -13,22 +13,26 @@ open Parser.Program.DataValues
 /// What the module the manifest is checked in imports `nanyx/manifest` as.
 let private alias = "__manifestTypes"
 
-/// The field a host's or a linter's settings are in, which the types leave out: each is checked against what that host
-/// or linter takes once it is read (see `HostSettings` and `Manifest.linterSettings`).
-let private settings = "settings"
+/// Whether the types leave out the field `field` of the manifest's record in the field at `path`, innermost first: a
+/// host's or a linter's settings, each checked against what that host or linter takes once it is read (see
+/// `HostSettings` and `Manifest.linterSettings`), and the attributes a host names, whose fields are its own (see
+/// `Manifest.checkHostEntries`), in `package`'s `host`: the manifest's own `host`, which names the host a program runs
+/// under, has none.
+let private isUntyped (path: string list) (field: string) =
+    field = "settings" || field = HostPackages.entriesField && path = [ HostPackages.field; "package" ]
 
-/// `text` with each field named `settings` in `value`, the manifest it writes, blanked, with the comma that separates
+/// `text` with each field `isUntyped` leaves out in `value`, the manifest it writes, blanked, with the comma that separates
 /// it from the next field or the one before: spaces where it is written, so every other span stays where it is.
-let private withoutSettings (text: string) (value: DataValue) : string =
+let private withoutUntyped (text: string) (value: DataValue) : string =
     let chars = text.ToCharArray()
     let blank (start: int) (finish: int) =
         for index in start .. finish - 1 do
             if chars.[index] <> '\n' then chars.[index] <- ' '
-    let rec walk (value: DataValue) =
+    let rec walk (path: string list) (value: DataValue) =
         match value.Data with
         | DataRecord fields ->
             for field in fields do
-                if field.Name = settings then
+                if isUntyped path field.Name then
                     let start, finish = field.NameSpan.Start, field.Value.Location.End
                     blank start finish
                     // The comma after it, or else the one before it.
@@ -43,18 +47,18 @@ let private withoutSettings (text: string) (value: DataValue) : string =
                             before <- before - 1
                         if before > 0 && chars.[before - 1] = ',' then blank (before - 1) before
                 else
-                    walk field.Value
+                    walk (field.Name :: path) field.Value
         | DataList items
-        | DataTuple items -> List.iter walk items
-        | DataTag(_, Some payload) -> walk payload
+        | DataTuple items -> List.iter (walk path) items
+        | DataTag(_, Some payload) -> walk path payload
         | _ -> ()
-    walk value
+    walk [] value
     String chars
 
 /// The type errors of the manifest at `path`, whose text is `text` and which reads as `value`, as `check` gives them, by
 /// compiling it.
 let private typeCheck (path: string) (text: string) (value: DataValue) : Diagnostic list =
-    let text = withoutSettings (text.Replace("\r\n", "\n").Replace("\r", "\n")) value
+    let text = withoutUntyped (text.Replace("\r\n", "\n").Replace("\r", "\n")) value
     let def = $"def __manifest: {alias}.Manifest = "
     // A manifest written as a record in brackets is the def's value as it is, the def written before its `(`. One
     // written as its fields, each at the start of its line, is put in brackets that open on a line of their own, so that
@@ -90,7 +94,8 @@ let private typeCheck (path: string) (text: string) (value: DataValue) : Diagnos
           HostLibrary = false
           DeclaresHost = false
           TestRoot = None
-          TestHost = None }
+          TestHost = None
+          EntryRoot = None }
     let result = Compiler.compileSourceIn package Linters.none path source
     result.Diagnostics
     |> List.filter Diagnostics.isError
