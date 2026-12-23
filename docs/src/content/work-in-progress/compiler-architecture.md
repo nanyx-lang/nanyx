@@ -75,6 +75,7 @@ release builds' programs slower to compile them sooner is not made.
 | Name | A definition's one identity: its package, its module and its own name. See [Names](#names). |
 | Instance | A generic definition at particular type arguments. Its name is the definition's with those arguments. |
 | Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking. |
+| Output module | A WebAssembly module the link writes. A unit of linking and of compiling for the machine, and nothing more. Which functions' code it holds is the link's choice, and need not follow any module of the source: the two share a word and nothing else. |
 | Signature | What code outside a definition can depend on: its type, and the contexts it requires. Nothing of its body. |
 | Question | A function from a key to an answer, which reads other questions' answers and nothing else. Each stage is one. |
 | Fingerprint | A hash that stands for a value: two values with one fingerprint are the same value. |
@@ -520,6 +521,22 @@ The text format is written only for a person to read, by `--wat`.
 | The table of places | An answer beside the module, asked for when it is needed | A section of the module |
 | After an edit | The program's module is linked again from kept functions | Everything is linked again |
 
+**Output modules are the link's own, and need not follow the source's.** Which output module a function's code is
+written into is decided at the link, by a rule that is the link's and a question of its own. Nothing before the link
+knows it: an `Emitted` function names what it calls, and never where that is. Whatever the rule starts as, one output
+module for the whole program or one for each module of the source, it is free to become another without a stage
+before the link changing: a module's tests apart from the code they test, a package's dependencies apart from the
+package, what was lately edited apart from what was not. Three things hold whatever the rule is:
+
+- Imports between output modules make no cycle. A call that would close one goes through the shared table.
+- Where a function is written follows from the function and the rule, not from the rest of the program, so an
+  edit moves no function it didn't touch. A rule that goes by what was lately edited is a watching process's alone.
+- The program can't tell. It prints the same however it is split, as it does under either kind of build
+  ([rule 10](#the-rules)).
+
+`Linked` and `Compiled` are then answers for an output module, not for a program, and an edit links and compiles
+again only the output modules whose functions it changed.
+
 **Numbers in a development build only grow.** The library's module is compiled for the machine before any program
 is known, so nothing in it can wait for a program's link. Its functions, types, tags, layouts, table slots and
 static data have the numbers the library's own link gave them, the same under every program. A program's link gives
@@ -575,7 +592,7 @@ These are what keep the design from eroding. A change that needs to break one ch
 1. **One way to keep work.** Nothing but the engine remembers an answer. No stage has a cache of its own.
 2. **Stages meet only through questions.** A stage does not read another's data structures, only its answers.
 3. **A module is scope and nothing else.** After `Declared`, no question has a module for its key, and no answer is
-   a module's.
+   a module's. An output module is the link's, and is no module of the source ([Linking](#linking)).
 4. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
    depends on, and its answer will be kept when it shouldn't be. A test's run, which uses its module through an
    asking that isn't written down, is the one exception ([Linking](#linking)).
@@ -815,11 +832,15 @@ where the engine first answers the compiler's questions.
   context's member answers to, where the context is one the check infers, is where that is least sure.
 - **Inlining in development builds.** How small a function must be to be inlined across functions, and whether
   across modules of one package at all, is to be measured, not decided here.
-- **The program's module.** One module for the program beside the library's is the first cut. Compiling it for the
-  machine is the one cost after an edit that still grows with the program. With Winch it grows a fifth to a seventh
-  as fast, so one module should do for a program several times 10,000 lines. Whether a larger one should be a module
-  per package, or smaller, is measured before stage 4 and not at stage 5
-  ([The order of work](#the-order-of-work)).
+- **The program's output modules.** One output module for the program beside the library's is the first cut.
+  Compiling it for the machine is the one cost after an edit that still grows with the program. With Winch it grows
+  a fifth to a seventh as fast, so one should do for a program several times 10,000 lines. Whether a larger one is
+  split, and by which rule, is measured before stage 4 and not at stage 5
+  ([The order of work](#the-order-of-work)). The rules thought of so far: an output module for each module of the
+  source, or for each package; a module's tests apart from its other code, since nothing calls a test; and, in a
+  watching process, what was lately edited apart from the rest. One for each function was measured and is too fine:
+  2,000 small functions as 2,000 output modules compiled from nothing ten to thirty times slower than as one, and
+  called each other about eight times slower.
 - **Winch in development builds.** The runtime's engine is made with Wasmtime's defaults today, so `run` and `test`
   compile with Cranelift and its optimisations. Measured on 22 December 2026 with Wasmtime 51 on x86-64 Linux, two
   cores, on modules made by copying the 31 functions of one end-to-end fixture 50 to 800 times, 172 KB to 2.8 MB of
