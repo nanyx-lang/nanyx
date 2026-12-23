@@ -94,10 +94,11 @@ let private takenApart (candidates: Map<string, (string * IrType option) list>) 
                 Expr.letIn code { call with Kind = Call(partsName name, args); Type = code.Type } { matching with Kind = Match([ code ], arms) })
     | _ -> None
 
-/// A function whose body gives a value that its second version can't give as its parts: a tag with a payload held
+/// A function whose body gives a value that its second version can't give as its parts. Either a tag with a payload held
 /// otherwise than the function's result type holds that tag's, as a value of another union of tags is held alike where
 /// it is given as this one (`allSome` gives an element of a `list(#some(int) | #none)` that is a `#none` as its own
-/// `#some(list(int)) | #none`).
+/// `#some(list(int)) | #none`). Or the result of a tail call that gives the tag itself, a call of a function value or of
+/// a function with no second version: taking it apart would come after the call, which would then use stack (#4329).
 exception private NotGivenAsParts
 
 /// Whether a value of `given`, a union of tags, can be taken apart into the parts of a value of `tags`: each of its tags
@@ -115,8 +116,8 @@ let private givenAs (tags: (string * IrType option) list) (given: IrType) =
 
 /// `e`, the tail of the body of a function that gives `tags`, as its second version gives it: its code, with the payload
 /// left in its slot. A tag made there leaves its payload; a call in tail position of a function that has a second
-/// version calls that one; a call that never returns stays as it is; any other value is taken apart. Raises
-/// `NotGivenAsParts` where a value can't be given so.
+/// version calls that one; a call that never returns stays as it is; any other value but a call's is taken apart. Raises
+/// `NotGivenAsParts` where a value can't be given so, or is what any other tail call gives.
 let rec private returningParts (candidates: Map<string, (string * IrType option) list>) (newVar: string -> IrType -> Var) (tags: (string * IrType option) list) (e: Expr) : Expr =
     let codes = codesOf tags
     let go = returningParts candidates newVar tags
@@ -138,6 +139,8 @@ let rec private returningParts (candidates: Map<string, (string * IrType option)
     | _ when e.Type = IrTags [] -> { e with Type = codes }
     | Crash _
     | CrashWith _ -> { e with Type = codes }
+    | Call _
+    | CallClosure _ -> raise NotGivenAsParts
     | _ when not (givenAs tags e.Type) -> raise NotGivenAsParts
     | _ ->
         let value = newVar "__given" e.Type
@@ -248,8 +251,8 @@ let private wrapped = FunctionMemo.MemoFor wrapper
 let private partsCalledIn = FunctionMemo.Memo(fun func -> partsCalled func.Body)
 
 let split (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
-    // Those whose second version can be built, given the others': one that can't be built is left out, which leaves
-    // the tail calls to it in another's taken apart, until none is left out.
+    // Those whose second version can be built, given the others': one that can't be built is left out, and so then is
+    // one with a tail call to it, until none is left out.
     let rec buildable (candidates: Candidates) =
         let unbuildable =
             definitions |> List.filter (fun func -> candidates.ContainsKey func.Name && unbox<bool> (cannotBeBuilt.Of(candidates, func)))

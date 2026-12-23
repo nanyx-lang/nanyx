@@ -81,7 +81,7 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
 - **The second version** (`half$parts` for `half`) returns the tag's code, an `i32`, and leaves the payload of a tag
   that has one in a global of the payload's WebAssembly type, `$__nanyx_return_i32`, `_i64`, `_f32` or `_f64`, which it
   hands over to the caller as a function's result is. Its body is the function's, with each tag it makes leaving its
-  payload in the slot, each call in tail position of a function with a second version calling that one, still a tail
+  payload in the slot, each call in tail position calling the second version of the function it calls, still a tail
   call, and any other value it gives taken apart.
 - **A call that takes the tag apart at once**, `let t = f(args)` followed by a `match t` that reads `t` nowhere else,
   calls the second version, and each arm reads the payload from its slot before anything else, so that no other call
@@ -96,11 +96,11 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
   ([Async](./async)), whose result its caller reads only once it carries on, nor a cached value's. Nor one that gives a
   value of another union held alike where its own is given, with a tag whose payload is held otherwise: `allSome` gives
   an element of a `list(#some(int) | #none)`, a `#none`, as its own `#some(list(int)) | #none`, whose `#some` would leave
-  an `i64` where its caller takes an `i32`. Leaving one out takes apart the tail calls to it in the others.
+  an `i64` where its caller takes an `i32`. Nor one with a tail call that gives the tag itself, a call of a function
+  value or of a function with no second version: the result would be taken apart after the call, which would then use
+  stack ([Tail calls](./tail-calls), [#4329](https://github.com/nanyx-lang/nanyx/issues/4329)). So leaving one out
+  leaves out those that tail-call it too.
 - **Only after inlining.** With `--no-inline` no function has a second version, so the two can be compared.
-- **A tail call can be lost.** A second version that ends in a call of a function value, or of a function with no second
-  version, takes the result apart after the call, so that call uses stack
-  ([#4329](https://github.com/nanyx-lang/nanyx/issues/4329)).
 
 The redesign gives each function one form instead
 ([Giving back a tag](../work-in-progress/compiler-architecture#giving-back-a-tag)).
