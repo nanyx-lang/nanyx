@@ -567,7 +567,7 @@ public sealed class InfoViewTests : LanguageServerTestBase
         var served = Assert.Single(flow[1].Children!);
         Assert.Equal(("note", new Range(5, 2, 5, 6)), (served.Text, served.Location?.Range));
         Assert.Equal(
-            [("provider", new Range(4, 6, 4, 28)), ("call", new Range(5, 2, 5, 6))],
+            [("provider", new Range(4, 2, 4, 9)), ("call", new Range(5, 2, 5, 6))],
             view.Highlights.Select(highlight => (highlight.Kind, highlight.Range)));
         Assert.Equal(
             [("provider", new Range(2, 11, 2, 14)), ("call", new Range(3, 2, 3, 6))],

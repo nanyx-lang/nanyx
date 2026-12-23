@@ -299,7 +299,8 @@ by its tags.
 
 While the view is visible and not pinned, it also highlights in the editor how contexts flow: with the cursor on a
 `use`, or on a context in a definition's signature, the calls it serves are highlighted; with the cursor on a call,
-the `use` or signature context it draws on is.
+the `use` or signature context it draws on is. Of a `use`, only the keyword and the context's name are
+highlighted, `use Log` in `use Log(log = ...)`, however long the instance is.
 
 It can also join them with lines. A line runs down the left margin from the first highlighted line to the last, and
 from it a line runs across to each highlight. A highlight with only spaces before it is met halfway up its line;

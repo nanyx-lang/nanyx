@@ -132,10 +132,48 @@ let ``There is no flow outside a def`` () =
 
 [<Fact>]
 let ``On a use, the calls it serves are highlighted`` () =
-    Assert.Equal<string list * string list>(([ "Log(log = { s -> () })" ], [ "note" ]), highlightsAt logAndClock "use Log" 0)
-    Assert.Equal<string list * string list>(([ "Log(log = { t -> () })" ], []), highlightsAt logAndClock "use Log" 1)
+    Assert.Equal<string list * string list>(([ "use Log" ], [ "note" ]), highlightsAt logAndClock "use Log" 0)
+    Assert.Equal<string list * string list>(([ "use Log" ], []), highlightsAt logAndClock "use Log" 1)
 
 [<Fact>]
 let ``On a call, what provides its contexts is highlighted`` () =
     Assert.Equal<string list * string list>(([ "Log" ], [ "note" ]), highlightsAt logAndClock """note("a")""" 0)
-    Assert.Equal<string list * string list>(([ "Log(log = { s -> () })" ], [ "note" ]), highlightsAt logAndClock """note("b")""" 0)
+    Assert.Equal<string list * string list>(([ "use Log" ], [ "note" ]), highlightsAt logAndClock """note("b")""" 0)
+
+// The whole instance a `use` loads was highlighted, however many lines it was.
+[<Fact>]
+let ``Of a use of a context at a type, only the keyword and the context are highlighted`` () =
+    let source = showContext + """
+def main = {
+  use Show(Point)(
+    show = { p -> "p" }
+  )
+  describe(Point(x = 1, y = 2))
+}
+"""
+    let expected: string list * string list = [ "use Show(Point)" ], [ "describe" ]
+    Assert.Equal(expected, highlightsAt source "describe(Point" 0)
+    Assert.Equal(expected, highlightsAt source "use Show" 0)
+
+[<Fact>]
+let ``Of a use of a name a lambda binds, the keyword and the name are highlighted`` () =
+    let source = showContext + """
+def shown: [Show(int)] () -> string = { context s ->
+  use Show(int)(show = { _ -> "n" })
+  use s
+  describe(1)
+}
+"""
+    Assert.Equal<string list * string list>(([ "use s" ], [ "describe" ]), highlightsAt source "describe(1" 0)
+
+[<Fact>]
+let ``Of a use with a body, only the keyword and the name of what it loads are highlighted`` () =
+    let source = withFinalNewline """context Log = (log: string -> ())
+
+def main = {
+  use Log(
+    log = { s -> () }
+  ) in log("a")
+}"""
+    Assert.Equal<string list * string list>(([ "use Log" ], [ "log" ]), highlightsAt source "log(\"a" 0)
+    Assert.Equal<string list * string list>(([ "use Log" ], [ "log" ]), highlightsAt source "use Log" 0)
