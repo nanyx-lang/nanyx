@@ -175,7 +175,8 @@ A program cannot cause this error. It is reported when the standard library itse
 # NYX0007: Unknown attribute
 
 A definition is marked with an attribute the compiler does not know, or a local def with one other than `@allow`,
-the only attribute a block can hold. The attributes are listed in [Attributes](../tour/attributes).
+the only attribute a block can hold. The attributes are listed in [Attributes](../tour/attributes). A host may name
+[attributes of its own](./hosts#naming-its-entry-points) in place of `@entry`, which the error then lists.
 
 ```nanyx
 @inline  -- error NYX0007: A definition can have '@entry', '@extern', '@component', '@import' or '@allow'
@@ -768,7 +769,8 @@ match the package's files, or move the files to where they match.
 
 # NYX0043: More than one entry point in a package
 
-More than one source file of a package declares an `@entry`, and a package runs from one.
+A package marks more than one def `@entry`, and a package runs from one. So it is with each attribute its host
+[names in its place](./hosts#naming-its-entry-points).
 
 ```nanyx
 -- file: main.nyx
@@ -790,8 +792,8 @@ module release
 def main = { () -> () }
 ```
 
-This reports `More than one file of '.../tool.nyxp' declares an `@entry`, 'build.nyx' and 'release.nyx', but a package
-has one: keep one of them`. To fix it, keep the `@entry` of the program the package is, and make the others modules it
+This reports `A package has one `@entry`, but 'build.nyx' and 'release.nyx' both mark a def with it: keep one of them`,
+at the second. To fix it, keep the `@entry` of the program the package is, and make the others modules it
 imports, or packages of their own.
 
 # NYX0044: Lockfile that can't be read
@@ -1101,6 +1103,19 @@ context Dice = (
 To fix it, write the continuation and the answer, as
 `roll: [c] (int, ([c] int -> answer)) -> answer` with `answer: type` among the context's members, or take the
 attribute away for a member that runs and returns. Code that calls the member leaves the continuation out: `roll(6)`.
+
+# NYX0061: Program with an entry point missing
+
+The package's host runs several defs together, each marked with
+[an attribute of its own](./hosts#naming-its-entry-points), and the package marks some of them but not all. It is
+reported where the manifest names the host. No example can show it, since it takes a host of its own:
+
+```text
+app.nyxp:5:8: error NYX0061: Program with an entry point missing '@view'
+  The host 'acme.loop.host' runs the defs marked `@model`, `@update` and `@view` together, but this package marks none with `@view`
+```
+
+To fix it, mark the def that is the missing part. The host's documentation says what each is.
 
 # NYX0101: Unknown identifier
 

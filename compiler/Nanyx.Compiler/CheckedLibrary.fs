@@ -60,7 +60,7 @@ type internal CheckedShippedEntry =
       Imports: string list }
 
 /// A source file of a package the compiler ships, as the file has it: its full path, its text, and what it declares,
-/// the module, if it declares one, with whether it exports it, and whether it has an `@entry`. It is what
+/// the module, if it declares one, with whether it exports it, and the defs it marks as entry points. It is what
 /// `PackageModules` reads of the file to know the package's modules, which a compile of a loose script needs before it
 /// imports anything, and whether the package has an entry, which a build of a package under the host reads (#2308).
 type internal CheckedShippedFile =

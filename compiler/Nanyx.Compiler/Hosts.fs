@@ -18,10 +18,18 @@ type HostComponent =
       /// component root's does, and may provide more (see `Hosts.componentRootErrors`).
       CoreRoot: string }
 
+/// An attribute a host marks a program's entry points with, as its manifest's `entries` names it: `(model = #one,
+/// subscriptions = #optional)`.
+type EntryAttribute =
+    { /// The attribute, without its `@`: `model`.
+      Name: string
+      /// Whether a program may leave it out, `#optional`; one that is `#one` marks exactly one def.
+      Optional: bool }
+
 /// A host: a package whose manifest declares that it is one (see `HostPackages`), with the module that runs the
 /// program's entry point, under `use`s of the contexts it provides, and the prelude that brings what it provides into
-/// scope in every module of the program (see the Hosts page of the docs). The program's `@entry` is passed to the
-/// host's `run`, which is the module's start.
+/// scope in every module of the program (see the Hosts page of the docs). The program's entry point, or the record of
+/// its parts (see `Entries`), is passed to the host's `run`, which is the module's start.
 type Host =
     { /// The package a manifest's `host` names it by: `nanyx.cli.host`.
       Package: string
@@ -47,7 +55,11 @@ type Host =
       /// Whether a core module built under it exports its start as `__nanyx_start`, for whatever runs it to call once
       /// it has the instance, rather than running it when the module is instantiated: the browser host's page has to
       /// read the module's memory while the program runs (`start = #exported` in its manifest).
-      ExportsStart: bool }
+      ExportsStart: bool
+      /// The attributes that mark a program's entry points, in the order its manifest names them: `@entry` alone, unless
+      /// it names others in `entries`. The def one alone marks is passed to `run` as it is; the defs several mark are the
+      /// parts of one program, passed as a record with a field for each (see `EntryRoots`).
+      Entries: EntryAttribute list }
 
     /// The host's root module as an import names it: `nanyx.cli.host/cli.host`.
     member host.Import = $"{host.Package}/{host.Module}"
@@ -65,6 +77,10 @@ type Host =
     /// Whether this is the host as a component build sees it (see `AsComponent`).
     member host.IsComponent = host.Component |> Option.exists (fun built -> built.Root = host.Module)
 
+    /// Whether a program under the host is made of parts, each marked by an attribute of its own, which `run` takes as a
+    /// record: not under a host with one attribute, whose def is passed as it is.
+    member host.TakesParts = host.Entries.Length > 1
+
     /// The directory of the WIT the host's component root is written against.
     member host.WitDirectory = System.IO.Path.Combine(host.Directory, "wit")
 
@@ -72,9 +88,10 @@ type Host =
     /// host's has. `nanyx run` builds such a program and serves the directory it wrote, rather than running it.
     member host.RunsInPage = host.Runner |> Option.exists (fun runner -> System.IO.File.Exists(System.IO.Path.Combine(runner, "index.html")))
 
-/// A definition marked `@entry`, and the call of its host's `run` with it that `Attributes.applyAttributes` made up.
+/// A definition marked `@entry`, or with the attribute its host names in its place, and the call of its host's `run`
+/// with it that `Attributes.applyAttributes` made up.
 type EntryPoint =
-    { /// The node of the `@entry` attribute.
+    { /// The node of the attribute.
       Attribute: NodeId
       /// The name of the definition.
       Name: string
@@ -82,9 +99,27 @@ type EntryPoint =
       /// Where the entry point is passed to `run`: the attribute's span, which nothing else is checked at.
       Argument: SourceSpan
       /// The nodes of the call.
-      Call: NodeId list }
+      Call: NodeId list
+      /// The attributes of the defs that are the fields of the entry point, where it is the record of a program's parts,
+      /// which the compiler made up (see `EntryRoots`), each named as its field is: `model`. None for one the program
+      /// wrote. What is reported of them is at their places in the root's text, for `EntryRoots.placed` to move.
+      Parts: string list }
 
 module Hosts =
+    /// The attribute that marks a program's entry point under a host whose manifest names no attributes of its own:
+    /// `@entry def main = { ... }`.
+    let entryAttribute = "entry"
+
+    /// The attributes of a host whose manifest names none: `@entry`.
+    let defaultEntries = [ { EntryAttribute.Name = entryAttribute; Optional = false } ]
+
+    /// The attributes that mark an entry point under `host`; those of a library, which has no host, are `@entry` too, so
+    /// that one in it is told it needs a host.
+    let entriesOf (host: Host option) = host |> Option.map _.Entries |> Option.defaultValue defaultEntries
+
+    /// The attributes of `host` as a message lists them: "`@entry`", or "`@model`, `@update` or `@view`".
+    let shownEntries (host: Host option) = entriesOf host |> List.map (fun entry -> $"`@{entry.Name}`") |> Diagnostics.listedOr
+
     /// The function each host exports that takes the entry point and runs it.
     let runFunction = "run"
 
@@ -196,11 +231,19 @@ module Hosts =
     /// `found` where its host's `run` expects `expected` (see `EntryRecords`). It names each context the field requires
     /// that `run` doesn't provide.
     let fieldMismatch (entry: EntryPoint) (span: SourceSpan) (field: string) (found: Ty) (expected: Ty) =
+        // An `#optional` part is passed in `#some`, which its program doesn't write.
+        let expected, found =
+            match Unifier.unalias expected, Unifier.unalias found with
+            | TyUnion members, (TyTag("some", Some given) | TyUnion [ TyTag("some", Some given) ]) when not entry.Parts.IsEmpty ->
+                members |> List.tryPick (function TyTag("some", Some taken) -> Some(taken, given) | _ -> None) |> Option.defaultValue (expected, found)
+            | _ -> expected, found
         let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
+        // A part of a program is reported as the def it is (see `EntryRoots.placed`), not as a field.
+        let what = if List.contains field entry.Parts then "It" else $"Its field '{field}'"
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             span
-            $"Its field '{field}' doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
+            $"{what} doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host (Some expected) (Some found) []}"
         |> Diagnostics.about entry.Name
 
     /// The error for an entry point that does not fit its host's `run`: `found` is the entry point's type, `required`
@@ -218,10 +261,15 @@ module Hosts =
                 | _ -> ty)
         // Shown together, so that the variables are named alike in both.
         let shown = Unifier.tysToDisplayStrings Source [ defaultArg expected unknown; defaultArg withRequired unknown ]
+        // A program's parts together don't fit only where the host's `run` takes other fields than its manifest names.
+        let what =
+            match entry.Parts with
+            | [] -> "It doesn't"
+            | parts -> $"""With the defs marked {parts |> List.map (fun part -> $"`@{part}`") |> Diagnostics.listed}, it doesn't"""
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             entry.Argument
-            $"It doesn't fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
+            $"{what} fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
         |> Diagnostics.about entry.Name
 
     /// The errors for `entry`, whose def writes no type, at each call in its body that needs a context its host doesn't

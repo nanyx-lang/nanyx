@@ -8,7 +8,7 @@ open Parser.Program
 type internal RecoveredParse = (Module * DeclaredNames * (ModuleName * SourceSpan) list) * Lazy<FileDocComments> * ParseError list
 
 /// Each source file parsed once for a build. A build reads a file before it checks it, for the module it declares and
-/// whether it has an `@entry` (see `PackageModules`) and for the files it imports (see `ParallelChecks`), and then
+/// the defs it marks as entry points (see `PackageModules`) and for the files it imports (see `ParallelChecks`), and then
 /// checks it, which starts from its syntax too. What the first of them parsed is kept here, by the file's path with the
 /// text it was parsed from, for the others; the check takes it away, since a module's check owns its syntax: its nodes'
 /// ids are the module's, and a second check of the file must have nodes of its own.

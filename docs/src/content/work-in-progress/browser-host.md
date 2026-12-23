@@ -117,4 +117,5 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 - **A template's stylesheet.** `nanyx new --host nanyx.browser.host` makes an unstyled counter; the template could give it
   a `static/` stylesheet as `examples/counter` has.
 - **Several entry points.** [Entry points](./entry-points) proposes that an app mark its parts with `@model`, `@update`
-  and `@view`, in place of the `@entry` record ([#3687](https://github.com/nanyx-lang/nanyx/issues/3687)).
+  and `@view`, in place of the `@entry` record ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)). A host can
+  [name those attributes](../standard-tools/hosts#naming-its-entry-points) already.

@@ -712,6 +712,51 @@ named `.host` and declares none, is an error at its name ([`NYX0053`](./errors#n
 
 Naming a package as a host when its manifest doesn't declare it one is an error.
 
+## Naming its entry points
+
+A program's entry point is the def marked `@entry`, unless its host names other attributes, in `entries`. A host whose
+program is several things names one for each, and a program marks each part where it is, in one module or several:
+
+```nanyx fragment
+host = (root = "loop.host", prelude = "loop.prelude", entries = (model = #one, update = #one, view = #one, finish = #optional))
+```
+
+```nanyx fragment
+@model
+def start: State = (count = 0)
+
+@update
+def step: State -> State = { state -> state with (count = state.count + 1) }
+
+@view
+def draw: State -> string = { state -> "{state.count}" }
+```
+
+`run` takes the parts as a record, with a field for each attribute, and its type relates them to each other: here one
+type variable is the model of all three. An `#optional` attribute may be left out, so its field is one that
+[may be absent](../tour/records#fields-that-may-be-absent), and the record is then a type with a name:
+
+```nanyx fragment
+export type App(m) = (model: m, update: ([Console] m -> m), view: (m -> string), finish?: ([Console] () -> ()))
+
+export def run: [HostRuntime] App(m) -> () = { app -> ... }
+```
+
+A host that names one attribute, `entries = (handler = #one)`, is passed its def as it is, as the def marked `@entry` is.
+
+- The defs needn't be exported, and each may write its type or not.
+- A second def with one attribute is an error at it ([`NYX0043`](./errors#nyx0043)). A program that marks some of its
+  parts but not all is an error where its manifest names the host ([`NYX0061`](./errors#nyx0061)), and one that marks
+  none has nothing to run.
+- A part that doesn't fit `run` is an error at its attribute ([`NYX0237`](./errors#nyx0237)), with the type the others
+  give it.
+- `@entry` is unknown under a host that names others.
+- A host can't name an attribute the compiler has a meaning for, such as `@test` or `@component`, and at least one of
+  its attributes is `#one`.
+- A script can't run under a host that takes several parts: it needs a package.
+
+## Other roots, and a runner
+
 A host may also have a component root, which `nanyx build` builds a [WASI 0.3 component](../deep-dives/components)
 from: `component = (root = "shout.host.wasi", world = "wasi:cli/command@0.3.0")`, beside `root`. It exports `run` as the
 root does, written against the WIT of the world it names, which the package keeps in its `wit` directory, with the

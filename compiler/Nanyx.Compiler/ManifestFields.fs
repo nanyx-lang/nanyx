@@ -29,7 +29,8 @@ and ManifestField =
 
 /// The fields of a `.nyxp` manifest, each with what it is, as `nanyx/manifest` declares them: the fields of the types a
 /// manifest is a literal of (see `ManifestTypes`), with their doc comments. The `settings` a host or a linter takes,
-/// which the types leave out, are added to the records that take them, until a manifest's settings are typed too (#2746).
+/// and the attributes a host names, which the types leave out, are added to the records that take them, until a
+/// manifest's settings are typed too (#2746).
 module ManifestFields =
     /// The compile of `nanyx/manifest`, from the checked library, made the first time it is asked for.
     let private manifestModule = lazy (Compiler.compileStandardLibraryModuleReporting CompileListener.none "manifest")
@@ -37,22 +38,27 @@ module ManifestFields =
     let private settings (description: string) (shape: ManifestShape) =
         { Name = "settings"; Type = None; Description = description; Shape = shape }
 
-    /// The `settings` field of a record of the type `typeName` of `nanyx/manifest`, if one takes it.
-    let private settingsOf (typeName: string) =
+    /// The fields of a record of the type `typeName` of `nanyx/manifest` that the type leaves out: its `settings`, if it
+    /// takes them, and a host's `entries`.
+    let private untypedOf (typeName: string) =
         match typeName with
         | "Linter" ->
-            Some(
-                settings
+            [ settings
                     "The linter's settings: `rules` sets its rules' severities, as `(rules = (unusedBindings = #error))`."
                     (FieldsOf
                         [ { Name = "rules"
                             Type = None
                             Description = "The severities of the linter's rules, by id, each `#error`, `#warning`, `#info`, `#hint` or `#off`."
-                            Shape = Severities [] } ])
-            )
-        | "HostEntry" -> Some(settings "The settings the host takes, which its manifest declares with their defaults, as the HTTP host's `(port = 8080)`." SettingsOfHost)
-        | "HostDeclaration" -> Some(settings "The settings a program may give the host in its own manifest's `host`, each with its default: `(port = 3000)`." Plain)
-        | _ -> None
+                            Shape = Severities [] } ]) ]
+        | "HostEntry" -> [ settings "The settings the host takes, which its manifest declares with their defaults, as the HTTP host's `(port = 8080)`." SettingsOfHost ]
+        | "HostDeclaration" ->
+            [ settings "The settings a program may give the host in its own manifest's `host`, each with its default: `(port = 3000)`." Plain
+              { Name = HostPackages.entriesField
+                Type = None
+                Description =
+                  "The attributes that mark a program's entry points, each `#one`, or `#optional` if a program may leave it out: `(model = #one, view = #one)`. Without it, there is one, `@entry`."
+                Shape = Plain } ]
+        | _ -> []
 
     /// The type `ty` a field of a record is declared as, unwrapped from the `#some` that holds it if `optional`.
     let private declared (optional: bool) (ty: Ty) =
@@ -82,7 +88,7 @@ module ManifestFields =
                           Type = Some(Unifier.tyToDisplayStringIn typed.TypeDefs Ascii ty)
                           Description = info.Symbol |> Option.bind (fun symbol -> docs |> Map.tryFind (symbol, field)) |> Option.map _.Text |> Option.defaultValue ""
                           Shape = shapeOf typed ty }))
-            own @ Option.toList (settingsOf (name.Substring(name.LastIndexOf '.' + 1)))
+            own @ untypedOf (name.Substring(name.LastIndexOf '.' + 1))
         | _ -> []
 
     /// What a value of the type `ty` is, as far as the editor goes: a record of `nanyx/manifest`, a list, or a tag.

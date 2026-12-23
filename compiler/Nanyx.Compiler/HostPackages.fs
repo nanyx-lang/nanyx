@@ -7,7 +7,8 @@ open Parser.Program.DataValues
 /// `host = (root = "cli.host", prelude = "cli.prelude")` names its root module, which exports `run`, and the
 /// module whose exports every module of a program it runs sees without importing them, if it has one, and
 /// `settings = (port = 3000)`, if it takes any, the settings a program may give it, with their defaults, and
-/// `runner = "runner"`, if it has one, the directory of files that `nanyx build` writes beside the module.
+/// `runner = "runner"`, if it has one, the directory of files that `nanyx build` writes beside the module, and
+/// `entries = (model = #one, view = #one)`, if they aren't `@entry` alone, the attributes that mark its entry points.
 /// `Manifest.check` checks the field; this reads it. A program names its host in its own manifest's `host` (see
 /// `Manifest.HostEntry`).
 module HostPackages =
@@ -48,10 +49,29 @@ module HostPackages =
 
     let exportedStart = "exported"
 
+    /// The field of a host's declaration that names the attributes that mark a program's entry points, each with how
+    /// many defs it marks: `entries = (model = #one, update = #one, view = #one)` (see `Host.Entries`).
+    let entriesField = "entries"
+
+    /// How many defs an attribute among a host's `entries` marks: exactly one, or one that may be left out.
+    let oneEntry = "one"
+
+    let optionalEntry = "optional"
+
     let private text (fields: DataField list) (name: string) =
         match DataValue.field name fields with
         | Some { DataField.Value = { DataValue.Data = DataString text } } -> Some text
         | _ -> None
+
+    /// The attributes the declaration `host` names, or `@entry`.
+    let private entriesOf (host: DataField list) : EntryAttribute list =
+        match DataValue.field entriesField host with
+        | Some { DataField.Value = { DataValue.Data = DataRecord((_ :: _) as entries) } } ->
+            entries
+            |> List.map (fun entry ->
+                { EntryAttribute.Name = entry.Name
+                  Optional = (match entry.Value.Data with DataTag(tag, None) -> tag = optionalEntry | _ -> false) })
+        | _ -> Hosts.defaultEntries
 
     /// The host the package `name` in `directory`, whose manifest is `manifest`, declares it is, if it does.
     let ofManifest (name: string) (directory: string) (manifest: DataValue) : Host option =
@@ -77,7 +97,7 @@ module HostPackages =
                             match DataValue.field startField host with
                             | Some { DataField.Value = { DataValue.Data = DataTag(tag, None) } } -> tag = exportedStart
                             | _ -> false
-                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; Runner = runner; ExportsStart = exportsStart })
+                        { Package = name; Module = root; Prelude = text host preludeField; Directory = directory; Settings = settings; Component = built; FilesInMemory = text host filesInMemoryField; Runner = runner; ExportsStart = exportsStart; Entries = entriesOf host })
                 | _ -> None
             | _ -> None
         | _ -> None

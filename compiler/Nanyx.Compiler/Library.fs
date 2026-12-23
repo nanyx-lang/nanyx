@@ -345,8 +345,12 @@ module Compiler =
                             not (PackageModules.samePath path root)
                         | SourceFile path, _ -> application |> Option.exists (fun application -> PackageModules.contains application path)
                         | _ -> false
-                    Attributes.applyAttributes host testBuild desugaredAst
+                    // The root of a program made of parts passes their record to the host, as an `@entry` def is.
+                    let entryRoot = checkedModules.Package |> Option.bind _.EntryRoot
+                    let isEntryRoot = match origin, checkedModules.Package with SourceFile path, Some package -> PackageModules.isEntryRoot package path | _ -> false
+                    Attributes.applyAttributes (if isEntryRoot then host |> Option.map EntryRoots.hostOfRoot else host) testBuild entryRoot.IsSome desugaredAst
                     |> Result.map (fun (desugared, entries, components) ->
+                        let entries = if isEntryRoot then entries |> List.map (fun entry -> { entry with Parts = entryRoot.Value.Attributes }) else entries
                         // A module's statements run as an entry point of their own (see `Scripts`), but in a test build,
                         // which runs its tests and nothing else.
                         let desugared, script =
@@ -355,7 +359,7 @@ module Compiler =
                                 desugared |> List.filter (function Kind (Expr _) -> false | _ -> true), None
                             | (SourceFile _ | InMemory), _ when host.IsSome -> Scripts.asEntry host.Value (fun span -> (NyxCompiler.InferState.blockAround moduleBlocks span).IsSome) entries desugared
                             | _ -> desugared, None
-                        let declared = Attributes.withDispatcherDeclared declared desugared
+                        let declared = Attributes.withMadeUpDeclared declared desugared
                         // Each module-level def that starts a task is a scope for its tasks (see `TaskScopes`).
                         let desugared, declared =
                             match origin with
