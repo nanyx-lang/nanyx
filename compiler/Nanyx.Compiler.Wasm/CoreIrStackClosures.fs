@@ -235,6 +235,65 @@ let private rewriteFunction keeps (byName: Dictionary<string, Function>) (newId:
                 else var) id
     { func with Body = rewrite true func.Body }
 
+/// Writes what specialising functions on the lambdas they are passed (#3519) would add: a copy of a function for each
+/// set of lambdas a call passes it for parameters it calls or passes on, and the functions no longer reached.
+let private reportSpecialising (functions: Function list) (byName: Dictionary<string, Function>) =
+    // Tells `named` of each variable `func` gives another's value, outermost first, by a `let` or a pattern.
+    let copies (func: Function) (named: Var -> Var -> unit) =
+        let rec walk (e: Expr) =
+            match e.Kind with
+            | Let(var, { Kind = Atom(AVar from) }, _) -> named from var
+            | Match(scrutinees, arms) ->
+                for arm in arms do
+                    for scrutinee, pattern in List.zip scrutinees arm.Patterns do
+                        match pattern with PBind var -> named scrutinee var | _ -> ()
+            | _ -> ()
+            Expr.children e |> List.iter walk
+        walk func.Body
+    let uses (func: Function) (param: Var) =
+        let same = HashSet<int>([ param.Id ])
+        copies func (fun from var -> if same.Contains from.Id then same.Add var.Id |> ignore)
+        func.Body |> existsExpr (fun e ->
+            match e.Kind with
+            | CallClosure(called, _, _) -> same.Contains called.Id
+            | Call(name, args) -> name <> func.Name && args |> List.exists (function AVar var -> same.Contains var.Id | _ -> false)
+            | _ -> false)
+    // The calls in `func` that pass lambdas, given the lambdas its parameters are known to be, with whether each call passes any.
+    let callsIn (func: Function) (known: Map<int, string>) =
+        let made = Dictionary<int, string>()
+        for KeyValue(id, name) in known do made.[id] <- name
+        func.Body |> iterExprs (fun e -> match e.Kind with Let(var, { Kind = MakeClosure(name, _, _) }, _) -> made.[var.Id] <- name | Let(var, { Kind = Atom(AStaticClosure(name, _, _)) }, _) -> made.[var.Id] <- name | _ -> ())
+        copies func (fun from var -> match made.TryGetValue from.Id with | true, name -> made.[var.Id] <- name | _ -> ())
+        func.Body |> chooseExprs (fun e ->
+            match e.Kind with
+            | Call(name, args) when byName.ContainsKey name && name <> func.Name ->
+                let callee = byName.[name]
+                let lambdas =
+                    List.zip callee.Params args |> List.indexed |> List.choose (fun (index, (param, arg)) ->
+                        let lambda = match arg with AStaticClosure(lambda, _, _) -> Some lambda | AVar var when made.ContainsKey var.Id -> Some made.[var.Id] | _ -> None
+                        // A lambda's own environment is no parameter it is passed.
+                        lambda |> Option.filter (fun lambda -> lambda <> name && uses callee param) |> Option.map (fun lambda -> index, lambda))
+                Some(name, lambdas)
+            | _ -> None)
+    let pairs = HashSet<string * (int * string) list>()
+    let plain = HashSet<string>()
+    let pending = Queue<Function * Map<int, string>>()
+    for func in functions do pending.Enqueue(func, Map.empty)
+    while pending.Count > 0 && pairs.Count < 5000 do
+        let func, known = pending.Dequeue()
+        for name, lambdas in callsIn func known do
+            if lambdas.IsEmpty then plain.Add name |> ignore
+            elif pairs.Add(name, lambdas) then
+                let callee = byName.[name]
+                pending.Enqueue(callee, lambdas |> List.map (fun (index, lambda) -> callee.Params.[index].Id, lambda) |> Map.ofList)
+    let sizeOf (name: string) = size byName.[name].Body
+    let total = functions |> List.sumBy (fun func -> size func.Body)
+    let copies = pairs |> Seq.sumBy (fst >> sizeOf)
+    let callees = pairs |> Seq.map fst |> Seq.distinct |> List.ofSeq
+    let gone = callees |> List.filter (plain.Contains >> not) |> List.sumBy sizeOf
+    eprintfn $"specialising\t{total}\t{pairs.Count}\t{callees.Length}\t{copies}\t{gone}"
+    for name, count in pairs |> Seq.countBy fst |> Seq.sortByDescending snd |> Seq.truncate 3 do eprintfn $"most copied\t{count}\t{sizeOf name}\t{name}"
+
 /// `functions`, a whole module's once inlining is done, each making on the stack the closures that don't escape the calls
 /// they are made for.
 let onStack (machines: Set<string>) (functions: Function list) : Function list =
@@ -243,6 +302,7 @@ let onStack (machines: Set<string>) (functions: Function list) : Function list =
         let byName = Dictionary<string, Function>()
         for func in functions do
             byName.[func.Name] <- func
+        if reporting then reportSpecialising functions byName
         let keeps = keepsIn machines byName
         functions
         |> List.map (fun func ->
