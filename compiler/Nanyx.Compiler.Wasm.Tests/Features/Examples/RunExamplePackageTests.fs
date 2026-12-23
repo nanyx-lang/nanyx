@@ -21,6 +21,12 @@ let private copyExample (name: string) (directory: string) =
             Directory.CreateDirectory(Path.GetDirectoryName target) |> ignore
             File.Copy(file, target)
 
+/// Asserts that `nanyx build` built the package with no error, not one deferred to run time either, which a debug build
+/// succeeds with and a release build, as the site's demos are, refuses.
+let private assertBuilt (built: RunOutcome) =
+    let output = $"{built.StandardOutput}\n{built.StandardError}"
+    Assert.True(built.ExitCode = 0 && not (output.Contains "deferred error"), $"nanyx build failed:\n{output}")
+
 [<Fact>]
 let ``examples/todo.api, which depends on nanyx.json and nanyx.redis from the index, passes its tests`` () =
     use directory = new TempDirectory()
@@ -52,7 +58,7 @@ let ``examples/nim.page, a browser game whose strategies are contexts, builds, a
     use directory = new TempDirectory()
     copyExample "nim.page" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "nim.wasm"; "index.html"; "program.json"; "nim.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -64,7 +70,7 @@ let ``examples/lostping, a browser game, builds, and the tests of its rules pass
     use directory = new TempDirectory()
     copyExample "lostping" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "lostping.wasm"; "index.html"; "program.json"; "lostping.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -76,7 +82,7 @@ let ``examples/stowage, a browser game, builds, and the tests of its rules pass`
     use directory = new TempDirectory()
     copyExample "stowage" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "stowage.wasm"; "index.html"; "program.json"; "stowage.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -88,7 +94,7 @@ let ``examples/glowworm, a browser game, builds, and the tests of its rules pass
     use directory = new TempDirectory()
     copyExample "glowworm" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "glowworm.wasm"; "index.html"; "program.json"; "glowworm.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -100,7 +106,7 @@ let ``examples/overdue, a first-person game drawn with CSS 3D, builds, and the t
     use directory = new TempDirectory()
     copyExample "overdue" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "overdue.wasm"; "index.html"; "program.json"; "overdue.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -112,7 +118,7 @@ let ``examples/thaw, a block-breaking game, builds, and the tests of its rules p
     use directory = new TempDirectory()
     copyExample "thaw" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "thaw.wasm"; "index.html"; "program.json"; "thaw.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -124,7 +130,7 @@ let ``examples/unfold, a JSON playground that depends on nanyx.json from the ind
     use directory = new TempDirectory()
     copyExample "unfold" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "unfold.wasm"; "index.html"; "program.json"; "unfold.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -136,7 +142,7 @@ let ``examples/reckon, a spreadsheet whose cells know their units, builds, and t
     use directory = new TempDirectory()
     copyExample "reckon" directory.Path
     let built = nanyxIn directory.Path [ "build" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "reckon.wasm"; "index.html"; "program.json"; "reckon.css" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "out", file)), $"out/{file} wasn't written")
     let tested = nanyxIn directory.Path [ "test" ]
@@ -149,7 +155,7 @@ let ``examples/todo.app, a server and its client sharing a library, builds both,
     copyExample "todo.app" directory.Path
     // Its server keeps the todos in the host's `KeyValue`, which only `nanyx run`'s core module provides.
     let built = nanyxIn (Path.Combine(directory.Path, "server")) [ "build"; "--core" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "todo.client.wasm"; "index.html"; "program.json" ] do
         Assert.True(File.Exists(Path.Combine(directory.Path, "server", "out", "client", file)), $"out/client/{file} wasn't written")
     // Its project tests the three packages, the library first.
@@ -164,7 +170,7 @@ let ``examples/tumbler, a word game whose server keeps the words, builds both, i
     let server = Path.Combine(directory.Path, "server")
     // Its server keeps the games in the host's `KeyValue`, which only `nanyx run`'s core module provides.
     let built = nanyxIn server [ "build"; "--core" ]
-    Assert.True((built.ExitCode = 0), $"nanyx build failed:\n{built.StandardOutput}\n{built.StandardError}")
+    assertBuilt built
     for file in [ "tumbler.client.wasm"; "index.html"; "program.json"; "tumbler.css" ] do
         Assert.True(File.Exists(Path.Combine(server, "out", "client", file)), $"out/client/{file} wasn't written")
     // The answers, packed 32 to a string in the server's source: every one is in the server's module, and none is in

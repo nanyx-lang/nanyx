@@ -63,20 +63,17 @@ def update: Model, Msg -> Model = { model, msg ->
     | #ask(q) -> model with (query = q, tab = #query)
 }
 
+--| The page with nothing in it yet.
+def blank = Model(
+  source = ""
+  parsed = json.parse("null")
+  tab = #tree
+  query = ""
+  folded = Set.empty
+  suggestions = []
+  revision = 0
+)
+
 --| The page as it first opens: the first sample, as a tree.
 @model
-def start: Model = {
-  def first = list.head(samples.samples) \orCrash("there is a sample")
-
-  def blank = Model(
-    source = ""
-    parsed = json.parse("null")
-    tab = #tree
-    query = ""
-    folded = Set.empty
-    suggestions = []
-    revision = 0
-  )
-
-  opened(blank, first)
-}
+def start = opened(blank, list.head(samples.samples) \orCrash("there is a sample"))
