@@ -152,9 +152,9 @@ definition.
 So ``warehouse/core.money:Money.`+` ``, `nanyx/deque:Deque.pushBack(int)`, `warehouse/core.money:total$lambda2`.
 
 A function the compiler makes up belongs to the definition it was made for: a lifted lambda is its definition's name
-and its place among that definition's lambdas, in source order; a specialisation, an owning entry and a second
-version of a function that returns a tag each add a fixed part. A function made from a made-up one has both parts,
-the outer last.
+and its place among that definition's lambdas, in source order; a specialisation, an owning entry and the wrapper that
+lets a function be called as a value each add a fixed part. A function made from a made-up one has both parts, the
+outer last.
 
 What is written is read back as the same name: an operator's backticks keep a bracket or a `$` in it from being
 taken for arguments or a made-up part. That matters because a name is a question's key, and the store keeps keys as
@@ -200,7 +200,7 @@ answers, through the engine, and nothing else: no global table, no cache of its 
 | `Checked` | definition, or a group that call each other | Its typed body and its diagnostics | `Syntax`, `Resolved`, and `Signature` of each definition it names |
 | `Signature` | definition | Its type and the contexts it requires, as written or, where it writes none, as its check finds them | `Syntax` and `Resolved`, and for a definition with no written type, `Checked` |
 | `Lowered` | instance | Its function in the core IR; the instances it calls | `Checked` of the definition; the layouts of the types it uses; `Start`, for a function that writes its own line |
-| `Summary` | function | What a caller must know: which parameters it owns, whether it can wait, what it gives back | `Lowered`; `Summary` of what it calls |
+| `Summary` | function | What a caller must know: which parameters it owns, whether it can wait, what it gives back and [in which form](#giving-back-a-tag) | `Lowered`; `Summary` of what it calls |
 | `Optimised` | function | Its core IR after inlining, reference counting and reuse | `Lowered`; the `Summary`, and where it inlines the `Lowered`, of what it calls |
 | `Emitted` | function | Its WebAssembly bytes, with what it names left as names | `Optimised` |
 | `Reach` | function | One fingerprint, of its `Emitted` bytes and of everything it reaches | `Emitted`; `Reach` of what it names |
@@ -433,7 +433,8 @@ file and position, so the order definitions were checked in never shows.
 instances, each lowered once, whichever module's code asked first. An instance belongs to no module.
 
 `Summary` is the small answer through which one function's code depends on another's: which parameters it takes
-over, whether it can stop and be resumed, the shape of what it gives back. `Optimised` reads the summaries of what a
+over, whether it can stop and be resumed, the shape of what it gives back and, for a tag,
+[the form it gives it in](#giving-back-a-tag). `Optimised` reads the summaries of what a
 function calls, not their bodies, except where it inlines one, and then it records that it read the body. A change to
 a function's body reaches its callers only if its summary changed. Functions that call each other have summaries that
 depend on each other, and are summarised as a group, each starting from the most a summary can promise and losing
@@ -442,6 +443,63 @@ what its body or its callees don't bear out, until nothing changes. A function i
 `Emitted` is a function's WebAssembly with every number that depends on the rest of the program left as a name: the
 functions it calls, the types it uses, tags, record layouts, table slots, the addresses of its static data. Its bytes
 are then a function of the function alone, which is what lets the library's be shipped.
+
+## Giving back a tag
+
+A tag with a payload is a cell on the heap, and a caller usually takes it apart at once. Today a function whose tag
+some caller takes apart is compiled as two: one that gives the tag's parts, its code and its payload, and one that
+calls that and builds the cell
+([Returning a tag without its cell](../deep-dives/memory-management#returning-a-tag-without-its-cell)). Whether there
+are two depends on every caller in the program, which no `Summary` can read.
+
+Here **a function has one form**. It gives its tag as parts or whole, its `Summary` says which, and every direct
+caller adapts. The parts travel as they do today: the code is the result, and the payload is left in a global for the
+caller to read before it does anything else. In a development build the library's module and the program's share those
+globals.
+
+A function gives **parts** when, at each place its body ends, it does one of these:
+
+- makes the tag there;
+- gives a tag that has no payload;
+- never returns, as a `crash` doesn't;
+- tail-calls a function that gives parts, whose payloads are held as its own are.
+
+Otherwise it gives the tag **whole**. So these do:
+
+- a function that passes on a tag it was given, or read from a record or a list, which taking apart would only have
+  a caller that keeps it build again;
+- one that tail-calls a function value, or a function that gives its tag whole;
+- one that can wait, since its caller reads the result only when it carries on, and another call may have written
+  over the global by then;
+- one that reads a cached value.
+
+A function whose tags are never on the heap, because their payloads are packed or they have none, has nothing to
+choose.
+
+A caller that matches on the parts allocates nothing. One that keeps the tag, or passes it on, builds the cell
+itself, where it needs it. A caller given a whole tag uses it as it is.
+
+**Where the caller can't see the function**, the tag is whole. All function values of one type are called alike, and
+so are a context's members passed as values, and the host knows nothing of parts. So a function that gives parts and is
+used as a value, or exported to the host, has a wrapper that calls it and builds the cell, made only for that use. A
+function used as a value has a wrapper today, `half$fn`; here that wrapper builds the cell too.
+
+**Tail calls keep their guarantee**, that a call in tail position uses no stack
+([Tail calls](../deep-dives/tail-calls)). A caller that has to turn one form into the other does it after the call, so
+that call is not a tail call and keeps a frame. By the rule above, a function that gives parts tail-calls only
+functions that give parts, so the only such frame is where a whole-giving function, or a wrapper, calls a parts-giving
+one. From there no chain of tail calls leads back to a function that gives its tag whole, so a chain keeps one such
+frame at most, however long it runs. Today's second versions don't have this rule, and a loop through a function
+value can run out of stack in one ([#4329](https://github.com/nanyx-lang/nanyx/issues/4329)).
+
+Functions that tail-call each other are summarised as a group. Each starts as giving parts, the most a summary can
+promise, and one that ends in a way the rule doesn't allow gives its tag whole, and so does each that tail-calls it.
+
+**The form is no part of the `Signature`**, which holds nothing of a body, so a change of form checks nothing again.
+It is in the `Summary`, so an edit that changes it has the function's direct callers optimised and emitted again, and
+goes further only where a caller tail-calls it and changes form too. Both kinds of build choose by the same rule.
+Choosing by the type alone would spare a development build even that, but a function that tail-calls a function value
+would then have to give parts, and would lose its tail call.
 
 # Linking
 
@@ -619,6 +677,7 @@ release, beside the compile times, and is not built.
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
+| `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
 | `TestChanges`, `WatchedTests`: which tests an edit reaches, for a watching command, in memory | `Reach` and `Outcome` |
 | The compile server, as the only way to be warm after an edit | The store on disk; a server only saves the process's start |
 | `Solving`, a module's constraints solved again as they grow | `Checked`, a definition at a time, with cells filled in place |
@@ -638,7 +697,7 @@ and the new run side by side across the whole test suite first, and must agree.
 | 1. Names | Every definition has its name, and the backend uses it. | `inlinedRenames`, `ownRenames` and renaming by import are gone. |
 | 2. Imports are scope | `Declared`, `Syntax`, `Resolved`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
 | 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
-| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. | The backend's caches are gone. The library's functions are shipped. |
+| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. |
 | 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`, `Outcome`, Winch for development builds. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. `KeptRun`, `TestChanges` and `WatchedTests` are gone. The two kinds of build print the same across the suite. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
@@ -779,6 +838,14 @@ where the engine first answers the compiler's questions.
   hashing a tag is a load from it; or the hash is a constant wherever the code knows which tag it has. The cost is
   to be measured on a map with tags for keys. A module has at most 32,767 tags, by the 15 bits a tag's code has,
   and in a development build the library's and the program's share them.
+- **Tags from function values.** A function value gives its tag whole ([Giving back a tag](#giving-back-a-tag)), so a
+  lambda that isn't inlined allocates each `#some` it gives `list.filterMap`, which takes it apart at once. Every
+  function value whose type gives a tag could give parts instead. It would have to be all of a type or none, since the
+  caller can't tell them apart, so a lambda that passes on a tag it already has would take it apart, and a caller that
+  keeps it would build it again. How often each happens is not measured.
+- **A function that both makes tags and passes them on.** By the rule it gives them whole, so the tags it makes are
+  allocated even for a caller that takes them apart at once, where today's second version would save that. Giving
+  parts would instead cost a new cell for a tag that is passed on and kept. Which is better is to be measured.
 - **Kept outcomes and a plain `nanyx test`.** Today a watching command runs only the tests an edit reaches, and any
   other `nanyx test` runs every test, each time with a new seed. With `Outcome` kept on disk, a plain `nanyx test`
   could run only what changed too. That is faster, and it is another promise: a test that draws random numbers

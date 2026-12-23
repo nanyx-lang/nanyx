@@ -98,6 +98,12 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
   an element of a `list(#some(int) | #none)`, a `#none`, as its own `#some(list(int)) | #none`, whose `#some` would leave
   an `i64` where its caller takes an `i32`. Leaving one out takes apart the tail calls to it in the others.
 - **Only after inlining.** With `--no-inline` no function has a second version, so the two can be compared.
+- **A tail call can be lost.** A second version that ends in a call of a function value, or of a function with no second
+  version, takes the result apart after the call, so that call uses stack
+  ([#4329](https://github.com/nanyx-lang/nanyx/issues/4329)).
+
+The redesign gives each function one form instead
+([Giving back a tag](../work-in-progress/compiler-architecture#giving-back-a-tag)).
 
 A loop of 1,000 calls of a recursive `half: int -> #some(int) | #none` matched at once allocates nothing, and nor do
 1,000 `Map.get`s that find their keys (`TagReturnTests.fs`). A `Map.get` that finds its key went from 1,513 fuel and
