@@ -178,6 +178,9 @@ The composite host runs each part under the right sub-host and coordinates start
 whether composition is a language-level concept, with every host composable, or something a dedicated `ServiceHost`
 provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
 
+[Entry points](./entry-points) proposes how a host takes several entry points, each marked with an attribute the host
+names, which would let one host run all three.
+
 # Plan
 
 1. **The browser host**: built. What it still lacks is on [Browser host](./browser-host#plan). The
@@ -198,5 +201,7 @@ provides. .NET's Generic Host, with `IHostedService`, takes the second approach.
   default. Whether to check them against a record type the host exports, as Nanyx types are checked, is open
   ([#2746](https://github.com/nanyx-lang/nanyx/issues/2746)).
 - **Composing hosts.** Language-level, or a dedicated host? See [Composing hosts](#composing-hosts).
+- **Several entry points**: attributes a host names, such as `@trigger` or `@view`, in place of `@entry` alone. See
+  [Entry points](./entry-points) ([#3687](https://github.com/nanyx-lang/nanyx/issues/3687)).
 - **Loading a host extension's native code** under `nanyx run`, and its imports in a component. See
   [Host extensions](#host-extensions-for-what-needs-native-code).
