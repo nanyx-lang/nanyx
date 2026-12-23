@@ -654,7 +654,7 @@ module Compiler =
                             | Some entry ->
                                 // A variable of the host's type that only this field would have settled is shown as one.
                                 let settled = subst |> Map.filter (fun _ ty -> not (Unifier.isError ty))
-                                Hosts.fieldMismatch entry span field.Field (Unifier.apply subst field.Found) (Unifier.apply settled field.Expected)
+                                Hosts.fieldMismatch entry span field.Field (EntryRecords.conflicts (Unifier.apply subst) span state) (Unifier.apply subst field.Found) (Unifier.apply settled field.Expected)
                             | None -> Diagnostics.at (MemoryCells.mismatchCode state span) span message
                         // Two dimensions given to a def that divides them with its parameters' types unwritten say how
                         // to write them (see `DimensionDivisions`).

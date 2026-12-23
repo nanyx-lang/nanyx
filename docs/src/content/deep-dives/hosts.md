@@ -102,8 +102,12 @@ flowchart TD
   variables of `run`'s parameter by the fields whose values name defs of known types, as the browser host's `update`
   settles its model, and expects the literal at what is left, so `init` is checked against the model. `checkFields` then
   constrains each field where it is written (`InferState.EntryFields`): a literal's mismatch is reported as any
-  literal's is, with the field it is in (`Diagnostics.inField`), another field's as `NYX0237` at the field (`Hosts.fieldMismatch`), and the entry is then not reported
-  as a whole.
+  literal's is, with the field it is in (`Diagnostics.inField`), another field's as `NYX0237` at the field
+  (`Hosts.fieldMismatch`), and the entry is then not reported as a whole. Where the field fits `run` on its own, the
+  error says which other fields it is at odds with, and points to them: those that don't fit `run` together with it,
+  each pair tried apart (`EntryRecords.conflicts`). `run`'s type is all that relates them, as the browser host's gives
+  `update` and `view` one type of message. Two types the error writes alike, each module's own `Msg`, are told apart
+  after them (`Namesakes`).
 - **`run` ignores what the entry returns.** Its parameter is `[Console] () -> a`, not `() -> ()`, so that an entry
   whose block ends in an expression (`dbg(x)`) fits, and its value is dropped.
 - **`HostRuntime`** is declared in `nanyx/host.runtime`, a context with no members: the capability that lets code

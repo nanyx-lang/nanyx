@@ -67,3 +67,34 @@ let checkFields (name: Identifier) (value: Expression) (state: InferState) : Inf
                     EntryFields = state.EntryFields |> Map.add fieldValue.Span field }
             | _ -> state) state
     | _ -> state
+
+/// The other fields of the entry point record that the one written at `span` can't be with: each fits what its host's
+/// `run` takes, as the one at `span` does, but not both together, since `run`'s type gives them a type in common, as the
+/// message of `update` and `view` is. Each is its name and where it is written, in the order they are written. None if the
+/// field doesn't fit the host whatever the others are. `apply` gives a type as inference left it, which is only read
+/// where the types as they were found don't conflict: a variable of one field's may have been settled by another's that
+/// this one is at odds with, which is no fault of the first.
+let conflicts (apply: Ty -> Ty) (span: SourceSpan) (state: InferState) : (Identifier * SourceSpan) list =
+    let field = state.EntryFields.[span]
+    match state.EntryRuns |> Map.tryFind field.Entry |> Option.map (instantiate state >> fst >> Unifier.unalias) with
+    | Some(TyFunc(parameter, _, _)) ->
+        match Unifier.unalias parameter with
+        | TyRecord(taken, _) ->
+            let fits constraints = Solving.unify constraints |> Result.isOk
+            let conflictsAs (typeOf: Ty -> Ty) =
+                let constraints (at: SourceSpan) (field: EntryField) =
+                    taken |> Map.tryFind field.Field |> Option.map (fun expected -> typeOf field.Found, expected, Assignable, at) |> Option.toList
+                let own = constraints span field
+                if not (fits own) then []
+                else
+                    state.EntryFields
+                    |> Map.toList
+                    |> List.filter (fun (at, other) ->
+                        at <> span && other.Entry = field.Entry && fits (constraints at other) && not (fits (constraints at other @ own)))
+                    |> List.sortBy (fun (at, _) -> at.Start)
+                    |> List.map (fun (at, other) -> other.Field, at)
+            match conflictsAs id with
+            | [] -> conflictsAs apply
+            | found -> found
+        | _ -> []
+    | _ -> []
