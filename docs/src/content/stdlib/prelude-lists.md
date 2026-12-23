@@ -8,7 +8,7 @@ Functions on `list(a)`. They are [attached definitions](../language-guide/attach
 
 Since lists are immutable, every function that transforms a list gives back a new one. When nothing else refers to the list you transform, the new list may be built in the old one's memory: `list.map` rewrites its cells in place (see [Reference counting](../deep-dives/reference-counting#reuse-in-place)).
 
-Each of them is stack-safe, and works on a list of any length without running out of stack: it walks the list with [tail calls](../tour/functions#tail-recursion), and one that builds a list builds it in reverse and reverses it at the end.
+Each of them is stack-safe, and works on a list of any length without running out of stack: it walks the list with [tail calls](../tour/functions#tail-recursion), or with [recursion that builds](../deep-dives/tail-calls#recursion-that-builds) a list, which the compiler makes a loop.
 
 ```nanyx
 def scores = [3, 8, 1, 8, 5]

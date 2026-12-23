@@ -30,7 +30,7 @@ def length: list(int) -> int = {
 }
 def copy: list(int) -> list(int) = {
   | [] -> []
-  | [x, ...rest] -> [x, ...copy(rest)]
+  | [x, ...rest] -> [x, ...copy(rest) \list.append(x)]
 }
 def show: int -> string = { n -> if n == 0 then "" else "{show(n - 1)}." }
 def steps: int -> int = { n ->
@@ -77,6 +77,26 @@ def count: int -> int = { n ->
 }
 """
     Assert.Empty(nonTailIn source)
+
+[<Fact>]
+let ``A call whose result goes straight into a list or a tag is not reported, as the compiler makes it a loop`` () =
+    // A tree's other subtree, whose call isn't the last thing done, is.
+    let source =
+        normalized """type Tree = #leaf | #node(Tree, int, Tree)
+def copy: list(int) -> list(int) = {
+  | [] -> []
+  | [x, ...rest] -> if x > 0 then [x, x + 1, ...copy(rest)] else rest \copy
+}
+def insert: (Tree, int) -> Tree = {
+  | #leaf, n -> #node(#leaf, n, #leaf)
+  | #node(l, v, r), n -> if n < v then #node(insert(l, n), v, r) else #node(l, v, insert(r, n))
+}
+def double: Tree -> Tree = {
+  | #leaf -> #leaf
+  | #node(l, v, r) -> #node(double(l), v * 2, double(r))
+}
+"""
+    Assert.Equal<(string * string) list>([ nonTailMessage "double" "its result is the payload of `#node`", "double(l)" ], nonTailIn source)
 
 [<Fact>]
 let ``Calls to other functions, and calls from a lambda within the function, are not reported`` () =

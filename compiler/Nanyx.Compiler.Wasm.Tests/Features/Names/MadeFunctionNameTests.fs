@@ -13,6 +13,7 @@ let ``A made function is named by its definition's name and what it was made as`
     Assert.Equal("double$fn", MadeFunctions.wrapper "double")
     Assert.Equal("total$lambda0$owned", MadeFunctions.owned "total$lambda0")
     Assert.Equal("half$parts", MadeFunctions.parts "half")
+    Assert.Equal("copy$into", MadeFunctions.filling "copy")
     Assert.Equal("id#int", MadeFunctions.at [ "int" ] "id")
     Assert.Equal("compose#int#list_string$known", "compose" |> MadeFunctions.at [ "int"; "list_string" ] |> MadeFunctions.known)
 
@@ -41,6 +42,7 @@ let ``A second version is told from its name, and names the function it is of`` 
 [<InlineData("println#string$known", "println")>]
 [<InlineData("double$fn", "double")>]
 [<InlineData("half$parts", "half")>]
+[<InlineData("copy#int$into", "copy")>]
 // A local function that calls itself is shown by the name it was written with.
 [<InlineData("count$rec0_go", "go")>]
 [<InlineData("count$rec0_go_on#int", "go_on")>]

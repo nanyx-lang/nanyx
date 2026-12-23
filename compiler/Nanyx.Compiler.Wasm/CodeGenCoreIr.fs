@@ -23,6 +23,12 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitionFunctions = step "taking unit payloads off tags" (fun () -> definitionFunctions |> List.map withoutUnitPayloads.Of)
     let startFunction = startFunction |> Option.map withoutUnitPayloads.Of
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
+    // A function that puts the result of a call of itself into a new object fills it in a loop instead (see
+    // `CoreIrTailCons`): before inlining, which can then inline the function, as it no longer calls itself there. Not an
+    // optimisation to turn off with inlining, since the library's walks rely on it to use no stack.
+    let definitionFunctions =
+        step "filling holes in loops" (fun () -> CoreIrTailCons.rewrite cachedNames CoreIrLowerInput.startFunctionName definitionFunctions startFunction)
+    let definitionFunctions, startFunction = checkedAfter "filling holes in loops" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
     let definitionFunctions, startFunction =

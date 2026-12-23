@@ -28,6 +28,7 @@ Depending on code shape and target backend, the compiler may perform optimisatio
 
 - constant folding and simplification,
 - [inlining](#inlining) of lambdas called once, handlers and small functions,
+- making a loop of [recursion that builds a list](../deep-dives/tail-calls#recursion-that-builds), `[f(x), ...map(rest, f)]`, so that it uses no stack,
 - [leaving out overflow checks](#overflow-checks) that can't fail, in a release build,
 - dead-code elimination: a function, closure or host member that nothing reaches is not in the program,
 - copy elision and reduced temporary allocations,

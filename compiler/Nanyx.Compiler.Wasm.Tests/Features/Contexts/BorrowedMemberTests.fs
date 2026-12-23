@@ -51,7 +51,7 @@ def main = {
 }
 """
     let wat = transpileWat source
-    Assert.Equal(0, countings (functionStarting "prelude_mapReversed" wat))
+    Assert.Equal(0, countings (functionStarting "list_map" wat))
     Assert.Equal(0, countings (functionStarting "list_fold" wat))
     runSource source |> assertRan "1001000\n"
 

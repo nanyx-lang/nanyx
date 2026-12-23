@@ -20,7 +20,7 @@ let private withLibraryLines (stderr: string) =
 
 /// The frames of the program's own code and of the standard library's `list.map`, which `crash` stops in.
 let private expected =
-    "crash: too big: 3\n  crash (prelude.nyx:1)\n  helper (src/shapes.nyx:3)\n  perimeter (src/shapes.nyx:5)\n  ignore (src/main.nyx:5)\n  mapReversed (prelude-lists.nyx:1)\n  list.map (prelude-lists.nyx:1)\n  main (src/main.nyx:9)\n"
+    "crash: too big: 3\n  crash (prelude.nyx:1)\n  helper (src/shapes.nyx:3)\n  perimeter (src/shapes.nyx:5)\n  ignore (src/main.nyx:5)\n  list.map (prelude-lists.nyx:1)\n  list.map (prelude-lists.nyx:1)\n  main (src/main.nyx:9)\n"
 
 [<Fact>]
 let ``A crash names an import's export, a private helper, a library function and a shadowing def as written`` () =
