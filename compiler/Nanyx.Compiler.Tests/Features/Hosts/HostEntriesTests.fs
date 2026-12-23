@@ -32,6 +32,9 @@ let private appOf (host: (string * string) list) (files: (string * string) list)
 
 let private found (package: TempPackage) = okOf (Package.findIn (SeededPackages.user ()) (package.Path "app"))
 
+/// The full path of the file at `relative` in `package`, as the compiler gives it: with one kind of slash on Windows too.
+let private pathIn (package: TempPackage) (relative: string) = Path.GetFullPath(package.Path relative)
+
 /// Each diagnostic of the build of an app whose source files are `files`: its code, the line it is at, as `file: text`,
 /// and its message.
 let private reportedUnder (host: (string * string) list) (files: (string * string) list) =
@@ -56,7 +59,7 @@ let ``Parts in different modules, none exported, are a program, built from a roo
     let app = found package
     let build = Package.build app
     Assert.Empty(build.Diagnostics)
-    Assert.Equal(Some(package.Path "app/__entry.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/__entry.nyx"), app.Entry)
     Assert.True((Package.entryResult build).Value.Typed.IsSome)
 
 [<Fact>]
@@ -93,7 +96,7 @@ let ``A file of the package named as the root would be isn't hidden by it`` () =
     use package = appOf host [ state; step; draw ]
     File.WriteAllText(package.Path "app/__entry.nyx", "module mine\n")
     let app = found package
-    Assert.Equal(Some(package.Path "app/__entry2.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/__entry2.nyx"), app.Entry)
     Assert.Empty((Package.build app).Diagnostics)
 
 [<Fact>]
@@ -161,10 +164,10 @@ let ``A part that doesn't fit the host is an error at its attribute, with the ty
     let diagnostic = Assert.Single(build.Diagnostics)
     Assert.Equal(DiagnosticCodes.EntryDoesNotFitHost.Code, diagnostic.Code)
     Assert.Equal(Some "draw", diagnostic.Subject)
-    Assert.Equal((package.Path "app/src/draw.nyx", 2), ((spanOf diagnostic).File, (spanOf diagnostic).StartLine))
+    Assert.Equal((pathIn package "app/src/draw.nyx", 2), ((spanOf diagnostic).File, (spanOf diagnostic).StartLine))
     Assert.Equal("It doesn't fit the def marked `@model`, which the host 'acme.loop.host/loop.host' runs it with\n  expected: State -> string\n  found:    string -> string", diagnostic.Message)
     let at, label = Assert.Single(diagnostic.Related)
-    Assert.Equal((package.Path "app/src/state.nyx", 4, "`@model` is here"), (at.File, at.StartLine, label))
+    Assert.Equal((pathIn package "app/src/state.nyx", 4, "`@model` is here"), (at.File, at.StartLine, label))
     // There is no program to run, so the error isn't left to run time.
     Assert.False(build.ErrorsDeferred)
 
@@ -219,7 +222,7 @@ let ``A host with one attribute of its own is passed its def as it is`` () =
     use package = appOf host [ "main.nyx", "module main\n\n@handler\ndef main = { (count: int) -> \"{count}\" }\n" ]
     let app = found package
     Assert.Empty((Package.build app).Diagnostics)
-    Assert.Equal(Some(package.Path "app/src/main.nyx"), app.Entry)
+    Assert.Equal(Some(pathIn package "app/src/main.nyx"), app.Entry)
 
 [<Fact>]
 let ``In a test build the attributes mark nothing`` () =
