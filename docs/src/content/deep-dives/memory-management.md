@@ -749,7 +749,9 @@ every region inside the target onto it (`__nanyx_region_merge`). A cell no lambd
 lives no longer than the block it is in, so `:=` on one promotes nothing. The cells of a list an `MList` changes aren't
 on a region. A new cell that `MList.add` makes the last one's tail is stored into the `MList`'s reference to its last
 cell too, which promotes it onto the `MList`'s region, so `__nanyx_list_set_tail` has no barrier of its own; a value
-`MList.set` stores into a cell is promoted onto the outermost region. Since a box made in a
+`MList.set` stores into a cell is promoted onto the outermost region. `list.build` holds only its first cell, and fills
+the tail of the last by its address (`__nanyx_list_fill_hole`), given the region it runs in, which is where what the new
+cell holds is promoted to. Since a box made in a
 block can only stay reachable after the block ends through its result or a store into an outer block's box, both of
 which move it out, nothing the program can still reach refers to what is left on a block's region when it ends. This
 holds whatever the type checker allows, so a hole in the escape check

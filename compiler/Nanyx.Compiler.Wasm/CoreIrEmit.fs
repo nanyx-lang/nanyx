@@ -907,6 +907,11 @@ type private FunctionEmitter(context: EmitContext) =
         | CallRuntime(name, [ container; value ], _) when name = WasmRegions.Names.regionStore ->
             let promote = if CoreIrRegions.canHoldMutable (atomType value) then [ atoms [ value ]; atomsAfter true [ container ]; touching $"i32.load offset={WasmRegions.ownerOffset}"; $"call ${CoreIrRegions.promoteName (atomType value)}" ] else []
             join "\n    " [ yield! promote; "i32.const 0" ]
+        | CallRuntime(name, _, _) when name = WasmRegions.Names.regionCurrent ->
+            helper WasmRegions.Names.regionGlobals |> ignore
+            $"global.get {WasmRegions.innermostGlobal}"
+        | CallRuntime(name, [ region; value ], _) when name = WasmRegions.Names.regionStoreOn ->
+            join "\n    " [ atoms [ value ]; atomsAfter true [ region ]; $"call ${CoreIrRegions.promoteName (atomType value)}"; "i32.const 0" ]
         | CallRuntime(name, [ value ], _) when name = WasmRegions.Names.regionStoreOutermost ->
             let promote = if CoreIrRegions.canHoldMutable (atomType value) then [ atoms [ value ]; $"global.get {WasmRegions.outermostGlobal}"; $"call ${CoreIrRegions.promoteName (atomType value)}" ] else []
             helper WasmRegions.Names.regionGlobals |> ignore
