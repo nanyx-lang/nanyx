@@ -787,9 +787,18 @@ where the engine first answers the compiler's questions.
   forward from changed inputs, which today are found by looking down from the question at each revision; handles
   for keys, which today are written out as text at every asking; giving an asking up, where today an input may
   change only between askings; asking for many answers at once, each as a task (`Engine.AskAll`); the short way; an
-  asking that isn't written down (`Asker.Use`); and taking shipped answers without looking at what they read. Taking
-  a gate also takes one lock for the whole engine, twice, which is the first thing to look at when many threads ask
-  at once.
+  asking that isn't written down (`Asker.Use`); and taking shipped answers without looking at what they read.
+- **The engine, after its review** (23 December 2026): an answer known to stand is given without a walk up the
+  askers for a cycle, which is looked for only where the task that asks is the one working the answer out; a gate
+  that is free is taken without the engine's own lock; what is known of an answer is one object that is replaced and
+  never changed, so a reader without the gate reads a fingerprint and an answer that belong together on any machine;
+  a chain of answers longer than a thread's stack goes on on a thread of its own; a key is written out as text once
+  for an asking, not three times; and a fingerprint is made without an array for its hash. In a release build on the
+  machine these measurements are from, an answer that stands is given in 180 ns where it took 268, and after an edit
+  each answer looked at takes 320 ns where it took 658, at 50 answers deep. Not done, and still the larger costs:
+  the key written as text and hashed at each asking, which handles for keys end; every answer written as bytes to
+  be fingerprinted, with or without a store; and nothing is ever dropped from memory, so a process that goes on
+  grows with every key that stops being asked for.
 - **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
   makes one from a program yet; that is stage 1.
 - **A name for each definition** (`DefinitionNames`, the first step of stage 1): the name of a definition, found
@@ -819,8 +828,11 @@ where the engine first answers the compiler's questions.
   the last.
 - **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
-  questions. The test that a kept answer is what a fresh engine works out is there too. The timing job after each
-  merge is not built yet.
+  questions. The test that a kept answer is what a fresh engine works out is there too. A budget counts looks as
+  well as work: how many times an answer the engine had was looked at to find whether it stands, a kind and
+  `looked at`. Today an edit looks at every answer its question reaches, and the budgets say so; asking forward is
+  to bring that down to what the edit reaches, and the numbers written there are what will show it. The timing job
+  after each merge is not built yet.
 - `--timings` names each step of each phase, which is how every stage here is measured
   ([Timings](../standard-tools/command-line#timings)).
 - The checked library says where each module's nodes and contexts are without the module being read, and the

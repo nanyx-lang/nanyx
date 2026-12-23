@@ -8,19 +8,27 @@ even 2
 
 [asked in a second process, nothing changed]
 even from the store 2
+even looked at 2
+length looked at 2
 
 [asked in a second process, one text of two changed to another as long]
-length 1
 even from the store 2
+even looked at 2
+length 1
+length looked at 2
 
 [asked in a second process, one text of two changed to a longer one]
-length 1
 even 1
 even from the store 1
+even looked at 2
+length 1
+length looked at 2
 
 # The first asked reads kinds the engine doesn't know, so it is worked out; working it out asks them, and the engine
 # knows them for the second.
 [asked in a second process that was not told of the kinds]
-length 1
 even 1
 even from the store 1
+even looked at 2
+length 1
+length looked at 2

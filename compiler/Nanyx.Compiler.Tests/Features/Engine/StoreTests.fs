@@ -174,4 +174,4 @@ let ``An answer that stands but whose bytes the store no longer has is worked ou
         let again, work, _ = processOver directory true [ "a", "four"; "b", "three" ]
         Assert.Equal((true, false), again)
         // Each `even` stands, and is worked out for want of its bytes. Its `length` is then read, and worked out too.
-        Assert.Equal<Map<string, int>>(Map [ "even", 2; "length", 2 ], work))
+        Assert.Equal<Map<string, int>>(Map [ "even", 2; "even looked at", 2; "length", 2; "length looked at", 2 ], work))

@@ -157,3 +157,23 @@ let ``A fingerprint is its value's: the same for the same text, another for anot
     Assert.NotEqual(Fingerprint.ofParts [ a; b ], Fingerprint.ofParts [ b; a ])
     Assert.NotEqual(Fingerprint.ofParts [ a ], Fingerprint.ofParts [ a; a ])
     Assert.Equal(32, (string a).Length)
+
+[<Fact>]
+let ``A chain of answers longer than a thread's stack is worked out, and looked at again, without running out of it`` () =
+    let texts = Dictionary(dict [ "start", "0" ])
+    let text = textsFrom texts
+    let depth = ref Unchecked.defaultof<Question<int, int>>
+    depth.Value <-
+        Question<int, int>(
+            "depth",
+            { Text = string; OfText = int },
+            intForm,
+            fun asker level -> if level = 0 then int (asker.Read(text, "start")) else asker.Ask(depth.Value, level - 1) + 1
+        )
+    let engine = Engine()
+    let levels = 200_000
+    Assert.Equal(levels, engine.Ask(depth.Value, levels))
+    // Each answer of the chain is looked at, from the last down, and worked out again from the first up.
+    engine.Set(text, "start", "5")
+    Assert.Equal(levels + 5, engine.Ask(depth.Value, levels))
+    Assert.Equal(2 * (levels + 1), engine.TimesAnswered "depth")
