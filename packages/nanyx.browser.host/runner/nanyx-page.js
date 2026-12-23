@@ -220,7 +220,7 @@ export async function start(container) {
       try {
         sessionStorage.setItem(carriedKey, JSON.stringify({ shapes, saved, replay }));
       } catch {
-        // Too big for the page's storage: the next build starts from `init`.
+        // Too big for the page's storage: the next build starts from the first model.
       }
     };  }
   worker.postMessage({ module, shared, development, carried });
@@ -260,7 +260,7 @@ const openedPath = "/__nanyx/opened";
 
 /**
  * The saved timeline `nanyx run --replay` opens, for the app to start from, as the host reads it: `(mode=#opened,saved=…)`,
- * whose messages it replays from `init` before it pauses at the last step. Undefined where none is opened.
+ * whose messages it replays from the first model before it pauses at the last step. Undefined where none is opened.
  */
 async function openedTimeline() {
   const text = await textOf(openedPath);
@@ -272,11 +272,11 @@ async function openedTimeline() {
  * The timeline's commands, each a promise of the host's answer, which `send` gives it: how many steps there are; a
  * step's message, what its effects were answered with and its model, as `dbg` writes them; its model's view, as the page
  * draws it; to pause the app, pause it showing a step, and resume it from where it was or from a step, dropping the
- * steps after it; to reload the page replaying the app's messages from `init`, even when its model's type is
+ * steps after it; to reload the page replaying the app's messages from the first model, even when its model's type is
  * unchanged; to save the timeline, the file's text, its messages and their effects' answers as the host writes them,
  * with the module's `shapes`, or to download that file; and a step to debug, its model before and its message as
  * `browser.carry` writes them, with what its effects were answered with, which `nanyx run --debug --step` runs
- * `update` on. A step is numbered from 0, `init`'s. Each answer says what went wrong, for a step there isn't.
+ * `update` on. A step is numbered from 0, the first model's. Each answer says what went wrong, for a step there isn't.
  * `lastReload` is what the page's last reload did, as `nanyx run` prints it: `Kept the model`.
  */
 function timelineOf(send, shapes) {

@@ -393,10 +393,14 @@ let ``A compile under the browser host takes the host's modules from the checked
     let source =
         """::host nanyx.browser.host
 
+@view
 def view: int -> Html(#increment) = { count -> button([onClick(#increment)]) { text("{count}") } }
 
-@entry
-def main = (init = 0, update = { count, _ -> count + 1 }, view = view)
+@model
+def start = 0
+
+@update
+def update: int, #increment -> int = { count, _ -> count + 1 }
 """
     use directory = new TempPackage([ "main.nyx", source ])
     let recording = Recording()

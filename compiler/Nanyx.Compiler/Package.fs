@@ -139,24 +139,28 @@ module Package =
                   $"'{manifest.Name}' is a library, since its manifest names no host, but it exports no module: export at least one, by declaring it with `export module`"
               |> Diagnostics.about manifest.Name ]
 
+    /// What each of `files`, source files, marks (see `EntryRoots`), as it is on disk.
+    let private markedFiles (files: string list) : EntryRoots.MarkedFile list =
+        files |> List.map (fun file -> { File = file; Module = PackageModules.declaredModule file |> Option.map fst; Marked = PackageModules.markedIn file })
+
+    /// The error where `manifest` names its host for a program that lacks one of the parts its host `host` takes, if
+    /// `files`, its source files, say it is one. A file that doesn't parse may mark that part, which its own errors then say.
+    let private missingPart (manifest: Manifest) (files: string list) (host: Host) : Diagnostic option =
+        if not host.TakesParts || files |> List.exists (PackageModules.declaration >> Option.isNone) then None
+        else EntryRoots.missing (manifest.Host |> Option.map _.Span |> Option.defaultValue SourceSpan.none) host (markedFiles files)
+
     /// `package` with its entry points under its host, found among the defs its source files mark (see `EntryRoots`): the
     /// file of the one def its host takes, or the root of the parts it takes. A def too many is a problem with the
     /// package, and a part missing one with its build. A test package has no sources, and so no entry point.
     let private withEntries (package: Package) : Result<Package, Problem list> =
-        let files: EntryRoots.MarkedFile list =
-            package.Sources
-            |> List.map (fun file -> { File = file; Module = PackageModules.declaredModule file |> Option.map fst; Marked = PackageModules.markedIn file })
+        let files = markedFiles package.Sources
         let manifest = package.Manifest
         match EntryRoots.repeated (PackageModules.relativePath manifest.Root) package.Host files with
         | [] ->
             match package.Host with
             | Some host when host.TakesParts ->
                 let root = EntryRoots.make manifest.Root host files
-                // A file that doesn't parse may mark the part that is missing, which its own errors then say.
-                let missing =
-                    if package.Sources |> List.exists (PackageModules.declaration >> Option.isNone) then None
-                    else EntryRoots.missing (manifest.Host |> Option.map _.Span |> Option.defaultValue SourceSpan.none) host files
-                Result.Ok { package with Entry = root |> Option.map _.Path; EntryRoot = root; EntryErrors = Option.toList missing }
+                Result.Ok { package with Entry = root |> Option.map _.Path; EntryRoot = root; EntryErrors = Option.toList (missingPart manifest package.Sources host) }
             | host ->
                 let attribute = (Hosts.entriesOf host).Head.Name
                 let entry = files |> List.tryFind (fun file -> file.Marked |> List.exists (fun mark -> mark.Attribute = attribute))
@@ -539,7 +543,7 @@ module Package =
           DocComments = lazy DocComments.none }
 
     /// The manifest at `path`, whose text is `text`, as the editor shows it: a compile whose diagnostics are the problems
-    /// with it (see `Manifest.checkPinning`), with a library that exports no module, and with the packages and files it
+    /// with it (see `Manifest.checkPinning`), with a library that exports no module, a program that lacks a part (see `missingPart`), and with the packages and files it
     /// depends on, found in `store` and the lockfile beside it; nothing compiled, since a manifest is data. A GitHub
     /// reference that is not pinned to a commit has a fix that pins it to the one the store finds its tag or branch
     /// points at.
@@ -556,15 +560,20 @@ module Package =
                     | Result.Ok lookup -> lookup, []
                     | Result.Error messages -> { Store = store; Locked = Lockfile.empty }, messages |> List.map (fun message -> AboutPackage(DiagnosticCodes.InvalidLockfile, message))
                 let moduleFiles, filePackages, filePackageErrors = filePackages store manifest.Files
+                let host = hostIn lookup reached manifest.Host
                 let problems =
                     lockfileErrors
                     @ filePackageErrors
                     @ errorsOf (referencedFiles store.GitHub (PackageModules.ofFiles manifest.Name manifest.Root None (sources manifest)).Modules moduleFiles)
                     @ errorsOf (dependenciesIn lookup reached [ manifest.Path, manifest.Name ] (manifest.Dependencies @ filePackages))
-                    @ errorsOf (hostIn lookup reached manifest.Host)
+                    @ errorsOf host
                     @ errorsOf (lintersIn lookup manifest)
                 let dependencyErrors = problems |> List.map (diagnosticOf manifest.Value.Location)
-                exportErrors manifest (sources manifest) @ dependencyErrors
+                let missing =
+                    match host with
+                    | Result.Ok (Some (host, _)) -> missingPart manifest (sources manifest) host |> Option.toList
+                    | _ -> []
+                exportErrors manifest (sources manifest) @ dependencyErrors @ missing
         { notCompiled with Diagnostics = diagnostics }
 
     /// `package` run under the host `name` names in place of its manifest's, as `--host` chooses: a directory, relative to
@@ -826,13 +835,6 @@ module Package =
         let files, filePackages, filePackageErrors = filePackages store files
         let referenced = referencedFiles store.GitHub Map.empty files |> afterProblems filePackageErrors
         match hostIn lookup reached (Some host), dependenciesIn lookup reached [] (dependencies @ filePackages), referenced with
-        | Result.Ok (Some (host, _)), Result.Ok _, Result.Ok _ when host.TakesParts ->
-            let attributes = host.Entries |> List.map (fun entry -> $"`@{entry.Name}`") |> Diagnostics.listed
-            Result.Error
-                [ Diagnostics.at
-                      DiagnosticCodes.InvalidManifestValue
-                      span
-                      $"The host '{host.Package}' runs a package, whose defs marked {attributes} are its program, not a script: make the script a package" ]
         | Result.Ok (Some (host, hostPackage)), Result.Ok dependencies, Result.Ok referenced ->
             Result.Ok(
                 { PackageModules.ofFiles "" (Path.GetDirectoryName(Path.GetFullPath filePath)) (Some host) [] with
@@ -905,7 +907,8 @@ module Package =
     /// on are found in `store`.
     let compileSourceReading (store: PackageStore) (listener: CompileListener) (readFile: string -> string) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         match modulesFor store filePath with
-        | Result.Ok (Some modules) -> compileIn listener readFile modules options filePath source
+        | Result.Ok (Some modules) ->
+            compileIn listener readFile modules options filePath source |> PartChecks.withErrors listener readFile modules filePath source
         | Result.Ok None -> Compiler.compileFromReporting listener readFile options (SourceFile (Path.GetFullPath filePath)) source
         | Result.Error problems -> { notCompiled with Diagnostics = problems }
 

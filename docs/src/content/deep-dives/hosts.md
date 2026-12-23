@@ -81,9 +81,15 @@ flowchart TD
   - A module's check is kept for as long as its package is the same, so the package's modules know only the root's path
     and its attributes (`PackageModules.EntryRoot`). Where each part is marked is in `Package.EntryRoot`, since an edit
     above an attribute moves it.
-  - A part needn't be exported, so `Attributes.standInFor` gives its module an exported def that is it,
-    `export def __entry_model = start`, which only the root imports. A build without a root, as an editor's check of one
-    file is, has none.
+  - A part needn't be exported, so its module also gives it under a name no source can write, `__entry_model`
+    (`ComponentDefs.Parts`), as a file gives what its blocks export (`CheckedModule.BlockReExports`). It is the same def,
+    with the contexts it requires, and only the root imports it. The root describes the program's types for the host, as
+    the browser host's timeline writes a model, so importing a part also carries in every type and unit its module sees,
+    under names the root doesn't use (`ImportMerging`'s `CarriedTypeDefs`).
+  - An editor compiles one file, so `PartChecks` makes the root for a file that marks a part, and says of that file's
+    parts what the build would. A missing part is said in the manifest (`Package.compileManifestFrom`).
+  - A script has all its parts, so it needs no root: `Attributes.recordOf` appends the record and the call of `run` to its
+    own module, each field at its part's attribute.
   - The root is compiled last, from the modules the build has checked. What doesn't fit is said at the part
     (`EntryPoint.Parts`, `Hosts.fieldMismatch`), and any other error in the root's text, which nobody wrote, at the part
     whose field it is in (`EntryRoots.placed`). These errors aren't deferred to run time, since there is no program to run.
@@ -100,7 +106,8 @@ flowchart TD
 - **A record entry is checked from the outside in.** `Library` gives inference the type of `run` for each `@entry` def
   (`InferState.EntryRuns`). For an unannotated def whose value is a record literal, `EntryRecords.expect` settles the
   variables of `run`'s parameter by the fields whose values name defs of known types, as the browser host's `update`
-  settles its model, and expects the literal at what is left, so `init` is checked against the model. `checkFields` then
+  settles its model, and expects the literal at what is left. Fields at odds with the fewest of the others settle first
+  (`inAgreement`), so that a model two others don't share is the one that doesn't fit. `checkFields` then
   constrains each field where it is written (`InferState.EntryFields`): a literal's mismatch is reported as any
   literal's is, with the field it is in (`Diagnostics.inField`), another field's as `NYX0237` at the field
   (`Hosts.fieldMismatch`), and the entry is then not reported as a whole. Where the field fits `run` on its own, the
@@ -412,11 +419,11 @@ flowchart TD
   type's description (`carry.read`), which fills a field it doesn't find with the field's `default`, and fails at a path
   on a field the type no longer has, a tag it no longer has, or a value of another kind. A model that reads is kept, with
   the messages that made it in the session's `history`, to be written again at the next reload. One that doesn't is
-  replayed (`replayed`): each message is read as the new message type, and given to `update` from `init` with its step's
+  replayed (`replayed`): each message is read as the new message type, and given to `update` from the first model with its step's
   `raw` given to the worker first (`replayBegin`), which answers `Random`, `Clock` and `Http` from it in order instead of
   doing them, and a `later` task isn't started (`replaying`); from the first call the next answer isn't for, it goes on
   live, and `replayEnd` says where, after which no more messages are given. Messages that don't read start the app from
-  `init`. What the reload did goes to the page with `reloaded`, which posts it to `SiteServer.reloadedPath` for `nanyx
+  its `@model`. What the reload did goes to the page with `reloaded`, which posts it to `SiteServer.reloadedPath` for `nanyx
   run` to print. The type's `Typed` instances give the host the `Type`s, each through a function that takes a value of it
   (`typeOfValue`, `typeTaken`), since `typeOf` alone would make the two one type. `ReloadBrowserAppTests.fs` saves from
   one build and starts another from what it saved.

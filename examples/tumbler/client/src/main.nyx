@@ -73,6 +73,7 @@ def step: Model, Msg -> (Model, Ask) = { model, msg ->
 
 --| What a message does: [`step`]'s model, after asking the server what it says to, in a task
   whose answer comes back as a message.
+@update
 def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
   match step(model, msg)
     | next, ask ->
@@ -126,21 +127,16 @@ def scoredBy: string, (#some(Response) | HttpError) -> Msg = { id, response ->
     | _ -> #failed(id, whyNot(response))
 }
 
-@entry
-def main = (
-  init = Model(screen = #lobby(#none), stats = Stats.empty)
-  update = update
-  view = { model -> view(model.screen, model.stats) }
-)
+--| The page at first.
+@model
+def start = Model(screen = #lobby(#none), stats = Stats.empty)
+
+@view
+def page: Model -> Html(Msg) = { model ->
+  view(model.screen, model.stats)
+}
 
 -- Tests ------------------------------------------------------------------------------------------
-
---| The page at first, as `main`'s `init` has it, for the tests, which can't read `Stats.empty` yet
-  (#3845).
-def start: Model = Model(
-  screen = #lobby(#none)
-  stats = Stats(played = 0, opened = 0, streak = 0, best = 0, spread = [0, 0, 0, 0, 0, 0])
-)
 
 --| A vault, as the server opens one.
 def vault: Vault = Vault(vault = "0123456789abcdef", name = "A random vault", picks = 6)

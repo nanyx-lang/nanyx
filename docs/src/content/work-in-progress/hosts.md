@@ -24,8 +24,8 @@ A console program runs in a page under the [playground host](../standard-tools/h
 ## A browser host
 
 A browser app runs under the [browser host](../standard-tools/hosts#the-browser-host), which is built. The browser owns the
-main loop, so the entry is a description of the app rather than a procedure, as in Elm: a record of `init`, `update`
-and `view`, which the host runs in a web worker that blocks waiting for the page's next event. What it still lacks is
+main loop, so the entry is a description of the app rather than a procedure, as in Elm: its `@model`, `@update`
+and `@view`, which the host runs in a web worker that blocks waiting for the page's next event. What it still lacks is
 on [Browser host](./browser-host).
 
 # Serving HTTP
@@ -64,7 +64,7 @@ The [HTTP host](../standard-tools/hosts#the-http-host) is built: its entry is a 
     changes the context.
 - **Set-up shared between requests.** When a program needs something made once, such as its
   configuration, the entry gains a second part. It doesn't keep state: that is `KeyValue`'s. It is still one shape,
-  and it mirrors the browser host's `init`:
+  and it mirrors the browser host's `@model`:
 
   ```nanyx fragment
   @entry

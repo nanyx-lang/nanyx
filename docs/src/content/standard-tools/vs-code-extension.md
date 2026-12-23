@@ -32,7 +32,7 @@ The Nanyx extension for Visual Studio Code highlights `.nyx` files and package m
 - an [info view](#info-view), a view in the secondary side bar that shows what the compiler knows at the cursor
 - a [library browser](#library), which lists what the standard library exports, and a [search](#searching-the-library) of it by name and by type
 - a run button, which runs the file as `nanyx run` does, and, for a file in a package, one that runs the package; a manifest has neither
-- **Run** and **Debug** links above each `@entry`, which run or debug the program it starts ([Running from an entry point](#running-from-an-entry-point))
+- **Run** and **Debug** links above a program's entry point, which run or debug it ([Running from an entry point](#running-from-an-entry-point))
 - the values a run's [`dbg`](../stdlib/console#dbg)s gave, at the end of their lines ([dbg values](#dbg-values))
 - [live mode](#live-mode), which re-runs a program on every save
 - the package's [tests](#testing) in VS Code's **Testing** view, with a **Run test** link above each one
@@ -385,13 +385,15 @@ The program's working directory is the workspace folder the file is in, or the f
 
 ## Running a package
 
-A `.nyx` file in a package, one with a `.nyxp` manifest in its folder or a folder above it, also has a **Run the current package** button, beside the run button. It, or **Nanyx: Run the current package** from the command palette, saves the package's open files and runs the package of the nearest manifest above the file, as `nanyx run` does given the package's folder, so its `@entry` runs whichever of its files is open. The program runs in the package's folder, in a terminal of its own, with its [`dbg` values](#dbg-values) in the editor, as a file's run does.
+A `.nyx` file in a package, one with a `.nyxp` manifest in its folder or a folder above it, also has a **Run the current package** button, beside the run button. It, or **Nanyx: Run the current package** from the command palette, saves the package's open files and runs the package of the nearest manifest above the file, as `nanyx run` does given the package's folder, so its program runs whichever of its files is open. The program runs in the package's folder, in a terminal of its own, with its [`dbg` values](#dbg-values) in the editor, as a file's run does.
 
 Neither command has a keyboard shortcut. To give one a shortcut, look for it in **Keyboard Shortcuts**.
 
 ## Running from an entry point
 
-Above each def marked `@entry` are two links, **Run** and **Debug**. **Run** runs the program that `@entry` starts: in a
+Above a def marked `@entry` are two links, **Run** and **Debug**. So there are above the first def in a file that is
+marked as [the program's host names its parts](./hosts#naming-its-entry-points), as `@model`, `@update` and `@view` are
+under the browser host. **Run** runs the program: in a
 package, the package, as **Run the current package** does, and otherwise the file, as the run button does. **Debug**
 debugs the same program with the [debugger](#debugging), in the package's folder for a package. A script whose
 statements are its entry point has no `@entry` to put them above, so it is run with the run button, and debugged with F5.
@@ -423,7 +425,7 @@ writes each `dbg` to standard error, as always.
 ## Live mode
 
 Live mode re-runs a program, and its tests, every time you save, like a notebook: its [`dbg` values](#dbg-values)
-update in the editor as each run writes them. It runs a script, or a package's `@entry`, as a VS Code task,
+update in the editor as each run writes them. It runs a script, or a package's program, as a VS Code task,
 **Nanyx live: <name>**, that runs [`nanyx run --watch`](./command-line#nanyx-run): one `nanyx` that stays up and runs the
 program again, in the same warm process, each time a `.nyx` file of the script's directory or of the package, or its
 manifest, changes, so a save is not kept waiting while a new process starts. It needs compiler 0.72.0 or later, the
@@ -461,8 +463,8 @@ The **Live mode** view in the Nanyx sidebar, beside the Info view and the Librar
 package: whether live run is on, the contexts its entry point needs, that its files are in memory and its input
 empty, what it shows, and what it runs for real; and whether live tests are on, with how many tests there are and how
 their last live run went. Each switch's row has its own Start or Stop button, and the buttons at the top of the view
-start or stop both. A file of a package that isn't its `@entry` file shows the package once its `@entry`
-file has been opened.
+start or stop both. A file of a package that marks no entry point shows the package once one that does
+has been opened. A program made of parts in several files shows the contexts of those in the file you opened.
 
 A live run shows what each `dbg` writes, or, once switched, every value the program's own code binds or gives: each
 `def` that isn't a function, at the `def`, and each statement whose value isn't `()`, a block's last among them, as
@@ -556,8 +558,8 @@ the [Debugger](./debugger) page.
 
 A browser app that `nanyx run` serves, or live mode's task, keeps a timeline of each message `update` was given and the
 model after it ([The timeline](./hosts#the-timeline)). The **Timeline** view, in the Run and Debug sidebar,
-shows it while the app's page is open in a browser: a slider with a mark for each step, and the list of messages, `init`
-first. The **Timeline model** view below it shows the selected step's model as a tree, expanding as the debugger's
+shows it while the app's page is open in a browser: a slider with a mark for each step, and the list of messages, after the
+start. The **Timeline model** view below it shows the selected step's model as a tree, expanding as the debugger's
 Variables view does, with each part that differs from the step before's marked, a part the step before didn't have marked
 as added, and a value whose parts changed marked with a dot. A list of more than 100 elements is shown 100 at a time.
 
@@ -570,7 +572,7 @@ you click in the page goes nowhere. **Pause** pauses it at its newest step, **Re
 `update` under the debugger, given the model before the step and its message, with breakpoints, stepping and stepping
 backwards, its effects answered from what the step recorded ([A browser app's update](./debugger#a-browser-apps-update)).
 It asks the page for the step, writes it to a file, and starts a `nanyx` debug session with `"step"` naming it, for the
-app live mode serves, or else the active file's package. The first step, `init`'s, has no update to debug. It needs
+app live mode serves, or else the active file's package. The first step, the start, has no update to debug. It needs
 compiler 0.74.0 or later.
 
 When `nanyx run` builds the app again, the page reloads keeping the app's model, or making it again from the timeline's

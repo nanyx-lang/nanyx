@@ -7,7 +7,7 @@ open System.Text.Json
 /// opens. It is JSON: its `format`, `nanyx-timeline`, its layout's `version`, the `shapes` of the build that saved it, the
 /// hashes of its model's and its messages' types, and `saved`, the messages and what each one's effects were answered
 /// with, as the host writes them through their types' descriptions, without the model, which opening it makes again by
-/// replaying the messages from `init`.
+/// replaying the messages from the first model.
 module SavedTimelines =
     /// What a saved timeline says it is.
     [<Literal>]

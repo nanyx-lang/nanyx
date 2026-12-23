@@ -2,6 +2,7 @@ module view
 
 import state
 
+@view
 export def view: State -> Html(Msg) = { state ->
   section([class("counter")]) {
     h1([]) { text("Counter") }

@@ -222,6 +222,7 @@ def help: () -> Html(Msg) = { _ ->
 
 --| The app, drawn. Keys move and type wherever the focus is but the formula bar, which handles
   its own.
+@view
 export def view: Book -> Html(Msg) = { book ->
   def pressed: Key -> Msg = { key ->
     #key(key)

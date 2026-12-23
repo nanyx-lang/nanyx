@@ -22,7 +22,7 @@ let ``A counter's timeline saves its messages and their answers, without the mod
         snd (List.last run.Answers))
 
 [<Fact>]
-let ``A saved timeline opened replays its messages from init, and pauses at its last step with every step to look at`` () =
+let ``A saved timeline opened replays its messages from the first model, and pauses at its last step with every step to look at`` () =
     use saving = new TempDirectory()
     let saved = build saving counter |> runPage (clicks [ 1; 1; 1 ]) [ command 10L 12 0 ] noAnswers |> fun run -> snd (List.last run.Answers)
     use opening = new TempDirectory()

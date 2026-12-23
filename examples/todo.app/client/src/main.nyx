@@ -18,6 +18,10 @@ type Msg =
   | #finish(int)
   | #failed(string)
 
+@model
+def start = Model(todos = [], draft = "", problem = #none)
+
+@update
 def update: [Async, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
   match msg
     | #load ->
@@ -68,6 +72,7 @@ def item: Todo -> Html(Msg) = { t ->
     }
 }
 
+@view
 def view: Model -> Html(Msg) = { model ->
   div([]) {
     h1([]) { text("Todos") }
@@ -82,6 +87,3 @@ def view: Model -> Html(Msg) = { model ->
     if model.problem is #some(why) then div([]) { text(why) }
   }
 }
-
-@entry
-def main = (init = Model(todos = [], draft = "", problem = #none), update = update, view = view)

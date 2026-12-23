@@ -154,7 +154,7 @@ function rowsOf(target, info, on, tests, testsAreOn = false, show = "dbg") {
             {
                 label: "No entry point or tests",
                 description: target.name,
-                tooltip: "Live mode re-runs a script, or a package's @entry, and a file's tests, on every save."
+                tooltip: "Live mode re-runs a script, or a package's program, and a file's tests, on every save."
             }
         ];
     }

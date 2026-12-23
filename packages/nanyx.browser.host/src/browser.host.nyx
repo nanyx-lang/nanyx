@@ -1,10 +1,11 @@
---| The browser host: it runs an app, an `init`, an `update` and a `view`, in a web page.
+--| The browser host: it runs an app, a model, an `update` and a `view`, in a web page.
 
-  A program's `@entry` is a record, `(init = ..., update = ..., view = ...)`: `init` is the
-  model it starts with, `view` draws a model as an [`Html`] of `nanyx.html`, and `update` gives
-  the next model from a model and a message one of the view's handlers gave. [`run`] calls `view`,
-  gives the page the view, waits for the page to say which handler fired, calls `update` with its
-  message, and goes round again, so the model is never kept anywhere but in its loop.
+  A program marks a def with each of `@model`, `@update` and `@view`, in whichever of its modules
+  they are: the `@model` is the model it starts with, the `@view` draws a model as an [`Html`] of
+  `nanyx.html`, and the `@update` gives the next model from a model and a message one of the view's
+  handlers gave. [`run`] is given the three as a record. It calls `view`, gives the page the view,
+  waits for the page to say which handler fired, calls `update` with its message, and goes round
+  again, so the model is never kept anywhere but in its loop.
 
   `update` may do what it shouldn't wait for in a task with [`later`]: what the task gives back is
   a message, which comes back to `update` when the task is done, while the app goes on handling
@@ -31,14 +32,15 @@
   When `nanyx run` builds the app again, the page reloads, and the app keeps its model: the old
   instance writes the model and the timeline's messages through their types' descriptions (see
   [`browser.carry`]), and the new one reads the model back as its own type, by the rules there. A
-  model that can't be read is replaced by replaying the messages from `init`, each `update`'s
-  effects answered as they were when it was logged, going on live from the first call the
-  recording doesn't have; messages that can't be read start the app from `init`. Asked to replay
-  from the start, it replays even a model that reads. What each reload did is told to `nanyx run`.
+  model that can't be read is replaced by replaying the messages from the first model, each
+  `update`'s effects answered as they were when it was logged, going on live from the first call the
+  recording doesn't have; messages that can't be read start the app from the first model. Asked to
+  replay from the start, it replays even a model that reads. What each reload did is told to
+  `nanyx run`.
 
   The timeline is saved to a file as its messages, written so, without the model (see `#timeline`),
-  and `nanyx run --replay <file>` opens it: the messages are replayed from `init` as a reload
-  replays them, and the app pauses at its last step.
+  and `nanyx run --replay <file>` opens it: the messages are replayed from the first model as a
+  reload replays them, and the app pauses at its last step.
 export module browser.host
 
 import (
@@ -570,9 +572,10 @@ def eventText: [HostRuntime] () -> string = { _ ->
 --| How many steps the timeline keeps: past it, the oldest after the first is dropped.
 export def timelineLimit: int = 1000
 
---| A step of the timeline: the message `update` was given, none for the first, which is `init` or the
-  model a reload carried, what its effects were answered with, a line for each, as `dbg` writes them,
-  the same as the worker keeps them to answer a replay with (see `replayed`), and the model it gave.
+--| A step of the timeline: the message `update` was given, none for the first, which is the model
+  it starts with or the model a reload carried, what its effects were answered with, a line for
+  each, as `dbg` writes them, the same as the worker keeps them to answer a replay with (see
+  `replayed`), and the model it gave.
 type Step(m, a) = (message: #some(a) | #none, answers: string, raw: string, model: m)
 
 --| What the page asks of the timeline, by its number: how many steps there are (`#count`, 1); a
@@ -751,8 +754,8 @@ def carriedValue: a, Type(a), string -> string = { value, t, fallback ->
 }
 
 --| What the page keeps for the next build when it reloads: the model, whether the timeline dropped
-  messages, and each message since `init` with what its effects were answered with, the history a
-  carried model came with first. It is one value, as [`browser.carry`] writes them:
+  messages, and each message since the first model with what its effects were answered with, the
+  history a carried model came with first. It is one value, as [`browser.carry`] writes them:
   `(model=#value(…),dropped=false,messages=[(message=#value(…),raw="…"),…])`.
 def saved: Session(m, a), Types(m, a) -> string = { session, types ->
   "(model={carriedValue(session.model, types.models, "model")},dropped={session.dropped > 0},messages=[{messagesWritten(
@@ -761,16 +764,16 @@ def saved: Session(m, a), Types(m, a) -> string = { session, types ->
   )}])"
 }
 
---| What a saved timeline holds: whether the timeline dropped messages, and each message since `init`
-  with what its effects were answered with, as `saved` writes them, but not the model, which opening
-  the file makes again by replaying the messages from `init` (see `restored`'s `#opened`):
-  `(dropped=false,messages=[(message=#value(…),raw="…"),…])`.
+--| What a saved timeline holds: whether the timeline dropped messages, and each message since the
+  first model with what its effects were answered with, as `saved` writes them, but not the model,
+  which opening the file makes again by replaying the messages from the first model (see
+  `restored`'s `#opened`): `(dropped=false,messages=[(message=#value(…),raw="…"),…])`.
 def timelineSaved: Session(m, a), Types(m, a) -> string = { session, types ->
   "(dropped={session.dropped > 0},messages=[{messagesWritten(session, types)}])"
 }
 
---| Each message of `session` since `init`, the history a carried model came with first, with what
-  its effects were answered with, written as `saved` writes them and joined by commas.
+--| Each message of `session` since the first model, the history a carried model came with first,
+  with what its effects were answered with, written as `saved` writes them and joined by commas.
 def messagesWritten: Session(m, a), Types(m, a) -> string = { session, types ->
   def stepped = list.reverse(session.steps) \filterMap { step ->
     match step.message
@@ -789,8 +792,8 @@ def messagesWritten: Session(m, a), Types(m, a) -> string = { session, types ->
 --| Step `number` of `session` as the debugger is given it to run its `update` again (`nanyx run
   --debug --step`): the model of the step before and the step's message, each as [`browser.carry`]
   writes them, and what its effects were answered with, as the worker keeps them for a replay:
-  `(model=#value(…),message=#value(…),raw="…")`; or why it can't be, for the first step, `init`'s,
-  which has no message, or a step the timeline doesn't have.
+  `(model=#value(…),message=#value(…),raw="…")`; or why it can't be, for the first step, the
+  starting model's, which has no message, or a step the timeline doesn't have.
 def carried: Session(m, a), Types(m, a), int -> string = { session, types, number ->
   match stepAt(session, number - 1), stepAt(session, number)
     | #some(before), #some(step) ->
@@ -995,11 +998,11 @@ def messagesRead
 
 --| Where a reload leaves the app, from `carried`, what the page kept of the last build (see
   `saved`) and how it compares, `(mode=#same,saved=…)`: the session to go on with, from `fresh`,
-  which starts from `init`, and what the reload did, as the editor shows it. With the model's type
-  unchanged (`#same`) or changed (`#changed`), the model is read as the new type, and kept if it
-  reads; else the messages are replayed from `init`, as they are when the page asks for that
-  (`#replay`), or opens a saved timeline (`#opened`, see `timelineSaved`); and where they can't be
-  read, the app starts from `init`.
+  which starts from the first model, and what the reload did, as the editor shows it. With the
+  model's type unchanged (`#same`) or changed (`#changed`), the model is read as the new type, and
+  kept if it reads; else the messages are replayed from the first model, as they are when the page
+  asks for that (`#replay`), or opens a saved timeline (`#opened`, see `timelineSaved`); and where
+  they can't be read, the app starts from the first model.
 def restored
   : [Async, HostRuntime, Clock, Http, Random, Later(a)]
     Written,
@@ -1023,10 +1026,10 @@ def restored
     def replay = { said ->
       match carry.fieldOf(saved, "dropped")
         | #some(#atom("true")) ->
-          (fresh, "Restarted from init: the timeline had dropped messages past its limit")
+          (fresh, "Restarted from the start: the timeline had dropped messages past its limit")
         | _ ->
           match messagesRead(entries, types.messages, 1)
-            | #unreadable(why) -> (fresh, "Restarted from init: {why}")
+            | #unreadable(why) -> (fresh, "Restarted from the start: {why}")
             | #some(messages) ->
               match replayed(fresh, update, messages)
                 | (session = session, given = given, live = #some(where)) ->
@@ -1058,7 +1061,7 @@ def restored
                 )
           | #some(#tag("unwritable", written)) ->
             replay("The model can't be carried, as {whyOf(written)}: replayed {count} messages")
-          | _ -> (fresh, "Restarted from init: the last build wrote no model")
+          | _ -> (fresh, "Restarted from the start: the last build wrote no model")
   }
 
 --| Runs `update` once on the step `carried` holds, as the debugger asks it to, `(mode=#debug,step=…)`
@@ -1172,16 +1175,16 @@ def loop
           | #stale -> loop(session, drawn, update, view, types, development)
   }
 
---| Runs `app`, the program's entry point: its `init`, the model it starts with, its `update`, and
-  its `view`, in a `Random` that draws from the browser's `crypto.getRandomValues`, a `Clock` that
-  reads the browser's time and sleeps on its timers, and an `Http` that sends requests with the
+--| Runs `app`, the defs the program marks: its `@model`, the model it starts with, its `@update`,
+  and its `@view`, in a `Random` that draws from the browser's `crypto.getRandomValues`, a `Clock`
+  that reads the browser's time and sleeps on its timers, and an `Http` that sends requests with the
   page's `fetch`, each telling the page what it answered with. `update` may start a task with
   [`later`], whose message comes back to it. In development it keeps the app's timeline, and a
-  reload carries the model or replays the messages (see the module's comment). It never returns:
-  the page stops the program when it is closed.
+  reload carries the model or replays the messages (see the module's comment). It never returns: the
+  page stops the program when it is closed.
 export def run
   : [HostRuntime, Async, Typed(m), Typed(a)]
-    (init: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))
+    (model: m, update: [Async, Clock, Http, Random, Later(a)] (m, a) -> m, view: [Clock, Random] m -> Html(a))
     -> ()
   = { app ->
     use Random(
@@ -1254,13 +1257,13 @@ export def run
       def development = pageDevelopment() != Int32.fromInt(0)
 
       def types = Types(
-        models = typeOfValue(app.init)
-        messages = typeTaken({ message -> ignore(app.update(app.init, message)) })
+        models = typeOfValue(app.model)
+        messages = typeTaken({ message -> ignore(app.update(app.model, message)) })
       )
 
       def fresh = Session(
-        model = app.init
-        steps = [Step(message = #none, answers = "", raw = "[]", model = app.init)]
+        model = app.model
+        steps = [Step(message = #none, answers = "", raw = "[]", model = app.model)]
         count = 1
         dropped = 0
         paused = false

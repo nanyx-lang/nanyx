@@ -1,12 +1,21 @@
 # nanyx.browser.host
 
-The browser host for [Nanyx](https://github.com/nanyx-lang/nanyx): it runs an app in a web page, as Elm does. A program's
-entry point is a record of `init`, the model it starts with, `update`, which gives the next model from a model and a
-message, and `view`, which draws a model with [`nanyx.html`](https://nanyx.dev/docs/stdlib/html).
+The browser host for [Nanyx](https://github.com/nanyx-lang/nanyx): it runs an app in a web page, as Elm does. A program
+marks a def with each of `@model`, the model it starts with, `@update`, which gives the next model from a model and a
+message, and `@view`, which draws a model with [`nanyx.html`](https://nanyx.dev/docs/stdlib/html).
 
 ```nanyx fragment
-@entry
-def main = (init = 0, update = update, view = view)
+@model
+def start = 0
+
+@update
+def update: int, Msg -> int = { count, msg ->
+  match msg
+    | #increment -> count + 1
+}
+
+@view
+def view: int -> Html(Msg) = { count -> button([onClick(#increment)]) { text("{count}") } }
 ```
 
 `nanyx new acme.counter --host nanyx.browser.host` starts one, and `nanyx run` serves it on port 3000 (the host's

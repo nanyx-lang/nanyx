@@ -37,7 +37,7 @@ export function watchPackageFiles(): vscode.Disposable[] {
   return [manifests, manifests.onDidCreate(update), manifests.onDidDelete(update), vscode.window.onDidChangeVisibleTextEditors(update)];
 }
 
-/** The commands the lenses above an `@entry` call: those that run a file, run a package and debug a file or package. */
+/** The commands the lenses above an entry point call: those that run a file, run a package and debug a file or package. */
 export interface EntryCommands {
   runFile: string;
   runPackage: string;
@@ -45,7 +45,7 @@ export interface EntryCommands {
 }
 
 /**
- * Shows **Run** and **Debug** links above each `@entry` of a `.nyx` file on disk (see `EntryLens`): **Run** runs its
+ * Shows **Run** and **Debug** links above the first entry point of a `.nyx` file on disk (see `EntryLens`): **Run** runs its
  * package, or else the file, as the editor title's run buttons do, and **Debug** debugs the same program.
  */
 export function registerEntryLenses(commands: EntryCommands): vscode.Disposable {

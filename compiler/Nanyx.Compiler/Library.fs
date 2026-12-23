@@ -136,8 +136,10 @@ module Compiler =
     let private keptCheck (checkedModules: CheckedModules) (key: string) : CheckedSourceFile option =
         let readsTheSame (file: string, text: string) =
             try checkedModules.ReadFile file = text with _ -> false
+        // A program's root changes no other module's check, so one checked without it is that module's with it.
+        let withoutRoot (package: PackageModules option) = package |> Option.map (fun package -> { package with EntryRoot = None })
         match checkedSourceFiles.TryGetValue key with
-        | true, kept when checkedModules.Writing.IsNone && kept.Package = checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
+        | true, kept when checkedModules.Writing.IsNone && withoutRoot kept.Package = withoutRoot checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
         | _ -> None
 
     /// `kept`, the kept check of the module `key`, reused by `checkedModules`: reported as reused, with its imports.
@@ -348,9 +350,20 @@ module Compiler =
                     // The root of a program made of parts passes their record to the host, as an `@entry` def is.
                     let entryRoot = checkedModules.Package |> Option.bind _.EntryRoot
                     let isEntryRoot = match origin, checkedModules.Package with SourceFile path, Some package -> PackageModules.isEntryRoot package path | _ -> false
-                    Attributes.applyAttributes (if isEntryRoot then host |> Option.map EntryRoots.hostOfRoot else host) testBuild entryRoot.IsSome desugaredAst
+                    // A script's module passes them itself, if it has them all.
+                    let isScript = match origin with InMemory | SourceFile _ -> checkedModules.Package |> Option.forall _.Script | StandardLibraryModule _ -> false
+                    let partErrors =
+                        match host with
+                        | Some host when host.TakesParts && isScript && not testBuild ->
+                            EntryRoots.problemsOfScript host (ModuleOrigins.originKey origin) items
+                        | _ -> []
+                    let partsPassed =
+                        if not isScript then Attributes.FromRoot
+                        elif partErrors.IsEmpty then Attributes.FromHere
+                        else Attributes.Nowhere
+                    Attributes.applyAttributes (if isEntryRoot then host |> Option.map EntryRoots.hostOfRoot else host) testBuild partsPassed desugaredAst
                     |> Result.map (fun (desugared, entries, components) ->
-                        let entries = if isEntryRoot then entries |> List.map (fun entry -> { entry with Parts = entryRoot.Value.Attributes }) else entries
+                        let entries = if isEntryRoot then entries |> List.map (fun entry -> { entry with Parts = entryRoot.Value.Attributes |> List.map (fun attribute -> { Attribute = attribute; Name = Attributes.partName attribute }) }) else entries
                         // A module's statements run as an entry point of their own (see `Scripts`), but in a test build,
                         // which runs its tests and nothing else.
                         let desugared, script =
@@ -376,7 +389,7 @@ module Compiler =
                         let lowered = entries |> List.fold (fun acc entry -> Map.add entry.Attribute entry.Call acc) lowered
                         // The keywords it declares, read before `applyAttributes` takes a def's attribute away.
                         let ownKeywordKinds = Attributes.keywordKinds items
-                        (ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, syntaxDiagnostics @ nameErrors, ownKeywordKinds)
+                        (ast, docComments), declared, moduleBlocks, desugared, (memberPlaces, delayCalls), lowered, entries, components, script, syntaxDiagnostics @ partErrors @ nameErrors, ownKeywordKinds)
                     |> Result.mapError (fun diagnostics -> Desugared, syntaxDiagnostics @ diagnostics))
         match resolved with
         | Result.Error failure -> Error failure
@@ -419,6 +432,7 @@ module Compiler =
                   InlinedUseContexts = Map.empty
                   InlinedAssociatedArguments = Map.empty
                   ImportedContextTypes = Map.empty
+                  InlinedContexts = Map.empty
                   ContextHomes = Map.empty
                   ProvidesContexts = providesContexts host hostModules
                   HostImport = host |> Option.map _.Import
@@ -848,6 +862,9 @@ module Compiler =
                 let placed = Set.ofList placed
                 let undeferred = moduleErrors |> List.filter (placed.Contains >> not)
                 let exported = SyntaxTree.exportedValueNames own
+                // The parts of the program the module defines, by the names the build's root imports them by.
+                let withParts (found: string -> 'a option) (byName: Map<string, 'a>) : Map<string, 'a> =
+                    components.Parts |> List.fold (fun acc (name, part) -> found part |> Option.fold (fun acc value -> acc |> Map.add name value) acc) byName
                 // The module's name, which its component exports' interface and its tests are named by: the name its file
                 // declares, or else its file's, or `main` when it has none.
                 let moduleName =
@@ -959,8 +976,12 @@ module Compiler =
                           ContextTypes = contextTypes
                           LocalContexts = state.LocalContextRequirements
                           ImportedContextTypes = merged.ImportedContextTypes
+                          DeclaredContexts =
+                            RequiredContexts.declared subst contextTypes ownTopLevel
+                            |> List.fold (fun acc (name, contexts) -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) contexts) merged.InlinedContexts
                           AmbientContexts = Contexts.ambientContexts state |> Set.toList
                           AmbientMembers = ambientMembers state merged.CarriedAmbientMembers
+                          Parts = components.Parts |> List.map snd
                           ComponentExports =
                             let calledThroughProvide = provided |> List.map _.Name |> Set.ofList
                             let own =
@@ -1043,8 +1064,9 @@ module Compiler =
                         |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue && symbol.IsExported)
                         |> Seq.map (fun symbol -> symbol.Name, symbol)
                         |> Map.ofSeq
-                     ContextRequirements = state.ContextRequirements |> Map.filter (fun name _ -> exported.Contains name)
-                     ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name)
+                        |> withParts (fun name -> ownTopLevel |> List.tryFind (fun symbol -> symbol.Name = name))
+                     ContextRequirements = state.ContextRequirements |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextRequirements.TryFind
+                     ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextSignatures.TryFind
                      CheckedRests = state.CheckedRests
                      ParameterTypes = state.ParameterTypes
                      ParameterDefaults = state.ParameterDefaults
@@ -1055,7 +1077,7 @@ module Compiler =
                         |> Seq.choose (fun name -> state.TypeDefs |> Map.tryFind name |> Option.map (fun info -> name, info))
                         |> Map.ofSeq
                      ReExports = merged.ReExports @ blockModuleReExports
-                     BlockReExports = blockReExports |> List.collect snd
+                     BlockReExports = (blockReExports |> List.collect snd) @ components.Parts
                      KeywordKinds =
                         merged.ReExports @ blockModuleReExports
                         |> List.fold (fun kinds reExported -> Attributes.withKeywordKinds reExported.Module.KeywordKinds kinds) Map.empty

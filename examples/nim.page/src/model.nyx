@@ -32,6 +32,7 @@ export type Model = (
   scores: Scores
 )
 
+@model
 export def Model.start: Model = (
   size = 12
   alice = #human

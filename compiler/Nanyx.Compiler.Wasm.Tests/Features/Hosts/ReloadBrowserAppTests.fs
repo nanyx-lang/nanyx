@@ -1,6 +1,6 @@
 /// A browser app's reload under `nanyx run` (#3785): before the page reloads, the old build writes its model and its
 /// timeline's messages (the host's `#save`), and the new build starts from what it wrote, keeping the model where it
-/// reads as the new type, and otherwise replaying the messages from `init`, answering their effects from the timeline.
+/// reads as the new type, and otherwise replaying the messages from the first model, answering their effects from the timeline.
 /// Each run here is a build of its own, the second given what the first saved, as the page gives it across a reload.
 module TranspilerWasmTests.Features.Hosts.ReloadBrowserApp
 
@@ -47,11 +47,13 @@ type Model = (took: Time(int), at: Distance)
 
 type Msg = #step
 
+@update
 def update: Model, Msg -> Model = { model, msg ->
   match msg
     | #step -> Model(took = model.took + 1500ms, at = model.at + 0.25px)
 }
 
+@view
 def view: Model -> Html(Msg) = { model ->
   div([]) {
     button([onClick(#step)]) { text("step") }
@@ -59,8 +61,8 @@ def view: Model -> Html(Msg) = { model ->
   }
 }
 
-@entry
-def main = (init = Model(took = 0ms, at = 0px), update = update, view = view)
+@model
+def start = Model(took = 0ms, at = 0px)
 """
 
 [<Fact>]
@@ -86,6 +88,7 @@ type Model = (todos: list(Todo))
 
 type Msg = #add
 
+@update
 def update: Model, Msg -> Model = { model, msg ->
   match msg
     | #add ->
@@ -93,6 +96,7 @@ def update: Model, Msg -> Model = { model, msg ->
       model with (todos = model.todos ++ [Todo(title = "todo {count}", done = count % 2 == 1)])
 }
 
+@view
 def view: Model -> Html(Msg) = { model ->
   div([]) {
     button([onClick(#add)]) { text("+") }
@@ -100,8 +104,8 @@ def view: Model -> Html(Msg) = { model ->
   }
 }
 
-@entry
-def main = (init = Model(todos = []), update = update, view = view)
+@model
+def start = Model(todos = [])
 """
 
 /// The text a view shows, its last child.
@@ -111,7 +115,7 @@ let private shownText (view: string) =
     children[children.GetArrayLength() - 1].GetString()
 
 [<Fact>]
-let ``With the model's type changed so that the model no longer reads, a reload says where, and replays the messages from init`` () =
+let ``With the model's type changed so that the model no longer reads, a reload says where, and replays the messages from the first model`` () =
     let saved = savedAfter todos (clicks [ 0; 0 ]) noAnswers
     let changed =
         todos
@@ -142,11 +146,11 @@ let ``Replay from start replays the messages even when the model's type is uncha
     Assert.Equal(counterView 30, snd (List.head run.Views))
 
 [<Fact>]
-let ``Where the messages no longer read as the message type, the app starts from init`` () =
+let ``Where the messages no longer read as the message type, the app starts from the first model`` () =
     let saved = savedAfter counter (clicks [ 1; 0 ]) noAnswers
     let renamed = counter.Replace("#increment", "#add")
     let run = reloaded renamed "replay" saved [] noAnswers
-    Assert.Equal<string list>([ "Restarted from init: message 1 no longer reads as Msg: Msg no longer has the tag #increment" ], run.Reloads)
+    Assert.Equal<string list>([ "Restarted from the start: message 1 no longer reads as Msg: Msg no longer has the tag #increment" ], run.Reloads)
     Assert.Equal(counterView 0, snd (List.head run.Views))
 
 [<Fact>]
@@ -156,11 +160,13 @@ let ``A model holding a map is replayed rather than carried`` () =
 
 type Msg = #add(string)
 
+@update
 def update: Map(string, int), Msg -> Map(string, int) = { counts, msg ->
   match msg
     | #add(name) -> Map.insert(counts, name, 1)
 }
 
+@view
 def view: Map(string, int) -> Html(Msg) = { counts ->
   div([]) {
     button([onClick(#add("a"))]) { text("a") }
@@ -168,8 +174,8 @@ def view: Map(string, int) -> Html(Msg) = { counts ->
   }
 }
 
-@entry
-def main = (init = Map.empty, update = update, view = view)
+@model
+def start = Map.empty
 """
     let saved = savedAfter main (clicks [ 0 ]) noAnswers
     let run = reloaded main "same" saved [] noAnswers
@@ -185,6 +191,7 @@ import nanyx/random as random
 
 type Msg = #roll | #fetch
 
+@update
 def update: [Async, Http, Random] int, Msg -> int = { total, msg ->
   match msg
     | #roll -> total + random.between(1, 100)
@@ -194,6 +201,7 @@ def update: [Async, Http, Random] int, Msg -> int = { total, msg ->
         | _ -> total
 }
 
+@view
 def view: int -> Html(Msg) = { total ->
   div([]) {
     button([onClick(#roll)]) { text("roll") }
@@ -202,8 +210,8 @@ def view: int -> Html(Msg) = { total ->
   }
 }
 
-@entry
-def main = (init = 0, update = update, view = view)
+@model
+def start = 0
 """
 
 [<Fact>]

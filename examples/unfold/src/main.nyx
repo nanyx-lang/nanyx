@@ -34,6 +34,7 @@ def opened: Model, Sample -> Model = { model, sample ->
 }
 
 --| What a message does.
+@update
 def update: Model, Msg -> Model = { model, msg ->
   match msg
     | #edited(source) -> withSource(model, source)
@@ -63,7 +64,8 @@ def update: Model, Msg -> Model = { model, msg ->
 }
 
 --| The page as it first opens: the first sample, as a tree.
-def start: () -> Model = {
+@model
+def start: Model = {
   def first = list.head(samples.samples) \orCrash("there is a sample")
 
   def blank = Model(
@@ -78,6 +80,3 @@ def start: () -> Model = {
 
   opened(blank, first)
 }
-
-@entry
-def main = (init = start(), update = update, view = view.view)

@@ -63,7 +63,7 @@ function send(address, line) {
     return post(address, exports.timelinePath, line);
 }
 /**
- * Asks the server of the app served at `address` to have its page reload, replaying the app's messages from `init` even
+ * Asks the server of the app served at `address` to have its page reload, replaying the app's messages from the first model even
  * when its model's type is unchanged; gives how many times it has been asked, or why it couldn't be.
  */
 function replayFromStart(address) {

@@ -31,16 +31,34 @@ export function filesInPackages(files: string[], packageOf: (file: string) => st
   return files.filter((file) => packageOf(file) !== undefined);
 }
 
-/** A line that marks a def as the program's entry point, `@entry`, as the compiler's `Attributes.entryAttribute` names it. */
-const entryLine = /^\s*@entry\b/;
+/** A line that starts with an attribute, with its name. */
+const attributeLine = /^\s*@(\w+)/;
 
-/** The lines of `text`, a file's, counted from 0, that mark a def `@entry`. */
-export function entryLines(text: string): number[] {
-  return text.split(/\r?\n/).flatMap((line, index) => (entryLine.test(line) ? [index] : []));
+/** A line that starts a def, perhaps after attributes. */
+const defLine = /^\s*(@\w+(\([^)]*\))?\s+)*(export\s+)?def\b/;
+
+/** The attributes that the compiler gives a meaning of its own, as its `Attributes.ownAttributes` lists them. */
+const ownAttributes = new Set(["test", "extern", "component", "import", "keepsDimension", "allow", "customKeywordType", "resumes", "baseUnit", "storageUnit", "partial"]);
+
+/**
+ * The line of `text`, a file's, counted from 0, that first marks a def as an entry point of the program: with `@entry`,
+ * or, under a host that names its own, as the browser host does `@model`, `@update` and `@view`, with any attribute the
+ * compiler has no meaning for. None if no line does.
+ */
+export function entryLine(text: string): number | undefined {
+  const lines = text.split(/\r?\n/);
+  const found = lines.findIndex((line, index) => {
+    const name = attributeLine.exec(line)?.[1];
+    if (name === undefined || ownAttributes.has(name)) {
+      return false;
+    }
+    return defLine.test(line) || defLine.test(lines.slice(index + 1).find((after) => !attributeLine.test(after) || defLine.test(after)) ?? "");
+  });
+  return found === -1 ? undefined : found;
 }
 
 /**
- * The **Run** and **Debug** lenses above an `@entry` of `file`, in the package of `packageDirectory` if it is in one:
+ * The **Run** and **Debug** lenses above the first entry point of `file` (see `entryLine`), in the package of `packageDirectory` if it is in one:
  * the line each goes above; what **Run** runs, the package, as the editor's **Run the current package** button does, or
  * else the file; and what **Debug** debugs, the package's directory or else the file, so the program runs where **Run**
  * runs it.
@@ -51,7 +69,8 @@ export interface EntryLens {
   debugs: string;
 }
 
-/** The lenses of `file`, whose text is `text`, above each of its `@entry`s (see `EntryLens`). */
+/** The lenses of `file`, whose text is `text`, above its first entry point (see `EntryLens`). */
 export function entryLenses(text: string, file: string, packageDirectory: string | undefined): EntryLens[] {
-  return entryLines(text).map((line) => ({ line, runs: packageDirectory ? "package" : "file", debugs: packageDirectory ?? file }));
+  const line = entryLine(text);
+  return line === undefined ? [] : [{ line, runs: packageDirectory ? "package" : "file", debugs: packageDirectory ?? file }];
 }

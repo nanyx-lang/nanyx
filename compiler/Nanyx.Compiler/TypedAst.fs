@@ -870,11 +870,17 @@ type TypedModule =
       ContextTypes: Map<SymbolId, Ty list>
       LocalContexts: Map<SymbolId, TypeExpr list>
       ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+      /// The contexts each def in `Module` requires where one is of a type with no variables, by the name the backend knows
+      /// the def by: its own and those its imports inline (see `RequiredContexts.declared`).
+      DeclaredContexts: Map<string, Ty list>
       AmbientContexts: string list
       AmbientMembers: AmbientMember list
       /// The definitions a component built from the module exports: its own marked `@component`, and those of the
       /// modules it imports, by the names they are inlined under (see `ComponentExport`).
       ComponentExports: ComponentExport list
+      /// The module's defs that are parts of the program, for a root to pass to the host with the others (see
+      /// `EntryRoots`).
+      Parts: string list
       /// The module's tests, its own marked `@test` and those of the modules it imports, by the names they are inlined
       /// under (see `Test`).
       Tests: Test list

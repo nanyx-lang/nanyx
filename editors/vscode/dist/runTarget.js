@@ -4,7 +4,7 @@ exports.runTaskDefinition = runTaskDefinition;
 exports.runArguments = runArguments;
 exports.runDirectory = runDirectory;
 exports.filesInPackages = filesInPackages;
-exports.entryLines = entryLines;
+exports.entryLine = entryLine;
 exports.entryLenses = entryLenses;
 const live_1 = require("./live");
 /**
@@ -33,14 +33,31 @@ function runDirectory(target, workspaceFolder) {
 function filesInPackages(files, packageOf = live_1.packageDirectoryOf) {
     return files.filter((file) => packageOf(file) !== undefined);
 }
-/** A line that marks a def as the program's entry point, `@entry`, as the compiler's `Attributes.entryAttribute` names it. */
-const entryLine = /^\s*@entry\b/;
-/** The lines of `text`, a file's, counted from 0, that mark a def `@entry`. */
-function entryLines(text) {
-    return text.split(/\r?\n/).flatMap((line, index) => (entryLine.test(line) ? [index] : []));
+/** A line that starts with an attribute, with its name. */
+const attributeLine = /^\s*@(\w+)/;
+/** A line that starts a def, perhaps after attributes. */
+const defLine = /^\s*(@\w+(\([^)]*\))?\s+)*(export\s+)?def\b/;
+/** The attributes that the compiler gives a meaning of its own, as its `Attributes.ownAttributes` lists them. */
+const ownAttributes = new Set(["test", "extern", "component", "import", "keepsDimension", "allow", "customKeywordType", "resumes", "baseUnit", "storageUnit", "partial"]);
+/**
+ * The line of `text`, a file's, counted from 0, that first marks a def as an entry point of the program: with `@entry`,
+ * or, under a host that names its own, as the browser host does `@model`, `@update` and `@view`, with any attribute the
+ * compiler has no meaning for. None if no line does.
+ */
+function entryLine(text) {
+    const lines = text.split(/\r?\n/);
+    const found = lines.findIndex((line, index) => {
+        const name = attributeLine.exec(line)?.[1];
+        if (name === undefined || ownAttributes.has(name)) {
+            return false;
+        }
+        return defLine.test(line) || defLine.test(lines.slice(index + 1).find((after) => !attributeLine.test(after) || defLine.test(after)) ?? "");
+    });
+    return found === -1 ? undefined : found;
 }
-/** The lenses of `file`, whose text is `text`, above each of its `@entry`s (see `EntryLens`). */
+/** The lenses of `file`, whose text is `text`, above its first entry point (see `EntryLens`). */
 function entryLenses(text, file, packageDirectory) {
-    return entryLines(text).map((line) => ({ line, runs: packageDirectory ? "package" : "file", debugs: packageDirectory ?? file }));
+    const line = entryLine(text);
+    return line === undefined ? [] : [{ line, runs: packageDirectory ? "package" : "file", debugs: packageDirectory ?? file }];
 }
 //# sourceMappingURL=runTarget.js.map

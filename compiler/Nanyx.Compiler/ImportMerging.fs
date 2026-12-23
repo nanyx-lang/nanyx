@@ -35,6 +35,8 @@ module internal ImportMerging =
           InlinedUseContexts: Map<NodeId, TypeExpr>
           /// The types of the defs the imports bring in, with the contexts they require (see `ImportedContextTypes`).
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+          /// The contexts of the inlined definitions, by the names they are inlined under (see `TypedModule.DeclaredContexts`).
+          InlinedContexts: Map<string, Ty list>
           /// The types of the module each def the imports bring in is from, by the def's symbol: the contexts its type
           /// names are that module's, which another of the name may take the place of (see `ShadowedContexts`).
           ContextHomes: Map<SymbolId, Map<string, TypeDefInfo>>
@@ -133,6 +135,11 @@ module internal ImportMerging =
           Units: (string * UnitInfo) list
           /// The names of the contexts the imported definitions require.
           RequiredContextNames: string list
+          /// The types those contexts are of, and those of the types of the definitions that require them, by the names the
+          /// imported module knows them by: `Msg` and `Model`, for a `[Later(Msg)] Model -> Model`. For the root of a
+          /// program made of parts (see `EntryRoots`), which describes the program's types for its host in place of the
+          /// part's module, all the types that module sees.
+          CarriedTypeDefs: (string * TypeDefInfo) list
           /// The names of the contexts it brings in that its host provides, as imported.
           HostContexts: string list
           /// The block names it brings in (see `InferState.ImportedBlockNames`): those of the module's blocks, and each
@@ -149,6 +156,8 @@ module internal ImportMerging =
           InlinedTypes: Map<string, Ty>
           InlinedInstances: Map<NodeId, ContextInstance option list>
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
+          /// The contexts of the inlined definitions, by the names they are inlined under (see `TypedModule.DeclaredContexts`).
+          InlinedContexts: Map<string, Ty list>
           AmbientMembers: Set<string> -> AmbientMember list
           ComponentExports: ComponentExport list
           Tests: Test list
@@ -236,12 +245,15 @@ module internal ImportMerging =
         let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
         // A default of a type's field is given by a private function of the type's module, which the importer calls by
         // the name the function is inlined under (see `FieldDefaults`).
+        let withDefaultsInlined (info: TypeDefInfo) =
+            if info.FieldDefaults.IsEmpty then info
+            else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) }
         let exportedTypeDefs =
             ModuleLinking.withBlockReExports imported imported.Typed.TypeDefs
             |> Map.filter (fun name _ -> exportedTypes.Contains name)
-            |> Map.map (fun _ info ->
-                if info.FieldDefaults.IsEmpty then info
-                else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) })
+            |> Map.map (fun _ info -> withDefaultsInlined info)
+        // Whether the importer is the root of a program made of parts, which names only the parts.
+        let byRoot = selected |> Option.exists (Set.exists Attributes.isPartName)
         let exports = hostMembers |> List.fold (fun acc (name, _, symbol) -> acc |> Map.add name symbol) (ModuleLinking.withBlockReExports imported imported.Exports)
         // The exported definitions, declared in the imported module's file.
         let exportedSymbols =
@@ -273,6 +285,27 @@ module internal ImportMerging =
             | TypeName name
             | TypeApply(name, _) -> [ name ]
             | _ -> []
+        // As written, so that the importer can read the contexts it is told a definition requires, and the type it finds
+        // what they are of by (see `ContextSignatures`).
+        let carriedTypeDefs =
+            let rec typeNames (ty: TypeExpr) =
+                match ty.Kind with
+                | TypeName name -> [ name ]
+                | TypeApply(name, args) -> name :: List.collect typeNames args
+                | _ -> TypeExpr.children ty |> List.collect typeNames
+            let argumentNames (ctx: TypeExpr) = match ctx.Kind with TypeApply(_, args) -> args |> List.collect typeNames | _ -> []
+            let signatures = Map.ofList (selectedBy imported.ContextSignatures)
+            let required =
+                selectedBy imported.ContextRequirements
+                |> List.collect (fun (name, contexts) ->
+                    match contexts |> List.collect argumentNames with
+                    | [] -> []
+                    | names -> names @ (signatures |> Map.tryFind name |> Option.map typeNames |> Option.defaultValue []))
+                |> Set.ofList
+            imported.Typed.TypeDefs
+            |> Map.filter (fun name info -> required.Contains name || byRoot && not info.IsContext)
+            |> Map.toList
+            |> List.map (fun (name, info) -> name, withDefaultsInlined info)
         let selectedValues = exportedValues |> Set.filter isSelected
         let inlinedItems = ModuleLinking.inlinedItemsForImport qualifies item imported
         let tests = ModuleLinking.testsForImport qualifies item imported
@@ -293,7 +326,11 @@ module internal ImportMerging =
             |> Map.toList
             // A module re-exports no unit it imports.
             |> List.choose (fun (name, info) -> if isSelected name then Some (name, { info with IsExport = false }) else None)
+            // The root of a program writes its values in every unit their modules see, but names none: two of one name
+            // aren't ambiguous there.
+            |> List.append (if byRoot then imported.Typed.Units |> Map.toList |> List.map (fun (name, info) -> $"{name} of {ModuleOrigins.originKey info.Home}", { info with IsExport = false }) else [])
           RequiredContextNames = imported.ContextRequirements |> Map.values |> Seq.collect (List.collect contextNames) |> Seq.distinct |> List.ofSeq
+          CarriedTypeDefs = carriedTypeDefs
           HostContexts =
             if providesContexts then
                 exportedTypeDefs |> Map.toList |> List.choose (fun (name, info) -> if info.IsContext && isSelected name then Some (ModuleLinking.importedName qualifier name) else None)
@@ -303,7 +340,7 @@ module internal ImportMerging =
             |> List.filter (fun (name, _) -> isSelected name)
             |> List.choose (fun (name, target) ->
                 let written = ModuleLinking.importedName qualifier name
-                match imported.Exports |> Map.tryFind target, imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
+                match imported.Exports |> Map.tryFind target |> Option.orElse (imported.Exports |> Map.tryFind name), imported.Typed.TypeDefs |> Map.tryFind target |> Option.bind _.Symbol with
                 | Some symbol, _ -> Some (written, (symbol.Id, renames target))
                 // A type is inlined under its own name.
                 | None, Some symbol -> Some (written, (symbol, target))
@@ -338,6 +375,7 @@ module internal ImportMerging =
           InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported
           InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported
           ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
+          InlinedContexts = ModuleLinking.byInlinedName qualifies item imported imported.Typed.DeclaredContexts
           AmbientMembers = ModuleLinking.ambientMembersForImport qualifies item imported
           ComponentExports = ModuleLinking.componentExportsForImport qualifies item imported
           Tests = tests
@@ -542,10 +580,14 @@ module internal ImportMerging =
                     |> List.map (fun name -> name, hostImport)
                 | None -> []
             carried, carriedParameterised, unprovided
+        // So are the types those contexts are of that this module cannot name, as the `Msg` of a `Later(Msg)` (see
+        // `CarriedTypeDefs`).
+        let carriedTypes = contribution.CarriedTypeDefs |> List.filter (fun (name, _) -> not (typeDefs.ContainsKey name))
+        let hiddenHere = carried @ carriedParameterised @ carriedTypes
         let state =
             { state with
-                TypeDefs = carried @ carriedParameterised |> List.fold (fun acc (name, info) -> acc |> Map.add name info) typeDefs
-                HiddenTypeNames = carried @ carriedParameterised |> List.fold (fun acc (name, _) -> acc |> Set.add name) hiddenTypeNames
+                TypeDefs = hiddenHere |> List.fold (fun acc (name, info) -> acc |> Map.add name info) typeDefs
+                HiddenTypeNames = hiddenHere |> List.fold (fun acc (name, _) -> acc |> Set.add name) hiddenTypeNames
                 CarriedAmbientContexts = carried |> List.fold (fun acc (name, _) -> acc |> Set.add name) state.CarriedAmbientContexts
                 UnprovidedContexts = unprovided |> List.fold (fun acc (name, hostImport) -> acc |> Map.add name hostImport) state.UnprovidedContexts
                 HostContexts = contribution.HostContexts |> List.fold (fun acc name -> acc |> Set.add name) state.HostContexts
@@ -617,6 +659,7 @@ module internal ImportMerging =
             InlinedUseContexts = merged.InlinedUseContexts |> addEntries imported.Typed.UseContexts
             InlinedAssociatedArguments = merged.InlinedAssociatedArguments |> addEntries imported.Typed.AssociatedArguments
             ImportedContextTypes = merged.ImportedContextTypes |> addEntries contribution.ImportedContextTypes
+            InlinedContexts = merged.InlinedContexts |> addEntries contribution.InlinedContexts
             ContextHomes = exportedSymbols |> Map.fold (fun acc id _ -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
             CarriedAmbientMembers = merged.CarriedAmbientMembers @ contribution.AmbientMembers (carried |> List.map fst |> Set.ofList)
             ComponentExports = merged.ComponentExports @ contribution.ComponentExports

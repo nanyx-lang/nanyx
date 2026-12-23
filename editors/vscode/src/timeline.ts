@@ -230,7 +230,7 @@ export function valueAt(model: ValueTree | undefined, path: string): ValueTree |
   return value;
 }
 
-/** A step of the timeline: its number, from 0, `init`'s, and the message `update` was given for it, as `dbg` writes it. */
+/** A step of the timeline: its number, from 0, the first model's, and the message `update` was given for it, as `dbg` writes it. */
 export interface Step {
   number: number;
   message: string;

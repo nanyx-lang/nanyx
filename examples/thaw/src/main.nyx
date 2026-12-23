@@ -35,6 +35,7 @@ def tickOf: [Async, Clock, Later(Msg)] int -> () = { run ->
   a tick of an earlier run, from before a pause or a new game, is dropped; and a player's message
   changes the game. Whenever the game is left being played, the next tick is asked for: after a
   tick of the run, or when the message started a new run.
+@update
 def update: [Async, Clock, Later(Msg)] Model, Msg -> Model = { model, msg ->
   def now = ticks()
 
@@ -61,9 +62,10 @@ def update: [Async, Clock, Later(Msg)] Model, Msg -> Model = { model, msg ->
   next
 }
 
-@entry
-def main = (
-  init = Model(game = Game.new(0), last = 0ms)
-  update = update
-  view = { model -> view(model.game) }
-)
+@model
+def start = Model(game = Game.new(0), last = 0ms)
+
+@view
+def page: Model -> Html(Msg) = { model ->
+  view(model.game)
+}

@@ -4,7 +4,7 @@ description: "What the browser host, which runs an Elm-style app in a web page, 
 order: 3
 ---
 
-The browser host, `nanyx.browser.host`, is built: a program's entry is a record of `init`, `update` and `view`, drawn
+The browser host, `nanyx.browser.host`, is built: a program marks its parts with `@model`, `@update` and `@view`, drawn
 with [`nanyx.html`](../stdlib/html), `update` does effects through contexts and starts what it shouldn't wait for with
 `later`, whose result comes back to it as a message, `nanyx build` writes the module and the page that runs it in a
 web worker with the package's `static/` files beside it, titled and styled as the `title` and `stylesheets` settings say,
@@ -66,8 +66,8 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
 
 # Open questions
 
-- **Work at the start.** `init` is a value, so an app that loads something when it starts has nothing to call `later`
-  from: it needs a first message, which the host doesn't give. An `init` that may be a function under `Later`, or a
+- **Work at the start.** The `@model` is a value, so an app that loads something when it starts has nothing to call `later`
+  from: it needs a first message, which the host doesn't give. A `@model` that may be a function under `Later`, or a
   message the host gives `update` before the first event, would do. The Nim demo starts with a human to move first for
   this reason: with a computer player first, nothing would start their move.
 - **Storage that outlives the page.** The host keeps nothing between visits: a game's record, such as the games played
@@ -116,6 +116,3 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   writing CSS's properties out in `nanyx.html`. Measured lengths, `2rem`, would want [units](../language-guide/units-of-measure).
 - **A template's stylesheet.** `nanyx new --host nanyx.browser.host` makes an unstyled counter; the template could give it
   a `static/` stylesheet as `examples/counter` has.
-- **Several entry points.** [Entry points](./entry-points) proposes that an app mark its parts with `@model`, `@update`
-  and `@view`, in place of the `@entry` record ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)). A host can
-  [name those attributes](../standard-tools/hosts#naming-its-entry-points) already.

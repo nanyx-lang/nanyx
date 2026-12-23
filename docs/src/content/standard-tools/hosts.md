@@ -393,9 +393,9 @@ page, and gives `#endOfInput` once the input has ended.
 
 # The browser host
 
-The browser host, `nanyx.browser.host`, runs an app in a web page, as Elm does. A program's entry point is a record of
-`init`, the model it starts with, `view`, which draws a model as an `Html` of [`nanyx.html`](../stdlib/html), and
-`update`, which gives the next model from a model and the message one of the view's handlers gave. The site's
+The browser host, `nanyx.browser.host`, runs an app in a web page, as Elm does. A program marks three defs: `@model`, the
+model it starts with; `@view`, which draws a model as an `Html` of [`nanyx.html`](../stdlib/html); and `@update`, which
+gives the next model from a model and the message one of the view's handlers gave. The site's
 [demos](/demos) are apps for it, among them Nim, whose players' strategies are contexts
 ([Demos](../deep-dives/demos)).
 
@@ -404,12 +404,17 @@ module main
 
 type Msg = #increment | #decrement
 
+@model
+def start = 0
+
+@update
 def update: int, Msg -> int = { count, msg ->
   match msg
     | #increment -> count + 1
     | #decrement -> count - 1
 }
 
+@view
 def view: int -> Html(Msg) = { count ->
   div([]) {
     button([onClick(#decrement)]) { text("-") }
@@ -417,9 +422,6 @@ def view: int -> Html(Msg) = { count ->
     button([onClick(#increment)]) { text("+") }
   }
 }
-
-@entry
-def main = (init = 0, update = update, view = view)
 ```
 
 with `host = (package = "nanyx.browser.host")` in its manifest. Its prelude brings `nanyx.html`'s elements and
@@ -429,11 +431,11 @@ statements are its children, in loops and branches too ([`html`](../stdlib/html)
 browser's time, to `update` and `view`, and to `update` also `Async`, `Http` and `Later`, below. It provides no
 `Console`, `Env` or `FileSystem`.
 
-The entry point is checked against the host's type from the outside in, as a value declared at a type is. The model's
-type is the one `update` and `view` take, so `init` is checked against it, and a field that doesn't fit is an error at
-that field: an `init` that leaves out a field of the model is the error any record that leaves one out is, which says
-it is in field `init`, and a `view`
-of another model, or one that requires `Console`, is `NYX0237` at `view`, with the type the host expects of it.
+The three may be in one module or several, and needn't be exported. They must agree: `@update` and `@view` take the
+type `@model` is, and `@update` takes the messages `@view` gives. One that doesn't fit the others is `NYX0237` at its
+attribute, with the type expected of it and where the others are, and so is a `@view` that requires a context the host
+doesn't provide, such as `Console`. The host knows nothing the compiler was told specially:
+[its `run`'s type](#naming-its-entry-points) says all of this.
 
 ## Keys
 
@@ -579,11 +581,11 @@ program's `dbg`s print goes to the browser's console. How the host and its runne
 Served by `nanyx run`, the host keeps a timeline of the app: each message it gives `update`, in order, a `later` task's
 among them as the message it comes back as, what `update`'s `Http`, `Clock` and `Random` were answered with while it
 ran, and the model after it. A model shares its parts with the one before it, so keeping each costs what changed. The
-timeline keeps up to 1000 steps, the first, `init`'s model, among them: past that, the oldest after the first are
+timeline keeps up to 1000 steps, the model it starts with among them: past that, the oldest after the first are
 dropped, which the page says once in its console. A deployed page, served any other way, keeps none of it.
 
 The page asks for it through `nanyxTimeline`, which it makes in development, each call a promise of the host's answer:
-`count()`, how many steps there are, numbered from 0, `init`'s; `message(n)`, `answers(n)` and `model(n)`, step *n*'s
+`count()`, how many steps there are, numbered from 0, the model it starts with; `message(n)`, `answers(n)` and `model(n)`, step *n*'s
 message, what its effects were answered with and its model, each as `dbg` writes it; `view(n)`, the view of step
 *n*'s model, as the page draws it, made without running anything else; `pause()`, after which no event reaches `update`
 and a task `later` started that finishes is held until the app resumes; `show(n)`, which pauses it showing step *n*'s
@@ -601,7 +603,7 @@ bug report, it shows what the reporter did. `nanyxTimeline.save()` gives the fil
 their effects were answered with, each message written through its type's description, as a reload writes it, and the
 shape hashes of the build's model's and messages' types. It holds no model.
 
-`nanyx run --replay <file>` opens it: the page makes the model again by replaying the messages from `init`, each
+`nanyx run --replay <file>` opens it: the page makes the model again by replaying the messages from the first model, each
 `update`'s effects answered from the file, and pauses at the last step, with every step to look at in the Timeline
 view, as if the app had just run them. A file saved by a build whose model's or messages' types differ is refused
 ([NYX0320](./errors#nyx0320-recording-of-another-program)); with `--live` too, its messages are read as
@@ -609,7 +611,7 @@ this build's types are, as a reload reads them, and the replay goes on live from
 that the file doesn't have. A file that isn't a saved timeline is [NYX0322](./errors#nyx0322-unreadable-recording).
 A page opened while it is served opens the timeline again, and so does each fresh page, until a build changes the app's
 types; a reload for a new build keeps the model as any reload does. A timeline that dropped its oldest steps, past the
-1000 it keeps, can't be replayed, and opens as the app starts, from `init`.
+1000 it keeps, can't be replayed, and opens as the app starts, from its `@model`.
 
 ## Reloading an app
 
@@ -623,11 +625,11 @@ type is read by these rules:
 - A field removed or renamed, a field whose type changed so that its value no longer reads as it, and a tag removed that
   the model holds, each stop the model being read, at a path such as `Model.todos[].done`.
 
-A model that can't be read is made again: the new build starts from `init` and is given the timeline's messages, in
+A model that can't be read is made again: the new build starts from its `@model` and is given the timeline's messages, in
 order. What `update` asked of `Http`, `Clock` and `Random` while it handled each is answered as it was the first time,
 not done again, and a `later` task isn't started, since the message it came back as is in the timeline too. Where the
 new code makes a call the timeline doesn't have, it goes on live from there, and the messages after that one are left
-out. Where the messages themselves no longer read as the new message type, the app starts from `init`.
+out. Where the messages themselves no longer read as the new message type, the app starts from its `@model`.
 
 A model holding a map, a set, a function, a sized number or a nominal type isn't carried yet: it is made again from the
 messages. VS Code's **Replay from start** makes it again even when its type is unchanged, as after fixing a bug in
@@ -639,10 +641,10 @@ printed where `nanyx run` runs, and in the page's console:
 [reload] Kept the model
 [reload] The model changed at Model.todos[].done, which is no longer a whole number: replayed 42 messages
 [reload] Replayed 17 of 42 messages: Http GET /api/items differs, live from there
-[reload] Restarted from init: message 3 no longer reads as Msg: Msg no longer has the tag #toggle
+[reload] Restarted from the start: message 3 no longer reads as Msg: Msg no longer has the tag #toggle
 ```
 
-A timeline past its limit of steps has dropped messages, so its app starts from `init` when its model can't be read.
+A timeline past its limit of steps has dropped messages, so its app starts from its `@model` when its model can't be read.
 
 ## Styling an app
 
@@ -750,11 +752,12 @@ A host that names one attribute, `entries = (handler = #one)`, is passed its def
   none has nothing to run.
 - A part that doesn't fit `run`, or the other parts, is an error at its attribute ([`NYX0237`](./errors#nyx0237)). The
   type of `run` is how a host says what its parts must agree on: under the one above, a `@view` of another model than
-  `@model`'s is told it doesn't fit the def marked `@model`, and where that is.
+  `@model`'s is told it doesn't fit the def marked `@model`, and where that is. Where two parts agree and a third
+  doesn't, the third is the one reported.
 - `@entry` is unknown under a host that names others.
 - A host can't name an attribute the compiler has a meaning for, such as `@test` or `@component`, and at least one of
   its attributes is `#one`.
-- A script can't run under a host that takes several parts: it needs a package.
+- A script marks its parts itself, all in its one file.
 
 ## Other roots, and a runner
 
@@ -944,7 +947,7 @@ The compiler ships the packages every program needs beside itself, in a `package
 - `nanyx.wasi`, the [host library](#host-libraries) the console and HTTP hosts are written on: the console's `Console`, `Env` and `FileSystem` on WASI preview 1, WASI's random source and clocks, the runtime's `nanyx:http`, `nanyx:keyvalue` and `nanyx:tcp`, and the component model's canonical ABI and WASI 0.3 interfaces their component roots use;
 - `nanyx.html`, HTML views as values, which the browser host draws and any program can write out as text;
 - `nanyx.playground.host`, the playground host, which runs a console program in a web page;
-- `nanyx.browser.host`, the browser host, which runs an app of `init`, `update` and `view` in a web page;
+- `nanyx.browser.host`, the browser host, which runs an app of a `@model`, an `@update` and a `@view` in a web page;
 - `nanyx.test.host`, the test host, which runs one test of a program's in a test build.
 
 A package the compiler ships is a package from the [package index](../tour/packages#package-dependencies) like any other: a manifest names it at a version, and the lockfile locks it with its SHA-256. The compiler seeds the version it ships into the package cache, so that version needs no download, and a build with no network finds it. A host, and the host library hosts are written on, build with the compiler they ship with only. In a `::host` or `::install` directive a package the compiler ships needs no version at all, `::install nanyx.cli`, which is the version it ships. The standard library, `nanyx/...`, is built into the compiler and is never listed as a dependency.

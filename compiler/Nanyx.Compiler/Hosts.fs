@@ -88,6 +88,13 @@ type Host =
     /// host's has. `nanyx run` builds such a program and serves the directory it wrote, rather than running it.
     member host.RunsInPage = host.Runner |> Option.exists (fun runner -> System.IO.File.Exists(System.IO.Path.Combine(runner, "index.html")))
 
+/// A def that is a part of its program, under a host that takes several (see `Host.TakesParts`).
+type EntryPart =
+    { /// The attribute that marks it, without its `@`, which names its field in the record `run` takes: `model`.
+      Attribute: string
+      /// The name of the def, or of what a root imports it as, which `EntryRoots.placed` replaces.
+      Name: string }
+
 /// A definition marked `@entry`, or with the attribute its host names in its place, and the call of its host's `run`
 /// with it that `Attributes.applyAttributes` made up.
 type EntryPoint =
@@ -100,10 +107,10 @@ type EntryPoint =
       Argument: SourceSpan
       /// The nodes of the call.
       Call: NodeId list
-      /// The attributes of the defs that are the fields of the entry point, where it is the record of a program's parts,
-      /// which the compiler made up (see `EntryRoots`), each named as its field is: `model`. None for one the program
-      /// wrote. What is reported of them is at their places in the root's text, for `EntryRoots.placed` to move.
-      Parts: string list }
+      /// The defs that are the fields of the entry point, where it is the record of a program's parts, which the compiler
+      /// made up (see `EntryRoots` and `Attributes.recordOf`); none for one the program wrote. What is reported of a
+      /// root's is at their places in its text, for `EntryRoots.placed` to move.
+      Parts: EntryPart list }
 
 module Hosts =
     /// The attribute that marks a program's entry point under a host whose manifest names no attributes of its own:
@@ -240,7 +247,8 @@ module Hosts =
             | _ -> expected, found
         let shown = Unifier.tysToDisplayStrings Source [ expected; found ]
         // A part of a program is reported as the def it is (see `EntryRoots.placed`), not as a field.
-        let isPart = List.contains field entry.Parts
+        let part = entry.Parts |> List.tryFind (fun part -> part.Attribute = field)
+        let isPart = part.IsSome
         let what = if isPart then "It" else $"Its field '{field}'"
         let headline =
             match conflicts with
@@ -256,7 +264,7 @@ module Hosts =
                 DiagnosticCodes.EntryDoesNotFitHost
                 span
                 $"{headline}\n  expected: {shown.[0]}\n  found:    {shown.[1]}{Namesakes.lines expected found}{missingContextLines entry.Host (Some expected) (Some found) []}"
-            |> Diagnostics.about entry.Name
+            |> Diagnostics.about (part |> Option.map _.Name |> Option.defaultValue entry.Name)
         conflicts
         |> List.fold (fun error (other, at) -> Diagnostics.withRelated at (if isPart then $"`@{other}` is here" else $"'{other}' is given here") error) error
 
@@ -279,12 +287,12 @@ module Hosts =
         let what =
             match entry.Parts with
             | [] -> "It doesn't"
-            | parts -> $"""With the defs marked {parts |> List.map (fun part -> $"`@{part}`") |> Diagnostics.listed}, it doesn't"""
+            | parts -> $"""With the defs marked {parts |> List.map (fun part -> $"`@{part.Attribute}`") |> Diagnostics.listed}, it doesn't"""
         Diagnostics.at
             DiagnosticCodes.EntryDoesNotFitHost
             entry.Argument
             $"{what} fit the host '{entry.Host.Import}'\n  expected: {shown.[0]}\n  found:    {shown.[1]}{missingContextLines entry.Host expected found required}"
-        |> Diagnostics.about entry.Name
+        |> Diagnostics.about (entry.Parts |> List.tryHead |> Option.map _.Name |> Option.defaultValue entry.Name)
 
     /// The errors for `entry`, whose def writes no type, at each call in its body that needs a context its host doesn't
     /// provide it (see `InferState.ContextNeeds`), as a def whose type is written is told at each call that needs one

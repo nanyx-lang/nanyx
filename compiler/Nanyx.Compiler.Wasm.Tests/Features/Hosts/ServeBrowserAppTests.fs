@@ -18,12 +18,17 @@ let private counter =
 
 type Msg = #increment | #decrement
 
+@model
+def start = 0
+
+@update
 def update: int, Msg -> int = { count, msg ->
   match msg
     | #increment -> count + 1
     | #decrement -> count - 1
 }
 
+@view
 def view: int -> Html(Msg) = { count ->
   div([]) {
     button([onClick(#decrement)]) { text("-") }
@@ -31,9 +36,6 @@ def view: int -> Html(Msg) = { count ->
     button([onClick(#increment)]) { text("+") }
   }
 }
-
-@entry
-def main = (init = 0, update = update, view = view)
 """
 
 /// The package `app` in `directory`, under the browser host serving on `port`, with `main` as its one source file.
@@ -103,13 +105,13 @@ let ``A change to a source file builds the program again, for the page to reload
     let outcome =
         serving directory.Path port (fun client ->
             let first = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
-            File.WriteAllText(main, counter.Replace("init = 0", "init = 10"))
+            File.WriteAllText(main, counter.Replace("start = 0", "start = 10"))
             waitForBuild client "2"
             let second = (get client "/app.wasm").Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
             Assert.NotEqual<byte array>(first, second)
             // A write to what the build writes is no change to the program.
             File.WriteAllText(Path.Combine(directory.Path, "out", "notes.txt"), "built")
-            File.WriteAllText(main, counter.Replace("init = 0", "init = \"ten\" +"))
+            File.WriteAllText(main, counter.Replace("start = 0", "start = \"ten\" +"))
             let deadline = DateTime.UtcNow.AddSeconds 5.0
             while DateTime.UtcNow < deadline do
                 Assert.Equal("2", build client)

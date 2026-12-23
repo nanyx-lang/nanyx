@@ -3,10 +3,7 @@
   does in `app` and the drawing in `view`.
 module main
 
-import (
-  app
-  view
-)
+import app
 
-@entry
-def main = (init = Book.new(), update = Book.update, view = view)
+@model
+def start = Book.new()
