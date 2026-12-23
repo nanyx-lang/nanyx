@@ -366,6 +366,11 @@ after, so a reader never sees half of one and writers need no lock: two processe
 their own. When there are more than 16, a process writes them again as one, with the last answer to each question
 and the bytes those name, and deletes the ones it read. Bytes no answer names any longer are left behind then.
 
+**A store can say that it has not kept a thing, and nothing worse.** No file in it can fail a command. A file that
+is no sound segment, cut short or with an index that doesn't hold together, is passed over and removed. Bytes that
+can't be read, or that are not the bytes their fingerprint is of, are bytes the store doesn't have, and the answer
+is worked out again. A file left by a process that stopped while writing is removed once it is an hour old.
+
 A store of 50,000 answers that each read ten others is one segment of 14 MB. Opening it takes 59 ms and reading 2,000
 answers' bytes from it 10 ms, in a debug build. The 59 ms is all index, read whole; it is the first thing to look at
 if a cold command's time is the store's. A command with nothing changed never pays it
@@ -827,9 +832,11 @@ where the engine first answers the compiler's questions.
   doesn't have: what it read first, and its bytes only if it is asked for. A second process over a saved store has
   budgets of its own (`store.budgets`). Not built yet: the store of the standard library that ships with the
   compiler, choosing the directory by the compiler's build, forgetting the answers of definitions that are gone, and
-  keeping `Linked` and `Compiled` apart from the segments. Until it is saved, the store also holds the bytes of every
-  answer worked out, those since replaced among them, and a save writes them all: a process that goes on needs only
-  the last.
+  keeping `Linked` and `Compiled` apart from the segments. After its review: a damaged store is one that has kept
+  less, with tests that damage one in six ways and change an answer's bytes on disk; until it is saved it holds the
+  bytes of the last answer to each key and no other; and a segment is written straight to its file, a segment made
+  of others reading one answer's bytes at a time. Still as it was: opening a segment makes a string for every key,
+  which is most of the 59 ms.
 - **Budgets** (`Budget`, in the same project, and `engine.budgets` beside its tests): the file's format, the check
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
   questions. The test that a kept answer is what a fresh engine works out is there too. A budget counts looks as

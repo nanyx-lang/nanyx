@@ -70,6 +70,12 @@ let ``What an engine has from a store through changes is what one with no store 
 
 let private idOf (kind: string) (key: string) : AnswerId = struct (kind, key)
 
+/// A segment's bytes: `blobs` by fingerprint, and `answers`.
+let private segmentOf (blobs: (Fingerprint * byte array) list) (answers: (AnswerId * StoredAnswer) list) : byte array =
+    use stream = new MemoryStream()
+    Segment.write stream blobs answers
+    stream.ToArray()
+
 /// An answer with the bytes `bytes`, that read `read`.
 let private answerOf (bytes: byte array) (read: (AnswerId * Fingerprint) list) : StoredAnswer =
     { Fingerprint = Fingerprint.ofBytes (System.ReadOnlySpan bytes)
@@ -170,8 +176,123 @@ let ``An answer that stands but whose bytes the store no longer has is worked ou
         let answers =
             use store = Store.Open directory
             [ for kind, key in [ "length", "a"; "length", "b"; "even", "a"; "even", "b" ] -> idOf kind key, (store.Answer(idOf kind key)).Value ]
-        File.WriteAllBytes(path, Segment.write [] answers)
+        File.WriteAllBytes(path, segmentOf [] answers)
         let again, work, _ = processOver directory true [ "a", "four"; "b", "three" ]
         Assert.Equal((true, false), again)
         // Each `even` stands, and is worked out for want of its bytes. Its `length` is then read, and worked out too.
         Assert.Equal<Map<string, int>>(Map [ "even", 2; "even looked at", 2; "length", 2; "length looked at", 2 ], work))
+
+/// The one segment of the store in `directory`, and its bytes.
+let private onlySegment (directory: string) =
+    let path = Assert.Single(Directory.GetFiles(directory, "*.segment"))
+    path, File.ReadAllBytes path
+
+[<Fact>]
+let ``A segment whose index is damaged is passed over and removed, whatever the damage`` () =
+    let kept = answerOf [| 1uy; 2uy; 3uy |] []
+    let whole = segmentOf [ kept.Fingerprint, [| 1uy; 2uy; 3uy |] ] [ idOf "length" "a", kept ]
+    // The index starts after the three bytes of the one answer, with how many answers' bytes there are.
+    let damaged (change: byte array -> unit) =
+        let bytes = Array.copy whole
+        change bytes
+        bytes
+    let damages =
+        [ "a count far too large", damaged (fun bytes -> System.BitConverter.GetBytes(System.Int32.MaxValue).CopyTo(bytes, 3))
+          "a count below nothing", damaged (fun bytes -> System.BitConverter.GetBytes(-1).CopyTo(bytes, 3))
+          "bytes placed outside the file", damaged (fun bytes -> System.BitConverter.GetBytes(1_000_000L).CopyTo(bytes, 3 + 4 + 16))
+          "an answer of an id that is not in the table", damaged (fun bytes -> bytes[bytes.Length - 12 - 24] <- 200uy)
+          "an index of other bytes", damaged (fun bytes -> for at in 3 .. bytes.Length - 13 do bytes[at] <- 0xFFuy)
+          "an index that starts after the file's end", damaged (fun bytes -> System.BitConverter.GetBytes(System.Int64.MaxValue).CopyTo(bytes, bytes.Length - 12)) ]
+    for name, bytes in damages do
+        withTempDir (fun directory ->
+            let path = Path.Combine(directory, "damaged.segment")
+            File.WriteAllBytes(path, bytes)
+            use store = Store.Open directory
+            Assert.True((store.Segments = 0), name)
+            Assert.True((store.Answer(idOf "length" "a") = ValueNone), name)
+            Assert.False(File.Exists path, name))
+    // The same bytes undamaged are a segment.
+    withTempDir (fun directory ->
+        File.WriteAllBytes(Path.Combine(directory, "whole.segment"), whole)
+        use store = Store.Open directory
+        Assert.Equal(ValueSome kept, store.Answer(idOf "length" "a")))
+
+[<Fact>]
+let ``Bytes on disk that are not the bytes their fingerprint is of are bytes the store doesn't have`` () =
+    withTempDir (fun directory ->
+        let kept = answerOf [| 1uy; 2uy; 3uy |] []
+        (use store = Store.Open directory
+         store.Keep(idOf "length" "a", kept, [| 1uy; 2uy; 3uy |])
+         store.Save())
+        let path, bytes = onlySegment directory
+        bytes[1] <- 9uy
+        File.WriteAllBytes(path, bytes)
+        use store = Store.Open directory
+        // The answer is known, and its bytes are not there to read.
+        Assert.Equal(ValueSome kept, store.Answer(idOf "length" "a"))
+        Assert.Equal<byte array voption>(ValueNone, store.Blob kept.Fingerprint))
+
+[<Fact>]
+let ``An answer whose bytes on disk have been changed is worked out again, and the command goes on`` () =
+    withTempDir (fun directory ->
+        processOver directory true [ "a", "four"; "b", "three" ] |> ignore
+        let path, bytes = onlySegment directory
+        // Every byte of the answers' bytes, which come first: each is one of `even` or four of `length`.
+        for at in 0..9 do bytes[at] <- bytes[at] ^^^ 0x55uy
+        File.WriteAllBytes(path, bytes)
+        let again, work, _ = processOver directory true [ "a", "four"; "b", "three" ]
+        Assert.Equal((true, false), again)
+        Assert.Equal(2, work |> Map.find "even")
+        Assert.False(work.ContainsKey "even from the store"))
+
+[<Fact>]
+let ``A file left by a process that stopped while writing is removed once it is old, and one being written is left`` () =
+    withTempDir (fun directory ->
+        let abandoned = Path.Combine(directory, "abandoned.writing")
+        let beingWritten = Path.Combine(directory, "now.writing")
+        File.WriteAllBytes(abandoned, [| 1uy |])
+        File.WriteAllBytes(beingWritten, [| 1uy |])
+        File.SetLastWriteTimeUtc(abandoned, System.DateTime.UtcNow.AddHours -2.0)
+        use store = Store.Open directory
+        Assert.False(File.Exists abandoned)
+        Assert.True(File.Exists beingWritten))
+
+[<Fact>]
+let ``The bytes of an answer since worked out again are let go before the store is saved`` () =
+    withTempDir (fun directory ->
+        use store = Store.Open directory
+        let bytesOf (round: int) : byte array = Array.create 1000 (byte round)
+        for round in 1..50 do
+            store.Keep(idOf "length" "a", answerOf (bytesOf round) [], bytesOf round)
+        // One answer, the last, and its thousand bytes.
+        Assert.Equal(1000L, store.UnsavedBytes)
+        // Two answers with the same bytes hold them once, and they stay while either names them.
+        store.Keep(idOf "length" "b", answerOf (bytesOf 50) [], bytesOf 50)
+        Assert.Equal(1000L, store.UnsavedBytes)
+        store.Keep(idOf "length" "a", answerOf (bytesOf 51) [], bytesOf 51)
+        Assert.Equal(2000L, store.UnsavedBytes)
+        Assert.Equal<byte array voption>(ValueSome(bytesOf 50), store.Blob((answerOf (bytesOf 50) []).Fingerprint))
+        store.Save()
+        Assert.Equal(0L, store.UnsavedBytes))
+
+[<Fact>]
+let ``Many threads keep, read and save at once, and the next process has every answer`` () =
+    withTempDir (fun directory ->
+        let threads, each = 8, 200
+        let bytesOf (thread: int) (index: int) : byte array = System.BitConverter.GetBytes(thread * 100_000 + index)
+        (use store = Store.Open directory
+         System.Threading.Tasks.Parallel.For(0, threads, fun thread ->
+             for index in 0 .. each - 1 do
+                 let bytes = bytesOf thread index
+                 let answer = answerOf bytes []
+                 store.Keep(idOf "length" $"{thread}-{index}", answer, bytes)
+                 Assert.Equal<byte array voption>(ValueSome bytes, store.Blob answer.Fingerprint)
+                 if index % 25 = 0 then store.Save())
+         |> ignore
+         store.Save())
+        use opened = Store.Open directory
+        for thread in 0 .. threads - 1 do
+            for index in 0 .. each - 1 do
+                let bytes = bytesOf thread index
+                let answer = (opened.Answer(idOf "length" $"{thread}-{index}")).Value
+                Assert.Equal<byte array voption>(ValueSome bytes, opened.Blob answer.Fingerprint))
