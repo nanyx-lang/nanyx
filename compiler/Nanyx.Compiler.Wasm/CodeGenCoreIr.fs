@@ -23,6 +23,10 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitionFunctions = step "taking unit payloads off tags" (fun () -> definitionFunctions |> List.map withoutUnitPayloads.Of)
     let startFunction = startFunction |> Option.map withoutUnitPayloads.Of
     let definitionFunctions, startFunction = checkedAfter "lowering" (definitionFunctions, startFunction)
+    let definitionFunctions =
+        step "tail recursion modulo cons" (fun () -> CoreIrTailCons.rewrite cachedNames CoreIrLowerInput.startFunctionName definitionFunctions startFunction)
+    CoreIrTailCons.dump "lowered" definitionFunctions
+    let definitionFunctions, startFunction = checkedAfter "tail recursion modulo cons" (definitionFunctions, startFunction)
 
     // Inlining, over the whole module at once, since a function is inlined as it is once calls are inlined into it.
     let definitionFunctions, startFunction =
@@ -84,6 +88,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let counted =
         step "reference counting" (fun () -> CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting")
         |> fun counted -> step "reusing blocks" (fun () -> CoreIrReuse.insert counted |> CoreIrCheck.after "reuse")
+    CoreIrTailCons.dump "counted" counted
     let start = startFunction |> Option.map (fun _ -> List.last counted)
     let definitionFunctions =
         step "closures' owning entries" (fun () -> CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted))

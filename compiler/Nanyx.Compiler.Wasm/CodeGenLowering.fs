@@ -58,7 +58,8 @@ let internal exportNameOf (functionContextRequirements: Map<string, ContextMembe
     if func.TypeArguments.IsEmpty
        && not (specialisations.Contains func.Name)
        && not (functionContextRequirements.ContainsKey func.Source)
-       && not (CoreIrTagReturns.isPartsName func.Name) then
+       && not (CoreIrTagReturns.isPartsName func.Name)
+       && not (CoreIrTailCons.isIntoName func.Name) then
         Some func.Source
     else None
 

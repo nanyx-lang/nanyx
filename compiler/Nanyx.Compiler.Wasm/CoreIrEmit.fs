@@ -854,6 +854,11 @@ type private FunctionEmitter(context: EmitContext) =
                 $"i32.const {context.ArrayDataAddress(element, values)}\n    i32.const {size * values.Length}"
                 touching "memory.copy"
                 "i32.const 0" ]
+        // The holes of `CoreIrTailCons`.
+        | CallRuntime(name, [], _) when name = Helpers.holeEmpty -> "i32.const 0"
+        | CallRuntime(name, [ cell; AInt offset ], _) when name = Helpers.holeAddress -> join "\n    " [ atoms [ cell ]; $"i32.const {offset}\n    i32.add" ]
+        | CallRuntime(name, [ hole; value ], _) when name = Helpers.holeFill -> join "\n    " [ atoms [ hole; value ]; store (atomType value) 0; "i32.const 0" ]
+        | CallRuntime(name, [ value ], _) when name = Helpers.holeFilled -> atoms [ value ]
         // A list cell's tail is given up and the list, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; tail ], _) when name = Intrinsics.listSetTail ->
             let listTy = atomType cell

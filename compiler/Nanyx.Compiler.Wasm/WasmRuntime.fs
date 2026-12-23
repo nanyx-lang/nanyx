@@ -155,6 +155,12 @@ module Helpers =
     let retain = Names.retain
     let reuseObject = "__nanyx_reuse_object"
     let listConsAt = "__nanyx_list_cons_at"
+    /// A place in a new object that is filled in later (see `CoreIrTailCons`): the value that stands in it, the address of
+    /// the one at an offset in an object, filling the one at an address, and an object whose holes are all filled.
+    let holeEmpty = "__nanyx_hole_empty"
+    let holeAddress = "__nanyx_hole_address"
+    let holeFill = "__nanyx_hole_fill"
+    let holeFilled = "__nanyx_hole_filled"
     let tagBoxAt = "__nanyx_tag_box_at"
     /// A string in double quotes, escaped as a string literal is written: what `dbg` prints a string as.
     let stringQuote = "__nanyx_string_quote"
@@ -209,6 +215,8 @@ module Helpers =
     /// leave a payload in its return slot, which the caller takes over from there (see `returnSlot`).
     let operandUse (name: string) (index: int) =
         if name = listCons
+           || (name = holeFill && index = 1)
+           || name = holeFilled
            || (name = listConcat && index = 1)
            || (name = NyxCompiler.Intrinsics.marraySet && index = 2)
            || (name = NyxCompiler.Intrinsics.arrayWrite && index = 2)

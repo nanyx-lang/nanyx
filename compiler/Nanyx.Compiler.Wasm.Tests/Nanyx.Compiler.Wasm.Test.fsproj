@@ -435,6 +435,7 @@
     <Compile Include="Features\Tags\PackedPayloadTests.fs" />
     <Compile Include="Features\TailCalls\RunTailCallTests.fs" />
     <Compile Include="Features\TailCalls\SelfTailCallTests.fs" />
+    <Compile Include="Features\TailCalls\TailConsTests.fs" />
     <Compile Include="Features\TailCalls\StackOverflowTests.fs" />
     <Compile Include="Features\Types\RunTypeMatchTests.fs" />
     <Compile Include="Features\Types\RunTypeBuildTests.fs" />

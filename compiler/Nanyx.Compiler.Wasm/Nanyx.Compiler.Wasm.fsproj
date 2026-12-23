@@ -95,6 +95,7 @@
     <Compile Include="WatUnreferenced.fs" />
     <Compile Include="CoreIrEmitReads.fs" />
     <Compile Include="CoreIrSplitPoints.fs" />
+    <Compile Include="CoreIrTailCons.fs" />
     <Compile Include="CoreIrBlockArrays.fs" />
     <Compile Include="TaskLowering.fs" />
     <Compile Include="WasmScheduler.fs" />
