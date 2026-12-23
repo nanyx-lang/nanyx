@@ -489,8 +489,8 @@ function used as a value has a wrapper today, `half$fn`; here that wrapper build
 that call is not a tail call and keeps a frame. By the rule above, a function that gives parts tail-calls only
 functions that give parts, so the only such frame is where a whole-giving function, or a wrapper, calls a parts-giving
 one. From there no chain of tail calls leads back to a function that gives its tag whole, so a chain keeps one such
-frame at most, however long it runs. Today's second versions don't have this rule, and a loop through a function
-value can run out of stack in one ([#4329](https://github.com/nanyx-lang/nanyx/issues/4329)).
+frame at most, however long it runs. Today's second versions follow the same rule: a function that breaks it has none
+([Returning a tag without its cell](../deep-dives/memory-management#returning-a-tag-without-its-cell)).
 
 Functions that tail-call each other are summarised as a group. Each starts as giving parts, the most a summary can
 promise, and one that ends in a way the rule doesn't allow gives its tag whole, and so does each that tail-calls it.

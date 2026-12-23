@@ -133,3 +133,38 @@ println(picked(30))
     Assert.Equal(0L, reportedMemory "live at exit" outcome)
     // No call takes the tag apart as its parts, so `pick` has no second version.
     Assert.DoesNotContain("(func $pick$parts ", transpileWat source)
+
+/// `go(n)` calls itself through a function value `bounce` is given, in tail position all the way round. Its result is
+/// what a match takes apart at once, as `half`'s is.
+let private bouncing =
+    normalized """def bounce: int, int, list(int -> #some(int) | #none) -> #some(int) | #none = { n, spins, ks ->
+  if spins > 0 then bounce(n, spins - 1, ks)
+  else match ks
+    | [k, ..._] -> k(n)
+    | [] -> #none
+}
+
+def go: int -> #some(int) | #none = { n ->
+  if n == 0 then #some(42) else bounce(n - 1, 1, [go])
+}
+
+def shown: int -> string = { n ->
+  match go(n)
+    | #some(x) -> "matched {x}"
+    | #none -> "none"
+}
+
+println(shown(1000000))
+"""
+
+[<Fact>]
+let ``A loop through a function value whose result a match takes apart at once uses no stack`` () =
+    runSource bouncing |> assertRan "matched 42\n"
+
+[<Fact>]
+let ``A function that tail-calls a function value has no second version, nor has one that tail-calls that`` () =
+    let wat = transpileWat bouncing
+    Assert.Contains("return_call_indirect", functionText "bounce" wat)
+    Assert.Contains("return_call $bounce", functionText "go" wat)
+    Assert.DoesNotContain("(func $bounce$parts ", wat)
+    Assert.DoesNotContain("(func $go$parts ", wat)
