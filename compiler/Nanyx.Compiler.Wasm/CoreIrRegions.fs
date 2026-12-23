@@ -82,7 +82,7 @@ let promoteName (ty: IrType) = "__nanyx_promote_" + Identifiers.sanitizeIdentifi
 
 /// `k` of `operands`, each temporary among them held in a local, made by `newLocal`, first: so that code that reads
 /// them may run before what `k` makes, which reads them too.
-let private settled (newLocal: IrType -> Var) (operands: Atom list) (k: Atom list -> Expr) : Expr =
+let settled (newLocal: IrType -> Var) (operands: Atom list) (k: Atom list -> Expr) : Expr =
     let bindings =
         operands
         |> List.map (fun atom ->

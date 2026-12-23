@@ -20,10 +20,10 @@ let lower (newLocal: IrType -> Var) (name: string) (atoms: Atom list) (ty: IrTyp
         match atomType list with
         | IrList element -> k (Expr.make (CallRuntime(Helpers.holeAddress, [ list; AInt(int64 (CoreIrLayout.tailOffset element)) ], true)) ty)
         | other -> internalError $"'{name}' on '{IrType.show other}', which is not a list"
-    | [ region; _; list ] when name = Intrinsics.listFillHole ->
+    | [ _; _; list ] when name = Intrinsics.listFillHole ->
         if CoreIrRegions.canHoldMutable (atomType list) then
             CoreIrRegions.withBarrier newLocal WasmRegions.Names.regionStoreOn atoms (fun atoms -> k (Expr.make (CallRuntime(Helpers.holeFill, atoms.Tail, false)) ty))
         else
-            // The region is read all the same: every temporary has to be.
-            Expr.doThen (Expr.make (Atom region) (atomType region)) (k (Expr.make (CallRuntime(Helpers.holeFill, atoms.Tail, false)) ty))
+            // Nothing is promoted, so the region isn't needed: it may be a temporary, which has to be read, so it is in a local.
+            CoreIrRegions.settled newLocal atoms (fun atoms -> k (Expr.make (CallRuntime(Helpers.holeFill, atoms.Tail, false)) ty))
     | _ -> CoreIrRegions.withBarrier newLocal WasmRegions.Names.regionStoreOutermost atoms (fun atoms -> k (Expr.make (CallRuntime(name, atoms, false)) ty))
