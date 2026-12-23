@@ -1,7 +1,10 @@
 module state
 
 export type State = (count: int, message: #some(string) | #none)
+
+@model
 export def State.default: State = (count = 0, message = #none)
+
 export type Msg = #increment | #decrement | #messageDismissed
 
 export def handleIncrement: State -> State = { state ->

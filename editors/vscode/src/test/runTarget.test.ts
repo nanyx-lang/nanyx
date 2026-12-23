@@ -3,7 +3,7 @@ import * as assert from "node:assert/strict";
 import * as fs from "fs";
 import * as path from "path";
 import { targetOf } from "../live";
-import { entryLenses, entryLines, filesInPackages, runArguments, runDirectory, runTaskDefinition } from "../runTarget";
+import { entryLenses, entryLine, filesInPackages, runArguments, runDirectory, runTaskDefinition } from "../runTarget";
 
 const app = path.join("/work", "app");
 const geometry = path.join(app, "src", "geometry.nyx");
@@ -42,9 +42,17 @@ test("the task that runs a file is of a task type the extension declares, with e
     assert.ok(required in definition, `the task has no '${required}', which its type requires`);
   }
 });
-test("entryLines finds each line marking a def @entry, and not one in a comment or of another attribute", () => {
-  assert.deepEqual(entryLines("module main\n\n@entry\ndef main = {\n}\n"), [2]);
-  assert.deepEqual(entryLines("@entry def main = {\r\n}\r\n@test\ndef `adds` = {\n  -- @entry\n}\n@entryish\n"), [0]);
+test("entryLine finds the first line marking an entry point, and not one in a comment or of the compiler's own attributes", () => {
+  assert.equal(entryLine("module main\n\n@entry\ndef main = {\n}\n"), 2);
+  assert.equal(entryLine("@entry def main = {\r\n}\r\n@test\ndef `adds` = {\n  -- @entry\n}\n"), 0);
+  assert.equal(entryLine("@test\ndef `adds` = {\n  -- @entry\n}\n@entryish\n"), undefined);
+});
+
+test("entryLine finds a part of a program whose host names its own attributes", () => {
+  assert.equal(entryLine("module main\n\n@test\ndef `adds` = {}\n\n@allow(unusedBindings)\n@update\ndef update = {}\n\n@view\nexport def view = {}\n"), 6);
+  assert.equal(entryLine("@view\n@allow(unusedBindings)\nexport def view = {}\n"), 0);
+  assert.equal(entryLine("context Ask = (\n  @resumes\n  ask: () -> int\n)\n\n@extern(\"env\", \"f\")\ndef f: int -> int\n"), undefined);
+  assert.equal(entryLine("type A = (\n  @json(name)\n  b: int\n)\ndef a = 1\n"), undefined);
 });
 
 test("an @entry's lenses run and debug its package, or else the file", () => {

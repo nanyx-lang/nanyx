@@ -195,7 +195,7 @@ class LiveMode {
         const active = this.activeTarget();
         if (active) {
             const info = await this.infoOf(active.document);
-            // A package's entry point is known from its `@entry` file: another of its files has none of its own.
+            // A package's entry point is known from a file that marks one: another of its files has none of its own.
             if (info && (active.target.kind === "script" || info.entry !== null)) {
                 this.infos.set(active.target.key, info);
             }
@@ -237,7 +237,7 @@ class LiveMode {
         }
         const active = this.activeTarget();
         if (!active) {
-            return [{ label: "Open a .nyx file", tooltip: "Live mode re-runs a script, or a package's @entry, on every save." }];
+            return [{ label: "Open a .nyx file", tooltip: "Live mode re-runs a script, or a package's program, on every save." }];
         }
         const info = this.infos.get(active.target.key);
         const tests = this.testsOf(active.document.fileName);

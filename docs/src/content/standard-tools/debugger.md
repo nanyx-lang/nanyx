@@ -154,7 +154,7 @@ replay under the debugger checks it: a replay that reaches a call at another sta
 with the message, and continuing ends it ([NYX0321](./errors#nyx0321-replay-that-diverged)).
 
 A browser app is replayed differently: `nanyx run --replay <file>` opens a timeline saved from its page, replays its
-messages from `init` and pauses at the last step, to step through in the Timeline view rather than the debugger
+messages from the first model and pauses at the last step, to step through in the Timeline view rather than the debugger
 ([Saving a timeline](./hosts#saving-a-timeline)).
 
 # Stepping backwards

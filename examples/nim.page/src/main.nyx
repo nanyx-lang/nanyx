@@ -5,7 +5,6 @@ module main
 import (
   game
   model
-  view
 )
 
 --| The game after a computer player whose strategy is `strategy` has moved: the strategy is the
@@ -92,6 +91,7 @@ def computerMoveDue: Model -> #some(int, int) | #none = { model ->
 
 --| The next model, for `msg`. When it is a computer player's turn, a `later` gives their move after a
   pause, as a message of its own.
+@update
 def update: [Async, Later(Msg), Random] Model, Msg -> Model = { model, msg ->
   def next =
     match msg
@@ -118,6 +118,3 @@ def update: [Async, Later(Msg), Random] Model, Msg -> Model = { model, msg ->
       next with (waiting = true)
     | #none -> next
 }
-
-@entry
-def main = (init = Model.start, update = update, view = view)

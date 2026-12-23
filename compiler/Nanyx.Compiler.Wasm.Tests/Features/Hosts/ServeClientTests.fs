@@ -54,12 +54,14 @@ dependencies = [(package = "shared", from = #path("../shared"))]
 
 import shared/greetings as greetings
 
+@update
 def update: int, () -> int = { count, _ -> count + 1 }
 
+@view
 def view: int -> Html(()) = { _ -> div([]) { text(greetings.hello("page")) } }
 
-@entry
-def main = (init = 0, update = update, view = view)
+@model
+def start = 0
 """
 
 /// The value of the header `name` of `response`, from its headers or its content's.

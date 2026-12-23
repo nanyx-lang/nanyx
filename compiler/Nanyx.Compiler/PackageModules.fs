@@ -62,7 +62,8 @@ type PackageModules =
       TestHost: (Host * PackageModules) option
       /// For the build of a program made of parts (see `Host.TakesParts`), the root the compiler makes up for it, a file
       /// of the package but for its `Files`, and the attributes of its parts. None for any other build, and for an
-      /// editor's check of one file.
+      /// editor's compile of one file, which makes one of its own (see `PartChecks`). No module but the root is checked
+      /// otherwise for it.
       EntryRoot: EntryRootFile option }
 
 module PackageModules =
@@ -90,6 +91,9 @@ module PackageModules =
         |> Option.map (fun (declaration, exported, syntax) ->
             { Module = declaration |> Option.map (fun (name, _) -> name, exported)
               Marked = EntryRoots.marked syntax })
+
+    /// What the file at `filePath` declares when its text is `source`, an editor's unsaved text; None if it does not parse.
+    let internal declarationOf (filePath: string) (source: string) = declares filePath source
 
     /// What the file at `filePath` declares as it is on disk; None if it does not parse.
     let private readDeclaration (filePath: string) : FileDeclaration option =

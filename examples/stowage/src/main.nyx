@@ -30,6 +30,7 @@ def played: [Random] Game, Msg -> Game = { game, msg ->
   run, from before a pause or a game over, is dropped. Whenever the game is left running, the next
   tick is asked for, for when the load is next due to fall: after a tick of the run, or when the
   message started a new run.
+@update
 def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, msg ->
   def now = ticks()
 
@@ -61,9 +62,10 @@ def update: [Async, Clock, Random, Later(Msg)] Model, Msg -> Model = { model, ms
   next
 }
 
-@entry
-def main = (
-  init = Model(game = Game.new(0), last = 0ms)
-  update = update
-  view = { model -> view(model.game) }
-)
+@model
+def start = Model(game = Game.new(0), last = 0ms)
+
+@view
+def page: Model -> Html(Msg) = { model ->
+  view(model.game)
+}

@@ -8,6 +8,7 @@ package = (
     root = "browser.host"
     prelude = "browser.prelude"
     settings = (port = 3000, title = "", stylesheets = [])
+    entries = (model = #one, update = #one, view = #one)
     start = #exported
     runner = "runner"
   )

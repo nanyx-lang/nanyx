@@ -792,7 +792,7 @@ module release
 def main = { () -> () }
 ```
 
-This reports `A package has one `@entry`, but 'build.nyx' and 'release.nyx' both mark a def with it: keep one of them`,
+This reports `A program has one `@entry`, but 'build.nyx' and 'release.nyx' both mark a def with it: keep one of them`,
 at the second. To fix it, keep the `@entry` of the program the package is, and make the others modules it
 imports, or packages of their own.
 
@@ -1108,11 +1108,11 @@ attribute away for a member that runs and returns. Code that calls the member le
 
 The package's host runs several defs together, each marked with
 [an attribute of its own](./hosts#naming-its-entry-points), and the package marks some of them but not all. It is
-reported where the manifest names the host. No example can show it, since it takes a host of its own:
+reported where the manifest names the host, or, in a script, at the first there is. No example can show it, since it takes a host of its own:
 
 ```text
 app.nyxp:5:8: error NYX0061: Program with an entry point missing '@view'
-  The host 'acme.loop.host' runs the defs marked `@model`, `@update` and `@view` together, but this package marks none with `@view`
+  The host 'acme.loop.host' runs the defs marked `@model`, `@update` and `@view` together, but none is marked with `@view`
 ```
 
 To fix it, mark the def that is the missing part. The host's documentation says what each is.
@@ -2274,9 +2274,10 @@ To fix it, make the call where something supplies the context: inside a call tha
 `use` that loads an instance of any other. An entry point whose type is written, or that has another shape too, is
 told so at `@entry`.
 
-An entry point that is a record, as the [browser host](./hosts#the-browser-host)'s `init`, `update` and
-`view` are, is checked a field at a time: a field that doesn't fit is the error, at that field, with the type the host
-expects of it and the one it has.
+The parts of a program whose host takes several, as the [browser host](./hosts#the-browser-host) does `@model`, `@update`
+and `@view`, are checked one at a time. One that doesn't fit is the error, at its attribute, with the type expected of
+it and the one it has, and which of the others it is at odds with. An entry point that is a record is checked a field at
+a time in the same way.
 
 A component build, `nanyx build`, runs the entry point under the host's component root, which may provide fewer contexts
 than `nanyx run` does, and says so: the HTTP host's component root doesn't provide `KeyValue` yet, so a program that

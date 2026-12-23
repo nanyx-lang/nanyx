@@ -47,6 +47,24 @@ let ofDefs (state: InferState) (subst: Subst) (topLevel: Symbol list) : Map<Symb
         | _ -> None)
     |> Map.ofList
 
+/// The contexts each of `topLevel`, a module's own top-level defs, requires, by its name, where they are of a type with no
+/// variables, as `[Later(Msg)] int -> ()`'s is: the backend reads such a type here, since the def's own need not name it,
+/// in every module the def is inlined into (see `TypedModule.DeclaredContexts`). `contextTypes` are the module's
+/// `ContextTypes`, which `subst` resolves.
+let declared (subst: Subst) (contextTypes: Map<SymbolId, Ty list>) (topLevel: Symbol list) : (string * Ty list) list =
+    let ofKnownType (context: Ty) =
+        match context with
+        | TyAlias(_, args, _)
+        | TyApply(_, args) -> args |> List.exists (TypeEnv.freeTyVars >> Set.isEmpty)
+        | _ -> false
+    topLevel
+    |> List.choose (fun symbol ->
+        contextTypes
+        |> Map.tryFind symbol.Id
+        |> Option.map (List.map (Unifier.apply subst))
+        |> Option.filter (List.exists ofKnownType)
+        |> Option.map (fun contexts -> symbol.Name, contexts))
+
 /// The type and the contexts of each of `symbols`, the defs an import brings in, by its symbol, as
 /// `TypedModule.ImportedContextTypes` holds them. `contextTypes` and `symbolTypes` are the imported module's
 /// `ContextTypes` and the types of its defs before `subst`, its substitution, resolves them. The variables are

@@ -50,11 +50,11 @@ maintainer on 2026-11-30, and what is still open.
   Kept the model
   The model changed at Model.todos[].done: replayed 42 messages
   Replayed 17 of 42 messages: Fetch /api/items differs, live from there
-  Restarted from init: message 3 no longer reads as a Message
+  Restarted from the start: message 3 no longer reads as a Message
   ```
 
 - **A console program that keeps its state.** A program can take a shape that keeps state apart from code: a terminal
-  UI written as `init`, `update` and `view` over the planned `Terminal` context
+  UI written as a model, an `update` and a `view` over the planned `Terminal` context
   ([Libraries for a host](./hosts#libraries-for-a-host)) would reload as the browser host does.
 
 # Open questions
@@ -63,6 +63,6 @@ maintainer on 2026-11-30, and what is still open.
   and written through its own encoding, not its description's structure; which is the context it provides
   ([#2721](https://github.com/nanyx-lang/nanyx/issues/2721)), and what its shape hash covers, is open. Until it is
   settled, a model holding a map, a set, a sized number or a nominal type of the app's is replayed rather than carried,
-  and a message holding one starts the app from `init`.
+  and a message holding one starts the app from its `@model`.
 - **How long a message log is kept.** A long session's replay takes as long as the session's messages take to run
   again. Whether to keep a snapshot of the model now and then, and replay from the newest one that still reads, is open.

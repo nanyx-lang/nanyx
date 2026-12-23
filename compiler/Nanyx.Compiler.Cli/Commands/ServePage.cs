@@ -21,7 +21,7 @@ internal static partial class CliCommands
     /// manifest changes, or a local dependency's (see <see cref="SourceWatcher"/>). A build that fails is said, and the last one that didn't is served on. With
     /// <paramref name="refused"/>, an option that changes how a program runs, which a page's program can't have, it
     /// builds nothing and says why. With <paramref name="record"/>'s <c>Replay</c>, a saved timeline of the app (see
-    /// <c>SavedTimelines</c>), the page opens it: it replays the timeline's messages from <c>init</c> and pauses at its last
+    /// <c>SavedTimelines</c>), the page opens it: it replays the timeline's messages from the first model and pauses at its last
     /// step. A timeline saved by a build whose model's or messages' types differ from this one's is refused (NYX0320), or,
     /// with <c>Live</c>, read as this build's types are, going on live where the code diverges.
     /// </summary>
@@ -114,7 +114,7 @@ internal static partial class CliCommands
                         && !read.ResultValue.SequenceEqual(SavedTimelines.shapesIn(output)))
                     {
                         Volatile.Write(ref opened, null);
-                        Report("The build changed the app's types, so a page opened now starts from init, not from the timeline.");
+                        Report("The build changed the app's types, so a page opened now starts from the first model, not from the timeline.");
                     }
 
                     Interlocked.Increment(ref build);

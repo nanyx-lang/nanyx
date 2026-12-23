@@ -127,3 +127,36 @@ def main = {
 }
 """
     runSource source |> assertRan "list of 1, list of 2, pair 4, boxed s, nested 1\n"
+
+[<Fact>]
+let ``Run - an import's helper requires a context applied to a type nothing else in its annotation names`` () =
+    // The helper is inlined with the import, and the backend read what its contexts are of only for the program's own defs:
+    // it failed with NYX0301, `Later_Msg_startLater`'s type not being known (#4340).
+    let updates =
+        normalized """export module updates
+
+export type Msg = #go | #gone
+
+export context Later(a) = (startLater: (() -> a) -> int)
+
+def started: [Later(Msg)] int -> int = { n -> startLater { #gone } + n }
+
+export def update: [Later(Msg)] int -> int = { n -> started(n) }
+"""
+    let main =
+        normalized """import lib/updates as updates & (Later)
+
+def main = { ->
+  use Later(
+    startLater = { f ->
+      match f()
+        | #go -> 1
+        | #gone -> 2
+    }
+  )
+  println("{updates.update(40)}")
+}
+
+main()
+"""
+    runWithLib [ "updates.nyx", updates ] main |> assertRan "42\n"

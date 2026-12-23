@@ -248,9 +248,9 @@ function runEnvironment(environment) {
 function debugRunArguments(target, selection, portFile) {
     return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
 }
-/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+/** Whether `text`, a file's, marks an entry point, as `@entry` does: a file with one is a program, debugged as one, though it has tests. */
 function hasEntry(text) {
-    return (0, runTarget_1.entryLines)(text).length > 0;
+    return (0, runTarget_1.entryLine)(text) !== undefined;
 }
 /**
  * Why a debug run of tests ended before its debugger listened, in a line: the first error its build reported, as

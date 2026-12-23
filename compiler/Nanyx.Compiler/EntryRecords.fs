@@ -15,9 +15,27 @@ let private fieldsOf (value: Expression) =
     | RecordExpr fields -> fields |> List.choose (function NamedField(name, fieldValue) -> Some (name, fieldValue) | PositionalField _ -> None)
     | _ -> []
 
+/// `fields`, each what a field is and what is expected of it, with those at odds with the fewest of the others first, so
+/// that where one is at odds with two that agree, as a model with the `update` and the `view` of another, it is the one
+/// that doesn't fit.
+let private inAgreement fields =
+    let fits constraints = Solving.unify constraints |> Result.isOk
+    if fits fields then fields
+    else
+        fields
+        |> List.filter (fun field -> fits [ field ])
+        |> fun fitting -> fitting |> List.sortBy (fun field -> fitting |> List.filter (fun other -> not (fits [ field; other ])) |> List.length)
+
+/// Whether `ty` is a record, tag or union that goes by no name, as `(count = 0)`'s is.
+let private isUnnamed (ty: Ty) =
+    match ty with
+    | TyRecord _ | TyTag _ | TyUnion _ -> true
+    | _ -> false
+
 /// `state` with the entry point `name`'s value, `value`, checked against the parameter of its host's `run` (see
 /// `InferState.EntryRuns`), with the variables that the fields that name defs settle settled, if `value` is a record
-/// literal and the parameter is a record. A field whose def doesn't fit settles nothing: `checkFields` reports it.
+/// literal and the parameter is a record. A field whose def doesn't fit, by itself or with the others (see `inAgreement`),
+/// settles nothing: `checkFields` reports it.
 let expect (env: TypeEnv) (name: Identifier) (value: Expression) (state: InferState) : InferState =
     match value.Kind, state.EntryRuns |> Map.tryFind name with
     | RecordExpr _, Some run ->
@@ -26,18 +44,26 @@ let expect (env: TypeEnv) (name: Identifier) (value: Expression) (state: InferSt
         | TyFunc(parameter, _, _) ->
             match Unifier.unalias parameter with
             | TyRecord(expectedFields, _) ->
-                let settling, state =
+                let named, state =
                     fieldsOf value
-                    |> List.fold (fun (settling, state) (fieldName, fieldValue) ->
+                    |> List.fold (fun (named, state) (fieldName, fieldValue) ->
                         match fieldValue.Kind, expectedFields |> Map.tryFind fieldName with
-                        | IdentifierExpr named, Some expected ->
-                            match TypeEnv.tryFind named env with
+                        | IdentifierExpr written, Some expected ->
+                            match TypeEnv.tryFind written env with
                             | Some scheme ->
                                 let found, state = instantiate state scheme
-                                let candidate = settling @ [ found, expected, Assignable, fieldValue.Span ]
-                                if Solving.unify candidate |> Result.isOk then candidate, state else settling, state
-                            | None -> settling, state
-                        | _ -> settling, state) ([], state)
+                                named @ [ found, expected, Assignable, fieldValue.Span ], state
+                            | None -> named, state
+                        | _ -> named, state) ([], state)
+                // A type that goes by a name settles before one that doesn't, so that the model is `update`'s `State`, with
+                // its fields' defaults and units, though the def of the first one writes no type.
+                let settling =
+                    named
+                    |> List.sortBy (fun (found, _, _, _) -> isUnnamed found)
+                    |> inAgreement
+                    |> List.fold (fun settling field ->
+                        let candidate = settling @ [ field ]
+                        if Solving.unify candidate |> Result.isOk then candidate else settling) []
                 match Solving.unify settling with
                 | Ok subst -> ExpectedLiterals.expect (Unifier.apply subst parameter) state value
                 | Error _ -> state

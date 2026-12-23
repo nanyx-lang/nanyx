@@ -42,12 +42,17 @@ def main: Request -> Response = { request ->
 
 type Msg = #increment | #decrement
 
+@model
+def start = 0
+
+@update
 def update: int, Msg -> int = { count, msg ->
   match msg
     | #increment -> count + 1
     | #decrement -> count - 1
 }
 
+@view
 def view: int -> Html(Msg) = { count ->
   div([]) {
     button([onClick(#decrement)]) { text("-") }
@@ -55,9 +60,6 @@ def view: int -> Html(Msg) = { count ->
     button([onClick(#increment)]) { text("+") }
   }
 }
-
-@entry
-def main = (init = 0, update = update, view = view)
 """
                   .ReplaceLineEndings "\n" } ]
 

@@ -341,11 +341,11 @@ module internal ModuleLinking =
             | Some found -> acc |> Map.add name found
             | None -> acc) byName
 
-    /// The names of the values `imported` exports: its own exported definitions, and those it re-exports from its
-    /// blocks.
+    /// The names of the values `imported` exports: its own exported definitions, those it re-exports from its blocks, and
+    /// those of the program's parts, exported or not, which only the build's root imports (see `ComponentDefs.Parts`).
     let internal exportedValues (imported: CheckedModule) : Set<string> =
         let own = SyntaxTree.exportedValueNames imported.Own
-        imported.BlockReExports |> List.fold (fun acc (name, target) -> if own.Contains target then acc.Add name else acc) own
+        imported.BlockReExports |> List.fold (fun acc (name, target) -> if own.Contains target || Attributes.isPartName name then acc.Add name else acc) own
 
     /// The names of the types and contexts `imported` exports: its own, and those it re-exports from its blocks.
     let internal exportedTypes (imported: CheckedModule) : Set<string> =
@@ -594,20 +594,25 @@ module internal ModuleLinking =
                 | _ -> None)
         checkedModule.Inlined @ ownItems
 
-    /// The types of the definitions `inlinedItemsForImport` inlines, by the names they are inlined under, so that
-    /// the backend knows them as it knows the importer's own (the layout of an imported record, say). The library's
-    /// definition a definition of the module's own shadows keeps its name (see `CheckedModule.OwnRenames`).
-    let internal inlinedTypesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, Ty> =
+    /// `byName`, what is known of the definitions `inlinedItemsForImport` inlines by the names the imported module's backend
+    /// knows them by, by the names they are inlined under. The library's definition a definition of the module's own
+    /// shadows keeps its name (see `CheckedModule.OwnRenames`).
+    let internal byInlinedName (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (byName: Map<string, 'a>) : Map<string, 'a> =
         let renames = inlinedRenames qualified item checkedModule
         let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
         let written = checkedModule.OwnRenames |> Map.toSeq |> Seq.map (fun (own, renamed) -> renamed, own) |> Map.ofSeq
-        checkedModule.Typed.Types
-        |> Seq.map (fun (KeyValue(name, ty)) ->
+        byName
+        |> Seq.map (fun (KeyValue(name, found)) ->
             match written |> Map.tryFind name with
-            | Some own -> rename own, ty
-            | None when checkedModule.OwnRenames.ContainsKey name -> name, ty
-            | None -> rename name, ty)
+            | Some own -> rename own, found
+            | None when checkedModule.OwnRenames.ContainsKey name -> name, found
+            | None -> rename name, found)
         |> Map.ofSeq
+
+    /// The types of the definitions `inlinedItemsForImport` inlines, by the names they are inlined under, so that
+    /// the backend knows them as it knows the importer's own (the layout of an imported record, say).
+    let internal inlinedTypesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, Ty> =
+        byInlinedName qualified item checkedModule checkedModule.Typed.Types
 
     /// The instances the calls in the definitions `inlinedItemsForImport` inlines find, with the definitions they name
     /// by the names those are inlined under: a private `__toString_1` a module derives is `two.__toString_1` (#1812).

@@ -5,16 +5,15 @@ order: 3
 ---
 
 > **Status: part built.** A host can [name its attributes](../standard-tools/hosts#naming-its-entry-points), and take the
-> defs they mark as the parts of one program ([#4339](https://github.com/nanyx-lang/nanyx/issues/4339)). This page is
-> about the rest: the browser host's own attributes ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)), and
-> attributes that mark any number of defs ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)). The questions still
-> open are at the end.
+> defs they mark as the parts of one program, as [the browser host](../standard-tools/hosts#the-browser-host) does with
+> `@model`, `@update` and `@view`. This page is about the rest: attributes that mark any number of defs
+> ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)). The questions still open are at the end.
 
 A program under most hosts has one entry point, the def marked `@entry`. That suits a command-line program. It suits
 other programs less well:
 
-- **A browser app** is three things, a model, an update and a view, and has to gather them into a record to have one def
-  to mark.
+- **A browser app** is three things, a model, an update and a view, and would have to gather them into a record to have
+  one def to mark.
 - **A functions host**, in the style of Azure Functions, runs a program that is many functions, each with a trigger of
   its own: a request, a schedule, a message on a queue. The platform has to know the triggers before it runs anything.
   This page calls that host [NxFn](https://github.com/nanyx-lang/nxfn), a working title.
@@ -69,7 +68,7 @@ Each is still an ordinary def. A test calls `takeOrder` with an `Order`, and nee
 
 A host's manifest names its attributes in `entries`. `#one` and `#optional` attributes are built: they mark the parts of
 one program, which the compiler passes to the host's `run` as a record
-([Naming its entry points](../standard-tools/hosts#naming-its-entry-points)). The browser host's would be:
+([Naming its entry points](../standard-tools/hosts#naming-its-entry-points)). The browser host's are:
 
 ```nanyx fragment
 -- nanyx.browser.host
@@ -273,25 +272,21 @@ The last two keep the trigger in one file and the function in another, and nothi
 
 # Plan
 
-1. **The browser host takes `@model`, `@update` and `@view`**
-   ([#4340](https://github.com/nanyx-lang/nanyx/issues/4340)), and its examples and docs move to them. The editor has to
-   learn of them too: its **Run** links and live mode look for `@entry`, a part that doesn't fit is reported by a build
-   and not yet as you type, and a script, as the playground runs, can't have parts yet.
-2. **`#many`** ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)): the calls, `dispatch`, and the list in the
-   module and in `program.json`.
-3. **A first NxFn**, with HTTP and timer triggers under `nanyx run`, and a way to fire one entry point by hand with an
-   event from a file.
-4. **A platform**, chosen then: what turns the list into its files, and carries its events to the module.
+The [browser host](../standard-tools/hosts#the-browser-host) takes `@model`, `@update` and `@view`. What is left:
 
-The first is useful with no functions host at all.
+1. **`#many`** ([#4341](https://github.com/nanyx-lang/nanyx/issues/4341)): the calls, `dispatch`, and the list in the
+   module and in `program.json`.
+2. **A first NxFn**, with HTTP and timer triggers under `nanyx run`, and a way to fire one entry point by hand with an
+   event from a file.
+3. **A platform**, chosen then: what turns the list into its files, and carries its events to the module.
 
 # Open questions
 
 - **Triggers from libraries**: what `Events` holds, and how a platform learns to raise an event it doesn't know
   ([above](#triggers-from-libraries)).
-- **Whether the browser host keeps its record.** Three attributes read well where the parts are in different modules.
-  The record keeps them together, and settles the model's type from the outside in, so an unannotated `update` is
-  checked against the model, not only compared with it.
+- **Types from the outside in.** A record written in one place could settle the model's type for the parts that don't
+  write theirs. Parts that are defs of their own are each inferred alone, then compared, so an `@update` whose parameters
+  need a type to be inferred at all has to write them.
 - **Set-up shared by the entry points**, such as configuration read once. It could be an `#optional` attribute, such as
   `@setup`, whose value each handler is given. That needs a host with both kinds of attribute, which this page leaves
   out.

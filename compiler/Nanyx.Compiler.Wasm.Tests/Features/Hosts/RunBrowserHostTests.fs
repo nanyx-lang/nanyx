@@ -50,6 +50,7 @@ let ``An input's text comes to its handler, and a view's properties, flags, styl
     let main =
         """module main
 
+@view
 def view: string -> Html(#typed(string)) = { name ->
   div([]) {
     input([value(name), onInput({ text -> #typed(text) })])
@@ -59,13 +60,14 @@ def view: string -> Html(#typed(string)) = { name ->
   }
 }
 
+@update
 def update: string, #typed(string) -> string = { _, msg ->
   match msg
     | #typed(text) -> text
 }
 
-@entry
-def main = (init = "", update = update, view = view)
+@model
+def start = ""
 """
     let views = build directory main |> runWith [ 0, "Ada \"the\" \\ first" ]
     let viewOf (name: string) =
@@ -78,14 +80,16 @@ let ``A key pressed or let go comes to its handler as a Key, read from the name 
     let main =
         """module main
 
+@update
 def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
 
+@view
 def view: list(string) -> Html(string) = { seen ->
   div([onKeyDown({ key -> "down {key}" }), onKeyUp({ key -> "up {key}" })]) { text(string.join(seen, "; ")) }
 }
 
-@entry
-def main = (init = [], update = update, view = view)
+@model
+def start = []
 """
     let views = build directory main |> runWith [ 0, "ArrowUp"; 0, " "; 0, "q"; 1, "ArrowUp"; 0, "Shift"; 0, "é" ]
     let viewOf (seen: string) = $"""["div",[],[],"",null,[["keydown",0],["keyup",1]],["{seen}"]]"""
@@ -101,14 +105,16 @@ let ``A pointer pressed and let go comes to its handlers, which the view gives t
     let main =
         """module main
 
+@update
 def update: list(string), string -> list(string) = { seen, msg -> [...seen, msg] }
 
+@view
 def view: list(string) -> Html(string) = { seen ->
   button([onPointerDown("down"), onPointerUp("up")]) { text(string.join(seen, " ")) }
 }
 
-@entry
-def main = (init = [], update = update, view = view)
+@model
+def start = []
 """
     let views = build directory main |> runWith [ 0, ""; 1, ""; 0, "" ]
     let viewOf (seen: string) = $"""["button",[],[],"",null,[["pointerdown",0],["pointerup",1]],["{seen}"]]"""
@@ -130,6 +136,7 @@ type Msg = #load | #loaded(string) | #tick | #increment
 
 type Model = (count: int, log: string)
 
+@update
 def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg ->
   match msg
     | #load ->
@@ -150,6 +157,7 @@ def update: [Async, Clock, Http, Later(Msg)] Model, Msg -> Model = { model, msg 
     | #tick -> model with (log = model.log ++ " tick")
 }
 
+@view
 def view: Model -> Html(Msg) = { model ->
   div([]) {
     button([onClick(#load)]) { text("load") }
@@ -158,8 +166,8 @@ def view: Model -> Html(Msg) = { model ->
   }
 }
 
-@entry
-def main = (init = (count = 0, log = ""), update = update, view = view)
+@model
+def start = (count = 0, log = "")
 """
 
 [<Fact>]
@@ -265,7 +273,7 @@ let ``A task later started that finishes while the app is paused is held until i
             [ { At = 0L; Handler = 0; Scope = 0; Text = "" } ]
             [ command 100L 6 0; command 900L 1 0; command 1000L 8 0; command 1100L 1 0 ]
             (fun _ -> { After = 800L; Status = 200; Body = "slow" })
-    // Paused at 100, the tick at 500 and the answer at 800 wait: the steps are `init` and `#load` until it resumes.
+    // Paused at 100, the tick at 500 and the answer at 800 wait: the steps are the start and `#load` until it resumes.
     Assert.Equal<string list>([ "paused"; "2"; "resumed"; "4" ], run.Answers |> List.map snd)
     Assert.Equal("0 load tick slow", shown (snd (List.last run.Views)))
 
@@ -282,6 +290,6 @@ let ``The timeline keeps its limit of steps, the first among them, and says so o
     let run =
         build directory counter
         |> runPage clicks [ command 10L 1 0; command 11L 4 0; command 12L 4 1; command 13L 4 999 ] (fun url -> failwith $"No answer for {url}")
-    // 1003 steps, `init` and 1002 clicks, kept as 1000: `init`, then the oldest after it dropped, so step 1 is the fourth click's.
+    // 1003 steps, the start and 1002 clicks, kept as 1000: the start, then the oldest after it dropped, so step 1 is the fourth click's.
     Assert.Equal<string list>([ "1000"; "0"; "4"; "1002" ], run.Answers |> List.map snd)
     Assert.Equal<string list>([ "The timeline keeps 1000 steps: the oldest after the first are dropped from here on" ], run.Notes)

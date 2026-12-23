@@ -296,12 +296,14 @@ let counter =
 
 type Msg = #increment | #decrement
 
+@update
 def update: int, Msg -> int = { count, msg ->
   match msg
     | #increment -> count + 1
     | #decrement -> count - 1
 }
 
+@view
 def view: int -> Html(Msg) = { count ->
   div([]) {
     button([onClick(#decrement)]) { text("-") }
@@ -310,8 +312,8 @@ def view: int -> Html(Msg) = { count ->
   }
 }
 
-@entry
-def main = (init = 0, update = update, view = view)
+@model
+def start = 0
 """
 
 /// The counter's view of `count`, as the page reads it.

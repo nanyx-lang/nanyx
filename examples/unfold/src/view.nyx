@@ -295,6 +295,7 @@ def outputView: Model -> Html(Msg) = { model ->
 }
 
 --| The whole page: the title and the samples, and the two panes.
+@view
 export def view: Model -> Html(Msg) = { model ->
   div([class("app")]) {
     header([class("top")]) {

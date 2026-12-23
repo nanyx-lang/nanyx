@@ -162,15 +162,15 @@ module Linters =
     /// the linters are given and then the order each reported them, without those an `@allow` suppresses.
     let run (options: LinterOptions) (model: SemanticModel) : Diagnostic list =
         Nanyx.Phases.time Nanyx.Phases.Linting <| fun () ->
-        // A linter checks the code as it is written, not the defs a test build adds to run its tests (#3555).
+        // A linter checks the code as it is written, not the defs a build adds to run its tests (#3555) or its program's parts.
         let written (item: TopLevelItem) =
             match item.Kind with
-            | Def (ValueDef(_, name, _, _)) -> not (Attributes.isAddedForTests name)
+            | Def (ValueDef(_, name, _, _)) -> not (Attributes.isAdded name)
             | _ -> true
         let model =
             { model with
                 Syntax = model.Syntax |> List.filter written
-                Symbols = model.Symbols |> Map.filter (fun _ symbol -> not (Attributes.isAddedForTests symbol.Name)) }
+                Symbols = model.Symbols |> Map.filter (fun _ symbol -> not (Attributes.isAdded symbol.Name)) }
         options.Linters |> List.collect (runOne options model) |> applyAllows options model
 
     /// What `runKept` keeps of a run: the options and the source it ran with, and what it gave.

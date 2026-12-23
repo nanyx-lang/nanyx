@@ -70,7 +70,7 @@ function watchPackageFiles() {
     return [manifests, manifests.onDidCreate(update), manifests.onDidDelete(update), vscode.window.onDidChangeVisibleTextEditors(update)];
 }
 /**
- * Shows **Run** and **Debug** links above each `@entry` of a `.nyx` file on disk (see `EntryLens`): **Run** runs its
+ * Shows **Run** and **Debug** links above the first entry point of a `.nyx` file on disk (see `EntryLens`): **Run** runs its
  * package, or else the file, as the editor title's run buttons do, and **Debug** debugs the same program.
  */
 function registerEntryLenses(commands) {

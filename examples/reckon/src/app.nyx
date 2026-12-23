@@ -258,6 +258,7 @@ def redo: Book -> Book = { book ->
 }
 
 --| `book` after `msg`.
+@update
 export def Book.update: Book, Msg -> Book = { book, msg ->
   match msg
     | #select(at) -> clicked(book, at)

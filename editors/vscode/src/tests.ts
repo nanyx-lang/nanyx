@@ -1,5 +1,5 @@
 import * as path from "path";
-import { entryLines } from "./runTarget";
+import { entryLine } from "./runTarget";
 
 /**
  * The test explorer's model, apart from VS Code: what `nanyx test --format json` writes, one object a line, read into
@@ -394,9 +394,9 @@ export function debugRunArguments(target: string, selection: Selection, portFile
   return [...runArguments(target, selection), "--debug", "--dap-port", "0", "--dap-port-file", portFile];
 }
 
-/** Whether `text`, a file's, marks a def `@entry`: a file with one is a program, debugged as one, though it has tests. */
+/** Whether `text`, a file's, marks an entry point, as `@entry` does: a file with one is a program, debugged as one, though it has tests. */
 export function hasEntry(text: string): boolean {
-  return entryLines(text).length > 0;
+  return entryLine(text) !== undefined;
 }
 
 /**

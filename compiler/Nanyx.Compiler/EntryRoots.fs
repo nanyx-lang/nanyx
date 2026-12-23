@@ -72,7 +72,7 @@ module EntryRoots =
                     | [ only ] -> $"{only} marks {several.Length} defs with it"
                     | [ _; _ ] as both -> $"{Diagnostics.listed both} both mark a def with it"
                     | all -> $"{Diagnostics.listed all} each mark a def with it"
-                Diagnostics.at DiagnosticCodes.SeveralEntryPoints second.Span $"A package has one `@{attribute.Name}`, but {where}: keep one of them"
+                Diagnostics.at DiagnosticCodes.SeveralEntryPoints second.Span $"A program has one `@{attribute.Name}`, but {where}: keep one of them"
                 |> Diagnostics.about $"@{attribute.Name}"
                 |> Diagnostics.withRelated first.Span $"'{first.Name}' is marked here"
                 |> Some
@@ -86,12 +86,21 @@ module EntryRoots =
         | _ :: _ as missing when List.exists has host.Entries ->
             let shown (attributes: EntryAttribute list) = attributes |> List.map (fun attribute -> $"`@{attribute.Name}`")
             let needed = host.Entries |> List.filter (_.Optional >> not) |> shown |> Diagnostics.listed
-            let message = $"The host '{host.Package}' runs the defs marked {needed} together, but this package marks none with {missing |> shown |> Diagnostics.listedOr}"
+            let message = $"The host '{host.Package}' runs the defs marked {needed} together, but none is marked with {missing |> shown |> Diagnostics.listedOr}"
             let error =
                 if SourceSpan.isNone span then Diagnostics.general DiagnosticCodes.MissingEntryPoint message
                 else Diagnostics.at DiagnosticCodes.MissingEntryPoint span message
             Some(error |> Diagnostics.about $"@{missing.Head.Name}")
         | _ -> None
+
+    /// What keeps the parts `module'`, the script `file`'s syntax, marks from being a program under `host`, which takes
+    /// parts: those `repeated` and `missing` find in it alone, a missing one at the first there is.
+    let problemsOfScript (host: Host) (file: string) (module': Module) : Diagnostic list =
+        match marked module' with
+        | [] -> []
+        | first :: _ as marked ->
+            let files = [ { File = file; Module = None; Marked = marked } ]
+            repeated Path.GetFileName (Some host) files @ Option.toList (missing first.Span host files)
 
     /// The path a program's root is compiled as, in `directory`, its package's: `__entry.nyx`, or, where there is a file
     /// of that name, whose text the root's would hide, `__entry2.nyx`, and so on.
@@ -103,7 +112,7 @@ module EntryRoots =
     let private recordName = "__program"
 
     /// The source of the root that passes `parts` to the host, and the parts with their places in it: a module that
-    /// imports each part's stand-in (see `Attributes.standInName`) from its module, and marks the record of them
+    /// imports each part from its module, by its `Attributes.partName`, and marks the record of them
     /// `@entry`. The field of an `#optional` attribute is left out if nothing is marked with it, as the field
     /// `subscriptions?: ...` of a type may be, and is otherwise given as the option it is.
     let private rootSource (host: Host) (parts: ModulePart list) =
@@ -111,13 +120,13 @@ module EntryRoots =
             parts
             |> List.groupBy _.Module
             |> List.map (fun (moduleName, parts) ->
-                let names = parts |> List.map (fun part -> Attributes.standInName part.Def.Attribute) |> String.concat ", "
+                let names = parts |> List.map (fun part -> Attributes.partName part.Def.Attribute) |> String.concat ", "
                 $"import {moduleName} as ({names})\n")
             |> String.concat ""
         let field (attribute: EntryAttribute) =
             match parts |> List.exists (fun part -> part.Def.Attribute = attribute.Name), attribute.Optional with
-            | true, false -> Some $"{attribute.Name} = {Attributes.standInName attribute.Name}"
-            | true, true -> Some $"{attribute.Name}? = #some({Attributes.standInName attribute.Name})"
+            | true, false -> Some $"{attribute.Name} = {Attributes.partName attribute.Name}"
+            | true, true -> Some $"{attribute.Name}? = #some({Attributes.partName attribute.Name})"
             | false, _ -> None
         let start = $"module __entry\n\n{imports}\n@{Attributes.entryAttribute}\ndef {recordName} = ("
         let source, placed =

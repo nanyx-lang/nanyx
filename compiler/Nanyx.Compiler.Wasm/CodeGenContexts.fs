@@ -450,7 +450,7 @@ let declaredContextsOf (typed: TypedModule) (defs: (string * TypeExpr option * E
         |> Seq.choose (fun symbol -> typed.ContextTypes |> Map.tryFind symbol.Id |> Option.map (fun contexts -> (symbol.Name, symbol.Declaration.File), contexts))
         |> Map.ofSeq
     defs
-    |> List.choose (fun (name, _, value) -> bySymbol |> Map.tryFind (name, value.Span.File) |> Option.map (fun contexts -> name, contexts))
+    |> List.choose (fun (name, _, value) -> bySymbol |> Map.tryFind (name, value.Span.File) |> Option.orElse (typed.DeclaredContexts |> Map.tryFind name) |> Option.map (fun contexts -> name, contexts))
     |> Map.ofList
 
 /// The type the argument at `argumentIndex` of the context at `contextIndex` is, among the `count` contexts a function's

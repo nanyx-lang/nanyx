@@ -16,6 +16,7 @@ type Model = (count: int, level: int)
 
 type Msg = #add | #wall(int) | #next
 
+@update
 def update: Model, Msg -> Model = { model, msg ->
   match msg
     | #add -> model with (count = model.count + 1)
@@ -27,6 +28,7 @@ def walls: int -> Html(Msg) = { level ->
   div([class("walls")]) { button([onClick(#wall(level))]) { text("wall {level}") } }
 }
 
+@view
 def view: Model -> Html(Msg) = { model ->
   div([]) {
     button([onClick(#add)]) { text("{model.count}") }
@@ -35,8 +37,8 @@ def view: Model -> Html(Msg) = { model ->
   }
 }
 
-@entry
-def main = (init = Model(count = 0, level = 0), update = update, view = view)
+@model
+def start = Model(count = 0, level = 0)
 """
 
 /// A click of the handler numbered `handler` in the scope `scope`, at the start.
@@ -89,7 +91,7 @@ let ``A part left out of a view is forgotten, and drawn in full when it comes ba
                 """lazy(key = "walls-{model.level}", render = { walls(model.level) })""",
                 """if model.shown then lazy(key = "walls-{model.level}", render = { walls(model.level) })"""
             )
-            .Replace("init = Model(count = 0, level = 0)", "init = Model(count = 0, level = 0, shown = true)")
+            .Replace("start = Model(count = 0, level = 0)", "start = Model(count = 0, level = 0, shown = true)")
     let views = viewsAfter main [ click 0 1; click 0 1 ]
     let without = """["div",[],[],"",null,[],[["button",[],[],"",null,[["click",0]],["0"]],["button",[],[],"",null,[["click",1]],["next"]]]]"""
     Assert.Equal<string list>([ wallsView 0 (drawnWalls 0 1); without; wallsView 0 (drawnWalls 0 2) ], views)
@@ -145,6 +147,7 @@ def wall: int -> Html(Msg) = { i ->
   div([class("wall"), style("transform", "translate3d({(i % 40) * 50}px, 0px, {(i // 40) * 50}px)")]) { }
 }
 
+@view
 def view: int -> Html(Msg) = { frame ->
   div([onClick(#tick)]) {
     div([class("camera"), style("transform", "translateZ({frame}px)")]) {
@@ -154,8 +157,11 @@ def view: int -> Html(Msg) = { frame ->
   }
 }
 
-@entry
-def main = (init = 0, update = { frame, _ -> frame + 1 }, view = view)
+@model
+def start = 0
+
+@update
+def update = { frame, _ -> frame + 1 }
 """
 
 [<Fact>]

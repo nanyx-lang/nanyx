@@ -39,6 +39,6 @@ reload number and the editor at the address live mode's task prints:
 - **Other programs.** A console or HTTP program's recorded calls could be its timeline, scrubbed by running again to a
   call, as [stepping back](../standard-tools/debugger#stepping-backwards) does. WebAssembly's memory is one array of
   bytes, so a snapshot of it between calls, when no call is under way, would make that quick; whether that's worth it is
-  open. A program written as `init`, `update` and `view` over a terminal would travel as a browser app does.
+  open. A program written as a model, an `update` and a `view` over a terminal would travel as a browser app does.
 - **The server model.** An app run on the server with its page as its UI ([Web apps](./web-apps#one-program-on-the-server))
   has the same shape, so its host can keep the same timeline, a model per open page.

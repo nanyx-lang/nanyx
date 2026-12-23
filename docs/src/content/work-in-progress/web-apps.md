@@ -68,7 +68,7 @@ The other model, as Blazor Server and Phoenix LiveView run it: one application, 
 its UI. Every event goes to the server, the server's `update` runs, and the page gets the new view.
 
 The browser host is most of the way there already. It runs the app apart from the page, in a worker, sends each view to
-the page as JSON and gets events back. A host that runs the same `init`, `update` and `view` on the server, one model
+the page as JSON and gets events back. A host that runs the same `@model`, `@update` and `@view` on the server, one model
 for each open page, and carries the views and the events over a WebSocket in place of a worker's messages, needs no
 change to the app. Its `update` is given the server's contexts, a database's among them, so it has no API to declare:
 steps 2 to 4 are what this model doesn't need.

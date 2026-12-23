@@ -33,7 +33,7 @@ export type LiveShow = "dbg" | "every";
 
 /** What the language server says of a file's entry point (`nanyx/liveMode`). */
 export interface LiveInfo {
-  /** `statements` for a script's, `entryDefinition` for a def marked `@entry`, or none. */
+  /** `statements` for a script's, `entryDefinition` for a def marked `@entry`, or as its host names one, or none. */
   entry: "statements" | "entryDefinition" | null;
   /** The contexts the entry point requires. */
   contexts: string[];
@@ -41,7 +41,7 @@ export interface LiveInfo {
 
 /**
  * What a live run runs, which its setting is kept for: a script, by its path, or a package, by the directory of its
- * manifest, whose `@entry` any of its files' saves re-run.
+ * manifest, whose program any of its files' saves re-run.
  */
 export interface LiveTarget {
   key: string;
@@ -180,7 +180,7 @@ export function rowsOf(target: LiveTarget, info: LiveInfo | undefined, on: boole
       {
         label: "No entry point or tests",
         description: target.name,
-        tooltip: "Live mode re-runs a script, or a package's @entry, and a file's tests, on every save."
+        tooltip: "Live mode re-runs a script, or a package's program, and a file's tests, on every save."
       }
     ];
   }

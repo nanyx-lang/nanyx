@@ -120,7 +120,7 @@ let ``A part missing is an error where the manifest names the host`` () =
     let code, at, message = Assert.Single(reported [ step; draw ])
     Assert.Equal(DiagnosticCodes.MissingEntryPoint.Code, code)
     Assert.Equal("app.nyxp: (package = \"acme.loop.host\", from = #path(\"../host\"))", at)
-    Assert.Equal("The host 'acme.loop.host' runs the defs marked `@model`, `@update` and `@view` together, but this package marks none with `@model`", message)
+    Assert.Equal("The host 'acme.loop.host' runs the defs marked `@model`, `@update` and `@view` together, but none is marked with `@model`", message)
 
 [<Fact>]
 let ``A file that doesn't parse isn't said to miss its part`` () =
@@ -136,9 +136,9 @@ let private problemWith (files: (string * string) list) =
 let ``A second def with one attribute is an error at it, in another file or the same one`` () =
     let other = "other.nyx", "module other\n\n@view\ndef other = { state -> \"\" }\n"
     let message = problemWith [ state; step; draw; other ]
-    Assert.Contains("other.nyx:3:1: error NYX0043: A package has one `@view`, but 'src/draw.nyx' and 'src/other.nyx' both mark a def with it: keep one of them", message)
+    Assert.Contains("other.nyx:3:1: error NYX0043: A program has one `@view`, but 'src/draw.nyx' and 'src/other.nyx' both mark a def with it: keep one of them", message)
     let twice = "draw.nyx", "module draw\n\n@view\ndef draw = { state -> \"\" }\n\n@view\ndef again = { state -> \"\" }\n"
-    Assert.Contains("draw.nyx:6:1: error NYX0043: A package has one `@view`, but 'src/draw.nyx' marks 2 defs with it: keep one of them", problemWith [ state; step; twice ])
+    Assert.Contains("draw.nyx:6:1: error NYX0043: A program has one `@view`, but 'src/draw.nyx' marks 2 defs with it: keep one of them", problemWith [ state; step; twice ])
 
 [<Fact>]
 let ``An attribute the host doesn't have is unknown, and the error lists the host's`` () =
@@ -233,15 +233,89 @@ let ``In a test build the attributes mark nothing`` () =
     Assert.Empty(build.Diagnostics)
     Assert.Equal<(string * int) list>([ "draw", 1 ], Package.testModules build)
 
+/// The compile an editor makes of `text`, unsaved, as the app's file `name`.
+let private typedAs (package: TempPackage) (name: string) (text: string) =
+    let path = pathIn package $"app/src/{name}"
+    Package.compileSourceWith (SeededPackages.user ()) Linters.none path (text: string)
+
 [<Fact>]
-let ``A script can't run under a host that takes parts`` () =
-    use package = appOf host [ "script.nyx", "" ]
-    let script = package.Path "script.nyx"
-    File.WriteAllText(script, "::host acme.loop.host ./host\n\n@model\ndef start = 1\n")
-    // The script is then read as one with no `::host`, whose attributes are the console host's.
-    let diagnostic = (Script.compileFileIn (SeededPackages.user ()) script).Diagnostics.Head
-    Assert.Equal(DiagnosticCodes.InvalidManifestValue.Code, diagnostic.Code)
-    Assert.Contains("runs a package, whose defs marked `@model`, `@update`, `@view` and `@finish` are its program, not a script", diagnostic.Message)
+let ``An editor says of the file it compiles that a part in it doesn't fit those in the other files`` () =
+    use package = appOf host [ state; step; draw ]
+    let text = "module draw\n\n@view\ndef draw = { state: int -> \"drawn\" }\n"
+    let diagnostic = Assert.Single((typedAs package "draw.nyx" text).Diagnostics)
+    Assert.Equal((DiagnosticCodes.EntryDoesNotFitHost.Code, "@view"), (diagnostic.Code, textAt text (spanOf diagnostic)))
+    Assert.StartsWith("It doesn't fit the def marked `@model`, which", diagnostic.Message)
+    // The files whose parts it is at odds with say nothing of it: each says what is wrong with its own.
+    File.WriteAllText(pathIn package "app/src/draw.nyx", text)
+    Assert.Empty((typedAs package "state.nyx" (snd state)).Diagnostics)
+
+[<Fact>]
+let ``An editor says that a file marks a def with an attribute another file's has`` () =
+    use package = appOf host [ state; step; draw; "other.nyx", "module other\n" ]
+    let text = "module other\n\n@view\ndef drawn = { state -> \"\" }\n"
+    let diagnostic = Assert.Single((typedAs package "other.nyx" text).Diagnostics)
+    Assert.Equal((DiagnosticCodes.SeveralEntryPoints.Code, "@view"), (diagnostic.Code, textAt text (spanOf diagnostic)))
+
+[<Fact>]
+let ``An editor says in the manifest that a part is missing`` () =
+    use package = appOf host [ state; step ]
+    let path = pathIn package "app/app.nyxp"
+    let diagnostic = Assert.Single((Package.compileManifestFrom (SeededPackages.user ()) path (File.ReadAllText path)).Diagnostics)
+    Assert.Equal(DiagnosticCodes.MissingEntryPoint.Code, diagnostic.Code)
+    Assert.StartsWith("The host 'acme.loop.host' runs the defs marked", diagnostic.Message)
+
+[<Fact>]
+let ``A file's parts are its entry point for live mode, with the contexts they require`` () =
+    use package = appOf host [ state; step; draw ]
+    let entry (name: string, text: string) = (typedAs package name text).Typed |> Option.bind LiveMode.entryOf |> Option.map _.Contexts
+    Assert.Equal(Some [ "Log" ], entry step)
+    Assert.Equal(Some [], entry draw)
+    Assert.Equal(None, entry ("other.nyx", "module other\n\nexport def one = 1\n"))
+
+[<Fact>]
+let ``A def that is a part isn't unused`` () =
+    use package = appOf host [ state; step; draw ]
+    let unused (name: string, text: string) =
+        let path = pathIn package $"app/src/{name}"
+        let modules = (okOf (Package.modulesFor (SeededPackages.user ()) path)).Value
+        (Compiler.compileSourceIn modules (everyLinter ()) path text).Diagnostics
+        |> List.filter (fun diagnostic -> diagnostic.Code = "default/unusedPrivateDefinitions")
+        |> List.map (spanOf >> textAt text)
+    Assert.Empty(List.collect unused [ state; step; draw ])
+    Assert.Equal<string list>([ "spare" ], unused ("draw.nyx", snd draw + "\ndef spare = 1\n"))
+
+/// The compile of a script under the host, whose text is `text` after its `::host`: each diagnostic's code, the text it is
+/// at and its message, and whether it has an entry point.
+let private script (text: string) =
+    use package = appOf host [ "a.nyx", "module a\n" ]
+    let path = package.Path "script.nyx"
+    let text = "::host acme.loop.host ./host\n\n" + text
+    File.WriteAllText(path, text)
+    let result = Script.compileFileIn (SeededPackages.user ()) path
+    let entry = result.Typed |> Option.bind LiveMode.entryOf
+    result.Diagnostics |> List.map (fun diagnostic -> diagnostic.Code, textAt text (spanOf diagnostic), diagnostic.Message), entry
+
+[<Fact>]
+let ``A script passes its parts to the host itself`` () =
+    let parts = "@model\ndef start = 1\n\n@update\ndef step = { count ->\n  line(\"step\")\n  count + 1\n}\n\n@view\ndef draw = { count -> \"{count}\" }\n"
+    let diagnostics, entry = script parts
+    Assert.Empty diagnostics
+    Assert.Equal(Some [ "Log" ], entry |> Option.map _.Contexts)
+    let diagnostics, entry = script (parts + "\n@finish\ndef finish = { -> line(\"done\") }\n")
+    Assert.Empty diagnostics
+    Assert.True entry.IsSome
+
+[<Fact>]
+let ``What is wrong with a script's parts is said at their attributes`` () =
+    let at (text: string) = script text |> fst |> List.map (fun (code, at, _) -> code, at)
+    let start, step, draw = "@model\ndef start = 1\n", "@update\ndef step = { count -> count + 1 }\n", "@view\ndef draw = { count -> \"{count}\" }\n"
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.MissingEntryPoint.Code, "@update" ], at (step + draw))
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.SeveralEntryPoints.Code, "@view" ], at (start + step + draw + draw.Replace("draw", "again")))
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.EntryDoesNotFitHost.Code, "@view" ], at (start + step + "@view\ndef draw = { text -> text ++ \"\" }\n"))
+    // Of the parts at odds, the one that is at odds with the most of the others is the one that doesn't fit.
+    let text = "@model\ndef start = \"\"\n"
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.EntryDoesNotFitHost.Code, "@model" ], at (text + step + "@view\ndef draw: int -> string = { count -> \"{count}\" }\n"))
+    Assert.Equal<(string * string) list>([ DiagnosticCodes.EntryDoesNotFitHost.Code, "@update" ], at (text + step + draw))
 
 /// The one problem with the manifest of a host whose `entries` is `entries`: its message, and the text it is at.
 let private entriesProblem (entries: string) =

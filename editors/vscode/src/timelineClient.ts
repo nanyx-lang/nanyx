@@ -34,7 +34,7 @@ export function send(address: string, line: string): Promise<Answer> {
 }
 
 /**
- * Asks the server of the app served at `address` to have its page reload, replaying the app's messages from `init` even
+ * Asks the server of the app served at `address` to have its page reload, replaying the app's messages from the first model even
  * when its model's type is unchanged; gives how many times it has been asked, or why it couldn't be.
  */
 export function replayFromStart(address: string): Promise<Answer> {

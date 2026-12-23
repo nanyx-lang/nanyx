@@ -1015,6 +1015,7 @@ import nanyx/random as random
 
 type Msg = #increment | #roll
 
+@update
 def update: [Random] int, Msg -> int = { count, msg ->
   match msg
     | #increment ->
@@ -1025,10 +1026,11 @@ def update: [Random] int, Msg -> int = { count, msg ->
       count + rolled
 }
 
+@view
 def view: int -> Html(Msg) = { count -> text("{count}") }
 
-@entry
-def main = (init = 0, update = update, view = view)
+@model
+def start = 0
 """
 
 /// A session for a recorded step of `dieApp`'s timeline, `step`, as the page's `carry` gives one (see `BrowserStep`).
@@ -1040,29 +1042,29 @@ let private stepSession (step: string) =
 [<Fact>]
 let ``A recorded step of a browser app runs its update once under the debugger, given the model before it and its message`` () =
     use client = stepSession "(model=#value(3),message=#value(#increment),raw=\"[]\")"
-    Assert.Equal<int list>([ 10 ], client.Launch [ 10 ])
-    Assert.Equal(("breakpoint", "update", 10, [ "count", "3" ]), stoppedWith client)
+    Assert.Equal<int list>([ 11 ], client.Launch [ 11 ])
+    Assert.Equal(("breakpoint", "update", 11, [ "count", "3" ]), stoppedWith client)
     client.Resume "next"
     let reason, name, line, locals = stoppedWith client
-    Assert.Equal(("step", "update", 11), (reason, name, line))
+    Assert.Equal(("step", "update", 12), (reason, name, line))
     Assert.Contains(("next", "4"), locals)
     // The step runs the same each time, so the session steps back in it as in a replay.
     client.Resume "stepBack"
-    Assert.Equal(("step", "update", 10, [ "count", "3" ]), stoppedWith client)
+    Assert.Equal(("step", "update", 11, [ "count", "3" ]), stoppedWith client)
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
 
 [<Fact>]
 let ``A recorded step's effects are answered from what it recorded, the same each time it steps back`` () =
     use client = stepSession "(model=#value(10),message=#value(#roll),raw=\"[[\\\"random\\\",\\\"12345\\\"]]\")"
-    Assert.Equal<int list>([ 14 ], client.Launch [ 14 ])
+    Assert.Equal<int list>([ 15 ], client.Launch [ 15 ])
     let reason, name, line, locals = stoppedWith client
-    Assert.Equal(("breakpoint", "update", 14), (reason, name, line))
+    Assert.Equal(("breakpoint", "update", 15), (reason, name, line))
     let rolled = locals |> List.find (fst >> (=) "rolled") |> snd
     client.Resume "stepBack"
-    Assert.Equal(("step", "update", 13), (let reason, name, line, _ = stoppedWith client in reason, name, line))
+    Assert.Equal(("step", "update", 14), (let reason, name, line, _ = stoppedWith client in reason, name, line))
     client.Resume "continue"
-    Assert.Equal(("breakpoint", "update", 14, locals), stoppedWith client)
+    Assert.Equal(("breakpoint", "update", 15, locals), stoppedWith client)
     Assert.Equal(rolled, locals |> List.find (fst >> (=) "rolled") |> snd)
     client.Resume "continue"
     Assert.Equal(0, client.Exited())
@@ -1078,7 +1080,7 @@ let ``A recorded step whose update makes a call the step doesn't have stops as a
 [<Fact>]
 let ``A recorded step whose message no longer reads as the app's says so, and runs no update`` () =
     use client = stepSession "(model=#value(3),message=#value(#reset),raw=\"[]\")"
-    client.Launch [ 10 ] |> ignore
+    client.Launch [ 11 ] |> ignore
     Assert.Equal(0, client.Exited())
     Assert.Equal<string list>([ "The message no longer reads as Msg: Msg no longer has the tag #reset" ], client.Notes)
 

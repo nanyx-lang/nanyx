@@ -656,10 +656,10 @@ compiler's minor version as the oldest the package builds with, `nanyx = "0.90"`
 makes a web server: its manifest names the [HTTP host](../walkthroughs/http-server), serving on port 3000,
 `host = (package = "nanyx.http.host", settings = (port = 3000))`, and its `@entry` is a `Request -> Response` that
 answers `/` and `/hello/<name>`. `nanyx new acme.counter --host nanyx.browser.host` makes an app for a web page: its
-manifest names the [browser host](./hosts#the-browser-host), serving on port 3000, and its `@entry` is a
-counter with a button each way, which `nanyx run` serves. `--host nanyx.cli.host` is the console program it makes
+manifest names the [browser host](./hosts#the-browser-host), serving on port 3000, and its `@model`, `@update` and
+`@view` are a counter with a button each way, which `nanyx run` serves. `--host nanyx.cli.host` is the console program it makes
 without one. Any other host is
-refused, since `nanyx new` doesn't know what its `@entry` takes: make the package on one of these, then name the host
+refused, since `nanyx new` doesn't know what its entry point takes: make the package on one of these, then name the host
 in the manifest's `host` ([Choosing a host](./hosts#choosing-a-host)).
 
 ## `nanyx migrate`

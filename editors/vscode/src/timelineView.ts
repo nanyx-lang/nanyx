@@ -254,7 +254,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   /**
    * Saves the app's timeline to a file the user chooses: its messages and what their effects were answered with, as the
    * page writes them, with the shape hashes of its build (#3779). `nanyx run --replay <file>` opens it, replaying the
-   * messages from `init` and pausing at the last step.
+   * messages from the first model and pausing at the last step.
    */
   private async save(): Promise<void> {
     const answer = await send(this.address, commandLine("save"));
@@ -282,7 +282,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   private async debugUpdate(): Promise<void> {
     const step = this.steps.selected;
     if (step === undefined || step === 0) {
-      void vscode.window.showInformationMessage("Nanyx: choose a step after the first in the Timeline view: init's has no update to debug.");
+      void vscode.window.showInformationMessage("Nanyx: choose a step after the first in the Timeline view: the first has no update to debug.");
       return;
     }
     const answer = await this.ask("carry", step);
@@ -313,7 +313,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   }
 
   /**
-   * Has the app's page reload, replaying its messages from `init` in the build it has now, as after fixing a bug in its
+   * Has the app's page reload, replaying its messages from the first model in the build it has now, as after fixing a bug in its
    * `update`: the model it keeps across a reload is otherwise the one the bug made. The timeline starts again.
    */
   private async replayFromStart(): Promise<void> {
@@ -420,7 +420,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
   <button id="pause">Pause</button>
   <button id="resume">Resume</button>
   <button id="resumeFrom">Resume from here</button>
-  <button id="replayFromStart" title="Reload the app, replaying its messages from init">Replay from start</button>
+  <button id="replayFromStart" title="Reload the app, replaying its messages from the first model">Replay from start</button>
   <button id="save" title="Save the timeline to a file, which nanyx run --replay opens">Save</button>
   <button id="debugUpdate" title="Run the selected step's update under the debugger">Debug this update</button>
 </div>
@@ -460,7 +460,7 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
       marks.replaceChildren(...data.steps.map((step, index) => {
         const mark = document.createElement("span");
         mark.style.left = data.steps.length > 1 ? (index / (data.steps.length - 1)) * 100 + "%" : "0";
-        mark.title = step.message || "init";
+        mark.title = step.message || "start";
         return mark;
       }));
       list.replaceChildren(...data.steps.map((step) => {
@@ -469,8 +469,8 @@ export class TimelineView implements vscode.WebviewViewProvider, vscode.TreeData
         const number = document.createElement("span");
         number.className = "number";
         number.textContent = String(step.number);
-        row.append(number, step.number === 0 ? "init" : step.message);
-        row.title = step.number === 0 ? "init" : step.message;
+        row.append(number, step.number === 0 ? "start" : step.message);
+        row.title = step.number === 0 ? "start" : step.message;
         return row;
       }));
     }

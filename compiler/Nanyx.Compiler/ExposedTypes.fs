@@ -81,8 +81,6 @@ let errors (origin: ModuleOrigin) (inferred: string -> Ty option) (module': Modu
             match item.Kind with
             | ModuleDecl(_, name) -> name, found
             | _ when SourceSpan.isNone item.Span -> moduleName, found
-            // Only the compiler's own root imports the stand-in of a part of the program.
-            | Def (ValueDef(_, name, _, _)) when Attributes.isStandIn name -> moduleName, found
             | Def (ValueDef(true, name, Some signature, _)) ->
                 moduleName, found @ typeExprErrors "its type" (shortName moduleName name) [ signature ]
             | Def (ValueDef(true, name, None, _)) ->

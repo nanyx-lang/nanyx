@@ -195,17 +195,19 @@ def declaresContext: TopLevelItem -> bool = { item ->
     | _ -> false
 }
 
---| The name of the def `second` is, when `first` marks it `@test` or `@entry`.
+--| The attributes the compiler gives a meaning under which nothing runs the def.
+def notRun: list(string) = ["allow", "extern", "import", "keepsDimension"]
+
+--| The name of the def `second` is, when `first` marks it `@test`, `@entry`, or with another attribute
+  its host names a part of a program by, as `@view`.
 def markedRun: TopLevelItem, TopLevelItem -> #some(string) | #skip = { first, second ->
   match first.kind, second.kind
-    | #attribute(a), #def(d) -> if a.name == "test" or a.name == "entry"
-      then #some(d.name)
-      else #skip
+    | #attribute(a), #def(d) -> if list.contains(notRun, a.name) then #skip else #some(d.name)
     | _ -> #skip
 }
 
---| The names of the defs marked `@test` or `@entry`, a `module name =` block's among them: a test
-  build runs the one, and the host calls the other.
+--| The names of the defs marked `@test`, or as an entry point, a `module name =` block's among them: a
+  test build runs the one, and the host calls the other.
 def runIn: list(TopLevelItem) -> list(string) = { items ->
   def marked =
     list.filterMap(
@@ -232,7 +234,7 @@ def runIn: list(TopLevelItem) -> list(string) = { items ->
 --| `unusedPrivateDefinitions`: a top-level def, type or context the module does not export, or a
   member of such a context, that nothing refers to. A reference from within the definition itself
   (a function calling itself, a type naming itself) is not a use, and one from a node desugaring
-  made is. Left alone: `@entry`'s def, a `@test`, a def an instance picks up from a type's
+  made is. Left alone: an entry point's def, a `@test`, a def an instance picks up from a type's
   attached definitions, and names starting with `_`. Its fixes remove the definition, or export
   it, for another module to use.
 export def unusedPrivateDefinitions: [Analysis] Module -> list(Report) = { m ->
