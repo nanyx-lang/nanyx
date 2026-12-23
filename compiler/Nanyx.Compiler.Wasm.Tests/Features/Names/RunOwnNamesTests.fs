@@ -1,7 +1,7 @@
 /// A program's own definitions and imports named like a definition the library exports (#3221): the program's code calls
-/// its own, or its import's, and the library's code and the host's keep calling the library's. An own definition that
-/// shadows one of the library's is named after its module in the backend, and the program's own imports are inlined
-/// under qualified names, as other packages' are (see `CheckedModule.OwnRenames`, `ModuleLinking.inlinedRenames`).
+/// its own, or its import's, and the library's code and the host's keep calling the library's. Each is known to the
+/// backend by its one name, the library's `ignore` as `nanyx/prelude:ignore`, so none takes another's place (see
+/// `ModuleLinking.inlinedRenames`).
 module TranspilerWasmTests.Features.Names.OwnNames
 
 open Xunit

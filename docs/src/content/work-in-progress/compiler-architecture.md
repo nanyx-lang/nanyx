@@ -796,11 +796,13 @@ where the engine first answers the compiler's questions.
   from its file alone: the package from its manifest, `nanyx` for the standard library's or `script` for a file in
   none; the module it declares, or a block's; the definition with its operators in backticks.
   Naming every definition of every program the test suite compiles found no two given one name.
-- **Imported definitions under their names** (stage 1): a definition of a module that isn't the standard library's
-  goes to the backend under its name, however it is imported, so it is in a program once
+- **Imported definitions under their names** (stage 1, and the start of step 2.2): an imported definition, the
+  standard library's among them, goes to the backend under its name, however it is imported, so it is in a program
+  once, and an importer's reference to it is written by the symbol the checker resolved it to
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
-  program's root, the standard library's, those attached to a type, and those of the imports the compiler writes
-  itself. They are named with stage 2 ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
+  program's root, the library's definitions whose names start `__`, which the compiler calls by those names, those
+  attached to a type, and those of the imports the compiler writes itself. They are named with the rest of stage 2
+  ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
   `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and

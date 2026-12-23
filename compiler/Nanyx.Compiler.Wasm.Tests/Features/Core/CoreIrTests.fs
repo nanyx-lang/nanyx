@@ -173,8 +173,8 @@ def size: string -> int = { s -> s.length }
 def main = heads(([1, 2] ++ []) ++ [3]) + word("yes") + size(greet("Ada"))
 """
     let wat, report = compileWithReport source
-    // Its own `isNone` is named after its module, since the prelude exports one too (#3221).
-    Assert.Equal<string list>([ "greet"; "differ"; "main_isNone"; "heads"; "word"; "size"; "main" ], report.Functions)
+    // Its own `isNone` keeps its name beside the prelude's, which is `nanyx/prelude:isNone` (#3221).
+    Assert.Equal<string list>([ "greet"; "differ"; "isNone"; "heads"; "word"; "size"; "main" ], report.Functions)
     Assert.Contains("call $__nanyx_string_equals\n    i32.eqz", wat)
     Assert.Contains("call $__nanyx_list_concat", wat)
     Assert.Contains("call $__nanyx_equals_tags_none", wat)
@@ -339,7 +339,7 @@ def count: list(int) -> int = { xs -> xs.length }
     let _, report = compileWithReport source
     Assert.Contains("bump", report.Functions)
     Assert.Contains("count", report.Functions)
-    Assert.Contains("mapSome", report.Specialisations |> List.map snd)
+    Assert.Contains("nanyx/prelude:mapSome", report.Specialisations |> List.map snd)
     Assert.Contains("list_length", report.Specialisations |> List.map snd)
 
 [<Fact>]
