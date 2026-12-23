@@ -202,6 +202,46 @@ let ``A definition of the standard library is inlined once, under its one name, 
         |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "sign" -> Some name | _ -> None)
     Assert.Equal<string list>([ "nanyx/math:sign" ], names)
 
+/// The names `result`'s definition `owner` writes for what it calls or reads, as the backend is given them.
+let private namesWrittenIn (owner: string) (result: CompileResult) : string list =
+    let written (value: Expression) : string list =
+        let names = ResizeArray<string>()
+        value
+        |> NyxCompiler.ExpressionRewrites.mapExpressionKinds (fun _ kind ->
+            match kind with
+            | IdentifierExpr name
+            | FunctionCall(name, _, _)
+            | Pipe(_, name, _, _) -> names.Add name
+            | _ -> ()
+            kind)
+        |> ignore
+        List.ofSeq names
+    result.Typed.Value.Module
+    |> List.collect (function Kind (Def (ValueDef(_, name, _, value))) when name = owner -> written value | _ -> [])
+
+[<Fact>]
+let ``A parameter or a local named like an imported definition is not written as that definition`` () =
+    let result =
+        Compiler.compile (normalized "import nanyx/math as (sign)\n\ndef viaParameter = { sign -> sign + 1 }\ndef viaLocal = {\n  def sign = 2\n  sign + 1\n}\ndef viaImport = { sign(-3) }")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    Assert.DoesNotContain("nanyx/math:sign", namesWrittenIn "viaParameter" result)
+    Assert.Contains("sign", namesWrittenIn "viaParameter" result)
+    Assert.DoesNotContain("nanyx/math:sign", namesWrittenIn "viaLocal" result)
+    Assert.Contains("nanyx/math:sign", namesWrittenIn "viaImport" result)
+
+[<Fact>]
+let ``A definition reached through a re-export is inlined under the name of the module that defines it`` () =
+    let modules =
+        [ "util.nyx", "module util\nexport def helper = { 1 }"
+          "facade.nyx", "module facade\nexport util (helper)" ]
+    let result = compileImportingAll modules "module main\nimport facade\nimport facade as f\ndef x = helper() + f.helper()"
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names =
+        result.Typed.Value.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "helper" -> Some name | _ -> None)
+    Assert.Equal<string list>([ "test/util:helper" ], names)
+    Assert.Equal<string list>([ "test/util:helper"; "test/util:helper" ], namesWrittenIn "x" result |> List.filter (fun name -> name.Contains "helper"))
+
 [<Fact>]
 let ``A helper of the standard library that the compiler calls keeps the name it calls it by`` () =
     let result = Compiler.compile (normalized "def x = 1\ndef shown = \"{x}\"")

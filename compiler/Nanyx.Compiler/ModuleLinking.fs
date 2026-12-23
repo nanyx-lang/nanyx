@@ -125,20 +125,32 @@ module internal ModuleLinking =
                 // A block's re-export of a name another module defines (`export util (double)`) is no alias of its own.
                 | Some qualified, Some symbol when symbol.Name = qualified && qualified <> name -> qualified
                 | _ ->
-                    // The symbol the checker resolved the node to, where the name could be written for it. An
-                    // expression read as a part of it that never returns, as `println(crash("no"))` is read as the
-                    // `crash`, is that part under its own id (see `Unreached`), so the part's symbol is looked for too.
-                    let writtenFor (symbol: Symbol) = name = symbol.Name || name.EndsWith("." + symbol.Name)
-                    let rec symbolOf (id: NodeId) =
-                        match state.References |> Map.tryFind id |> Option.bind (fun found -> state.Symbols |> Map.tryFind found) with
-                        | Some symbol when writtenFor symbol -> Some symbol
-                        | _ ->
-                            match state.ReadAs |> Map.tryFind id with
-                            | Some read when read.Id <> id -> symbolOf read.Id
-                            | _ -> None
-                    match symbolOf node.Id |> Option.bind (fun symbol -> state.ImportedNames |> Map.tryFind symbol.Id) with
+                    // The symbol the checker resolved the node to. An expression read as a part of it that never
+                    // returns, as `println(crash("no"))` is read as the `crash`, is that part under the whole
+                    // expression's id (see `Unreached`): the node is then the part, and its symbol is the one the
+                    // checker resolved the part to, under the part's own id. One part may be read as a part of its
+                    // own in turn, and no expression is a part of itself, so the steps are few.
+                    let rec read (id: NodeId) (steps: int) =
+                        match state.ReadAs |> Map.tryFind id with
+                        | Some part when part.Id <> id && steps < 64 -> read part.Id (steps + 1)
+                        | _ -> id
+                    // A name the compiler made up may be in a node resolved to something else: the `__crash` put in
+                    // place of a call that failed to check keeps the call's id, and so the symbol of what was called
+                    // (see `CrashSyntax`). So a made-up name is the symbol's only where it is the symbol's name, as
+                    // the function an imported pattern is matched by is (`__pattern__4Even3Odd`).
+                    let isOf (symbol: SymbolId) =
+                        not (MadeUpNames.isMadeUp name)
+                        || state.Symbols |> Map.tryFind symbol |> Option.exists (fun found -> name = found.Name || name.EndsWith("." + found.Name))
+                    let resolvedTo =
+                        state.References
+                        |> Map.tryFind (read node.Id 0)
+                        |> Option.filter isOf
+                        |> Option.bind (fun symbol -> state.ImportedNames |> Map.tryFind symbol)
+                    match resolvedTo with
                     | Some inlined -> inlined
                     | None ->
+                        // A type an import brings in of what a module gives from its blocks, named as a value is where
+                        // it is made, `Shape(width = 2)`.
                         match state.ImportedBlockNames |> Map.tryFind name with
                         | Some (symbol, inlined) when reference = Some symbol -> inlined
                         | _ -> name
@@ -423,7 +435,11 @@ module internal ModuleLinking =
         let selected = item.Selection |> Option.map (selectedExports checkedModule)
         checkedModule.Own
         |> List.choose (function
-            // A definition of a module that isn't the standard library's has its one name, however it is imported.
+            // A definition of the standard library that the compiler calls by its name keeps that name, under an
+            // alias too. Every definition of the library whose name starts `__` is taken for one, until the compiler
+            // has a table of those it calls.
+            | Kind (Def (ValueDef(true, name, _, _))) when not qualified && name.StartsWith "__" -> None
+            // Any other definition has its one name, however it is imported.
             | Kind (Def (ValueDef(_, name, _, _))) when not (madeImport item) && (qualified || not (name.StartsWith "__")) && not (isAttachedName checkedModule.Typed.TypeDefs.ContainsKey name) ->
                 Some (name, string (DefinitionNames.nameOf checkedModule.Names name))
             | Kind (Def (ValueDef(true, name, _, _))) ->
