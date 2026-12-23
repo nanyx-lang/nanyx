@@ -218,6 +218,7 @@ module Helpers =
            || name = NyxCompiler.Intrinsics.arrayRetyped
            || (name = NyxCompiler.Intrinsics.listSetTail && index = 1)
            || (name = NyxCompiler.Intrinsics.listSetHead && index = 1)
+           || (name = NyxCompiler.Intrinsics.listFillHole && index = 1)
            || name = NyxCompiler.Intrinsics.isExclusive
            || name = NyxCompiler.Intrinsics.taskStart || name = NyxCompiler.Intrinsics.taskFinish
            || NyxCompiler.Intrinsics.handlerTakesOver name index

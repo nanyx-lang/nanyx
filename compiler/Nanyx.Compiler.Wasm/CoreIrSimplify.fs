@@ -175,6 +175,12 @@ let withTemporaries (e: Expr) : Expr =
         <| mapNested walk last
     walk e
 
+/// SPIKE: NANYX_SPIKE_BOXES=0 turns off reading through to boxes, and NANYX_SPIKE_BOXES=1 leaves it out too.
+let private followsBoxes =
+    match System.Environment.GetEnvironmentVariable "NANYX_SPIKE_BOXES" with
+    | "0" | "1" -> false
+    | _ -> true
+
 /// How many core IR nodes the code after a branch may grow by when it is copied into each branch (see `Simplifier.Sequence`).
 let private copyLimit = 40
 
@@ -352,7 +358,10 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                         Pattern.binds pattern |> List.iter bind
                         Pattern.guards pattern |> List.iter (fst >> bind)
             | ForEach loop -> ForLoop.locals loop |> List.iter bind
-            | Assign(v, _)
+            | Assign(v, _) -> assigned.Add v.Id |> ignore
+            // A variable that is a box is the same box whatever is written into it, so what is made of the box can be read
+            // through to it. Its contents aren't known from its binding: tracking it reads it whole.
+            | SetField(v, _, _) when followsBoxes && (match v.Type with CoreIrRegions.RegionBox _ -> true | _ -> false) -> ()
             | SetField(v, _, _) -> assigned.Add v.Id |> ignore
             | Probe(_, locals) -> locals |> List.iter (fun local -> probed.Add local.Var.Id |> ignore)
             | _ -> ()
@@ -452,7 +461,7 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
     /// `facts` with what is known about `var` added, unless something assigns it.
     let learn (var: Var) (fact: Fact option) (facts: Map<int, Fact>) =
         match fact with
-        | Some(Constant _ | Built _) when probed.Contains var.Id -> facts
+        | Some(Constant _ | Built _ | Record _) when probed.Contains var.Id -> facts
         | Some fact when not (assigned.Contains var.Id) -> facts.Add(var.Id, fact)
         | _ -> facts
 
@@ -730,23 +739,17 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                     { e with Kind = Call(name, AVar closure :: args) }
                 | _ -> e
             | _ -> e
-        | Field(record, slot) when slot >= 1 ->
-            match factOf facts record with
-            | Some(Closure(_, captured)) when slot <= captured.Length ->
-                match captured.[slot - 1] with
-                | Some value when atomType value = e.Type ->
-                    changed <- true
-                    { e with Kind = Atom value }
-                | _ -> e
-            | _ -> e
         | Field(record, slot) ->
-            match factOf facts record with
-            | Some(Record fields) when slot < fields.Length ->
-                match fields.[slot] with
-                | Some value when atomType value = e.Type ->
-                    changed <- true
-                    { e with Kind = Atom value }
-                | _ -> e
+            // A closure's first field is its table slot, and what it captures comes after; a record's are its own.
+            let field =
+                match factOf facts record with
+                | Some(Closure(_, captured)) when slot >= 1 && slot <= captured.Length -> captured.[slot - 1]
+                | Some(Record fields) when slot < fields.Length && (slot = 0 || followsBoxes) -> fields.[slot]
+                | _ -> None
+            match field with
+            | Some value when atomType value = e.Type ->
+                changed <- true
+                { e with Kind = Atom value }
             | _ -> e
         | If(condition, ifTrue, ifFalse) ->
             match constant facts condition with

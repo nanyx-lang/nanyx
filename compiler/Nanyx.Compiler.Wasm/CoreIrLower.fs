@@ -429,7 +429,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             this.Atoms scope (SyntaxTree.flattenCallArgs args) (fun atoms ->
                 let call atoms = k (Expr.make (CallRuntime(name, atoms, not (Intrinsics.returnsUnit name))) ty)
                 if CoreIrRegions.isMutableArrayIntrinsic name then CoreIrRegions.mutableArray stored name atoms ty k
-                elif name = Intrinsics.listSetHead then CoreIrRegions.withBarrier stored WasmRegions.Names.regionStoreOutermost atoms call
+                elif name = Intrinsics.listSetHead || name = Intrinsics.listFillHole then CoreIrRegions.withBarrier stored WasmRegions.Names.regionStoreOutermost atoms call
                 elif CoreIrLowerDivision.isSameType name atoms ty then k (Expr.make (Atom atoms.Head) ty)
                 // The scheduler calls a task's function with nothing but itself, so it holds the members it requires.
                 elif name = Intrinsics.taskStart then CoreIrLowerMembers.coerce this.MemberTools scope atoms.Head (IrFunction(IrUnit, IrUnit, [], true)) (fun task -> call [ task ])

@@ -217,17 +217,14 @@ export def list.build: [c] ([c, Emit(a)] () -> ()) -> list(a) = { block ->
   -- written out by hand because the prelude can't import `nanyx/mlist`, which imports the prelude.
   memory {
     mut first = []
-    mut last = []
+    mut hole: Int32 = 0
 
     use Emit(
       emit = { y ->
         def cell = [y]
-
-        match last
-          | [] -> first := cell
-          | previous -> __nanyx_list_set_tail(previous, cell)
-
-        last := cell
+        def next = __nanyx_list_hole(cell)
+        if hole == 0 then (first := cell) else __nanyx_list_fill_hole(hole, cell)
+        hole := next
       }
     ) in block()
 

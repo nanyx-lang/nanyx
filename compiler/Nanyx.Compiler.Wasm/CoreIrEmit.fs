@@ -871,6 +871,11 @@ type private FunctionEmitter(context: EmitContext) =
                 $"local.get ${at}\n    {load listTy offset}\n    {dropValue listTy}"
                 $"local.get ${at}\n    local.get ${held}\n    {store listTy offset}"
                 "i32.const 0" ]
+        | CallRuntime(name, [ cell ], _) when name = Intrinsics.listHole ->
+            let offset = match atomType cell with IrList element -> CoreIrLayout.tailOffset element | _ -> internalError "a hole of no list"
+            join "\n    " [ atoms [ cell ]; $"i32.const {offset}\n    i32.add" ]
+        | CallRuntime(name, [ hole; list ], _) when name = Intrinsics.listFillHole ->
+            join "\n    " [ atoms [ hole; list ]; "i32.store"; "i32.const 0" ]
         // A list cell's head is given up and the value, which the cell takes over, is stored in its place.
         | CallRuntime(name, [ cell; value ], _) when name = Intrinsics.listSetHead ->
             let element =

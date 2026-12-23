@@ -88,6 +88,7 @@
     <Compile Include="CoreIrCounting.fs" />
     <Compile Include="CoreIrReuse.fs" />
     <Compile Include="CoreIrReach.fs" />
+    <Compile Include="CoreIrLocalBoxes.fs" />
     <Compile Include="CoreIrUnusedRegions.fs" />
     <Compile Include="CoreIrIntRanges.fs" />
     <Compile Include="WatPieces.fs" />

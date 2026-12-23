@@ -48,6 +48,12 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         step "finding what the program reaches" (fun () ->
             definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported)
 
+    // The `mut` variables only the function that makes them can reach (see `CoreIrLocalBoxes`).
+    CoreIrLocalBoxes.dump "inlined" (definitionFunctions @ Option.toList startFunction)
+    let definitionFunctions, startFunction =
+        step "keeping boxes in locals" (fun () ->
+            checkedAfter "keeping boxes in locals" (CoreIrLocalBoxes.inLocals definitionFunctions, startFunction |> Option.map (fun f -> List.head (CoreIrLocalBoxes.inLocals [ f ]))))
+
     // The mutable arrays that stay in the `memory` block they are made in, which need no region (see `CoreIrBlockArrays`).
     let definitionFunctions, startFunction =
         let all =
@@ -84,6 +90,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let counted =
         step "reference counting" (fun () -> CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting")
         |> fun counted -> step "reusing blocks" (fun () -> CoreIrReuse.insert counted |> CoreIrCheck.after "reuse")
+    CoreIrLocalBoxes.dump "counted" counted
     let start = startFunction |> Option.map (fun _ -> List.last counted)
     let definitionFunctions =
         step "closures' owning entries" (fun () -> CoreIrClosureEntries.withoutUncalled owningEntries (Option.toList start) (List.take definitions.Length counted))

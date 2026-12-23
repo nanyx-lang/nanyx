@@ -192,6 +192,10 @@ module Intrinsics =
     /// A list's first cell changed in place to have another list as its tail, giving up the tail it had: how the standard
     /// library builds a list front to back, in cells nothing outside it can see yet.
     let listSetTail = prefix + "list_set_tail"
+    /// SPIKE: where a list's first cell keeps its tail, which must be the empty list, and that place filled with a list,
+    /// which it takes over: how a list is built front to back with nothing counted.
+    let listHole = prefix + "list_hole"
+    let listFillHole = prefix + "list_fill_hole"
     /// A list's first cell changed in place to hold another element, giving up the one it held: how `MList.set` changes
     /// an element of cells only the `MList` holds.
     let listSetHead = prefix + "list_set_head"
@@ -432,6 +436,8 @@ module Intrinsics =
           regionExit, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, unitTy, []); Symbol = None; ProvidedBy = None }
           isExclusive, { Quantified = set [ elementVar.Id ]; Type = TyFunc(element, TyPrimitive "bool", []); Symbol = None; ProvidedBy = None }
           listSetTail, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ listOf element; listOf element ], unitTy, []); Symbol = None; ProvidedBy = None }
+          listHole, { Quantified = set [ elementVar.Id ]; Type = TyFunc(listOf element, i32Ty, []); Symbol = None; ProvidedBy = None }
+          listFillHole, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ i32Ty; listOf element ], unitTy, []); Symbol = None; ProvidedBy = None }
           listSetHead, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ listOf element; element ], unitTy, []); Symbol = None; ProvidedBy = None }
           listCons, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; listOf element ], listOf element, []); Symbol = None; ProvidedBy = None }
           compare, { Quantified = set [ elementVar.Id ]; Type = TyFunc(tuple [ element; element ], intTy, []); Symbol = None; ProvidedBy = None }
