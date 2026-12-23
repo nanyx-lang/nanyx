@@ -120,7 +120,8 @@ tests and the tags the arms before it tested and failed. From that:
   passed to may write it, as a cell's or an `MList`'s helpers do. The exception is a record read once, as the payload
   of a tag the function makes (`onlyTagged` in `CoreIrSimplify`): the tag owns it, so nothing else writes it, and once
   case-of-case has taken the tag apart where it is made, as `list.step`'s `#next(x, rest)` in a loop that steps a
-  list, neither the tag nor the record is made.
+  list, neither the tag nor the record is made. A record a debug build's probe writes is kept too, for the debugger to
+  show.
 - **Constants.** A variable bound to a literal (an int, a sized integer or `char`, a `bool` or a string) is read as
   that literal, so a parameter given one by the call it was inlined at needs no local. Then an operator whose operands
   are literals is worked out (`CoreIrConstants.operator`): `not`, `and` and `or`, the comparisons, and `+`, `-`, `*`,

@@ -330,7 +330,8 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
     // Of those, the variables read whole only as a tag's payload, as `#next(x, rest)` reads its tuple.
     let onlyTagged = HashSet<int>()
     // The variables a debug build's probes write (see `CoreIrProbes`), which are not read as the literals they are bound
-    // to: a probe reads none of its locals, so a local whose reads were all literals would go, and the debugger with it.
+    // to, nor as the fields of the records they are: a probe reads none of its locals, so a local whose reads were all
+    // literals or fields would go, and the debugger with it.
     let probed = HashSet<int>()
     // How often each variable is read.
     let readCounts = reads f.Body
@@ -452,7 +453,7 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
     /// `facts` with what is known about `var` added, unless something assigns it.
     let learn (var: Var) (fact: Fact option) (facts: Map<int, Fact>) =
         match fact with
-        | Some(Constant _ | Built _) when probed.Contains var.Id -> facts
+        | Some(Constant _ | Built _ | Record _) when probed.Contains var.Id -> facts
         | Some fact when not (assigned.Contains var.Id) -> facts.Add(var.Id, fact)
         | _ -> facts
 
@@ -730,23 +731,17 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                     { e with Kind = Call(name, AVar closure :: args) }
                 | _ -> e
             | _ -> e
-        | Field(record, slot) when slot >= 1 ->
-            match factOf facts record with
-            | Some(Closure(_, captured)) when slot <= captured.Length ->
-                match captured.[slot - 1] with
-                | Some value when atomType value = e.Type ->
-                    changed <- true
-                    { e with Kind = Atom value }
-                | _ -> e
-            | _ -> e
         | Field(record, slot) ->
-            match factOf facts record with
-            | Some(Record fields) when slot < fields.Length ->
-                match fields.[slot] with
-                | Some value when atomType value = e.Type ->
-                    changed <- true
-                    { e with Kind = Atom value }
-                | _ -> e
+            // A closure's first field is its table slot, and what it captures comes after; a record's are its own.
+            let field =
+                match factOf facts record with
+                | Some(Closure(_, captured)) when slot >= 1 && slot <= captured.Length -> captured.[slot - 1]
+                | Some(Record fields) when slot < fields.Length -> fields.[slot]
+                | _ -> None
+            match field with
+            | Some value when atomType value = e.Type ->
+                changed <- true
+                { e with Kind = Atom value }
             | _ -> e
         | If(condition, ifTrue, ifFalse) ->
             match constant facts condition with
