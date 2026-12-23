@@ -54,6 +54,11 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         step "finding what the program reaches" (fun () ->
             definitionFunctions |> List.map CoreIrReach.withoutUnreadClosures |> CoreIrReach.reachedFrom startFunction exported)
 
+    // The captured `mut`s and the `MRef`s that nothing outside their function can reach any more (see `CoreIrLocalBoxes`).
+    let definitionFunctions, startFunction =
+        let all = step "keeping boxes in locals" (fun () -> CoreIrLocalBoxes.inLocals (definitionFunctions @ Option.toList startFunction))
+        checkedAfter "keeping boxes in locals" (List.take definitionFunctions.Length all, startFunction |> Option.map (fun _ -> List.last all))
+
     // The mutable arrays that stay in the `memory` block they are made in, which need no region (see `CoreIrBlockArrays`).
     let definitionFunctions, startFunction =
         let all =
