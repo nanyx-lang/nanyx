@@ -36,6 +36,10 @@ module Names =
     /// stored where only the outermost region is sure to outlive it (see `CoreIrPromotion`).
     let regionStore = "__nanyx_region_store"
     let regionStoreOutermost = "__nanyx_region_store_outermost"
+    /// Not helpers either: the innermost region, and a value stored into something on no region, which promotes the value
+    /// onto the region it is given: `region value ->`.
+    let regionCurrent = NyxCompiler.Intrinsics.regionCurrent
+    let regionStoreOn = "__nanyx_region_store_on"
 
     /// Makes a mutable array that can't outlive its block (see `CoreIrBlockArrays`), its elements not yet written:
     /// `count size -> array`, with `size` an element's. It is on no region.

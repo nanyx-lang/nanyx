@@ -201,21 +201,20 @@ export def list.find: [c] list(a), ([c] a -> bool) -> #some(a) | #notFound = {
   the end of the list, so a `for` loop in it stays a loop and nothing else is made per value.
 export def list.build: [c] ([c, Emit(a)] () -> ()) -> list(a) = { block ->
   -- Built front to back: each value emitted goes in a new cell that becomes the tail of the last
-  -- one. Nothing else sees the cells until the list is given back. This is what an `MList` does,
-  -- written out by hand because the prelude can't import `nanyx/mlist`, which imports the prelude.
+  -- one. Nothing else sees the cells until the list is given back. Only `first` holds them: the last
+  -- one's tail is filled by its address, so nothing is counted for a value.
   memory {
     mut first = []
-    mut last = []
+    -- Where the last cell keeps its tail, or 0 before there is one.
+    mut hole: Int32 = 0
+    def region = __nanyx_region_current()
 
     use Emit(
       emit = { y ->
         def cell = [y]
-
-        match last
-          | [] -> first := cell
-          | previous -> __nanyx_list_set_tail(previous, cell)
-
-        last := cell
+        def next = __nanyx_list_hole(cell)
+        if hole == 0 then (first := cell) else __nanyx_list_fill_hole(region, hole, cell)
+        hole := next
       }
     ) in block()
 
