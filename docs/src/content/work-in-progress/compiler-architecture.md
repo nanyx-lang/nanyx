@@ -46,13 +46,21 @@ how they are optimised and what they write.
 
 # The principle
 
-Where two goods pull apart, one rule decides:
+This design is for the feedback loop: the time from an edit to seeing what it did, in the editor, in a test's
+result or in the program running. That loop is what a person writing Nanyx spends their day in, and the first two
+[goals](#goals) are measures of it. Where two goods pull apart, one rule decides:
 
 > **A development build favours how fast it compiles. A release build favours how fast the program runs.**
 
-A development build is what `run`, `test`, `--watch` and the editor make, again and again, for a person who is
-waiting. A release build is made once, for a program that will run many times. Neither gives up correctness: the two
-run the same program to the same result.
+A development build, the debug build of other languages, is what `run`, `test`, `--watch` and the editor make, again
+and again, for a person who is waiting: it is the feedback loop's build, and how long it takes to make is what it is
+judged by. A release build is made once, with `nanyx build --release`, for a program that will run many times, and
+is judged by how fast that program runs. Neither gives up correctness: the two run the same program to the same
+result.
+
+The two are measured as they are judged. A development build's time to compile is what the [guards](#guards) hold,
+by counting what an edit works out and by timing each merge. A release build's programs are to be timed as they run,
+which nothing does yet; the guards say what that wants.
 
 The rule settles what would otherwise be argued each time:
 
