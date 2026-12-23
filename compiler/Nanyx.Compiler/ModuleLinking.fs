@@ -134,18 +134,13 @@ module internal ModuleLinking =
                         match state.ReadAs |> Map.tryFind id with
                         | Some part when part.Id <> id && steps < 64 -> read part.Id (steps + 1)
                         | _ -> id
-                    // A name the compiler made up may be in a node resolved to something else: the `__crash` put in
-                    // place of a call that failed to check keeps the call's id, and so the symbol of what was called
-                    // (see `CrashSyntax`). So a made-up name is the symbol's only where it is the symbol's name, as
-                    // the function an imported pattern is matched by is (`__pattern__4Even3Odd`).
-                    let isOf (symbol: SymbolId) =
-                        not (MadeUpNames.isMadeUp name)
-                        || state.Symbols |> Map.tryFind symbol |> Option.exists (fun found -> name = found.Name || name.EndsWith("." + found.Name))
+                    // The `__crash` put in place of a call that failed to check is no reference: it keeps the call's
+                    // id, and so the symbol of what was called (see `CrashSyntax`). Every other name is what its node
+                    // was resolved to, whatever it is written as: under an alias, by a name a module gives its
+                    // definition to a root as (`__entry_model`, see `Attributes.partName`), or as it is.
                     let resolvedTo =
-                        state.References
-                        |> Map.tryFind (read node.Id 0)
-                        |> Option.filter isOf
-                        |> Option.bind (fun symbol -> state.ImportedNames |> Map.tryFind symbol)
+                        if name = CrashSyntax.builtIn then None
+                        else state.References |> Map.tryFind (read node.Id 0) |> Option.bind (fun symbol -> state.ImportedNames |> Map.tryFind symbol)
                     match resolvedTo with
                     | Some inlined -> inlined
                     | None ->
