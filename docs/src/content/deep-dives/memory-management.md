@@ -709,6 +709,16 @@ counting gives up a box's last reference, its drop function takes it off its reg
 before it drops its value and frees it, as any record's does, so a box that is not in a cycle is freed as early as it
 ever was.
 
+**Boxes that become locals.** A captured cell or an `MRef` needs its box only while something can share it. Once inlining
+is done, a box is often used nowhere but in the function that makes it: the lambda that captured the cell, or the function
+that was given the reference, is inlined there. `CoreIrLocalBoxes` makes such a box a local that is assigned (`x := atom`),
+as a cell no lambda captures is, with no block, no place on a region and no count for the box itself. Every use of the box,
+under any name it is given, has to be putting it on its region, reading its value or writing it. Capturing it, passing it
+on or storing it leaves it a box, and so does a debug build's probe that writes it, or a type of value that can hold a
+mutable object, which a store has to promote onto the box's region. So a `mut` changed in a `list.build` block or by the
+handler of an inlined `use` usually costs what one changed in a loop does, and one a handler keeps while it calls a function
+value stays a box.
+
 **Arrays that stay in their block.** An `MArray` of numbers or bools that nothing can refer to once its `memory` block
 ends is one object rather than two, isn't on a region, and is never counted (`CoreIrBlockArrays`, once inlining is
 done). `__nanyx_block_array_new` makes the box and its array in one block of memory, laid out as they are apart, so

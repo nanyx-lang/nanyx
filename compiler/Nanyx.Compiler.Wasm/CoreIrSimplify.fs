@@ -352,7 +352,10 @@ type private Simplifier(shapeOf: string -> (int * IrType) option, f: Function) =
                         Pattern.binds pattern |> List.iter bind
                         Pattern.guards pattern |> List.iter (fst >> bind)
             | ForEach loop -> ForLoop.locals loop |> List.iter bind
-            | Assign(v, _)
+            | Assign(v, _) -> assigned.Add v.Id |> ignore
+            // A variable that is a box is the same box whatever is written into it, so it can be read again. What the box
+            // holds is never known from its binding, since putting it on its region reads it whole.
+            | SetField({ Type = CoreIrRegions.RegionBox _ }, _, _) -> ()
             | SetField(v, _, _) -> assigned.Add v.Id |> ignore
             | Probe(_, locals) -> locals |> List.iter (fun local -> probed.Add local.Var.Id |> ignore)
             | _ -> ()
