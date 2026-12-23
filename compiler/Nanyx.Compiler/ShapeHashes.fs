@@ -60,19 +60,18 @@ module ShapeHashes =
     /// The shape hashes of the program `typed` is the root of: one for each variable of its host's `run`'s parameter,
     /// as the types they stand for at its `@entry`, in order; none if it has no `@entry`.
     let ofEntry (typed: TypedModule) : string list =
-        let run = $"{Hosts.importAlias}.{Hosts.runFunction}"
         let call =
             typed.Module
             |> List.tryPick (fun item ->
                 match item.Kind with
-                | Expr({ Kind = FunctionCall(callee, _, [ _ ]) } as call) when callee = run -> Some call
+                | Expr({ Kind = FunctionCall(callee, _, [ _ ]) } as call) when Hosts.isRun callee -> Some (call, callee)
                 | _ -> None)
-        match call, typed.Types |> Map.tryFind run with
-        | Some call, Some generic ->
+        match call |> Option.bind (fun (call, run) -> typed.Types |> Map.tryFind run |> Option.map (fun generic -> call, generic)) with
+        | Some (call, generic) ->
             match typed.CalleeTypes |> Map.tryFind call.Id, Unifier.unalias generic with
             | Some instance, TyFunc(parameter, _, _) ->
                 match Unifier.unalias instance with
                 | TyFunc(instanceParameter, _, _) -> bindings parameter instanceParameter |> List.map hashOf
                 | _ -> []
             | _ -> []
-        | _ -> []
+        | None -> []

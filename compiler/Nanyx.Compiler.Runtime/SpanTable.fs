@@ -21,19 +21,20 @@ module FunctionNames =
     /// The name a function has in the source, from the name the backend gave it: `count`; `list_fold` for a library
     /// module's `fold`; `go` for a local `rec go` (`count$rec0_go`, see `Nanyx.MadeFunctions`); the definition's for
     /// its specialisation (`map#int`), the wrapper that makes it a value (`count$fn`) and its owning entry
-    /// (`count$owned`). A def a test build's root imports is named as its module names it (`__test0_perimeter` is
-    /// `perimeter`, see `TestRootSyntax`). None for a lambda (`count$lambda0`), and for a runtime helper
-    /// (`__nanyx_alloc`) and the other functions the compiler makes that are no definition's, whose names start `__`.
+    /// (`count$owned`). A def known by its one name is named as its module names it (`tested/checks:perimeter` is
+    /// `perimeter`, see `Nanyx.Name`). None for a lambda (`count$lambda0`), and for a runtime helper
+    /// (`__nanyx_alloc`) and the other functions the compiler makes that are no definition's, whose names start `__`,
+    /// a module's among them (`tested/checks:__tests`).
     let rec source (name: string) =
         match name with
         | _ when String.IsNullOrEmpty name -> None
-        | Parser.Program.TestRootSyntax.Aliased name -> source name
+
         | _ when Nanyx.MadeFunctions.isLambda name -> None
         | _ ->
             match Nanyx.MadeFunctions.localOf name with
             | Some local -> Some local
             | None ->
-                let definition = Nanyx.MadeFunctions.definitionOf name
+                let definition = Nanyx.Name.definitionIn (Nanyx.MadeFunctions.definitionOf name)
                 if definition.StartsWith "__" then None else Some definition
 
     /// The name a stack shows for the function the backend named `name`: its name in the source (see `source`),
@@ -206,6 +207,10 @@ module SpanTable =
         | None -> named
         | Some table ->
             match table.Written |> Map.tryFind functionName with
+            // A definition the compiler made up, as a test build's `__tests`, has no name to show. A doc test's def and
+            // the def that runs a test with a row keep theirs, for the tests' own report to name or leave out (see
+            // `Testing`).
+            | Some found when found.StartsWith "__" && not (Parser.Program.DocTestSyntax.isDefinition found) && not (Parser.Program.TestCasesSyntax.isHelper found) -> None
             | Some found -> Some found
             | None -> named |> Option.map (fun name -> table.Written |> Map.tryFind name |> Option.defaultValue name)
 

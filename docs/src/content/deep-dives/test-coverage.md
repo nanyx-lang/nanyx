@@ -25,8 +25,8 @@ didn't run, inside a statement that did, is a line that didn't run.
 Only the project's own files have points (`WasmOptions.CoverageIn`, the files `nanyx test` gives it, as
 `--show-values` gives its files, see [Debug probes](./debug-probes#dbg)). The standard library's and the packages'
 code is compiled as it always is. So is what the compiler made up: a node with no file, and a definition whose own
-name starts `__`, such as a derived instance's. A test build names each module's definitions by the module it imports
-them as, `__test0.add`, so the check reads the name after the last dot.
+name starts `__`, such as a derived instance's. A definition is known by its one name, `tested/geometry:__tests`, or
+after its module where it is still named so, so the check reads the name after its module (`MadeUpNames.isMadeUp`).
 
 # The build
 

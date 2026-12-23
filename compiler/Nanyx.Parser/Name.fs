@@ -81,6 +81,13 @@ module Name =
                           Arguments = arguments
                           Made = parts }
 
+    /// The definition's part of `text`, where it writes a name, and `text` itself where it doesn't: a definition as its
+    /// module writes it, whether the backend knows it by its one name or, as a module's own still are, by that alone.
+    let definitionIn (text: string) : string =
+        match tryOfText text with
+        | Some name -> name.Definition
+        | None -> text
+
     /// The name `text` writes. It fails for a text that doesn't write one: a name is read back only from where the
     /// compiler wrote it.
     let ofText (text: string) : Name =

@@ -20,7 +20,7 @@ module LiveMode =
         module'
         |> List.tryPick (fun item ->
             match item.Kind with
-            | Expr { Kind = FunctionCall(run, _, [ { Kind = IdentifierExpr name } ]) } when run = $"{Hosts.importAlias}.{Hosts.runFunction}" -> Some name
+            | Expr { Kind = FunctionCall(run, _, [ { Kind = IdentifierExpr name } ]) } when Hosts.isRun run -> Some name
             | _ -> None)
 
     /// The entry point of the module `typed` is, if it has one, with the contexts it requires, written or inferred. A

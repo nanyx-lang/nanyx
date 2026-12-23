@@ -17,8 +17,8 @@ open NyxCompiler
 /// The type of the call a point that is a statement of its own is.
 let private unitType = TyPrimitive "unit"
 
-/// Whether `name` is one the compiler made up, which code can't write: its own name, after the module a test build
-/// names it by, `__test0.add`, starts `__`.
+/// Whether `name` is one the compiler made up, which code can't write: its own name, after the module or the alias
+/// it is named by, starts `__`.
 let private madeUp (name: Identifier) : bool = MadeUpNames.isMadeUp (name.Substring(name.LastIndexOf '.' + 1))
 
 /// Numbers the points of the files in `files`, in the order the walk meets them, and makes each a call (see `wrap`),
