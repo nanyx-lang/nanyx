@@ -116,5 +116,5 @@ messages and models is [Time-travel debugging](./time-travel-debugging)'s.
   writing CSS's properties out in `nanyx.html`. Measured lengths, `2rem`, would want [units](../language-guide/units-of-measure).
 - **A template's stylesheet.** `nanyx new --host nanyx.browser.host` makes an unstyled counter; the template could give it
   a `static/` stylesheet as `examples/counter` has.
-- **Several entry points**, for a host whose platform calls a program in more than one way, is
-  [#3687](https://github.com/nanyx-lang/nanyx/issues/3687).
+- **Several entry points.** [Entry points](./entry-points) proposes that an app mark its parts with `@model`, `@update`
+  and `@view`, in place of the `@entry` record ([#3687](https://github.com/nanyx-lang/nanyx/issues/3687)).
