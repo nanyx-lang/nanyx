@@ -36,12 +36,22 @@ public sealed class ParameterNameHintsTests : LanguageServerTestBase
           def twice = { amount, label -> amount * 2 }
           twice(3, "x")
         }
+        def upTo: list(int), int -> int = {
+          | [], _ -> 0
+          | [x, ..._], count -> x + count
+        }
+        def l = upTo([], 5)
+        def mixed: int, int -> int = {
+          | 0, first -> first
+          | _, second -> second
+        }
+        def m = mixed(1, 2)
 
         """.ReplaceLineEndings("\n");
 
     /// <summary>Each parameter-name hint in the document, by its line and column, as <c>name:</c>.</summary>
     private async Task<List<(int Line, int Character, string? Label)>> NameHints(DocumentUri uri) =>
-        (await InlayHintsIn(uri, new Range(0, 0, 25, 0)))
+        (await InlayHintsIn(uri, new Range(0, 0, 35, 0)))
             .Where(hint => hint.Kind == InlayHintKind.Parameter && hint.Label.String?.EndsWith(':') == true)
             .Select(hint => (hint.Position.Line, hint.Position.Character, hint.Label.String))
             .ToList();
@@ -63,6 +73,16 @@ public sealed class ParameterNameHintsTests : LanguageServerTestBase
         Assert.Empty((await NextPublished(uri)).Diagnostics!);
 
         Assert.Empty(await NameHints(uri));
+    }
+
+    [Fact]
+    public async Task An_argument_of_a_def_written_as_arms_is_named_by_the_name_its_arms_agree_on()
+    {
+        var hints = await NameHintsWithTheSettingOn("parameter-names-arms.nyx");
+
+        Assert.Equal([(27, 17, "count:")], hints.Where(hint => hint.Line == 27));
+        // The arms name it differently, so it has no name to show.
+        Assert.Empty(hints.Where(hint => hint.Line == 32));
     }
 
     [Fact]
