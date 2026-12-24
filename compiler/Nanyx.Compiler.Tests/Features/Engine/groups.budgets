@@ -10,15 +10,23 @@ signature 1
 
 # `d` is worked out again and its signature is what it was, so the group stands.
 [a group of two, something it reads changed and came out as it was]
+checked looked at 2
 signature 1
+signature looked at 1
 
 [a group of two, one of them changed]
 checked 2
+checked looked at 2
+signature looked at 1
 
 # `b` no longer calls `a`: each is checked alone, `b` for the signature `a` asks for.
 [a group of two, one changed so that they are no group]
 checked 2
+checked looked at 2
 signature 1
+signature looked at 1
 
 [a group of two, asked in a second process]
 checked from the store 2
+checked looked at 2
+signature looked at 1
