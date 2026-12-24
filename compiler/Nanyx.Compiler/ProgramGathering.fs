@@ -24,6 +24,32 @@ module internal ProgramGathering =
         for imported in imports do visit imported
         List.ofSeq reached
 
+    /// The modules reached through `imports`, as `modules` gives them, but each before the modules it imports: the
+    /// order a program's tests and its component's exports are in, the root's own first.
+    let modulesFromTheRoot (checkedAt: string -> CheckedModule option) (key: string) (imports: string list) : CheckedModule list =
+        let visited = System.Collections.Generic.HashSet<string>([ key ])
+        let reached = ResizeArray<CheckedModule>()
+        let rec visit (imported: string) =
+            if visited.Add imported then
+                match checkedAt imported with
+                | Some checkedModule ->
+                    reached.Add checkedModule
+                    for further in checkedModule.Imports do visit further
+                | None -> ()
+        for imported in imports do visit imported
+        List.ofSeq reached
+
+    /// Whether a module of `reached` that holds a measured value (see `MeasuredText.holdMeasured`) has tests, its own
+    /// or those of a module it reaches: a test's `assert` may write such a value with `dbg`'s printers, which a
+    /// program that runs the tests then keeps.
+    let holdsMeasured (checkedAt: string -> CheckedModule option) (reached: CheckedModule list) : bool =
+        reached |> List.exists (fun checkedModule -> not checkedModule.OwnTests.IsEmpty)
+        && reached
+           |> List.exists (fun checkedModule ->
+               (not checkedModule.OwnTests.IsEmpty
+                || modules checkedAt "" checkedModule.Imports |> List.exists (fun further -> not further.OwnTests.IsEmpty))
+               && MeasuredText.holdMeasured checkedModule.Subst checkedModule.RawExprTypes.Values)
+
     /// How many programs were gathered, where `countingPrograms` asks for it.
     let private programs = System.Threading.AsyncLocal<int ref option>()
 

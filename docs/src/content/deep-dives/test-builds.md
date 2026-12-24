@@ -27,9 +27,10 @@ flowchart TD
 
 `Attributes.applyAttributes` records each def marked `@test` in `ComponentDefs.Tests`, with its span, and keeps the
 def as it is. `Library.fs` adds the module's own to `TypedModule.Tests`, a `Test` each: its module, its name, the name
-of its def in the merged module, and its span. Each import carries the imported module's tests into the importer's
-`Tests`, renamed as the import renames the def (`ModuleLinking.testsForImport`), as `ComponentExports` are carried, so
-the root of a build has every test of the modules it reaches.
+of its def in the merged module, and its span. The root of a build gathers the tests of every module it reaches
+(`ProgramGathering.modulesFromTheRoot`), each with its def named as the program names it
+(`ModuleLinking.ownProgramTests`), as `ComponentExports` are gathered: its own first, then each module's before
+those of the modules it imports. A module checked for an import has only its own.
 
 A manifest's `tests` selects a package's test files (`Package.testFiles`). `Package.withTests` adds them to its
 sources and gives the package the test host, found as `--host` finds one (`Package.withHost`), as its `TestHost`, and

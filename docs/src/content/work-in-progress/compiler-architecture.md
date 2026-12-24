@@ -843,8 +843,15 @@ where the engine first answers the compiler's questions.
   same but in 13 checks, where a module kept from an earlier compilation carried a second, older check of a module
   the compilation had checked again, and there the gather has those of the check the program's definitions come
   from. A fresh test run of the 10,000-line program, on a release build of the compiler, five runs by turns: 12.6 s
-  before the root gathered, 11.6 s after, 11.5 s with this. Still carried by imports: tests, component exports, the
-  names definitions are written by, and ambient members.
+  before the root gathered, 11.6 s after, 11.5 s with this.
+- **Tests, exports and written names gathered** (step 2.4, in part): a program's tests, what its component
+  exports, the names its definitions are written by and whether it keeps the printers of measured values are
+  gathered from each module's own. Compared over 12,699 module checks first: tests and exports were the same in
+  every one, and written names the same once the modules the compiler's own import of the host first brings in are
+  told apart, as the merge told them. The merge also held, in every program, some 70 names of the library's
+  definitions as their own modules name them, which no function of a program has; the gather has none. Still
+  carried by imports: the members of ambient contexts, which go with how contexts are carried in scope
+  ([Open questions](#open-questions)).
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
   `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and

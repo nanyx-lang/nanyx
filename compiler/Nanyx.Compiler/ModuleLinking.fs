@@ -400,10 +400,6 @@ module internal ModuleLinking =
         let names = selection |> List.map fst |> Set.ofList
         names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
-    /// Whether `item` is the import of its host that the compiler writes for a module that declares an entry point,
-    /// under an alias it calls the host's `run` and `provide` by, and by which a stack leaves them out (see
-    /// `Hosts.importAlias`).
-    let private madeImport (item: ImportItem) = item.Alias = Some Hosts.importAlias
 
     /// The names an importer inlines a module's own value definitions under, for the backend (see
     /// `ownProgramItems`). A definition is inlined under its one name (see `DefinitionNames`), whatever the
@@ -452,20 +448,6 @@ module internal ModuleLinking =
         let renames = inlinedRenames qualified item checkedModule
         fun name -> renames |> Map.tryFind name |> Option.defaultValue name
 
-    /// The names the definitions an import of `checkedModule` inlines are written by, by the names they are inlined
-    /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own. What the import of a host the
-    /// compiler made brings in is written under the alias the compiler gave it, `__host.run`, which no source writes,
-    /// so a stack leaves it out.
-    let internal writtenNamesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
-        let inlinedName = inlinedNames qualified item checkedModule
-        checkedModule.Own
-        |> List.fold (fun acc own ->
-            match own.Kind with
-            | Def (ValueDef(isExport, name, _, _)) ->
-                let inlined = inlinedName name
-                let written = if isExport && madeImport item then $"{Hosts.importAlias}.{name}" else nameAsWritten checkedModule.Name name
-                if inlined = written then acc else acc |> Map.add inlined written
-            | _ -> acc) checkedModule.Typed.WrittenNames
 
     /// The names `imported`, from `origin`, gives its importers, each with the module that defines it: its own exports,
     /// and what it re-exports, which for a whole-module re-export (`export m`) is everything `m` gives, so through
@@ -578,23 +560,45 @@ module internal ModuleLinking =
         |> List.filter (fun ambient -> carried.Contains ambient.Context)
         |> List.map (fun ambient -> { ambient with Definition = renames |> Map.tryFind ambient.Definition |> Option.defaultValue ambient.Definition })
 
-    /// The definitions `checkedModule` exports from a component (see `TypedModule.ComponentExports`), by the names the
-    /// import `item` inlines them under.
-    let internal componentExportsForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : ComponentExport list =
-        let renames = inlinedRenames qualified item checkedModule
-        checkedModule.Typed.ComponentExports
-        |> List.map (fun export ->
-            let definition = writtenName checkedModule export.Definition
-            { export with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
 
-    /// The tests of `checkedModule`, by the names `item` inlines them under.
-    let internal testsForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Test list =
-        let renames = inlinedRenames qualified item checkedModule
-        checkedModule.Typed.Tests
+
+    /// The renames of a module's own definitions for a program that reaches it (see `inlinedRenamesAfresh`).
+    let private programRenames (checkedModule: CheckedModule) : Map<string, string> =
+        keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+
+    /// A module's own tests, each with its definition named as a program that reaches the module names it.
+    let internal ownProgramTests (checkedModule: CheckedModule) : Test list =
+        let renames = programRenames checkedModule
+        checkedModule.OwnTests
         |> List.map (fun test ->
             let definition = writtenName checkedModule test.Definition
             { test with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
 
+    /// The definitions a module itself exports from a component, named in the same way.
+    let internal ownProgramComponentExports (checkedModule: CheckedModule) : ComponentExport list =
+        let renames = programRenames checkedModule
+        checkedModule.OwnComponentExports
+        |> List.map (fun export ->
+            let definition = writtenName checkedModule export.Definition
+            { export with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
+
+    /// The names a module's own definitions are written by, by the names a program that reaches the module holds them
+    /// under (see `TypedModule.WrittenNames`), where the two differ. `underAlias` is the alias the module is imported
+    /// under where the compiler made the import, as it does a host's (see `Hosts.importAlias`): what the module exports
+    /// is then written under it, `__host.run`, which no source writes, so a stack leaves it out.
+    let internal ownProgramWrittenNames (underAlias: string option) (checkedModule: CheckedModule) : Map<string, string> =
+        let renames = programRenames checkedModule
+        checkedModule.Own
+        |> List.fold (fun names own ->
+            match own.Kind with
+            | Def (ValueDef(isExport, name, _, _)) ->
+                let inlined = renames |> Map.tryFind name |> Option.defaultValue name
+                let written =
+                    match underAlias with
+                    | Some alias when isExport -> $"{alias}.{name}"
+                    | _ -> nameAsWritten checkedModule.Name name
+                if inlined = written then names else names |> Map.add inlined written
+            | _ -> names) Map.empty
 
     let private keptProgramItems = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, TopLevelItem list>()
 

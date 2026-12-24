@@ -230,6 +230,22 @@ let ``Only the module compiled gathers a program, however many modules it reache
     Assert.Contains("test/base:one", valueDefinitionNames result)
 
 [<Fact>]
+let ``A program's tests are its root's, then each module's before those of the modules it imports`` () =
+    let testOf (name: string) = $"@test\ndef `{name}` = {{\n  assert(1 + 1 == 2)\n}}\n"
+    let modules =
+        [ "base.nyx", "module base\n" + testOf "base adds"
+          "middle.nyx", "module middle\nimport base\n" + testOf "middle adds"
+          "other.nyx", "module other\n" + testOf "other adds" ]
+    let result = compileImportingAll modules ("module main\nimport middle\nimport other\n" + testOf "main adds")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    Assert.Equal<(string * string * string) list>(
+        [ "main", "main adds", "main adds"
+          "middle", "middle adds", "test/middle:`middle adds`"
+          "base", "base adds", "test/base:`base adds`"
+          "other", "other adds", "test/other:`other adds`" ],
+        result.Typed.Value.Tests |> List.map (fun test -> test.Module, test.Name, test.Definition))
+
+[<Fact>]
 let ``A field read in an imported definition keeps no definition attached under the field's name`` () =
     let modules = [ "span.nyx", "module span\nexport type Span = (first: int, last: int)\nexport def width = { (s: Span) -> s.last - s.first }" ]
     let result = compileImportingAll modules "module main\nimport span\ndef x = width(Span(first = 1, last = 4))"

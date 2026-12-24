@@ -66,7 +66,10 @@ backend when a linter's rule is configured as an error.
   one was imported. The root then keeps what it reaches (`ModuleLinking.reachedItems`). What the backend needs to
   know of those definitions is gathered the same way, from what each module says of its own: their types and the
   contexts they declare, by name, and the instances their calls find, the contexts their `use`s load and their
-  associated-type arguments, by node (`ProgramGathering.byName`, `byNode`). A program is its root's: a module
+  associated-type arguments, by node (`ProgramGathering.byName`, `byNode`). Its tests and what its component
+  exports are gathered too, the root's own first and then each module's before those of the modules it imports
+  (`ProgramGathering.modulesFromTheRoot`), and so are the names its definitions are written by, which a crash's
+  stack shows. A program is its root's: a module
   checked for an import gathers none, keeps no definitions of the modules it reaches, and holds only what is its
   own. A definition is inlined under
   its one name, its package, module and definition (`app/helpers:helper`, `nanyx/math:sign`, see `DefinitionNames`
@@ -88,7 +91,7 @@ backend when a linter's rule is configured as an error.
   the compiler writes for a module with an entry point: the module calls the host's `run` as `__host.run`, by the
   alias the compiler gave the import, and the call is written `nanyx.cli.host/cli.host:run`. A crash's stack leaves
   the host's `run` and `provide` out as it did, since they are written by that alias, which no source writes
-  (`ModuleLinking.writtenNamesForImport`). Not yet named so, and still named as they were: the standard library's
+  (`ModuleLinking.ownProgramWrittenNames`). Not yet named so, and still named as they were: the standard library's
   definitions whose
   names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`). A module's own
   top-level definition named like one of those inlined into it is named after the module in the backend
