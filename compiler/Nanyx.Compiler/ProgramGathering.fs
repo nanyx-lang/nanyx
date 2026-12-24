@@ -7,20 +7,48 @@ open Parser.Program
 /// the modules behind it.
 module internal ProgramGathering =
 
-    /// The definitions of the modules reached through `imports`, the modules a module merged (see
-    /// `CheckedModule.Imports`), as a program holds them (see `ModuleLinking.ownProgramItems`): each module's after
-    /// those of the modules it imports, in the order it imports them, and each module's once. So their order is the
-    /// program's alone to say, whatever was checked first: the prelude's come first, since every module imports it
-    /// first. `checkedAt` gives a module by its `originKey`, and `key` is the module that asks, which is not among them.
-    let items (checkedAt: string -> CheckedModule option) (key: string) (imports: string list) : TopLevelItem list =
+    /// The modules reached through `imports`, the modules a module merged (see `CheckedModule.Imports`): each after
+    /// the modules it imports, in the order it imports them, and each once. So their order is the program's alone to
+    /// say, whatever was checked first: the prelude comes first, since every module imports it first. `checkedAt`
+    /// gives a module by its `originKey`, and `key` is the module that asks, which is not among them.
+    let modules (checkedAt: string -> CheckedModule option) (key: string) (imports: string list) : CheckedModule list =
         let visited = System.Collections.Generic.HashSet<string>([ key ])
-        let gathered = ResizeArray<TopLevelItem>()
+        let reached = ResizeArray<CheckedModule>()
         let rec visit (imported: string) =
             if visited.Add imported then
                 match checkedAt imported with
                 | Some checkedModule ->
                     for further in checkedModule.Imports do visit further
-                    gathered.AddRange(ModuleLinking.ownProgramItems checkedModule)
+                    reached.Add checkedModule
                 | None -> ()
         for imported in imports do visit imported
-        List.ofSeq gathered
+        List.ofSeq reached
+
+    /// How many programs were gathered, where `countingPrograms` asks for it.
+    let private programs = System.Threading.AsyncLocal<int ref option>()
+
+    /// Runs `action`, giving what it gives and how many programs it gathered (see `items`), on its own thread and
+    /// those it starts: for the test that a module checked for an import gathers none.
+    let countingPrograms (action: unit -> 'T) : 'T * int =
+        let count = ref 0
+        programs.Value <- Some count
+        try action (), count.Value
+        finally programs.Value <- None
+
+    /// The definitions of `reached`, as a program holds them (see `ModuleLinking.ownProgramItems`), in its order. A
+    /// program is its root's: only the module a compilation is of gathers one.
+    let items (reached: CheckedModule list) : TopLevelItem list =
+        programs.Value |> Option.iter (fun count -> System.Threading.Interlocked.Increment(&count.contents) |> ignore)
+        reached |> List.collect ModuleLinking.ownProgramItems
+
+    /// What the modules of `reached` each say of their own definitions, by `own`, by the names a program holds them
+    /// under, as one table. No name is two modules', but for the standard library's that the compiler calls by their
+    /// names, of which the first is kept, as its definition is (see `ModuleLinking.distinctDefinitions`).
+    let byName (own: CheckedModule -> Map<string, 'value>) (reached: CheckedModule list) : Map<string, 'value> =
+        reached
+        |> List.fold (fun gathered checkedModule ->
+            own checkedModule |> Map.fold (fun gathered name value -> if gathered |> Map.containsKey name then gathered else gathered |> Map.add name value) gathered) Map.empty
+
+    /// What the modules of `reached` each say of their own nodes, by `own`, as one table. No node is two modules'.
+    let byNode (own: CheckedModule -> Map<NodeId, 'value>) (reached: CheckedModule list) : Map<NodeId, 'value> =
+        reached |> List.fold (fun gathered checkedModule -> gathered |> ImportMerging.addEntries (own checkedModule)) Map.empty

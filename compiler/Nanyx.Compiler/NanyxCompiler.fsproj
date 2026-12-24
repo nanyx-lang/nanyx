@@ -212,11 +212,11 @@
     <Compile Include="CheckedPackages.fs" />
     <Compile Include="CompileListener.fs" />
     <Compile Include="ModuleLinking.fs" />
-    <Compile Include="ProgramGathering.fs" />
     <Compile Include="OwnedDefinitions.fs" />
     <Compile Include="ModuleOrigins.fs" />
     <Compile Include="ReachedTypes.fs" />
     <Compile Include="ImportMerging.fs" />
+    <Compile Include="ProgramGathering.fs" />
     <Compile Include="TestChecks.fs" />
     <Compile Include="TypedItems.fs" />
     <Compile Include="DocTables.fs" />

@@ -834,8 +834,17 @@ where the engine first answers the compiler's questions.
   definitions of every module behind it, renamed for that import. No definition's name depends on how it is
   imported any more. Comparing the two over the 11,411 programs the test suite compiles found the same definitions
   in every one. Building and running the tests of a 10,000-line program afresh went from 14.8 s to 12.7 s on a
-  debug build of the compiler. Still carried by imports, and next to go: the types of those definitions, the
-  instances their calls find, and the rest of the program half (step 2.4).
+  debug build of the compiler.
+- **A program is its root's** (step 2.4, in part): the types of a program's definitions, the contexts they
+  declare, the instances their calls find, the contexts their `use`s load and their associated-type arguments are
+  gathered from what each module says of its own, and no longer merged at each import. A module checked for an
+  import gathers no program and works out no reach. Compared over 12,693 module checks before the switch: types,
+  declared contexts and `use` contexts were the same everywhere; instances and associated-type arguments were the
+  same but in 13 checks, where a module kept from an earlier compilation carried a second, older check of a module
+  the compilation had checked again, and there the gather has those of the check the program's definitions come
+  from. A fresh test run of the 10,000-line program, on a release build of the compiler, five runs by turns: 12.6 s
+  before the root gathered, 11.6 s after, 11.5 s with this. Still carried by imports: tests, component exports, the
+  names definitions are written by, and ambient members.
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
   `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and
