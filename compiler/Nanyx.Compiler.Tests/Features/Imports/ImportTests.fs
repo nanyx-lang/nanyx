@@ -203,6 +203,21 @@ let ``A definition of the standard library is inlined once, under its one name, 
     Assert.Equal<string list>([ "nanyx/math:sign" ], names)
 
 [<Fact>]
+let ``A program holds each module's definitions after those of the modules it imports, whatever imports it first`` () =
+    let modules =
+        [ "base.nyx", "module base\nexport def one = { 1 }"
+          "middle.nyx", "module middle\nimport base\nexport def two = { one() + 1 }"
+          "other.nyx", "module other\nexport def three = { 3 }" ]
+    let namesFor (root: string) =
+        let result = compileImportingAll modules root
+        Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+        result.Typed.Value.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.StartsWith "test/" -> Some name | _ -> None)
+    // `middle` is written first, and `base`, which it imports, comes before it; `other` follows as it is written.
+    Assert.Equal<string list>([ "test/base:one"; "test/middle:two"; "test/other:three" ], namesFor "module main\nimport middle\nimport other\nimport base\ndef x = two() + three() + one()")
+    Assert.Equal<string list>([ "test/other:three"; "test/base:one"; "test/middle:two" ], namesFor "module main\nimport other\nimport middle\ndef x = two() + three()")
+
+[<Fact>]
 let ``A field read in an imported definition keeps no definition attached under the field's name`` () =
     let modules = [ "span.nyx", "module span\nexport type Span = (first: int, last: int)\nexport def width = { (s: Span) -> s.last - s.first }" ]
     let result = compileImportingAll modules "module main\nimport span\ndef x = width(Span(first = 1, last = 4))"

@@ -18,15 +18,12 @@ module internal ImportMerging =
           /// `CheckedModule.ImportedErrors`), through the import that brings them in: such a module is imported, and
           /// a debug build runs up to the trap (#2967).
           DeferredImportErrors: Diagnostic list
-          Inlined: TopLevelItem list
-          /// Kept apart and inlined last, so that where an explicit import defines the same name, its definition is kept.
-          PreludeInlined: TopLevelItem list
           PreludeTypeNames: Set<string>
-          /// The types of the definitions in `Inlined`, by name: the first import's where two give one, as
-          /// `ModuleLinking.distinctDefinitions` keeps its definition. An import's types include those it inlined from
-          /// the prelude, which must not take the place of an earlier import's (#3461).
+          /// The types of the definitions the imports bring to the program, by name: the first import's where two give
+          /// one. An import's types include those it inlined from the prelude, which must not take the place of an
+          /// earlier import's (#3461).
           InlinedTypes: Map<string, Ty>
-          /// The types of the definitions in `PreludeInlined`, which those of `InlinedTypes` replace.
+          /// The types of the prelude's definitions, which those of `InlinedTypes` replace.
           PreludeInlinedTypes: Map<string, Ty>
           /// Where the calls in the imported modules' definitions, which are inlined, find their instances.
           InlinedInstances: Map<NodeId, ContextInstance option list>
@@ -59,6 +56,8 @@ module internal ImportMerging =
           ReExports: ReExported list
           /// The modules merged, by `originKey`.
           Merged: Set<string>
+          /// The same, in the order they were first merged (see `CheckedModule.Imports`).
+          MergedInOrder: string list
           /// Whether a module whose tests the importer runs, as a test build's root runs the program's, holds a measured value
           /// (see `MeasuredText.holdMeasured`): a test's `assert` may write one with `dbg`'s printers there.
           HoldsMeasured: bool
@@ -152,7 +151,6 @@ module internal ImportMerging =
           CheckedRests: (SymbolId * Map<Identifier, int list>) list
           ParameterDefaults: (SymbolId * NamedDefaults) list
           ParameterTypes: (SymbolId * SourceSpan option list) list
-          InlinedItems: TopLevelItem list
           InlinedValueNames: Set<string>
           InlinedTypes: Map<string, Ty>
           InlinedInstances: Map<NodeId, ContextInstance option list>
@@ -308,7 +306,7 @@ module internal ImportMerging =
             |> Map.toList
             |> List.map (fun (name, info) -> name, withDefaultsInlined info)
         let selectedValues = exportedValues |> Set.filter isSelected
-        let inlinedItems = ModuleLinking.inlinedItemsForImport qualifies item imported
+
         let tests = ModuleLinking.testsForImport qualifies item imported
         { ExportedValues = exportedValues
           SelectedValues = selectedValues
@@ -372,8 +370,7 @@ module internal ImportMerging =
             |> List.map (fun (symbol, defaults) ->
                 symbol, { defaults with Defaults = defaults.Defaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) })
           ParameterTypes = imported.ParameterTypes |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
-          InlinedItems = inlinedItems
-          InlinedValueNames = inlinedItems |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+          InlinedValueNames = ModuleLinking.inlinedValueNames qualifies item imported
           InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported
           InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported
           ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
@@ -641,22 +638,19 @@ module internal ImportMerging =
                 UnexportedImports =
                     if not qualifies || SourceSpan.isNone item.Span then state.UnexportedImports
                     else state.UnexportedImports |> addAll contribution.Unexported }
-        let inlinedItems = contribution.InlinedItems
         { merged with
             Env = env
             State = state
             HoldsMeasured = merged.HoldsMeasured || contribution.HoldsMeasured
-            Inlined = if importedKey = preludeKey then merged.Inlined else merged.Inlined @ inlinedItems
-            // The prelude's definitions are those of its own import, which every module has first: a public module that
-            // re-exports some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that
-            // must not take their place.
-            PreludeInlined = if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then inlinedItems else merged.PreludeInlined
             PreludeTypeNames = preludeTypeNames
             InlinedTypes =
                 if importedKey = preludeKey then merged.InlinedTypes
                 else
                     inlinedTypesBeside merged.PreludeInlinedTypes contribution
                     |> Array.fold (fun acc (name, ty) -> if acc |> Map.containsKey name then acc else acc |> Map.add name ty) merged.InlinedTypes
+            // The prelude's are those of its own import, which every module has first: a public module that re-exports
+            // some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that must not
+            // take their place.
             PreludeInlinedTypes =
                 if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then contribution.InlinedTypes
                 else merged.PreludeInlinedTypes
@@ -672,7 +666,8 @@ module internal ImportMerging =
             WrittenNames = merged.WrittenNames |> addEntries contribution.WrittenNames
             UnqualifiedSources = unqualifiedSources
             ImportedFiles = importedFiles
-            Merged = merged.Merged.Add importedKey },
+            Merged = merged.Merged.Add importedKey
+            MergedInOrder = if merged.Merged.Contains importedKey then merged.MergedInOrder else merged.MergedInOrder @ [ importedKey ] },
         importSymbol |> Option.map _.Id
 
     /// Merges the import `item`, then what `imported` re-exports, as made-up imports of the modules it re-exports

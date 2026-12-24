@@ -829,6 +829,13 @@ where the engine first answers the compiler's questions.
   whole program, since a read of an attached definition looked like a field's; that read is written as a call of the
   definition by the checker now, so the access keeps nothing. So gathering a program module by module reaches what
   the root's link does.
+- **The root gathers its definitions** (step 2.3): the definitions a module's backend is given are gathered from
+  the modules it reaches (`ProgramGathering`), each saying its own once, in place of each import carrying the
+  definitions of every module behind it, renamed for that import. No definition's name depends on how it is
+  imported any more. Comparing the two over the 11,411 programs the test suite compiles found the same definitions
+  in every one. Building and running the tests of a 10,000-line program afresh went from 14.8 s to 12.7 s on a
+  debug build of the compiler. Still carried by imports, and next to go: the types of those definitions, the
+  instances their calls find, and the rest of the program half (step 2.4).
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
   `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and

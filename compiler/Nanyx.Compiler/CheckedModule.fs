@@ -62,6 +62,13 @@ type internal CheckedModule =
       Name: string option
       /// The module's part of its definitions' names (see `DefinitionNames`).
       Names: DefinitionNames.File
+      /// The modules it imports, written or not, by `ModuleOrigins.originKey`, each once, in the order it merged them:
+      /// the prelude, the modules its imports name and those they re-export, and the modules that own definitions of
+      /// the types they bring in. What a program is gathered through (see `ProgramGathering`).
+      Imports: string list
+      /// Whether it is a module of the standard library's, whose definitions named `__` keep their names in a program
+      /// (see `ModuleLinking.ownProgramItems`).
+      InLibrary: bool
       /// The module as parsed, before desugaring.
       Syntax: Module
       /// The expressions made up for each node of `Syntax` (see `CompileResult.Lowered`).

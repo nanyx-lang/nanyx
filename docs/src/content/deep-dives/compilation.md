@@ -57,8 +57,13 @@ backend when a linter's rule is configured as an error.
   as the console runner does; a module written to a file, which another runtime may run, has no such import and always
   writes it itself (`EmitContext.DbgToRuntime`, `Probing.defineDbg`). `WasmOptions.DbgToEmbedder` gives the import
   without the probes, for an embedder such as a page that keeps `dbg` apart from what the program writes.
-- A module's imports are inlined into it, so the backend compiles one module: each import's definitions, and what
-  they inlined in turn, under the names `ModuleLinking.inlinedRenames` gives them. A definition is inlined under
+- A module's imports are inlined into it, so the backend compiles one module: the definitions of every module it
+  reaches through its imports, gathered from the modules themselves (`ProgramGathering.items`). Each module says
+  what its own definitions are for a program (`ModuleLinking.ownProgramItems`), once, whoever imports it, and records
+  the modules it imports (`CheckedModule.Imports`); the root walks those, taking each module's definitions after
+  those of the modules it imports, in the order it imports them, and each module's once. So what a program holds,
+  and in what order, is the program's alone to say: it doesn't depend on which module was checked first or on how
+  one was imported. The root then keeps what it reaches (`ModuleLinking.reachedItems`). A definition is inlined under
   its one name, its package, module and definition (`app/helpers:helper`, `nanyx/math:sign`, see `DefinitionNames`
   and [The compiler's architecture](../work-in-progress/compiler-architecture#names)), whether it is exported or
   private and however it is imported, under an alias, whole or selected. The importer's references to it are written
