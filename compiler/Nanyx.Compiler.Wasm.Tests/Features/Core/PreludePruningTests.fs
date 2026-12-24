@@ -1,6 +1,5 @@
 /// Linking keeps the prelude's definitions a module reaches (see `ModuleLinking.reachedItems`). A member access `x.m`
-/// keeps every `X.m`, since what `x` is isn't known there, but for one the type checker read as a record's field
-/// (#3634).
+/// keeps no `X.m`: it reads a field, and a read of an attached definition is written as a call of it (#3634).
 module TranspilerWasmTests.Features.Core.PreludePruning
 
 open Xunit
@@ -16,8 +15,24 @@ let ``Reading a record's field keeps no definition of the field's name`` () =
   r.0 + r.middle + r.last + r.next
 }"""
         )
-    for name in [ "$seq_last"; "$list_last"; "$int_next"; "$char_next"; "$bool_next"; "$I8_maxValue" ] do
-        Assert.DoesNotContain($"(func {name}", wat)
+    for name in [ "seq_last"; "list_last"; "int_next"; "char_next"; "bool_next"; "I8_maxValue" ] do
+        Assert.DoesNotContain($":{name}", wat)
+
+[<Fact>]
+let ``Reading a field of a named type, or of a value whose type is a parameter's, keeps no definition of the field's name`` () =
+    let wat =
+        transpileWat (
+            withFinalNewline
+                """type Span = (first: int, last: int)
+
+def width = { (s: Span) -> s.last - s.first }
+
+def lastOf = { r -> r.last }
+
+def main = { width(Span(first = 1, last = 4)) + lastOf((last = 2)) }"""
+        )
+    for name in [ "seq_last"; "list_last"; "list_first"; "seq_first" ] do
+        Assert.DoesNotContain($":{name}", wat)
 
 [<Fact>]
 let ``An access of a value's attached definition keeps it, beside a field of the same name`` () =
