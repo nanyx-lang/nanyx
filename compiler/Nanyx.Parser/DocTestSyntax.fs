@@ -8,11 +8,8 @@ module DocTestSyntax =
     /// The name of the def that runs the doc test at `position`, from 0, among those of its file.
     let definition (position: int) = $"{prefix}{position}"
 
-    /// Whether `name` is the name of such a def, or of the def the backend made of it, as a test build's root names
-    /// it, `__test0___doc1` (see `TestRootSyntax`).
+    /// Whether `name` is the name of such a def, as its module writes it or as the backend knows it,
+    /// `tested/shapes:__doc1` (see `Nanyx.Name`).
     let isDefinition (name: string) =
-        let isOwn (name: string) =
-            name.StartsWith prefix && name.Length > prefix.Length && Seq.forall System.Char.IsDigit (name.Substring prefix.Length)
-        match name with
-        | TestRootSyntax.Aliased inner -> isOwn inner
-        | _ -> isOwn name
+        let own = Nanyx.Name.definitionIn name
+        own.StartsWith prefix && own.Length > prefix.Length && Seq.forall System.Char.IsDigit (own.Substring prefix.Length)

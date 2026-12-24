@@ -51,9 +51,10 @@ let ``A second version is told from its name, and names the function it is of`` 
 [<InlineData("__script", "<top level>")>]
 [<InlineData("__script$fn", "<top level>")>]
 [<InlineData("__script$lambda1", "<lambda>")>]
-// A def a test build's root imports is shown as its module names it.
-[<InlineData("__test0_perimeter", "perimeter")>]
-[<InlineData("__test0_perimeter#int", "perimeter")>]
+// A def known by its one name is shown as its module names it.
+[<InlineData("tested/checks:perimeter", "perimeter")>]
+[<InlineData("tested/core_checks:perimeter#int$known", "perimeter")>]
+[<InlineData("tested/checks:perimeters$rec0_go", "go")>]
 let ``A stack shows a function by its definition, a local function by its own name, and a lambda as one`` (name: string, shown: string) =
     Assert.Equal(Some shown, FunctionNames.shown name)
 
@@ -61,6 +62,9 @@ let ``A stack shows a function by its definition, a local function by its own na
 [<InlineData("__nanyx_alloc")>]
 [<InlineData("__nanyx_drop_env__string")>]
 [<InlineData("__toString_1")>]
+// A def the compiler adds to a module to run its tests, known by its one name.
+[<InlineData("tested/checks:__tests")>]
+[<InlineData("tested/checks:__cases1#int")>]
 [<InlineData("")>]
 let ``A stack leaves out a function the compiler made that is no definition's`` (name: string) =
     Assert.Equal(None, FunctionNames.shown name)

@@ -810,7 +810,11 @@ where the engine first answers the compiler's questions.
   once, and an importer's reference to it is written by the symbol the checker resolved it to
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
   program's root, the library's definitions whose names start `__`, which the compiler calls by those names, those
-  attached to a type, and those of the imports the compiler writes itself. They are named with the rest of stage 2
+  attached to a type, and those of the import of its host that the compiler writes for a module with an entry
+  point. A test build's root imports each module under an alias of its own, and what it brings in is named like any
+  other: a stack shows `tested/checks:perimeter` as `perimeter` and leaves out `tested/checks:__tests`. Naming every
+  definition of 5,706 programs by its own module and comparing found each owned by one module, and only these
+  differing. They are named with the rest of stage 2
   ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,

@@ -405,10 +405,10 @@ module internal ModuleLinking =
         let names = selection |> List.map fst |> Set.ofList
         names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
-    /// Whether the compiler made the import `item` itself, under an alias it refers to what it imports by: the host's,
-    /// and those of a test build's root (see `TestRootSyntax`).
-    let private madeImport (item: ImportItem) =
-        item.Alias |> Option.exists (fun alias -> alias = Hosts.importAlias || MadeUpNames.isMadeUp alias)
+    /// Whether `item` is the import of its host that the compiler writes for a module that declares an entry point,
+    /// under an alias it calls the host's `run` and `provide` by, and by which a stack leaves them out (see
+    /// `Hosts.importAlias`).
+    let private madeImport (item: ImportItem) = item.Alias = Some Hosts.importAlias
 
     /// The names an importer inlines a module's own value definitions under, for the backend (see
     /// `inlinedItemsForImport`). A definition is inlined under its one name (see `DefinitionNames`), whatever the
@@ -417,7 +417,7 @@ module internal ModuleLinking =
     /// `writeBlockAliases`).
     ///
     /// Not so yet, and named as they were: a definition attached to a type (`Regex.toString`), which an instance finds
-    /// by its type's name; the definitions of an import the compiler made (see `madeImport`); and, of the standard
+    /// by its type's name; the definitions of the import of a host the compiler made (see `madeImport`); and, of the standard
     /// library's (not `qualified`), those whose names start `__`, which the compiler and the backend call by those
     /// names (`__interpolate`, `__less`). Of those, an export takes the import's alias as a qualifier, and a private
     /// definition the module's own name; a `__` definition the library exports keeps its name.

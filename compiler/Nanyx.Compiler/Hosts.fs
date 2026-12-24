@@ -147,6 +147,13 @@ module Hosts =
     /// clash with.
     let importAlias = "__host"
 
+    /// Whether `callee` is the host's `run`, as a module that declares an entry point calls it: as it writes the call,
+    /// `__host.run`, or by the definition's name, which the call is written as once the module is checked
+    /// (`nanyx.cli.host/cli.host:run`, see `DefinitionNames`).
+    let isRun (callee: string) =
+        callee = $"{importAlias}.{runFunction}"
+        || Nanyx.Name.tryOfText callee |> Option.exists (fun name -> name.Definition = runFunction && name.Arguments = "" && name.Made.IsEmpty)
+
     /// The standard-library modules a host is written on, whose functions all require `HostRuntime`: the one that
     /// declares it, `nanyx/host.memory` and `nanyx/host.async`.
     let private runtimeModules = [ ModuleOrigin.hostRuntimeName; "host.memory"; "host.async" ]

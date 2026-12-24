@@ -69,8 +69,9 @@ backend when a linter's rule is configured as an error.
   place of a `within` of the program's own ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)), and a
   program's own `import utils` doesn't bring its `ignore` in beside the prelude's
   ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). Not yet named so, and still named as they were: the
-  definitions of an import the compiler itself writes, the host's and those of a test build's root, which it refers
-  to by the alias it gave the import (`host.run`, `__test0.perimeter`); the standard library's definitions whose
+  definitions of the import of its host that the compiler writes for a module with an entry point, which it calls by
+  the alias it gave the import (`__host.run`, `__host.provide`), and which a crash's stack leaves out by it; the
+  standard library's definitions whose
   names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`); and a
   definition attached to a type (`Regex.toString`), which an instance finds by its type's name. A module's own
   top-level definition named like one of those inlined into it is named after the module in the backend

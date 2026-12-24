@@ -9,9 +9,6 @@ module TestCasesSyntax =
     /// The name of the def that runs the module's test at `position`, among its tests, with one of its rows.
     let helper (position: int) = $"{prefix}{position}"
 
-    /// Whether `name` is the name of such a def, or of the def the backend made of it, as a test build's root names
-    /// it, `__test0___cases1` (see `TestRootSyntax`).
-    let isHelper (name: string) =
-        match name with
-        | TestRootSyntax.Aliased inner -> inner.StartsWith prefix
-        | _ -> name.StartsWith prefix
+    /// Whether `name` is the name of such a def, as its module writes it or as the backend knows it,
+    /// `tested/shapes:__cases1` (see `Nanyx.Name`).
+    let isHelper (name: string) = (Nanyx.Name.definitionIn name).StartsWith prefix
