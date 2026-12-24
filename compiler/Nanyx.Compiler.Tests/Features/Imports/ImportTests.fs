@@ -203,6 +203,16 @@ let ``A definition of the standard library is inlined once, under its one name, 
     Assert.Equal<string list>([ "nanyx/math:sign" ], names)
 
 [<Fact>]
+let ``A field read in an imported definition keeps no definition attached under the field's name`` () =
+    let modules = [ "span.nyx", "module span\nexport type Span = (first: int, last: int)\nexport def width = { (s: Span) -> s.last - s.first }" ]
+    let result = compileImportingAll modules "module main\nimport span\ndef x = width(Span(first = 1, last = 4))"
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names = valueDefinitionNames result
+    Assert.Contains("test/span:width", names)
+    // What `width` reaches is its own to say: `s.last` reads a field, whatever else is named `last`.
+    Assert.Empty(names |> Set.filter (fun name -> name.EndsWith ".last" || name.EndsWith ".first"))
+
+[<Fact>]
 let ``A definition attached to a type is inlined once, under its one name, however it is imported`` () =
     let modules =
         [ "money.nyx", "module money\nexport type Money = (pence: int)\nexport def Money.show = { m -> \"{m.pence}p\" }"

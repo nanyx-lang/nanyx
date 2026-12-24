@@ -310,8 +310,8 @@ module SyntaxTree =
         | _ -> None
 
     /// Every name an expression may refer to: identifiers, callees and pipe targets, the prelude function an operator
-    /// is a call to, and for a member access `a.b.c` both the dotted name and the member as `.c`, since the backend
-    /// may call a definition named either way. Shadowing is ignored, so this can only over-count.
+    /// is a call to, and for a member access `a.b.c` the dotted name, which may be a definition's. Shadowing is
+    /// ignored, so this can only over-count.
     let rec referencedNames (expr: Expression) : string list =
         match expr.Kind with
         | IdentifierExpr name -> [ name ]
@@ -332,7 +332,7 @@ module SyntaxTree =
             fields |> List.collect (function NamedField(_, value) | PositionalField value -> referencedNames value)
         | TagExpr(_, payload) -> payload |> Option.map referencedNames |> Option.defaultValue []
         | MemberAccess(inner, memberName, _) ->
-            $".{memberName}" :: (dottedName expr |> Option.toList) @ referencedNames inner
+            (dottedName expr |> Option.toList) @ referencedNames inner
         | UseIn(value, body) -> referencedNames value @ referencedNames body
         | WorkflowBindExpr(_, value)
         | WorkflowReturnExpr value -> referencedNames value

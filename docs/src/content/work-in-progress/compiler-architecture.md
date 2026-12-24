@@ -823,6 +823,12 @@ where the engine first answers the compiler's questions.
   definition of 5,706 programs by its own module and comparing found each owned by one module, and only these
   differing. They are named with the rest of stage 2
   ([Stages 1 and 2, in steps](#stages-1-and-2-in-steps)).
+- **What a definition reaches is its own to say** (step 2.3): the definitions a program keeps are those its root
+  reaches by name, each definition naming what it reaches whatever else the program holds
+  (`ModuleLinking.reachedItems`). A member access `x.m` used to keep every definition attached under `m` in the
+  whole program, since a read of an attached definition looked like a field's; that read is written as a call of the
+  definition by the checker now, so the access keeps nothing. So gathering a program module by module reaches what
+  the root's link does.
 - **Made-up functions** (`Nanyx.MadeFunctions`): the functions the backend makes for a definition are named by the
   definition's name and what each was made as, `total$lambda0`, `count$rec0_go`, `double$fn`, `total$lambda0$owned`,
   `half$parts`, and a specialisation by the types it is at, each after a `#`, `id#int`. A crash's stack, coverage and
