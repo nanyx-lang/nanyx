@@ -74,10 +74,12 @@ backend when a linter's rule is configured as an error.
   program once, a host that imports `within` from another module doesn't carry it into the program beside or in
   place of a `within` of the program's own ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)), and a
   program's own `import utils` doesn't bring its `ignore` in beside the prelude's
-  ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). Not yet named so, and still named as they were: the
-  definitions of the import of its host that the compiler writes for a module with an entry point, which it calls by
-  the alias it gave the import (`__host.run`, `__host.provide`), and which a crash's stack leaves out by it;
-  and the standard library's definitions whose
+  ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). So are the definitions of the import of its host that
+  the compiler writes for a module with an entry point: the module calls the host's `run` as `__host.run`, by the
+  alias the compiler gave the import, and the call is written `nanyx.cli.host/cli.host:run`. A crash's stack leaves
+  the host's `run` and `provide` out as it did, since they are written by that alias, which no source writes
+  (`ModuleLinking.writtenNamesForImport`). Not yet named so, and still named as they were: the standard library's
+  definitions whose
   names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`). A module's own
   top-level definition named like one of those inlined into it is named after the module in the backend
   (`main.__less`, `CheckedModule.OwnRenames`), and its references to it are written so: the other definition is kept,

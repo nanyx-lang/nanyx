@@ -412,11 +412,10 @@ module internal ModuleLinking =
     /// of it names it as the module that asks writes it, and is written with that name (see
     /// `InferState.ImportedNamesAsWritten`).
     ///
-    /// Not so yet, and named as they were: the definitions of the import of a host the compiler made (see
-    /// `madeImport`); and, of the standard library's (not `qualified`), those whose names, or whose names after the
-    /// type they are attached to, start `__`, which the compiler and the backend call by those names (`__interpolate`,
-    /// `__less`). Of those, an export takes the import's alias as a qualifier, and a private definition the module's own
-    /// name; a `__` definition the library exports keeps its name.
+    /// Not so yet, and named as they were: of the standard library's (not `qualified`), those whose names, or whose
+    /// names after the type they are attached to, start `__`, which the compiler and the backend call by those names
+    /// (`__interpolate`, `__less`). Of those, an export takes the import's alias as a qualifier, and a private
+    /// definition the module's own name; a `__` definition the library exports keeps its name.
     let private inlinedRenamesAfresh (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let qualifier = importQualifier item
         let moduleName =
@@ -431,7 +430,7 @@ module internal ModuleLinking =
             // has a table of those it calls.
             | Kind (Def (ValueDef(true, name, _, _))) when not qualified && name.StartsWith "__" -> None
             // Any other definition has its one name, however it is imported.
-            | Kind (Def (ValueDef(_, name, _, _))) when not (madeImport item) && (qualified || not (name.Substring(name.LastIndexOf '.' + 1).StartsWith "__")) ->
+            | Kind (Def (ValueDef(_, name, _, _))) when (qualified || not (name.Substring(name.LastIndexOf '.' + 1).StartsWith "__")) ->
                 Some (name, string (DefinitionNames.nameOf checkedModule.Names name))
             | Kind (Def (ValueDef(true, name, _, _))) ->
                 match qualifier, selected with
@@ -464,15 +463,17 @@ module internal ModuleLinking =
         fun name -> renames |> Map.tryFind name |> Option.defaultValue name
 
     /// The names the definitions an import of `checkedModule` inlines are written by, by the names they are inlined
-    /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own.
+    /// under (see `TypedModule.WrittenNames`): those it inlined itself, and its own. What the import of a host the
+    /// compiler made brings in is written under the alias the compiler gave it, `__host.run`, which no source writes,
+    /// so a stack leaves it out.
     let internal writtenNamesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
         let inlinedName = inlinedNames qualified item checkedModule
         checkedModule.Own
         |> List.fold (fun acc own ->
             match own.Kind with
-            | Def (ValueDef(_, name, _, _)) ->
+            | Def (ValueDef(isExport, name, _, _)) ->
                 let inlined = inlinedName name
-                let written = nameAsWritten checkedModule.Name name
+                let written = if isExport && madeImport item then $"{Hosts.importAlias}.{name}" else nameAsWritten checkedModule.Name name
                 if inlined = written then acc else acc |> Map.add inlined written
             | _ -> acc) checkedModule.Typed.WrittenNames
 

@@ -20,7 +20,7 @@ def main = {
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     let entryCalls =
         result.Typed.Value.Module
-        |> List.filter (function Kind (Expr (Kind (FunctionCall("__host.run", _, [ Kind (IdentifierExpr "main") ])))) -> true | _ -> false)
+        |> List.filter (function Kind (Expr (Kind (FunctionCall(run, _, [ Kind (IdentifierExpr "main") ])))) -> NyxCompiler.Hosts.isRun run | _ -> false)
     Assert.Equal(1, entryCalls.Length)
     let hasAttribute = result.Typed.Value.Module |> List.exists (function Kind (Attribute _) -> true | _ -> false)
     Assert.False(hasAttribute)
