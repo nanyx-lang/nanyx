@@ -218,6 +218,18 @@ let ``A program holds each module's definitions after those of the modules it im
     Assert.Equal<string list>([ "test/other:three"; "test/base:one"; "test/middle:two" ], namesFor "module main\nimport other\nimport middle\ndef x = two() + three()")
 
 [<Fact>]
+let ``Only the module compiled gathers a program, however many modules it reaches`` () =
+    let modules =
+        [ "base.nyx", "module base\nexport def one = { 1 }"
+          "middle.nyx", "module middle\nimport base\nexport def two = { one() + 1 }"
+          "other.nyx", "module other\nimport middle\nexport def three = { two() + 1 }" ]
+    let result, programs =
+        NyxCompiler.ProgramGathering.countingPrograms (fun () -> compileImportingAll modules "module main\nimport other\ndef x = three()")
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    Assert.Equal(1, programs)
+    Assert.Contains("test/base:one", valueDefinitionNames result)
+
+[<Fact>]
 let ``A field read in an imported definition keeps no definition attached under the field's name`` () =
     let modules = [ "span.nyx", "module span\nexport type Span = (first: int, last: int)\nexport def width = { (s: Span) -> s.last - s.first }" ]
     let result = compileImportingAll modules "module main\nimport span\ndef x = width(Span(first = 1, last = 4))"

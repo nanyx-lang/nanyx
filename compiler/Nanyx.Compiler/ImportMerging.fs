@@ -19,21 +19,10 @@ module internal ImportMerging =
           /// a debug build runs up to the trap (#2967).
           DeferredImportErrors: Diagnostic list
           PreludeTypeNames: Set<string>
-          /// The types of the definitions the imports bring to the program, by name: the first import's where two give
-          /// one. An import's types include those it inlined from the prelude, which must not take the place of an
-          /// earlier import's (#3461).
-          InlinedTypes: Map<string, Ty>
-          /// The types of the prelude's definitions, which those of `InlinedTypes` replace.
-          PreludeInlinedTypes: Map<string, Ty>
-          /// Where the calls in the imported modules' definitions, which are inlined, find their instances.
-          InlinedInstances: Map<NodeId, ContextInstance option list>
-          InlinedAssociatedArguments: Map<NodeId, Map<string, Ty>>
-          /// The instances the `use`s in the imported modules' definitions load.
-          InlinedUseContexts: Map<NodeId, TypeExpr>
+
+
           /// The types of the defs the imports bring in, with the contexts they require (see `ImportedContextTypes`).
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
-          /// The contexts of the inlined definitions, by the names they are inlined under (see `TypedModule.DeclaredContexts`).
-          InlinedContexts: Map<string, Ty list>
           /// The types of the module each def the imports bring in is from, by the def's symbol: the contexts its type
           /// names are that module's, which another of the name may take the place of (see `ShadowedContexts`).
           ContextHomes: Map<SymbolId, Map<string, TypeDefInfo>>
@@ -151,12 +140,9 @@ module internal ImportMerging =
           CheckedRests: (SymbolId * Map<Identifier, int list>) list
           ParameterDefaults: (SymbolId * NamedDefaults) list
           ParameterTypes: (SymbolId * SourceSpan option list) list
-          InlinedValueNames: Set<string>
-          InlinedTypes: Map<string, Ty>
-          InlinedInstances: Map<NodeId, ContextInstance option list>
+
+
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
-          /// The contexts of the inlined definitions, by the names they are inlined under (see `TypedModule.DeclaredContexts`).
-          InlinedContexts: Map<string, Ty list>
           AmbientMembers: Set<string> -> AmbientMember list
           ComponentExports: ComponentExport list
           Tests: Test list
@@ -370,11 +356,10 @@ module internal ImportMerging =
             |> List.map (fun (symbol, defaults) ->
                 symbol, { defaults with Defaults = defaults.Defaults |> Map.map (fun _ defName -> if own.Contains defName then renames defName else defName) })
           ParameterTypes = imported.ParameterTypes |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
-          InlinedValueNames = ModuleLinking.inlinedValueNames qualifies item imported
-          InlinedTypes = ModuleLinking.inlinedTypesForImport qualifies item imported
-          InlinedInstances = ModuleLinking.inlinedInstancesForImport qualifies item imported
+
+
           ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
-          InlinedContexts = ModuleLinking.byInlinedName qualifies item imported imported.Typed.DeclaredContexts
+
           AmbientMembers = ModuleLinking.ambientMembersForImport qualifies item imported
           ComponentExports = ModuleLinking.componentExportsForImport qualifies item imported
           Tests = tests
@@ -391,26 +376,6 @@ module internal ImportMerging =
             .GetValue(imported, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>())
             .GetOrAdd(key, fun _ -> contributionOf qualifies providesContexts item imported)
 
-    /// The types of a contribution that are not the prelude's, by the contribution's types, with the prelude's types they
-    /// were told apart from.
-    let private ownInlinedTypes =
-        System.Runtime.CompilerServices.ConditionalWeakTable<Map<string, Ty>, System.Tuple<Map<string, Ty>, (string * Ty)[]>>()
-
-    /// The types `contribution` gives an importer whose prelude's definitions have the types `preludeTypes`: those of
-    /// the definitions it inlines, and any other the prelude has no type of the name for. A module's types hold the
-    /// prelude's, a thousand or so, which every import of it would otherwise look through, so they are told apart
-    /// once for the contribution and the prelude, which every module of a program shares.
-    let private inlinedTypesBeside (preludeTypes: Map<string, Ty>) (contribution: ImportContribution) : (string * Ty)[] =
-        match ownInlinedTypes.TryGetValue contribution.InlinedTypes with
-        | true, known when obj.ReferenceEquals(known.Item1, preludeTypes) -> known.Item2
-        | _ ->
-            let own =
-                contribution.InlinedTypes
-                |> Seq.filter (fun (KeyValue(name, _)) -> contribution.InlinedValueNames.Contains name || not (preludeTypes.ContainsKey name))
-                |> Seq.map (fun (KeyValue(name, ty)) -> name, ty)
-                |> Array.ofSeq
-            ownInlinedTypes.AddOrUpdate(contribution.InlinedTypes, System.Tuple.Create(preludeTypes, own))
-            own
 
     /// `map` with each of `pairs` added, a later one taking the place of an earlier.
     let private addAll (pairs: ('k * 'v) list) (map: Map<'k, 'v>) =
@@ -643,22 +608,9 @@ module internal ImportMerging =
             State = state
             HoldsMeasured = merged.HoldsMeasured || contribution.HoldsMeasured
             PreludeTypeNames = preludeTypeNames
-            InlinedTypes =
-                if importedKey = preludeKey then merged.InlinedTypes
-                else
-                    inlinedTypesBeside merged.PreludeInlinedTypes contribution
-                    |> Array.fold (fun acc (name, ty) -> if acc |> Map.containsKey name then acc else acc |> Map.add name ty) merged.InlinedTypes
-            // The prelude's are those of its own import, which every module has first: a public module that re-exports
-            // some of the prelude's, as `nanyx/collections` does `list`, merges it again, selected, and that must not
-            // take their place.
-            PreludeInlinedTypes =
-                if importedKey = preludeKey && not (merged.Merged.Contains preludeKey) then contribution.InlinedTypes
-                else merged.PreludeInlinedTypes
-            InlinedInstances = merged.InlinedInstances |> addEntries contribution.InlinedInstances
-            InlinedUseContexts = merged.InlinedUseContexts |> addEntries imported.Typed.UseContexts
-            InlinedAssociatedArguments = merged.InlinedAssociatedArguments |> addEntries imported.Typed.AssociatedArguments
+
             ImportedContextTypes = merged.ImportedContextTypes |> addEntries contribution.ImportedContextTypes
-            InlinedContexts = merged.InlinedContexts |> addEntries contribution.InlinedContexts
+
             ContextHomes = exportedSymbols |> Map.fold (fun acc id _ -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
             CarriedAmbientMembers = merged.CarriedAmbientMembers @ contribution.AmbientMembers (carried |> List.map fst |> Set.ofList)
             ComponentExports = merged.ComponentExports @ contribution.ComponentExports

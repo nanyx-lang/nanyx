@@ -425,13 +425,10 @@ module Compiler =
                   DeferredImportErrors = []
                   MergedInOrder = []
                   PreludeTypeNames = Set.empty
-                  InlinedTypes = Map.empty
-                  PreludeInlinedTypes = Map.empty
-                  InlinedInstances = Map.empty
-                  InlinedUseContexts = Map.empty
-                  InlinedAssociatedArguments = Map.empty
+
+
                   ImportedContextTypes = Map.empty
-                  InlinedContexts = Map.empty
+
                   ContextHomes = Map.empty
                   ProvidesContexts = providesContexts host hostModules
                   HostImport = host |> Option.map _.Import
@@ -878,9 +875,13 @@ module Compiler =
                     match checkedModules.TryGetChecked imported with
                     | true, Ok checkedModule -> Some checkedModule
                     | _ -> None
-                let gathered = ProgramGathering.items checkedAt key merged.MergedInOrder
-                let libraryNames =
-                    gathered |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+                let reachedModules = ProgramGathering.modules checkedAt key merged.MergedInOrder
+                // A program is its root's: a module checked for an import gathers none, and holds what is its own.
+                let programModules = if asImport then [] else reachedModules
+                let gathered = if asImport then [] else ProgramGathering.items programModules
+                let gatheredInstances = ProgramGathering.byNode ModuleLinking.ownProgramInstances programModules
+                let gatheredTypes = ProgramGathering.byName ModuleLinking.ownProgramTypes programModules
+                let libraryNames (name: string) = reachedModules |> List.exists (fun reached -> (ModuleLinking.ownProgramNames reached).Contains name)
                 let ownRenames =
                     match origin with
                     | StandardLibraryModule _ -> Map.empty
@@ -903,11 +904,11 @@ module Compiler =
                 let inlinedName (name: string) = state.ImportedNamesAsWritten |> Map.tryFind name |> Option.defaultValue name
                 let asInlined (instances: Map<NodeId, ContextInstance option list>) =
                     if state.ImportedNamesAsWritten.IsEmpty then instances else ModuleLinking.renameInstances inlinedName instances
-                let instances = asInlined state.ContextInstances |> ImportMerging.addEntries merged.InlinedInstances
+                let instances = asInlined state.ContextInstances |> ImportMerging.addEntries gatheredInstances
                 // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
                 // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
                 // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
-                let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters merged.InlinedTypes) else []
+                let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters gatheredTypes) else []
 
                 let inlined =
                     gathered
@@ -940,6 +941,10 @@ module Compiler =
                     ownTopLevel
                     |> List.filter (keptToItsBlock >> not)
                     |> List.fold (fun acc symbol -> acc |> Map.add symbol.Name symbol.Id) (imported |> List.map (fun (name, id, _) -> name, id) |> Map.ofList)
+                // What the module says of its own nodes, which a program that reaches it gathers.
+                let ownInstances = asInlined (ContextInstances.settledVariableInstances state subst)
+                let ownUseContexts = ContextInstances.settledUseContexts state subst
+                let ownAssociatedArguments = state.AssociatedArguments |> Map.map (fun _ named -> named |> Map.map (fun _ ty -> Unifier.apply subst ty))
                 Ok { Typed =
                         { Module = inlined @ backendOwn
                           // The types of the imported definitions inlined for the backend, then the module's own, by the
@@ -948,7 +953,7 @@ module Compiler =
                             resolvedTypes
                             |> Map.fold
                                 (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
-                                (merged.InlinedTypes |> Map.fold (fun acc name ty -> acc |> Map.add name ty) merged.PreludeInlinedTypes)
+                                gatheredTypes
                           TypeDefs = withDocs origin docComments resolvedTypeDefs
                           Items = lazy resolvedItems
                           // Filled in for the root module only, by `compileChecked`.
@@ -966,12 +971,10 @@ module Compiler =
                           DefaultHints = state.DefaultHints
                           NamedLiterals = state.NamedLiterals
                           MissingFields = state.MissingFields
-                          ContextInstances = merged.InlinedInstances |> ImportMerging.addEntries (asInlined (ContextInstances.settledVariableInstances state subst))
+                          ContextInstances = gatheredInstances |> ImportMerging.addEntries ownInstances
                           ContextProviders = state.ContextProviders
-                          UseContexts = merged.InlinedUseContexts |> ImportMerging.addEntries (ContextInstances.settledUseContexts state subst)
-                          AssociatedArguments =
-                            state.AssociatedArguments
-                            |> Map.fold (fun acc id named -> acc |> Map.add id (named |> Map.map (fun _ ty -> Unifier.apply subst ty))) merged.InlinedAssociatedArguments
+                          UseContexts = ProgramGathering.byNode _.OwnUseContexts programModules |> ImportMerging.addEntries ownUseContexts
+                          AssociatedArguments = ProgramGathering.byNode _.OwnAssociatedArguments programModules |> ImportMerging.addEntries ownAssociatedArguments
                           // Resolved for the root module only, by `compileChecked`.
                           InferredContextTypes = state.InferredContextTypes
                           ContextTypes = contextTypes
@@ -979,7 +982,7 @@ module Compiler =
                           ImportedContextTypes = merged.ImportedContextTypes
                           DeclaredContexts =
                             RequiredContexts.declared subst contextTypes ownTopLevel
-                            |> List.fold (fun acc (name, contexts) -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) contexts) merged.InlinedContexts
+                            |> List.fold (fun acc (name, contexts) -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) contexts) (ProgramGathering.byName ModuleLinking.ownProgramContexts programModules)
                           AmbientContexts = Contexts.ambientContexts state |> Set.toList
                           AmbientMembers = ambientMembers state merged.CarriedAmbientMembers
                           Parts = components.Parts |> List.map snd
@@ -1050,6 +1053,9 @@ module Compiler =
                      Name = FileImports.declaredName moduleBlocks desugared
                      Imports = merged.MergedInOrder
                      InLibrary = (match origin with StandardLibraryModule _ -> true | SourceFile _ | InMemory -> false)
+                     OwnInstances = ownInstances
+                     OwnUseContexts = ownUseContexts
+                     OwnAssociatedArguments = ownAssociatedArguments
                      Syntax = ast
                      DocComments = docComments
                      Lowered = lowered

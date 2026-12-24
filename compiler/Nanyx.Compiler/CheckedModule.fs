@@ -52,7 +52,9 @@ type internal CheckedModule =
       Warnings: Diagnostic list
       /// The module's own items (imports removed), as the backend will see them.
       Own: Module
-      /// Items inlined from the modules it imports, already renamed and ready for the backend.
+      /// The definitions of the modules it reaches that it keeps, as a program holds them (see `ProgramGathering`),
+      /// ready for the backend. None for a module checked for an import: a program is its root's, and what `Typed`
+      /// holds of such a module is the module's own alone.
       Inlined: TopLevelItem list
       /// The module's own top-level definitions named like a definition of the library inlined into it, each with the
       /// name the backend knows it by in `Typed` (`main.ignore`), so that the library's code keeps calling the library's
@@ -69,6 +71,11 @@ type internal CheckedModule =
       /// Whether it is a module of the standard library's, whose definitions named `__` keep their names in a program
       /// (see `ModuleLinking.ownProgramItems`).
       InLibrary: bool
+      /// Of `Typed.ContextInstances`, `Typed.UseContexts` and `Typed.AssociatedArguments`, what is of the module's own
+      /// nodes: what it brings to a program that reaches it (see `ProgramGathering`).
+      OwnInstances: Map<NodeId, ContextInstance option list>
+      OwnUseContexts: Map<NodeId, TypeExpr>
+      OwnAssociatedArguments: Map<NodeId, Map<string, Ty>>
       /// The module as parsed, before desugaring.
       Syntax: Module
       /// The expressions made up for each node of `Syntax` (see `CompileResult.Lowered`).

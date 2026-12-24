@@ -57,15 +57,16 @@ module internal ModuleLinking =
     let private renameReferencesInExpr (typed: TypedModule) (renames: Map<string, string>) (expr: Expression) : Expression =
         renameReferences typed.References typed.Symbols renames expr
 
-    /// The module's own top-level definitions, of `own`, that are named like one of the library's inlined into it
-    /// (`library`), each with the name the backend knows it by: after the module, `moduleName`, as an importer names a
-    /// private definition of it (see `CheckedModule.OwnRenames`). A definition attached to a type, one of `typeNames`,
-    /// keeps its name, and wins over the library's of its name (see `Library`).
-    let internal ownRenames (moduleName: string) (typeNames: string -> bool) (library: Set<string>) (own: Module) : Map<string, string> =
+    /// The module's own top-level definitions, of `own`, that are named like a definition of a module it reaches, as a
+    /// program names that one (`library` says whether a name is one), each with the name the backend knows it by:
+    /// after the module, `moduleName`, as an importer names a private definition of it (see
+    /// `CheckedModule.OwnRenames`). A definition attached to a type, one of `typeNames`, keeps its name, and wins over
+    /// the library's of its name (see `Library`).
+    let internal ownRenames (moduleName: string) (typeNames: string -> bool) (library: string -> bool) (own: Module) : Map<string, string> =
         let qualifier = IdentifierNames.sanitizeIdentifier moduleName
         own
         |> List.choose (function
-            | Kind (Def (ValueDef(_, name, _, _))) when library.Contains name && not (isAttachedName typeNames name) -> Some (name, $"{qualifier}.{name}")
+            | Kind (Def (ValueDef(_, name, _, _))) when library name && not (isAttachedName typeNames name) -> Some (name, $"{qualifier}.{name}")
             | _ -> None)
         |> Map.ofList
 
@@ -594,15 +595,6 @@ module internal ModuleLinking =
             let definition = writtenName checkedModule test.Definition
             { test with Definition = renames |> Map.tryFind definition |> Option.defaultValue definition })
 
-    /// The names of the value definitions `checkedModule` brings to a program that imports it: those it inlined
-    /// itself, and its own, by the names they are inlined under.
-    let internal inlinedValueNames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Set<string> =
-        let inlinedName = inlinedNames qualified item checkedModule
-        checkedModule.Inlined @ checkedModule.Own
-        |> List.fold (fun names found ->
-            match found.Kind with
-            | Def (ValueDef(_, name, _, _)) -> names |> Set.add (inlinedName name)
-            | _ -> names) Set.empty
 
     let private keptProgramItems = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, TopLevelItem list>()
 
@@ -620,25 +612,45 @@ module internal ModuleLinking =
                 | Kind (Def (TypeDef _)) as typeDef -> Some typeDef
                 | _ -> None))
 
-    /// `byName`, what is known of the definitions an import inlines by the names the imported module's backend
-    /// knows them by, by the names they are inlined under. The library's definition a definition of the module's own
-    /// shadows keeps its name (see `CheckedModule.OwnRenames`).
-    let internal byInlinedName (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (byName: Map<string, 'a>) : Map<string, 'a> =
-        let renames = inlinedRenames qualified item checkedModule
-        let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
-        let written = checkedModule.OwnRenames |> Map.toSeq |> Seq.map (fun (own, renamed) -> renamed, own) |> Map.ofSeq
-        byName
-        |> Seq.map (fun (KeyValue(name, found)) ->
-            match written |> Map.tryFind name with
-            | Some own -> rename own, found
-            | None when checkedModule.OwnRenames.ContainsKey name -> name, found
-            | None -> rename name, found)
-        |> Map.ofSeq
+    let private keptProgramNames = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Generic.HashSet<string>>()
 
-    /// The types of the definitions an import inlines, by the names they are inlined under, so that
-    /// the backend knows them as it knows the importer's own (the layout of an imported record, say).
-    let internal inlinedTypesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<string, Ty> =
-        byInlinedName qualified item checkedModule checkedModule.Typed.Types
+    /// The names a program that reaches a module holds the module's own value definitions under (see
+    /// `ownProgramItems`). Worked out once for the module.
+    let internal ownProgramNames (checkedModule: CheckedModule) : System.Collections.Generic.HashSet<string> =
+        keptProgramNames.GetValue(checkedModule, fun _ ->
+            let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+            let names = System.Collections.Generic.HashSet<string>()
+            for item in checkedModule.Own do
+                match item.Kind with
+                | Def (ValueDef(_, name, _, _)) -> names.Add(renames |> Map.tryFind name |> Option.defaultValue name) |> ignore
+                | _ -> ()
+            names)
+
+    /// What `byName` knows of a module's own value definitions, by the names `Typed` knows them by (see
+    /// `CheckedModule.OwnRenames`), by the names a program that reaches the module holds them under (see
+    /// `ownProgramItems`).
+    let private ownProgramByName (checkedModule: CheckedModule) (byName: Map<string, 'a>) : Map<string, 'a> =
+        let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+        checkedModule.Own
+        |> List.fold (fun known item ->
+            match item.Kind with
+            | Def (ValueDef(_, name, _, _)) ->
+                match byName |> Map.tryFind (checkedModule.OwnRenames |> Map.tryFind name |> Option.defaultValue name) with
+                | Some found -> known |> Map.add (renames |> Map.tryFind name |> Option.defaultValue name) found
+                | None -> known
+            | _ -> known) Map.empty
+
+    let private keptProgramTypes = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Map<string, Ty>>()
+    let private keptProgramContexts = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Map<string, Ty list>>()
+
+    /// The types of a module's own definitions, as a program that reaches the module names them, so that the backend
+    /// knows them as it knows the root's own (the layout of an imported record, say). Worked out once for the module.
+    let internal ownProgramTypes (checkedModule: CheckedModule) : Map<string, Ty> =
+        keptProgramTypes.GetValue(checkedModule, fun _ -> ownProgramByName checkedModule checkedModule.Typed.Types)
+
+    /// The contexts a module's own definitions declare (see `TypedModule.DeclaredContexts`), named in the same way.
+    let internal ownProgramContexts (checkedModule: CheckedModule) : Map<string, Ty list> =
+        keptProgramContexts.GetValue(checkedModule, fun _ -> ownProgramByName checkedModule checkedModule.Typed.DeclaredContexts)
 
     /// `instances` with each definition one is made of named as `rename` names it.
     let internal renameInstances (rename: string -> string) (instances: Map<NodeId, ContextInstance option list>) : Map<NodeId, ContextInstance option list> =
@@ -651,11 +663,15 @@ module internal ModuleLinking =
             | InstanceBuiltIn -> instance
         instances |> Map.map (fun _ found -> found |> List.map (Option.map renameInstance))
 
-    /// The instances the calls in the definitions an import inlines find, with the definitions they name
-    /// by the names those are inlined under: a private `__toString_1` a module derives is `two.__toString_1` (#1812).
-    let internal inlinedInstancesForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : Map<NodeId, ContextInstance option list> =
-        let renames = inlinedRenames qualified item checkedModule
-        checkedModule.Typed.ContextInstances |> renameInstances (fun name -> renames |> Map.tryFind name |> Option.defaultValue name)
+    let private keptProgramInstances = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Map<NodeId, ContextInstance option list>>()
+
+    /// The instances the calls in a module's own definitions find, as a program that reaches the module holds them
+    /// (see `ownProgramItems`): the definitions they name are named as the program names them, so a private
+    /// `__toString_1` a module derives is `two.__toString_1` (#1812). Worked out once for the module.
+    let internal ownProgramInstances (checkedModule: CheckedModule) : Map<NodeId, ContextInstance option list> =
+        keptProgramInstances.GetValue(checkedModule, fun _ ->
+            let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+            checkedModule.OwnInstances |> renameInstances (fun name -> renames |> Map.tryFind name |> Option.defaultValue name))
 
     /// Keeps the first definition of each name, so a module inlined along two import paths appears once.
     let internal distinctDefinitions (items: TopLevelItem list) : TopLevelItem list =

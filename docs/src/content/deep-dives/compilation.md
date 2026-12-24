@@ -63,7 +63,12 @@ backend when a linter's rule is configured as an error.
   the modules it imports (`CheckedModule.Imports`); the root walks those, taking each module's definitions after
   those of the modules it imports, in the order it imports them, and each module's once. So what a program holds,
   and in what order, is the program's alone to say: it doesn't depend on which module was checked first or on how
-  one was imported. The root then keeps what it reaches (`ModuleLinking.reachedItems`). A definition is inlined under
+  one was imported. The root then keeps what it reaches (`ModuleLinking.reachedItems`). What the backend needs to
+  know of those definitions is gathered the same way, from what each module says of its own: their types and the
+  contexts they declare, by name, and the instances their calls find, the contexts their `use`s load and their
+  associated-type arguments, by node (`ProgramGathering.byName`, `byNode`). A program is its root's: a module
+  checked for an import gathers none, keeps no definitions of the modules it reaches, and holds only what is its
+  own. A definition is inlined under
   its one name, its package, module and definition (`app/helpers:helper`, `nanyx/math:sign`, see `DefinitionNames`
   and [The compiler's architecture](../work-in-progress/compiler-architecture#names)), whether it is exported or
   private and however it is imported, under an alias, whole or selected. The importer's references to it are written
