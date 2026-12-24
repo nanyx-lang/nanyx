@@ -814,9 +814,9 @@ where the engine first answers the compiler's questions.
   standard library's among them, goes to the backend under its name, however it is imported, so it is in a program
   once, and an importer's reference to it is written by the symbol the checker resolved it to
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
-  program's root, the library's definitions whose names start `__`, which the compiler calls by those names, and
-  those of the import of its host that the compiler writes for a module with an entry
-  point. A definition attached to a type has its name as any other does, under an alias or not, and what names one
+  program's root, and the library's definitions whose names start `__`, which the compiler calls by those names. The
+  definitions of the import of its host that the compiler writes for a module with an entry point have their names
+  too, and a stack leaves the host's `run` out by the alias it is written under. A definition attached to a type has its name as any other does, under an alias or not, and what names one
   without a symbol, as an instance built of attached definitions does, is written through the names the module
   writes its imports' definitions by. A test build's root imports each module under an alias of its own, and what it brings in is named like any
   other: a stack shows `tested/checks:perimeter` as `perimeter` and leaves out `tested/checks:__tests`. Naming every

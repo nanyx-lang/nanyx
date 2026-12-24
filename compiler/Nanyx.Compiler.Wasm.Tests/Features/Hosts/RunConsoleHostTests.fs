@@ -38,18 +38,18 @@ let ``The host writes with its foreign function of fd_write, which a deferred er
 let ``The start calls the host's run with the entry point`` () =
     let wat = transpileWatNotInlined (withFinalNewline """@entry
 def main = { println("hi") }""")
-    Assert.Contains("(func $__host_run", wat)
-    Assert.Contains("call $__host_run", wat)
+    Assert.Contains("(func $nanyx_cli_host/cli_host:run", wat)
+    Assert.Contains("call $nanyx_cli_host/cli_host:run", wat)
 
 [<Fact>]
 let ``The host's run is inlined into the start, which calls the entry and the host's write directly`` () =
     // So a program that only prints has none of the code that reads standard input (#1469).
     let wat = transpileWat (withFinalNewline """@entry
 def main = { println("ok") }""")
-    Assert.DoesNotContain("call $__host_run", wat)
+    Assert.DoesNotContain("call $nanyx_cli_host/cli_host:run", wat)
     Assert.Equal(0, countOccurrences "call_indirect" wat)
-    Assert.DoesNotContain("console_host_readStdin", wat)
-    Assert.DoesNotContain("console_host_readLineAfter", wat)
+    Assert.DoesNotContain(":readStdin", wat)
+    Assert.DoesNotContain(":readLineAfter", wat)
     Assert.True(wat.Length < 20000, $"the module is {wat.Length} bytes of WAT")
 
 [<Fact>]

@@ -12,7 +12,7 @@ let ``A script's statements run through the host's run`` () =
 """
     // Inlined, the host's run is part of the start function (#1469).
     let wat = transpileWatNotInlined source
-    Assert.Contains("call $__host_run", wat)
+    Assert.Contains("call $nanyx_cli_host/cli_host:run", wat)
     runSource source |> assertRan "hi\n"
 
 [<Fact>]
@@ -63,7 +63,7 @@ def main = { println("then main") }
 """
     let wat = transpileWatNotInlined source
     // A call of the host's `run`, not its resume entry's tail call of it (see `TaskLowering`).
-    Assert.Equal(2, countOccurrences "    call $__host_run" wat)
+    Assert.Equal(2, countOccurrences "    call $nanyx_cli_host/cli_host:run" wat)
     runSourceWithInput "a\n" source |> assertRan "first #some(a)\nthen main\n"
 
 [<Fact>]
