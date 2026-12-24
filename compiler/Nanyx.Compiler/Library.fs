@@ -423,8 +423,7 @@ module Compiler =
                         StandardLibraryImports = CheckedLibrary.standardLibraryImportPaths }
                   Errors = []
                   DeferredImportErrors = []
-                  Inlined = []
-                  PreludeInlined = []
+                  MergedInOrder = []
                   PreludeTypeNames = Set.empty
                   InlinedTypes = Map.empty
                   PreludeInlinedTypes = Map.empty
@@ -875,8 +874,13 @@ module Compiler =
                 // A definition of the module's own named like one of the library's inlined into it is named after the
                 // module in the backend, so that the library's code, and the host's, keep calling the library's (#3221).
                 // The standard library's modules share one set of names, so one of theirs wins over an import's instead.
+                let checkedAt (imported: string) =
+                    match checkedModules.TryGetChecked imported with
+                    | true, Ok checkedModule -> Some checkedModule
+                    | _ -> None
+                let gathered = ProgramGathering.items checkedAt key merged.MergedInOrder
                 let libraryNames =
-                    merged.Inlined @ merged.PreludeInlined |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
+                    gathered |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
                 let ownRenames =
                     match origin with
                     | StandardLibraryModule _ -> Map.empty
@@ -906,7 +910,7 @@ module Compiler =
                 let measured = if not asImport && (merged.HoldsMeasured || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters merged.InlinedTypes) else []
 
                 let inlined =
-                    merged.Inlined @ merged.PreludeInlined
+                    gathered
                     |> List.filter (function
                         | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
                         | _ -> true)
@@ -1044,6 +1048,8 @@ module Compiler =
                      OwnRenames = ownRenames
                      Names = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin (FileImports.declaredName moduleBlocks desugared) ast
                      Name = FileImports.declaredName moduleBlocks desugared
+                     Imports = merged.MergedInOrder
+                     InLibrary = (match origin with StandardLibraryModule _ -> true | SourceFile _ | InMemory -> false)
                      Syntax = ast
                      DocComments = docComments
                      Lowered = lowered
