@@ -484,6 +484,14 @@ module StandardLibrary =
     /// The module every other module imports without saying so (`nanyx/prelude`): what is in scope with no imports.
     let preludeModuleName = ModuleOrigin.preludeName
 
+    /// The one name of the prelude's `definition`, which a program that imports the prelude knows it by:
+    /// `nanyx/prelude:Map.toList`. The prelude itself knows it as it writes it.
+    let preludeDefinition (definition: string) = Nanyx.Name.text (Nanyx.Name.ofDefinition packageName preludeModuleName definition)
+
+    /// The name `definition`, which the compiler calls unasked, is known by where `defined` says what is defined: as
+    /// it is written if that is defined, as it is in the prelude itself, and by its one name in the prelude if not.
+    let known (defined: string -> bool) (definition: string) = if defined definition then definition else preludeDefinition definition
+
     /// The name of a module's embedded resource, which is the file its declarations' spans name: `nanyx/list.nyx`.
     let resourceName (moduleName: string) = $"{packageName}/{moduleName}.nyx"
 

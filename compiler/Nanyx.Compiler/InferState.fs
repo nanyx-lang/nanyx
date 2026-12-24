@@ -496,6 +496,9 @@ type InferState =
             /// The name each definition the imports bring in is inlined under, by its symbol, where that is not the
             /// name it is written by: what a reference the checker resolved to it is written as for the backend.
             ImportedNames: Map<SymbolId, string>;
+            /// The same, by the name the module writes each definition by, `p.Point.show`: what an instance the checker
+            /// builds of attached definitions names them by, where there is no node to resolve.
+            ImportedNamesAsWritten: Map<string, string>;
             /// The imports each imported definition is brought in by, as where they are written: a `module name =`
             /// block's imports are its own. An import the compiler made up (the prelude's) has no place.
             ImportSites: Map<SymbolId, SourceSpan list>;
@@ -760,6 +763,7 @@ let emptyState =
             MemberCallInstances = Map.empty;
             ImportedBlockNames = Map.empty;
             ImportedNames = Map.empty;
+            ImportedNamesAsWritten = Map.empty;
             ImportSites = Map.empty;
             LocalImports = Map.empty;
             ContextInstances = Map.empty;

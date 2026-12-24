@@ -771,7 +771,7 @@ What an import brings in today is two things, and stage 2 separates them:
 |---|---|---|
 | 2.1 Made-up functions | The functions the backend makes for a definition are named from the definition's name and a made-up part, `total$lambda0`, not by putting text around it, `__lambda_total_0`. What reads such a name back, as a crash's stack does, reads the parts. | A definition's name can be any text without `$`, and stacks, coverage and `dbg` show it as written. |
 | 2.2 A module's own program | For each checked module, its own definitions as the backend takes them: each under its name, each reference written as the name of what the checker resolved it to, and a reference the compiler made up, such as `__less`, by a table of the library's names. Worked out from the module alone, whoever imports it. | It exists beside what there is, and for each program of the suite, gathered over the modules the root reaches, it has the definitions the root has today, one for one. |
-| 2.3 The root gathers | The backend is given the gathered program. The standard library's definitions, the root's own and those attached to types have their names by it, and an instance finds an attached definition by its type's name, which is its module's too. | The suite passes on the gathered program. |
+| 2.3 The root gathers | The backend is given the gathered program. The standard library's definitions and the root's own have their names by it. Those attached to types have theirs already, and an instance finds an attached definition by its type's name, which is its module's too. | The suite passes on the gathered program. |
 | 2.4 Imports are scope | The program half of an import is deleted: `Inlined`, the renames, `OwnRenames`, `WrittenNames`, the block-name tables, and their merging. | `ImportMerging` holds scope alone. This is the rest of stage 1. |
 | 2.5 Questions | `Declared`, `Syntax`, `Resolved`, `Signature` and `Checked` are asked through the engine, `Checked` a module's definitions at a time, with budgets for an edit to a body and to a type, and for a definition and an export added to a module many import. | `ImportMerging` is gone. This is the rest of stage 2. |
 
@@ -814,9 +814,11 @@ where the engine first answers the compiler's questions.
   standard library's among them, goes to the backend under its name, however it is imported, so it is in a program
   once, and an importer's reference to it is written by the symbol the checker resolved it to
   ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
-  program's root, the library's definitions whose names start `__`, which the compiler calls by those names, those
-  attached to a type, and those of the import of its host that the compiler writes for a module with an entry
-  point. A test build's root imports each module under an alias of its own, and what it brings in is named like any
+  program's root, the library's definitions whose names start `__`, which the compiler calls by those names, and
+  those of the import of its host that the compiler writes for a module with an entry
+  point. A definition attached to a type has its name as any other does, under an alias or not, and what names one
+  without a symbol, as an instance built of attached definitions does, is written through the names the module
+  writes its imports' definitions by. A test build's root imports each module under an alias of its own, and what it brings in is named like any
   other: a stack shows `tested/checks:perimeter` as `perimeter` and leaves out `tested/checks:__tests`. Naming every
   definition of 5,706 programs by its own module and comparing found each owned by one module, and only these
   differing. They are named with the rest of stage 2

@@ -923,6 +923,9 @@ module internal StructuralInstances =
 
     /// The definition each call is written as a call to for the backend: a pipe's attached definition, and the
     /// derived definition a hole calls in place of the hole function. A comparison is not a call until it is
-    /// written as one (see `InferState.OperatorCalls`), so its name here changes nothing.
+    /// written as one (see `InferState.OperatorCalls`), so its name here changes nothing. An imported definition is
+    /// named as it is inlined (see `InferState.ImportedNamesAsWritten`).
     let callTargets (state: InferState) : Map<NodeId, Identifier> =
-        state.DerivedCalls |> Map.fold (fun targets call (name, _) -> targets |> Map.add call name) state.PipeTargets
+        state.DerivedCalls
+        |> Map.fold (fun targets call (name, _) -> targets |> Map.add call name) state.PipeTargets
+        |> Map.map (fun _ name -> state.ImportedNamesAsWritten |> Map.tryFind name |> Option.defaultValue name)

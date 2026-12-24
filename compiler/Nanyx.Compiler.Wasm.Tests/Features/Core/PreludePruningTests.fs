@@ -29,5 +29,5 @@ def main = {
   def r = (length = 5)
   r.length + size([1, 2, 3])
 }"""
-    Assert.Contains("(func $list_length", transpileWat source)
+    Assert.Contains("(func $nanyx/prelude:list_length", transpileWat source)
     runSource (source + "println(main())\n") |> assertRan "8\n"

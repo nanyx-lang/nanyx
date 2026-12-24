@@ -146,8 +146,8 @@ module internal ImportMerging =
           /// `InferState.ImportedBlockNames`).
           BlockNames: (string * (SymbolId * string)) list
           /// Each value it brings in whose definition is inlined under another name than the importer writes it by:
-          /// its symbol, and that name (see `InferState.ImportedNames`).
-          InlinedNames: (SymbolId * string) list
+          /// the name it is written by, its symbol, and that name (see `InferState.ImportedNames`).
+          InlinedNames: (string * SymbolId * string) list
           KeepsDimension: Set<SymbolId>
           CheckedRests: (SymbolId * Map<Identifier, int list>) list
           ParameterDefaults: (SymbolId * NamedDefaults) list
@@ -358,7 +358,8 @@ module internal ImportMerging =
                 match exports |> Map.tryFind name with
                 | Some symbol ->
                     let inlined = renames (blockTargets |> Map.tryFind name |> Option.defaultValue name)
-                    if inlined = ModuleLinking.importedName qualifier name then None else Some (symbol.Id, inlined)
+                    let written = ModuleLinking.importedName qualifier name
+                    if inlined = written then None else Some (written, symbol.Id, inlined)
                 | None -> None)
           KeepsDimension = imported.KeepsDimension |> Set.filter exportedSymbols.ContainsKey
           CheckedRests = imported.CheckedRests |> Map.toList |> List.filter (fun (symbol, _) -> exportedSymbols.ContainsKey symbol)
@@ -622,7 +623,11 @@ module internal ImportMerging =
                 Units = units
                 AmbiguousUnits = ambiguousUnits
                 ImportedBlockNames = state.ImportedBlockNames |> addAll contribution.BlockNames
-                ImportedNames = contribution.InlinedNames |> List.fold (fun acc (symbol, inlined) -> acc |> Map.add symbol inlined) state.ImportedNames
+                ImportedNames = contribution.InlinedNames |> List.fold (fun acc (_, symbol, inlined) -> acc |> Map.add symbol inlined) state.ImportedNames
+                // A name the import brings in takes the place of one brought in before, as it does in scope.
+                ImportedNamesAsWritten =
+                    contribution.InlinedNames
+                    |> List.fold (fun acc (written, _, inlined) -> acc |> Map.add written inlined) (state.ImportedNamesAsWritten |> without contribution.Replaced)
                 // A call to an imported conversion marked `@keepsDimension` keeps a measured value's dimension.
                 KeepsDimension = Set.union contribution.KeepsDimension state.KeepsDimension
                 // A call to an imported function checks what it compares the rests of its unions with as a

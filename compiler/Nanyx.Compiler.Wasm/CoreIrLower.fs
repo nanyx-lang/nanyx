@@ -153,7 +153,8 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
     let calleeKnowing (call: NodeId option) (name: string) (instanceTy: Ty) (knownMembers: (ContextMemberKey * KnownMember) list) =
         callees.Knowing subst call name instanceTy knownMembers
 
-    let callee (name: string) (instanceTy: Ty) = calleeKnowing None name instanceTy []
+    // A definition the backend calls unasked, as a map's `toList`, is called by the name the program knows it by.
+    let callee (name: string) (instanceTy: Ty) = calleeKnowing None (StandardLibrary.known definitions.ContainsKey name) instanceTy []
 
     /// A scope with nothing in it, as at the top of the start function.
     let emptyScope =

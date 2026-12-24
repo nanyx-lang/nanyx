@@ -894,7 +894,12 @@ module Compiler =
                     | StandardLibraryModule _ -> written |> Set.union state.ScriptEntryValues
                     | SourceFile _
                     | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
-                let instances = state.ContextInstances |> ImportMerging.addEntries merged.InlinedInstances
+                // An instance the checker built names its definitions as the module writes them: an imported one by the
+                // name it is inlined under.
+                let inlinedName (name: string) = state.ImportedNamesAsWritten |> Map.tryFind name |> Option.defaultValue name
+                let asInlined (instances: Map<NodeId, ContextInstance option list>) =
+                    if state.ImportedNamesAsWritten.IsEmpty then instances else ModuleLinking.renameInstances inlinedName instances
+                let instances = asInlined state.ContextInstances |> ImportMerging.addEntries merged.InlinedInstances
                 // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
                 // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
                 // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
@@ -965,7 +970,7 @@ module Compiler =
                           DefaultHints = state.DefaultHints
                           NamedLiterals = state.NamedLiterals
                           MissingFields = state.MissingFields
-                          ContextInstances = merged.InlinedInstances |> ImportMerging.addEntries (ContextInstances.settledVariableInstances state subst)
+                          ContextInstances = merged.InlinedInstances |> ImportMerging.addEntries (asInlined (ContextInstances.settledVariableInstances state subst))
                           ContextProviders = state.ContextProviders
                           UseContexts = merged.InlinedUseContexts |> ImportMerging.addEntries (ContextInstances.settledUseContexts state subst)
                           AssociatedArguments =

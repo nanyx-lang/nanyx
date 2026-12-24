@@ -321,9 +321,9 @@ let ``A generic function imported from another module is specialised where it is
 def positives: list(int) -> list(bool) = { xs -> list.map(xs, { x -> x > 0 }) }
 """
     let _, report = compileWithReport source
-    let mapSpecialisations = report.Specialisations |> List.filter (snd >> (=) "list_map") |> List.map fst
+    let mapSpecialisations = report.Specialisations |> List.filter (snd >> (=) "nanyx/prelude:list_map") |> List.map fst
     // Named by its annotation's variables in order, `a` then `b`.
-    Assert.Equal<string list>([ "list_map#int#int"; "list_map#int#bool" ], mapSpecialisations)
+    Assert.Equal<string list>([ "nanyx/prelude:list_map#int#int"; "nanyx/prelude:list_map#int#bool" ], mapSpecialisations)
     Assert.Contains("doubled", report.Functions)
     Assert.Contains("positives", report.Functions)
 
@@ -340,7 +340,7 @@ def count: list(int) -> int = { xs -> xs.length }
     Assert.Contains("bump", report.Functions)
     Assert.Contains("count", report.Functions)
     Assert.Contains("nanyx/prelude:mapSome", report.Specialisations |> List.map snd)
-    Assert.Contains("list_length", report.Specialisations |> List.map snd)
+    Assert.Contains("nanyx/prelude:list_length", report.Specialisations |> List.map snd)
 
 [<Fact>]
 let ``A type variable that nothing constrains is unit in the core IR`` () =
@@ -348,7 +348,7 @@ let ``A type variable that nothing constrains is unit in the core IR`` () =
     let source = "def none: () -> int = { list.length([]) }\n"
     let _, report = compileWithReport source
     Assert.Contains("none", report.Functions)
-    Assert.Contains("list_length#unit", report.Functions)
+    Assert.Contains("nanyx/prelude:list_length#unit", report.Functions)
 
 [<Fact>]
 let ``A guard's predicate is inlined with the value matched in a local, in the core IR`` () =

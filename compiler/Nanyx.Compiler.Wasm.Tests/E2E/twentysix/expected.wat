@@ -657,7 +657,7 @@
   (global $items__built (mut i32) (i32.const 0))
   (global $items__value (mut i32) (i32.const 0))
 
-  (func $list_filter#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__made_10 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $nanyx/prelude:list_filter#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__made_10 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
@@ -723,7 +723,7 @@
     local.get $__made_10
     i32.const 8
     i32.add
-    call $list_filter#int$into
+    call $nanyx/prelude:list_filter#int$into
     drop
     local.get $__made_10
       )
@@ -750,7 +750,7 @@
     )
   )
 
-  (func $list_filter#int$into (param $arg1 i32) (param $arg2 i32) (param $__into_12 i32) (result i32) (local $__made_15 i32) (local $__hole_at_16 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
+  (func $nanyx/prelude:list_filter#int$into (param $arg1 i32) (param $arg2 i32) (param $__into_12 i32) (result i32) (local $__made_15 i32) (local $__hole_at_16 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     (loop $__again (result i32)
     local.get $arg1
     local.set $__match_tmp_0
@@ -959,7 +959,7 @@
   (func $__nanyx_start (local $__match_tmp_0__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__for_cursor_0__in1__in1__in3 i32) (local $__for_end_0__in1__in1__in3_i64 i64) (local $__for___for_element_0__in1__in1__in3_i64 i64) (local $__owned_0 i32) (local $__owned_1 i32)
     call $items
     i32.const 308
-    call $list_filter#int
+    call $nanyx/prelude:list_filter#int
     local.tee $__owned_0
     local.set $__for_cursor_0__in1__in1__in3
     block $__for_done_0
