@@ -246,9 +246,9 @@ let private lambdaHeading (source: string) (around: Expression list) (lambda: Ex
 
 /// Where an instance of `ctxName` the compiler builds from `members` (each member's name and the definition it is)
 /// comes from: the compiler's own, a definition derived from the type's parts, or definitions attached to the type,
-/// which are named `Type.member`.
+/// which are named `Type.member`. A definition is named as its module writes it.
 let private builtSource (ctxName: Identifier) (members: (string * string) list) : CallSource =
-    let definitions = members |> List.map snd
+    let definitions = members |> List.map (snd >> Nanyx.Name.definitionIn)
     let isCompilersOwn (definition: string) =
         definition = InterpolationHoles.builtInFunction
         || WellKnownContexts.tryFind ctxName |> Option.exists (fun wellKnown -> wellKnown.BuiltInFunction = definition)

@@ -156,9 +156,9 @@ let ``Only the standard-library definitions a program reaches are inlined`` () =
 def x = string.contains("abc", "b")""")
     Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
     let names = valueDefinitionNames result
-    Assert.Contains("string.contains", names)
-    Assert.DoesNotContain("string.padStart", names)
-    Assert.DoesNotContain("string.words", names)
+    Assert.Contains("nanyx/string:string.contains", names)
+    Assert.DoesNotContain("nanyx/string:string.padStart", names)
+    Assert.DoesNotContain("nanyx/string:string.words", names)
 
 [<Fact>]
 let ``A definition named like a member of another module's context isn't inlined unless the program reaches it`` () =
@@ -201,6 +201,20 @@ let ``A definition of the standard library is inlined once, under its one name, 
         result.Typed.Value.Module
         |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "sign" -> Some name | _ -> None)
     Assert.Equal<string list>([ "nanyx/math:sign" ], names)
+
+[<Fact>]
+let ``A definition attached to a type is inlined once, under its one name, however it is imported`` () =
+    let modules =
+        [ "money.nyx", "module money\nexport type Money = (pence: int)\nexport def Money.show = { m -> \"{m.pence}p\" }"
+          "viaAlias.nyx", "module viaAlias\nimport money as m\nexport def aliased = { m.Money.show(m.Money(pence = 1)) }" ]
+    // By its name under an alias, by a pipe, and by the name alone as a value: each is the one definition.
+    let result =
+        compileImportingAll modules "module main\nimport money\nimport viaAlias\ndef piped = Money(pence = 2) \\show\ndef named = Money.show\ndef x = aliased()"
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let names =
+        result.Typed.Value.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when name.Contains "show" -> Some name | _ -> None)
+    Assert.Equal<string list>([ "test/money:Money.show" ], names)
 
 /// The names `result`'s definition `owner` writes for what it calls or reads, as the backend is given them.
 let private namesWrittenIn (owner: string) (result: CompileResult) : string list =

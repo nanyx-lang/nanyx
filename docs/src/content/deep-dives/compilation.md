@@ -64,16 +64,21 @@ backend when a linter's rule is configured as an error.
   private and however it is imported, under an alias, whole or selected. The importer's references to it are written
   so, each by the symbol the type checker resolved it to (`InferState.ImportedNames`, `writeBlockAliases`); an
   expression read as a part of it that never returns, as `println(crash("no"))` is read as the `crash`, is that part
-  under its own id, so the part's symbol is the one looked for. So a definition two modules import in two ways is in the
+  under its own id, so the part's symbol is the one looked for. A definition attached to a type is named so too
+  (`nanyx/prelude:list.length`, `shop/money:Money.show`), under an alias or not. What names one with no symbol to go
+  by is written through the names the module writes its imports' definitions by (`InferState.ImportedNamesAsWritten`):
+  an instance the checker builds of attached definitions, the definition a pipe or a bare name is found to call, and
+  a call the compiler writes, as `xs.length` is written `list.length(xs)`. The few the backend calls unasked, a
+  map's and a set's `toList` and the conversions `dbg` writes a measured value with, it calls by their names in the
+  prelude (`StandardLibrary.known`). So a definition two modules import in two ways is in the
   program once, a host that imports `within` from another module doesn't carry it into the program beside or in
   place of a `within` of the program's own ([#2995](https://github.com/nanyx-lang/nanyx/issues/2995)), and a
   program's own `import utils` doesn't bring its `ignore` in beside the prelude's
   ([#3221](https://github.com/nanyx-lang/nanyx/issues/3221)). Not yet named so, and still named as they were: the
   definitions of the import of its host that the compiler writes for a module with an entry point, which it calls by
-  the alias it gave the import (`__host.run`, `__host.provide`), and which a crash's stack leaves out by it; the
-  standard library's definitions whose
-  names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`); and a
-  definition attached to a type (`Regex.toString`), which an instance finds by its type's name. A module's own
+  the alias it gave the import (`__host.run`, `__host.provide`), and which a crash's stack leaves out by it;
+  and the standard library's definitions whose
+  names start `__`, which the compiler and the backend call by those names (`__interpolate`, `__less`). A module's own
   top-level definition named like one of those inlined into it is named after the module in the backend
   (`main.__less`, `CheckedModule.OwnRenames`), and its references to it are written so: the other definition is kept,
   so the code that calls it still reaches it. A module's own `ignore` needs no such name, now that the prelude's is

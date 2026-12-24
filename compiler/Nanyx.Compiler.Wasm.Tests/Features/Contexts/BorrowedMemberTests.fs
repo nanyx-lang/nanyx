@@ -51,8 +51,8 @@ def main = {
 }
 """
     let wat = transpileWat source
-    Assert.Equal(0, countings (functionStarting "list_map" wat))
-    Assert.Equal(0, countings (functionStarting "list_fold" wat))
+    Assert.Equal(0, countings (functionStarting "nanyx/prelude:list_map" wat))
+    Assert.Equal(0, countings (functionStarting "nanyx/prelude:list_fold" wat))
     runSource source |> assertRan "1001000\n"
 
 [<Fact>]
