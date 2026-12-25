@@ -964,6 +964,13 @@ when the engine first answers the compiler's questions.
   ([Standard library implementation](../deep-dives/standard-library-implementation),
   [The command line](../deep-dives/command-line)). Both are steps towards answers that stand alone, made inside
   today's shape, and both go when stages 3 and 4 land.
+- A definition's symbol stays. The id of the symbol of a module's own value, type, context member or unit is made
+  from its [name](#names) and its kind (`SymbolId.ofName`), not taken from the process's counter, so a module checked
+  again declares the symbols it did, and what its importers hold of it still stands. A parameter, a local and a
+  pattern's variable, which no other module holds, keep the counter's ids. Two files of one name that declare no
+  module have one name today (see A loose script's module, under [Open questions](#open-questions)), so such a
+  file's path is part of what its symbols' ids are made from until that is settled. This is the first step towards
+  a module's check being an answer of the engine.
 
 # Open questions
 
