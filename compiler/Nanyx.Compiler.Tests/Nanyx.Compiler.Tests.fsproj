@@ -156,6 +156,7 @@
     <Compile Include="Features\Engine\BudgetTests.fs" />
     <Compile Include="Features\Engine\DefinitionNameTests.fs" />
     <Compile Include="Features\Engine\EngineTests.fs" />
+    <Compile Include="Features\Engine\GiveUpTests.fs" />
     <Compile Include="Features\Engine\GroupTests.fs" />
     <Compile Include="Features\Engine\KeyHandleTests.fs" />
     <Compile Include="Features\Engine\NameTests.fs" />
