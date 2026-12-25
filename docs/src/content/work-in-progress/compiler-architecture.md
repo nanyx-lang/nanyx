@@ -727,7 +727,7 @@ and the new run side by side across the whole test suite first, and must agree.
 | 1. Names | Every definition has its name, and the backend uses it. | Renaming by import is gone. `ownRenames` goes in stage 4, with the names the compiler calls ([Where the steps stand](#where-the-steps-stand)). |
 | 2. Imports are scope | `Declared`, `Syntax`, `Resolved`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
 | 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
-| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. The definitions the compiler calls take their names, and the backend knows them by those. | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. `OwnRenames` is gone. |
+| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. First, a table of the definitions the compiler calls, which every pass asks in place of comparing a name with a constant; then those definitions take their names ([Where the steps stand](#where-the-steps-stand)). | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. `OwnRenames` is gone. |
 | 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`, `Outcome`, Winch for development builds. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. `KeptRun`, `TestChanges` and `WatchedTests` are gone. The two kinds of build print the same across the suite. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
@@ -796,9 +796,20 @@ or printed a measured value without its unit, each because a pass no longer knew
 
 So these keep the names the library writes them by, as the one exception to a name's form, until stage 4. They are
 still one name each, a function of the source alone, and no two definitions share one: the library is one
-namespace, and a program reaches one copy of it. Stage 4 makes each function an answer and rewrites what the
-backend knows a function by; that is where a pass comes to ask whether a function is the library's `__spreadList`
-by its name, and where these take the form every other name has.
+namespace, and a program reaches one copy of it.
+
+Stage 4 does not give them their names by itself. The name is the easy part, and was working when the tests
+failed. What stands in the way is that the compiler knows these definitions by comparing text, with one constant
+at two levels: what the source means by `__less`, which is a name looked up in scope, and which function a pass
+has in its hands, which is a definition's name. Carried over as they are, the comparisons would fail in stage 4 as
+they did here. So stage 4 begins with **a table of the definitions the compiler calls**: a case for each, `Less`,
+`SpreadList`, `Interpolate`, with the name the source writes it by and its definition's name. A pass asks the
+table whether a function is the library's `SpreadList`, and compares no text. It goes in a pass at a time, each a
+move that changes no behaviour, since the table answers with the names the definitions have today. When no
+comparison is left outside it, giving these definitions their names is one change, in the table, and the tests that
+failed here are what says it is right. It carries on what
+[#367](https://github.com/nanyx-lang/nanyx/issues/367) did for the calls the parser writes, which named each in one
+place.
 
 **`OwnRenames`.** It stays for as long as those names do. A program may define a `__less` of its own, and the
 checker's `x < y` must still reach the library's. Where the module is a program's root, its own takes the name
