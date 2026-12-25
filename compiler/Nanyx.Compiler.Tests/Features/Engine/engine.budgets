@@ -25,3 +25,9 @@ even 1
 even looked at 2
 length 1
 length looked at 2
+
+# Of AskAllTests.fs: like says whether two names' texts are as long as each other, and three of them, asked for
+# together, ask for two lengths between them. Asked together or one by one, each answer is worked out once.
+[three answers asked for together, that share two]
+alike 3
+length 2
