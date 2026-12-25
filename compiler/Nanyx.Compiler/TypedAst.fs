@@ -2,25 +2,6 @@ namespace NyxCompiler
 
 open Parser.Program
 
-/// Identifies a declaration. A declaration at a module's top level is known by an id made from its name
-/// (`SymbolId.ofName`), which is the same each time the module is checked, in any process: what imports the module
-/// keeps holding the same symbols when the module is checked again. Any other is given the next id of the process,
-/// like a `NodeId`. The two never meet: an id made from a name is below zero, and one handed out is above it.
-type SymbolId = int64
-
-module SymbolId =
-    let private last = ref 0L
-    let next () : SymbolId = System.Threading.Interlocked.Increment(&last.contents)
-
-    /// The id of the declaration known by `name`, a definition's name with what kind of declaration it is before it:
-    /// 63 bits of the name's SHA-256, below zero.
-    let ofName (name: string) : SymbolId =
-        let hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes name)
-        -(System.BitConverter.ToInt64(hash, 0) &&& System.Int64.MaxValue) - 1L
-
-    /// Makes `first` the next id, if no id from it on has been given (see `NodeId.startAt`).
-    let startAt (first: SymbolId) = IdCounter.raiseTo last (first - 1L)
-
 type SymbolKind =
     /// A def at the top level of a module.
     | TopLevelValue
@@ -40,6 +21,46 @@ type SymbolKind =
     /// another unit's definition.
     | UnitOfMeasure
 
+/// Identifies a declaration.
+type SymbolId =
+    /// A declaration at a module's top level, known by its name: the same symbol each time its module is checked, in
+    /// any process, so what imports the module keeps holding the same symbols when the module is checked again.
+    | Definition of DefinitionSymbol
+    /// Any other, which no other module holds: the next number of the process, like a `NodeId`.
+    | Local of int64
+
+/// What tells a declaration at a module's top level from every other.
+and DefinitionSymbol =
+    { Kind: SymbolKind
+      /// The definition's name (see Names, in The compiler's architecture).
+      Name: Nanyx.Name
+      /// The file of a module that declares no name, which another file may share its module's name with, as
+      /// `a/util.nyx` and `b/util.nyx` of a script do. Empty for any other.
+      File: string
+      /// Which of the declarations of this kind and name in its module this is, from 1: a second is a mistake, or
+      /// another context's member of the name.
+      Place: int }
+
+module SymbolId =
+    let private last = ref 0L
+
+    /// The next number of the process, which no `Local` symbol has.
+    let nextNumber () : int64 = System.Threading.Interlocked.Increment(&last.contents)
+
+    let next () : SymbolId = Local (nextNumber ())
+
+    /// Makes `first` the next number, if none from it on has been given (see `NodeId.startAt`).
+    let startAt (first: int64) = IdCounter.raiseTo last (first - 1L)
+
+    let private numbers = System.Collections.Concurrent.ConcurrentDictionary<DefinitionSymbol, int64>()
+    let private lastNumbered = ref 0L
+
+    /// A number for `id` that no other symbol of the process has, for what must know a symbol by a number: a
+    /// `Local`'s own, and for a `Definition` one below zero, the same whenever it is asked for in this process.
+    let numberOf (id: SymbolId) : int64 =
+        match id with
+        | Local number -> number
+        | Definition definition -> numbers.GetOrAdd(definition, fun _ -> System.Threading.Interlocked.Decrement(&lastNumbered.contents))
 /// A property a built-in type has, read with a dot as a record's field is: `s.length`. A dot on a value reads only
 /// these and a record's fields, never a definition attached to the value's type; that is a pipe's.
 type BuiltInProperty =

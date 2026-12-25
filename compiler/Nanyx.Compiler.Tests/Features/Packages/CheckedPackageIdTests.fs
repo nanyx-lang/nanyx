@@ -29,4 +29,4 @@ let ``Starting a checked file's ids gives no syntax-node id twice while other th
 
 [<Fact>]
 let ``Starting a checked file's ids gives no symbol id twice while other threads take them`` () =
-    Assert.Equal<int64 list>([], givenTwice SymbolId.next)
+    Assert.Equal<int64 list>([], givenTwice SymbolId.nextNumber)

@@ -118,13 +118,13 @@ module internal CheckedPackages =
     /// Moves both id counters past every id given so far, and gives the first id they give next: where the ids a package
     /// is checked with start.
     let startIds () : int64 =
-        let first = max (Parser.Program.NodeId.next ()) (SymbolId.next ()) + 1L
+        let first = max (Parser.Program.NodeId.next ()) (SymbolId.nextNumber ()) + 1L
         Parser.Program.NodeId.startAt first
         SymbolId.startAt first
         first
 
     /// The last id either counter has given.
-    let lastId () : int64 = max (Parser.Program.NodeId.next ()) (SymbolId.next ())
+    let lastId () : int64 = max (Parser.Program.NodeId.next ()) (SymbolId.nextNumber ())
 
     /// Writes the checked file of the package `modules` to `path`: `checkedModules`, what checking each module of it gave
     /// by key, with the ids from `first` to `last` given while it was checked, and `imports`, the modules outside it its

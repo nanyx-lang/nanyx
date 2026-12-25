@@ -127,13 +127,16 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         // A span is an offset into the module's text, so a symbol declared in another file is declared nowhere here.
         let declaration = if SourceSpan.isNone symbol.Declaration || symbol.Declaration.File <> model.File then None else Some symbol.Declaration
         DRecord
-            [ "id", DInt(int64 symbol.Id)
+            [ "id", DInt(SymbolId.numberOf symbol.Id)
               "name", DText symbol.Name
               "kind", tag kind
               "declaration", option "none" (Option.map span declaration)
               "isExported", DBool symbol.IsExported ]
     let symbolAt (table: Map<NodeId, SymbolId>) (node: NodeId) =
         table |> Map.tryFind node |> Option.bind (fun id -> model.Symbols |> Map.tryFind id) |> Option.map symbolData |> option "none"
+    // A linter knows a symbol by a number (see `SymbolId.numberOf`). One it was never told of is no symbol's.
+    let numbered = lazy (model.Symbols |> Map.toSeq |> Seq.map (fun (id, _) -> SymbolId.numberOf id, id) |> Map.ofSeq)
+    let symbolOf (number: int64) : SymbolId = numbered.Value |> Map.tryFind number |> Option.defaultValue (Local number)
     // Each type the linter has been told of, by what it was told, so that a type it asks about is the one it was given.
     let given = System.Collections.Generic.Dictionary<LintData, Ty>()
     let tyData = tyDataGiving (fun ty data -> given[canonical data] <- ty)
@@ -272,24 +275,26 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
         | DTag("calleeTypeOf", DInt node) -> Ok (tyAt model.CalleeTypes node)
         | DTag("symbolOf", DInt node) -> Ok (symbolAt model.References node)
         | DTag("importOf", DInt node) -> Ok (symbolAt model.ImportReferences node)
-        | DTag("symbol", DInt id) -> Ok (model.Symbols |> Map.tryFind id |> Option.map symbolData |> option "none")
+        | DTag("symbol", DInt number) -> Ok (model.Symbols |> Map.tryFind (symbolOf number) |> Option.map symbolData |> option "none")
         | DTag("symbols", _) ->
             let own = model.Symbols |> Map.toList |> List.map snd |> List.filter (fun symbol -> symbol.Declaration.File = model.File && not (SourceSpan.isNone symbol.Declaration))
             Ok (DList(own |> List.sortBy (fun symbol -> symbol.Declaration.Start) |> List.map symbolData))
-        | DTag("typeOfSymbol", DInt id) ->
+        | DTag("typeOfSymbol", DInt number) ->
+            let id = symbolOf number
             model.SymbolTypes
             |> Map.tryFind id
             |> Option.orElse (model.ImportedContextTypes |> Map.tryFind id |> Option.map fst)
             |> Option.map tyData
             |> option "unknown"
             |> Ok
-        | DTag("contextsOf", DInt id) ->
+        | DTag("contextsOf", DInt number) ->
+            let id = symbolOf number
             let contexts =
                 match model.ContextTypes |> Map.tryFind id with
                 | Some contexts -> contexts
                 | None -> model.ImportedContextTypes |> Map.tryFind id |> Option.map snd |> Option.defaultValue []
             Ok (DList(List.map tyData contexts))
-        | DTag("referencesTo", DInt id) -> Ok (ints (references.Value |> Map.tryFind id |> Option.defaultValue []))
+        | DTag("referencesTo", DInt number) -> Ok (ints (references.Value |> Map.tryFind (symbolOf number) |> Option.defaultValue []))
         | DTag("lowered", DInt node) -> Ok (ints (model.Lowered |> Map.tryFind node |> Option.defaultValue []))
         | DTag("describe", ty) ->
             match ofTyData ty with
@@ -300,7 +305,7 @@ let answerer (model: SemanticModel) : LintData -> Result<LintData, string> =
             match ofTyData ty with
             | Some ty -> Ok (unfolded ty |> Option.map tyData |> option "none")
             | None -> Error "It asked to unfold something that isn't a type"
-        | DTag("signatureOf", DInt id) -> Ok (signature id |> Option.map DText |> option "none")
+        | DTag("signatureOf", DInt number) -> Ok (signature (symbolOf number) |> Option.map DText |> option "none")
         | DTag("coveringArms", arm) ->
             match field "0" arm, field "1" arm with
             | Some(DInt node), Some(DInt index) ->
