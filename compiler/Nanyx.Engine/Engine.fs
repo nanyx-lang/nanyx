@@ -80,7 +80,7 @@ type internal Held(fingerprint: Fingerprint, read: struct (AnswerId * Fingerprin
 [<AllowNullLiteral>]
 type internal Kept(isInput: bool, counts: Counts, refresh: Asker -> Fingerprint) =
     let mutable held: Held = null
-    let mutable verified = -1L
+    let mutable stands = false
     let mutable owner = 0L
     /// Whether it is an input's value, which is told and not worked out.
     member _.IsInput = isInput
@@ -94,11 +94,15 @@ type internal Kept(isInput: bool, counts: Counts, refresh: Asker -> Fingerprint)
         and set (value: Held) = Volatile.Write(&held, value)
     /// Whether the store has been asked for it. Read and written by whoever has the gate.
     member val Sought = false with get, set
-    /// The engine's revision the answer was last found to stand at. Written after `Held`, so one who reads this and
-    /// then `Held` reads what was found to stand, or something newer.
-    member _.Verified
-        with get () = Volatile.Read &verified
-        and set (value: int64) = Volatile.Write(&verified, value)
+    /// Whether the answer is known to stand: it was worked out, or found to stand, and nothing it reads, through
+    /// whatever answers, has changed since. Written after `Held`, so one who reads this and then `Held` reads what
+    /// was found to stand, or something newer. An input's value is never asked this.
+    member _.Stands
+        with get () = Volatile.Read &stands
+        and set (value: bool) = Volatile.Write(&stands, value)
+    /// The answers that read this one, or this input's value, the last time each was worked out or found to stand:
+    /// what a change to it reaches (see `Engine.Set`).
+    member val Readers = ConcurrentDictionary<Kept, byte>(HashIdentity.Reference)
     /// The task that is working the answer out, or 0.
     member _.Owner
         with get () = Volatile.Read &owner
@@ -161,6 +165,11 @@ and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[]
 /// fingerprint it had; otherwise it is worked out again, and if its fingerprint comes out as it was, what read it
 /// stands in turn.
 ///
+/// It asks forward from a change: with each answer it keeps the answers that read it, and when an input's value
+/// changes, each answer that reaches, through whatever answers, is no longer known to stand, and is looked at when it
+/// is next asked for. What the change doesn't reach stands unlooked at. An answer the engine has never found to
+/// stand, as one taken from the store is until it is asked for, is looked at from the question down.
+///
 /// With a `store`, each answer worked out is kept in it, and an answer the engine doesn't have is taken from it:
 /// first its fingerprint and what it read, which is enough to find whether it stands, and its bytes only if the
 /// answer itself is asked for. An answer in the store that read a kind of question or input the engine has not been
@@ -182,9 +191,6 @@ and [<Sealed>] Engine(store: Store) =
     /// How the answers of each kind that can be are worked out together: for an asker, the frame of the working out
     /// that does it and the answer it holds the gate of, the answers to work out.
     let groupers = ConcurrentDictionary<string, Asker -> obj -> Kept -> AnswerId[] -> unit>()
-    /// Moves on each time an input's value changes: an answer found to stand at this revision is not looked at again
-    /// until it moves.
-    let mutable revision = 0L
     let mutable tasks = 0L
     let counts = ConcurrentDictionary<string, Counts>()
     let countsOf (kind: string) = counts.GetOrAdd(kind, fun kind -> Counts kind)
@@ -326,7 +332,7 @@ and [<Sealed>] Engine(store: Store) =
             let held = kept.Held
             if isNull held || held.Fingerprint <> fingerprint then
                 kept.Held <- Held(fingerprint, [||], box value, true)
-                Interlocked.Increment &revision |> ignore)
+                this.Unsettle kept)
     /// Loads the value of `input` for `key` again, as it may have changed.
     member this.Reload(input: Input<'key, 'value>, key: 'key) = this.Set(input, key, input.Load key)
 
@@ -341,6 +347,34 @@ and [<Sealed>] Engine(store: Store) =
             | Some work -> groupers.TryAdd(question.Name, fun asker frame held ids -> this.Together(asker, frame, held, question, work, ids)) |> ignore
             | None -> ()
             kinds.TryAdd(question.Name, fun text -> (let key = question.Key.OfText text in this.Asked(question, key, question.Id key))) |> ignore
+
+    /// Asks forward from `changed`, an input whose value is another: each answer that read it, and each that read
+    /// one of those, and so on, is no longer known to stand, and is looked at when it is next asked for. An answer
+    /// the change doesn't reach stands unlooked at, so a change costs by what it reaches and not by what the engine
+    /// holds. One that already isn't known to stand is gone no further from: what read it was reached when it
+    /// stopped standing, or never stood on it.
+    member private _.Unsettle(changed: Kept) =
+        let reached = Stack<Kept>()
+        reached.Push changed
+        while reached.Count > 0 do
+            for KeyValue(reader, _) in reached.Pop().Readers do
+                if reader.Stands then
+                    reader.Stands <- false
+                    reached.Push reader
+
+    /// Writes down that `reader`, an answer, read each of `read`, and no longer reads what it `read before` and
+    /// doesn't now: what `Unsettle` goes by.
+    member private _.Reads(reader: Kept, before: struct (AnswerId * Fingerprint)[], read: struct (AnswerId * Fingerprint)[]) =
+        for struct (id, _) in read do
+            match entries.TryGetValue id with
+            | true, asked -> asked.Readers[reader] <- 0uy
+            | false, _ -> ()
+        if not (isNull before) && not (obj.ReferenceEquals(before, read)) then
+            for struct (id, _) in before do
+                if not (read |> Array.exists (fun (struct (still, _)) -> still = id)) then
+                    match entries.TryGetValue id with
+                    | true, asked -> asked.Readers.TryRemove reader |> ignore
+                    | false, _ -> ()
 
     /// What is kept of `input` for `key`, which `id` is.
     member private this.Told(input: Input<'key, 'value>, key: 'key, id: AnswerId) : Kept =
@@ -388,7 +422,7 @@ and [<Sealed>] Engine(store: Store) =
     /// answer itself is `wanted`, and not only whether it stands, it is there to be read.
     member private this.Ensure(asker: Asker, question: Question<'key, 'answer>, key: 'key, id: AnswerId, wanted: bool) : Held =
         let kept = this.Asked(question, key, id)
-        let standing = if kept.Verified = Volatile.Read &revision then kept.Held else null
+        let standing = if kept.Stands then kept.Held else null
         if not (isNull standing) && (standing.Loaded || not wanted) then standing
         else
             // Only an answer this task is working out can have been asked for its own answer.
@@ -408,7 +442,6 @@ and [<Sealed>] Engine(store: Store) =
                     // A group found while this was worked out is worked out first. Either this is one of it, and
                     // then stands, or it asked for one of it, and is now worked out with that there to read.
                     if not (isNull group) then groupers[kindOf group[0]] asker frame kept group
-                    let now = Volatile.Read &revision
                     if not kept.Sought then
                         kept.Sought <- true
                         if not (isNull store) && isNull kept.Held then
@@ -421,7 +454,9 @@ and [<Sealed>] Engine(store: Store) =
                         kept.Counts.Look()
                         let checker = Asker(this, [| id |], asker, asker.Task, frame, false)
                         held.Read |> Array.forall (fun (struct (read, fingerprint)) -> this.Now(checker, read) = ValueSome fingerprint)
-                    let mutable stands = not (isNull held) && (kept.Verified = now || looked held)
+                    // One found to stand by a look is written down as a reader of what it read, as one worked out is:
+                    // an answer taken from the store has no readers written down until it is looked at.
+                    let mutable stands = not (isNull held) && (kept.Stands || (looked held && (this.Reads(kept, null, held.Read); true)))
                     if stands && wanted && not held.Loaded then
                         // It stands and was never read from the store. If its bytes are gone, it is worked out again.
                         match store.Blob held.Fingerprint with
@@ -434,7 +469,7 @@ and [<Sealed>] Engine(store: Store) =
                         let worker = Asker(this, [| id |], asker, asker.Task, frame, false)
                         let answer = question.Answer(worker, key)
                         this.Keep(question, id, kept, answer, worker.Noted())
-                    kept.Verified <- now
+                    kept.Stands <- true
                     settled <- true
                 with Regroup(target, ids) when obj.ReferenceEquals(target, frame) ->
                     if not (isNull group) && ids = group then
@@ -445,10 +480,11 @@ and [<Sealed>] Engine(store: Store) =
             leave kept
 
     /// Makes `answer`, which read `read`, what is known of `question` as `id`, here and in the store.
-    member private _.Keep(question: Question<'key, 'answer>, id: AnswerId, kept: Kept, answer: 'answer, read: struct (AnswerId * Fingerprint)[]) =
+    member private this.Keep(question: Question<'key, 'answer>, id: AnswerId, kept: Kept, answer: 'answer, read: struct (AnswerId * Fingerprint)[]) =
         kept.Counts.Answer()
         let bytes = question.Form.Bytes answer
         let fingerprint = Fingerprint.ofBytes (ReadOnlySpan bytes)
+        this.Reads(kept, (match kept.Held with null -> null | before -> before.Read), read)
         kept.Held <- Held(fingerprint, read, box answer, true)
         if not (isNull store) then store.Keep(id, { Fingerprint = fingerprint; Read = read }, bytes)
 
@@ -470,11 +506,10 @@ and [<Sealed>] Engine(store: Store) =
             let answers = work worker keys
             if answers.Length <> keys.Length then invalidOp $"'{question.Name}' gave {answers.Length} answers for a group of {keys.Length}"
             let read = worker.Noted()
-            let now = Volatile.Read &revision
             for index in 0 .. ids.Length - 1 do
                 this.Keep(question, ids[index], members[index], answers[index], read)
                 members[index].Sought <- true
-                members[index].Verified <- now
+                members[index].Stands <- true
         finally
             for entered in entered do leave entered
 

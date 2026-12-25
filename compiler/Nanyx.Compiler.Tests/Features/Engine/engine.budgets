@@ -2,9 +2,8 @@
 # name, how long it is, and whether that is even. A kind a scenario doesn't list may not be worked out at all.
 #
 # A kind and `looked at` is how many times an answer of that kind that the engine had was looked at, to find whether
-# it stands. Today that is every answer a question reaches, once, after any input changes: one text of two changes,
-# and both lengths are looked at. When the engine asks forward from the inputs that changed, it will be what the
-# change reaches, and these numbers fall.
+# it stands. The engine asks forward from an input that changes, so that is each answer the change reaches, once:
+# one text of two changes, and its length and whether that is even are looked at, and the other's are not.
 #
 # A test fails when a scenario works out anything other than what is written here. If a change to these numbers is
 # meant, change them in the same pull request, where the change is seen.
@@ -16,18 +15,34 @@ even 2
 [asked again, nothing changed]
 
 [one text of two changed to another as long]
-even looked at 2
+even looked at 1
 length 1
-length looked at 2
+length looked at 1
 
 [one text of two changed to a longer one]
 even 1
-even looked at 2
+even looked at 1
 length 1
-length looked at 2
+length looked at 1
 
 # Of AskAllTests.fs: like says whether two names' texts are as long as each other, and three of them, asked for
 # together, ask for two lengths between them. Asked together or one by one, each answer is worked out once.
 [three answers asked for together, that share two]
 alike 3
 length 2
+
+# Of AskForwardTests.fs. Whether there are 2 texts or 500, a change to one looks at its own two answers and works
+# them out, and at no other.
+[one text of many changed to a longer one]
+even 1
+even looked at 1
+length 1
+length looked at 1
+
+# `odd` is whether a text's length is odd, read from `even`. The length is worked out and comes out as it was, so
+# the two that follow are looked at and stand.
+[a text three answers down changed to another as long]
+length 1
+length looked at 1
+even looked at 1
+odd looked at 1

@@ -839,11 +839,17 @@ when the engine first answers the compiler's questions.
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
   one of a group both get its answers. `groups.budgets` holds what a group may work out as it forms, stands, changes
-  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: asking
-  forward from changed inputs, which today are found by looking down from the question at each revision; handles
+  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: handles
   for keys, which today are written out as text at every asking; giving an asking up, where today an input may
   change only between askings; the short way; an asking that isn't written down (`Asker.Use`); and taking shipped
   answers without looking at what they read.
+- **Asking forward** (the second of the four additions): with each answer the engine keeps the answers that read
+  it, and when an input's value changes, each answer the change reaches that way is no longer known to stand.
+  Nothing else is looked at. There is no revision any more: an answer stands until a change reaches it. With 2
+  texts or 500, a change to one looks at its own two answers and at no other, where it looked at every answer the
+  question reached; the budgets' `looked at` numbers fell as their file said they would. An answer the engine has
+  never found to stand, as one taken from the store is, is looked at from the question down, once, and is then
+  reached by changes like any other. An answer that no longer reads a thing is no longer reached by it.
 - **Asking for many answers at once** (`Engine.AskAll`, the first of the four additions step 2.5 needs): a command
   asks for a question's answers for many keys together, each as a task of its own, and has them in the order of the
   keys. Two that wait for each other are a cycle, or a group, as two tasks' are, and one that fails fails the asking
@@ -937,8 +943,7 @@ when the engine first answers the compiler's questions.
   that says what differs and what the budget would be, and the first budgets, over the engine's own made-up
   questions. The test that a kept answer is what a fresh engine works out is there too. A budget counts looks as
   well as work: how many times an answer the engine had was looked at to find whether it stands, a kind and
-  `looked at`. Today an edit looks at every answer its question reaches, and the budgets say so; asking forward is
-  to bring that down to what the edit reaches, and the numbers written there are what will show it. The timing job
+  `looked at`. Since the engine asks forward, that is what an edit reaches, and the budgets say so. The timing job
   after each merge is not built yet.
 - `--timings` names each step of each phase, which is how every stage here is measured
   ([Timings](../standard-tools/command-line#timings)).
