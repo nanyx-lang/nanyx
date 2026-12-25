@@ -10,6 +10,12 @@ open System.Threading
 /// way, from the one first asked to the one that asked for it again.
 exception QuestionCycle of Chain: AnswerId list
 
+/// An input's value changed while a command's question was being answered, and the engine gave the asking up: it
+/// stopped the work at the next thing it asked, and gives the command nothing. What it had finished by then is kept,
+/// each answer with the fingerprint of each thing as it read it, so the next asking works out again whatever read
+/// what has changed, and nothing else.
+exception AskingGivenUp
+
 /// How a key is written out, and read back. Two keys written alike are one key. A key is read back in a process that
 /// finds it among what a stored answer read, and has not had the key itself.
 type Key<'key> =
@@ -148,10 +154,13 @@ and [<Sealed>] Question<'key, 'answer>
 /// What the working out of one answer asks through. It writes down each thing asked for, with the fingerprint it had,
 /// which is what the answer is then known to depend on. It is handed to the work and not found on the thread, so
 /// work that moves to another thread, as the checker does for its stack, still asks through it.
-and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[], parent: Asker, task: int64, frame: obj, isGroup: bool) =
+and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[], parent: Asker, task: int64, started: int64, frame: obj, isGroup: bool) =
     let read = ResizeArray<struct (Kept * Fingerprint)>()
 
     member internal _.Parent = parent
+    /// How many times an input's value had changed when the command's asking this is part of began (see
+    /// `Engine.Set`): once it has changed again, the asking is given up.
+    member internal _.Started = started
     /// The answers it works out: one, a group's, or none for a command's own asker.
     member internal _.Of = ids
     member internal _.Task = task
@@ -200,8 +209,11 @@ and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[]
 /// other is working out are not one: the task that finds it lets go of all it holds, waits for the other, and asks
 /// again, so a group they both began is worked out by one of them and a cycle is reported to both.
 ///
-/// Inputs are changed between askings, by one thread: `Set` and `Reload` while a question is being answered leave the
-/// answer under way unsure of what it read.
+/// An input may change while a question is being answered, as it does at each keystroke in an editor. The asking
+/// under way is then given up (`AskingGivenUp`): it is stopped at the next thing it asks. An answer it finished
+/// after the change may have read some inputs as they were and some as they are. It is kept, with the fingerprint of
+/// each thing as it read it, and is not known to stand, so the next asking looks at it and works it out again if
+/// what it read is no longer so.
 and [<Sealed>] Engine(store: Store) =
     /// What is kept of each answer and each input's value, by what it is known by outside the process: how a thing
     /// a stored answer names is found.
@@ -215,6 +227,8 @@ and [<Sealed>] Engine(store: Store) =
     /// that does it and the answer it holds the gate of, the answers to work out.
     let groupers = ConcurrentDictionary<string, Asker -> obj -> Kept -> AnswerId[] -> unit>()
     let mutable tasks = 0L
+    /// How many times an input's value has changed. An asking that began before the last of them is given up.
+    let mutable changes = 0L
     let counts = ConcurrentDictionary<string, Counts>()
     let countsOf (kind: string) = counts.GetOrAdd(kind, fun kind -> Counts kind)
     /// What each task that waits for another to finish an answer waits for, to tell two that wait for each other.
@@ -324,15 +338,17 @@ and [<Sealed>] Engine(store: Store) =
             | held -> Some((kind, key), held.Fingerprint))
         |> Map.ofSeq
     /// An asker for a command's own questions, which are no answer's.
-    member this.Root() : Asker = Asker(this, [||], null, Interlocked.Increment &tasks, null, false)
+    member this.Root() : Asker = Asker(this, [||], null, Interlocked.Increment &tasks, Volatile.Read &changes, null, false)
 
-    /// The answer to `question` for `key`, asked by a command.
+    /// The answer to `question` for `key`, asked by a command. `AskingGivenUp` if an input's value changes before
+    /// it is given.
     member this.Ask(question: Question<'key, 'answer>, key: 'key) : 'answer = this.Root().Ask(question, key)
 
     /// The answers to `question` for each of `keys`, in their order, asked by a command together: each as a task of
     /// its own, on as many threads as the machine gives. A question is answered on the thread that asked it, so this
     /// is how a command that needs many answers has them worked out at once, and how the engine tells two of them
-    /// that wait for each other from a cycle. One that fails fails the asking, with what it failed with.
+    /// that wait for each other from a cycle. One that fails fails the asking, with what it failed with, as one
+    /// that is given up does.
     member this.AskAll(question: Question<'key, 'answer>, keys: 'key seq) : 'answer[] =
         let keys = Array.ofSeq keys
         let answers = Array.zeroCreate keys.Length
@@ -347,13 +363,18 @@ and [<Sealed>] Engine(store: Store) =
                 Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed.Flatten().InnerExceptions[0]).Throw()
         answers
 
-    /// Makes `value` the value of `input` for `key`. What read another value of it no longer stands.
+    /// Makes `value` the value of `input` for `key`. What read another value of it no longer stands, and an asking
+    /// under way is given up. It may be called at any time, from any thread.
     member this.Set(input: Input<'key, 'value>, key: 'key, value: 'value) =
         let fingerprint = input.Fingerprint value
         let kept = this.Told(input, key)
         lock kept.Gate (fun () ->
             let held = kept.Held
             if isNull held || held.Fingerprint <> fingerprint then
+                // In this order. An answer being worked out now is written down as a reader of what it read and
+                // said to stand before it finds whether a change overtook it (see `Overtaken`): so either it sees
+                // this count moved, or the walk below finds it standing among the readers.
+                Interlocked.Increment &changes |> ignore
                 kept.Held <- Held(fingerprint, [||], null, box value, true)
                 this.Unsettle kept)
     /// Loads the value of `input` for `key` again, as it may have changed.
@@ -449,7 +470,11 @@ and [<Sealed>] Engine(store: Store) =
             byKey.TryAdd(ValueTuple<'key> key, kept) |> ignore
             kept
 
+    /// Whether an input's value has changed since the command's asking `asker` is part of began.
+    member private _.Overtaken(asker: Asker) = asker.Started <> Volatile.Read &changes
+
     member internal this.ReadFrom(asker: Asker, input: Input<'key, 'value>, key: 'key) : 'value =
+        if this.Overtaken asker then raise AskingGivenUp
         let kept = this.Told(input, key)
         kept.Refresh asker |> ignore
         let held = kept.Held
@@ -470,6 +495,8 @@ and [<Sealed>] Engine(store: Store) =
     /// Brings what is known of `question` for `key`, which `kept` is of, up to date for `asker`, and gives it. Where
     /// the answer itself is `wanted`, and not only whether it stands, it is there to be read.
     member private this.Ensure(asker: Asker, question: Question<'key, 'answer>, key: 'key, kept: Kept, wanted: bool) : Held =
+        // An asking a change has overtaken stops at the next thing it asks.
+        if this.Overtaken asker then raise AskingGivenUp
         let standing = if kept.Stands then kept.Held else null
         if not (isNull standing) && (standing.Loaded || not wanted) then standing
         else
@@ -504,7 +531,7 @@ and [<Sealed>] Engine(store: Store) =
                     // answer that stands.
                     let looked () =
                         kept.Counts.Look()
-                        let checker = Asker(this, [| id |], asker, asker.Task, frame, false)
+                        let checker = Asker(this, [| id |], asker, asker.Task, asker.Started, frame, false)
                         let read =
                             match held.Read with
                             | null -> held.Stored |> Array.map (fun (struct (named, fingerprint)) -> struct (this.Named named, fingerprint))
@@ -528,10 +555,13 @@ and [<Sealed>] Engine(store: Store) =
                             kept.Counts.Take()
                         | ValueNone -> stands <- false
                     if not stands then
-                        let worker = Asker(this, [| id |], asker, asker.Task, frame, false)
+                        let worker = Asker(this, [| id |], asker, asker.Task, asker.Started, frame, false)
                         let answer = question.Answer(worker, key)
                         this.Keep(question, id, kept, answer, worker.Noted())
+                    // Said to stand first, and then not if a change overtook the asking: the answer may have read
+                    // what changed as it was before. It is kept, and looked at when it is next asked for.
                     kept.Stands <- true
+                    if this.Overtaken asker then kept.Stands <- false
                     settled <- true
                 with Regroup(target, ids) when obj.ReferenceEquals(target, frame) ->
                     if not (isNull group) && ids = group then
@@ -566,7 +596,7 @@ and [<Sealed>] Engine(store: Store) =
                     enter asker members[index]
                     entered.Add members[index]
             // An answer of the group asked for from inside it is the group asked for its own answer.
-            let worker = Asker(this, ids, asker, asker.Task, frame, true)
+            let worker = Asker(this, ids, asker, asker.Task, asker.Started, frame, true)
             let answers = work worker keys
             if answers.Length <> keys.Length then invalidOp $"'{question.Name}' gave {answers.Length} answers for a group of {keys.Length}"
             let read = worker.Noted()
@@ -574,6 +604,7 @@ and [<Sealed>] Engine(store: Store) =
                 this.Keep(question, ids[index], members[index], answers[index], read)
                 members[index].Sought <- true
                 members[index].Stands <- true
+                if this.Overtaken asker then members[index].Stands <- false
         finally
             for entered in entered do leave entered
 
@@ -587,5 +618,7 @@ and [<Sealed>] Engine(store: Store) =
                 lock gate ignore
                 ensure ()
         let held = ensure ()
+        // An answer that was worked out while an input changed is not given: it may be of what is no longer there.
+        if this.Overtaken asker then raise AskingGivenUp
         asker.Note(kept, held.Fingerprint)
         unbox<'answer> held.Answer

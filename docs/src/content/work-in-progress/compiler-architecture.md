@@ -839,9 +839,16 @@ when the engine first answers the compiler's questions.
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
   one of a group both get its answers. `groups.budgets` holds what a group may work out as it forms, stands, changes
-  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: giving an
-  asking up, where today an input may change only between askings; the short way; an asking that isn't written down
-  (`Asker.Use`); and taking shipped answers without looking at what they read.
+  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: the short
+  way; an asking that isn't written down (`Asker.Use`); and taking shipped answers without looking at what they
+  read.
+- **Giving an asking up** (the last of the four additions): an input's value may change at any time, from any
+  thread, and an asking under way is then given up (`AskingGivenUp`): it stops at the next thing it asks, and at
+  the answer it was about to give. What it finished before the change stands, if the change doesn't reach it. An
+  answer it finished after may have read what changed as it was, so it is kept with what it read and is not known
+  to stand: the next asking looks at it, and works it out again if a read no longer matches. With the four
+  additions in, the engine is as [The engine](#the-engine) has it but for the three things above, and step 2.5 can
+  ask the compiler's first questions through it.
 - **Handles for keys** (the third of the four additions): a key is written out as text once, when the engine
   first meets it, and after that the engine finds what it keeps for it by the key itself. What an answer read is
   held as the engine's own handles, so finding whether it stands follows them, and writes out and looks up nothing.
