@@ -10,10 +10,16 @@ open Nanyx.Compiler.Tests.TestSupport
 /// A link target that names the file and the line, so a test can tell where a link goes.
 let private linkTo = Func<SourceSpan, string>(fun span -> $"{Path.GetFileName span.File}:{span.StartLine + 1}")
 
-/// The doc comment of the symbol named `name` in `result`, the compile of `source` as the file `file`, as Markdown.
+/// The doc comment of the symbol named `name` in `result`, the compile of `source` as the file `file`, as Markdown:
+/// a file's own before the standard library's of that name.
 let private docsOf (file: string) (source: string) (result: CompileResult) (name: string) =
     let typed = result.Typed.Value
-    let symbol = typed.Symbols |> Map.values |> Seq.find (fun symbol -> symbol.Name = name)
+    let symbol =
+        typed.Symbols
+        |> Map.values
+        |> Seq.filter (fun symbol -> symbol.Name = name)
+        |> Seq.sortBy (fun symbol -> not (Path.IsPathRooted symbol.Declaration.File))
+        |> Seq.head
     let reader = Documentation.Reader(file, result, source.Length, linkTo)
     reader.ForSymbol symbol
 

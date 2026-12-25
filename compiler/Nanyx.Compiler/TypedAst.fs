@@ -2,13 +2,21 @@ namespace NyxCompiler
 
 open Parser.Program
 
-/// Identifies a declaration. Ids are unique within a process, like `NodeId`, so the symbols of the modules a
-/// compilation imports never clash with its own.
+/// Identifies a declaration. A declaration at a module's top level is known by an id made from its name
+/// (`SymbolId.ofName`), which is the same each time the module is checked, in any process: what imports the module
+/// keeps holding the same symbols when the module is checked again. Any other is given the next id of the process,
+/// like a `NodeId`. The two never meet: an id made from a name is below zero, and one handed out is above it.
 type SymbolId = int64
 
 module SymbolId =
     let private last = ref 0L
     let next () : SymbolId = System.Threading.Interlocked.Increment(&last.contents)
+
+    /// The id of the declaration known by `name`, a definition's name with what kind of declaration it is before it:
+    /// 63 bits of the name's SHA-256, below zero.
+    let ofName (name: string) : SymbolId =
+        let hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes name)
+        -(System.BitConverter.ToInt64(hash, 0) &&& System.Int64.MaxValue) - 1L
 
     /// Makes `first` the next id, if no id from it on has been given (see `NodeId.startAt`).
     let startAt (first: SymbolId) = IdCounter.raiseTo last (first - 1L)

@@ -400,6 +400,16 @@ module Compiler =
             let parameterDefaults = FieldDefaults.parameterDefaultsOf defaultTexts desugared
             let defaultSpans = FieldDefaults.defaultSpans desugared
             let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
+            // A definition's symbol is its name's, so that it is the same symbol each time its module is checked. Two
+            // files of one name that declare no module are the same module by name, as `a/util.nyx` and `b/util.nyx`
+            // of a script, so such a file's path is part of its symbols' names too.
+            let declaredModule = FileImports.declaredName moduleBlocks desugared
+            let definitionNames = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin declaredModule ast
+            let undeclaredFile =
+                match origin, declaredModule with
+                | SourceFile path, None -> path
+                | _ -> ""
+            let symbolName (kind: SymbolKind) (name: string) = $"{kind}:{undeclaredFile}:{DefinitionNames.nameOf definitionNames name}"
             let initial =
                 { Env =
                     match origin with
@@ -418,6 +428,7 @@ module Compiler =
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
                         Home = origin
+                        TopLevelNames = Some symbolName
                         ScriptEntry = script |> Option.map snd
                         StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths
                         StandardLibraryImports = CheckedLibrary.standardLibraryImportPaths }
