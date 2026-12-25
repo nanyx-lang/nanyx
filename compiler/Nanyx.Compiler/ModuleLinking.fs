@@ -457,18 +457,18 @@ module internal ModuleLinking =
 
     /// The renames worked out for a module, kept with the module: merging one import asks for them several times over,
     /// and every module of a program imports the prelude.
-    let private keptRenames =
-        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<bool, Map<string, string>>>()
+    let private keptRenames = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, Map<string, string>>()
 
-    /// `inlinedRenamesAfresh`, worked out once for a module. The import `item` changes nothing of it.
-    let private inlinedRenames (qualified: bool) (_item: ImportItem) (checkedModule: CheckedModule) : Map<string, string> =
-        keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(qualified, fun _ -> inlinedRenamesAfresh qualified checkedModule)
+    /// The names a program that reaches a module holds the module's own definitions under, by the names the module
+    /// writes them by (see `inlinedRenamesAfresh`), worked out once for the module. Its being of the standard library
+    /// or not is all that decides them.
+    let private programRenames (checkedModule: CheckedModule) : Map<string, string> =
+        keptRenames.GetValue(checkedModule, fun checkedModule -> inlinedRenamesAfresh (not checkedModule.InLibrary) checkedModule)
 
-    /// The name the import `item` of `checkedModule` inlines each of its definitions under (see `ownProgramItems`).
-    /// The renames are worked out once, when it is given the import, so give it the import once and look names up in
-    /// what it gives back: working them out for each name is quadratic in the size of the module.
-    let internal inlinedNames (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) : string -> string =
-        let renames = inlinedRenames qualified item checkedModule
+    /// The name a program holds each of `checkedModule`'s own definitions under (see `ownProgramItems`). Ask it for
+    /// the module once and look names up in what it gives back.
+    let internal inlinedNames (checkedModule: CheckedModule) : string -> string =
+        let renames = programRenames checkedModule
         fun name -> renames |> Map.tryFind name |> Option.defaultValue name
 
 
@@ -577,17 +577,14 @@ module internal ModuleLinking =
 
     /// The members of the ambient contexts `carried` names that `checkedModule` records (see
     /// `TypedModule.AmbientMembers`), each under the name `ownProgramItems` inlines its definition under.
-    let internal ambientMembersForImport (qualified: bool) (item: ImportItem) (checkedModule: CheckedModule) (carried: Set<string>) : AmbientMember list =
-        let renames = inlinedRenames qualified item checkedModule
+    let internal ambientMembersForImport (checkedModule: CheckedModule) (carried: Set<string>) : AmbientMember list =
+        let renames = programRenames checkedModule
         checkedModule.Typed.AmbientMembers
         |> List.filter (fun ambient -> carried.Contains ambient.Context)
         |> List.map (fun ambient -> { ambient with Definition = renames |> Map.tryFind ambient.Definition |> Option.defaultValue ambient.Definition })
 
 
 
-    /// The renames of a module's own definitions for a program that reaches it (see `inlinedRenamesAfresh`).
-    let private programRenames (checkedModule: CheckedModule) : Map<string, string> =
-        keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
 
     /// A module's own tests, each with its definition named as a program that reaches the module names it.
     let internal ownProgramTests (checkedModule: CheckedModule) : Test list =
@@ -630,7 +627,7 @@ module internal ModuleLinking =
     /// whoever imports it and however, so they are worked out once for it.
     let internal ownProgramItems (checkedModule: CheckedModule) : TopLevelItem list =
         keptProgramItems.GetValue(checkedModule, fun _ ->
-            let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+            let renames = programRenames checkedModule
             let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
             checkedModule.Own
             |> List.choose (function
@@ -645,7 +642,7 @@ module internal ModuleLinking =
     /// `ownProgramItems`). Worked out once for the module.
     let internal ownProgramNames (checkedModule: CheckedModule) : System.Collections.Generic.HashSet<string> =
         keptProgramNames.GetValue(checkedModule, fun _ ->
-            let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+            let renames = programRenames checkedModule
             let names = System.Collections.Generic.HashSet<string>()
             for item in checkedModule.Own do
                 match item.Kind with
@@ -657,7 +654,7 @@ module internal ModuleLinking =
     /// `CheckedModule.OwnRenames`), by the names a program that reaches the module holds them under (see
     /// `ownProgramItems`).
     let private ownProgramByName (checkedModule: CheckedModule) (byName: Map<string, 'a>) : Map<string, 'a> =
-        let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+        let renames = programRenames checkedModule
         checkedModule.Own
         |> List.fold (fun known item ->
             match item.Kind with
@@ -697,7 +694,7 @@ module internal ModuleLinking =
     /// `__toString_1` a module derives is `two.__toString_1` (#1812). Worked out once for the module.
     let internal ownProgramInstances (checkedModule: CheckedModule) : Map<NodeId, ContextInstance option list> =
         keptProgramInstances.GetValue(checkedModule, fun _ ->
-            let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
+            let renames = programRenames checkedModule
             checkedModule.OwnInstances |> renameInstances (fun name -> renames |> Map.tryFind name |> Option.defaultValue name))
 
     /// What names the own definitions of `checkedModule` where it is the root of a program: each under its name, as

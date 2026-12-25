@@ -147,7 +147,7 @@ module internal ImportMerging =
 
     /// What an import is told apart by for `contributionOf`: whether its definitions are inlined qualified, what it
     /// imports, under which alias, the names it selects, and whether the importer's host provides its contexts.
-    type private ContributionKey = bool * ImportSource * string option * string list option * bool
+    type private ContributionKey = ImportSource * string option * string list option * bool
 
     /// The contributions worked out so far, for each checked module and each way of importing it.
     let private contributions =
@@ -181,9 +181,8 @@ module internal ImportMerging =
                 ModuleLinking.importedName qualifier name, unexported)
 
     /// What the import `item` of `imported` brings in, worked out from the module alone (see `ImportContribution`).
-    /// `qualifies` says whether its definitions are inlined under qualified names, and `providesContexts` whether the
-    /// importer's host provides the contexts it declares.
-    let private contributionOf (qualifies: bool) (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
+    /// `providesContexts` says whether the importer's host provides the contexts it declares.
+    let private contributionOf (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
         let qualifier = ModuleLinking.importQualifier item
         // The members of each context a host provides, `Console`, are brought in as the module's
         // exports would be, each a name of its own, so that the context is an ambient one (see `InferModule`): code at a
@@ -219,7 +218,7 @@ module internal ImportMerging =
         let exportedValueTypes =
             hostMembers
             |> List.fold (fun acc (name, ty, _) -> acc |> Map.add name ty) (ModuleLinking.withBlockReExports imported (ModuleLinking.ownTypes imported) |> Map.filter (fun name _ -> exportedValues.Contains name))
-        let renames = ModuleLinking.inlinedNames qualifies item imported
+        let renames = ModuleLinking.inlinedNames imported
         let own = imported.Own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) -> Some name | _ -> None) |> Set.ofList
         // A default of a type's field is given by a private function of the type's module, which the importer calls by
         // the name the function is inlined under (see `FieldDefaults`).
@@ -353,18 +352,18 @@ module internal ImportMerging =
 
           ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
 
-          AmbientMembers = ModuleLinking.ambientMembersForImport qualifies item imported
+          AmbientMembers = ModuleLinking.ambientMembersForImport imported
 
           Unexported = unexportedOf item imported exportedValues exportedTypes }
 
     /// `contributionOf` the import `item` of `imported`, worked out once for the module and the way it is imported, and
     /// reused by every importer after: the checked library's modules, and any other a warm process keeps checked, are
     /// imported the same way on each compile.
-    let private contributionFor (qualifies: bool) (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
-        let key: ContributionKey = qualifies, item.Source, item.Alias, item.Selection |> Option.map (List.map fst), providesContexts
+    let private contributionFor (providesContexts: bool) (item: ImportItem) (imported: CheckedModule) : ImportContribution =
+        let key: ContributionKey = item.Source, item.Alias, item.Selection |> Option.map (List.map fst), providesContexts
         contributions
             .GetValue(imported, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<ContributionKey, ImportContribution>())
-            .GetOrAdd(key, fun _ -> contributionOf qualifies providesContexts item imported)
+            .GetOrAdd(key, fun _ -> contributionOf providesContexts item imported)
 
 
     /// `map` with each of `pairs` added, a later one taking the place of an earlier.
@@ -414,7 +413,7 @@ module internal ImportMerging =
             | SourceFile _
             | InMemory -> true
         let providesContexts = merged.ProvidesContexts importedOrigin
-        let contribution = contributionFor qualifies providesContexts item imported
+        let contribution = contributionFor providesContexts item imported
         let unqualifiedSources =
             if qualifier.IsNone && importedKey <> preludeKey then
                 let moduleName =
