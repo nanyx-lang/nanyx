@@ -300,6 +300,24 @@ and [<Sealed>] Engine(store: Store) =
     /// The answer to `question` for `key`, asked by a command.
     member this.Ask(question: Question<'key, 'answer>, key: 'key) : 'answer = this.Root().Ask(question, key)
 
+    /// The answers to `question` for each of `keys`, in their order, asked by a command together: each as a task of
+    /// its own, on as many threads as the machine gives. A question is answered on the thread that asked it, so this
+    /// is how a command that needs many answers has them worked out at once, and how the engine tells two of them
+    /// that wait for each other from a cycle. One that fails fails the asking, with what it failed with.
+    member this.AskAll(question: Question<'key, 'answer>, keys: 'key seq) : 'answer[] =
+        let keys = Array.ofSeq keys
+        let answers = Array.zeroCreate keys.Length
+        match keys.Length with
+        | 0 -> ()
+        | 1 -> answers[0] <- this.Ask(question, keys[0])
+        | _ ->
+            try
+                Threading.Tasks.Parallel.For(0, keys.Length, fun index -> answers[index] <- this.Ask(question, keys[index])) |> ignore
+            with :? AggregateException as failed ->
+                // The first to fail, as it failed: what asked sees the failure, not that it was one of many.
+                Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed.Flatten().InnerExceptions[0]).Throw()
+        answers
+
     /// Makes `value` the value of `input` for `key`. What read another value of it no longer stands.
     member this.Set(input: Input<'key, 'value>, key: 'key, value: 'value) =
         let fingerprint = input.Fingerprint value

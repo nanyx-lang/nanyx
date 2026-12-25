@@ -791,8 +791,13 @@ where the engine first answers the compiler's questions.
   and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: asking
   forward from changed inputs, which today are found by looking down from the question at each revision; handles
   for keys, which today are written out as text at every asking; giving an asking up, where today an input may
-  change only between askings; asking for many answers at once, each as a task (`Engine.AskAll`); the short way; an
-  asking that isn't written down (`Asker.Use`); and taking shipped answers without looking at what they read.
+  change only between askings; the short way; an asking that isn't written down (`Asker.Use`); and taking shipped
+  answers without looking at what they read.
+- **Asking for many answers at once** (`Engine.AskAll`, the first of the four additions step 2.5 needs): a command
+  asks for a question's answers for many keys together, each as a task of its own, and has them in the order of the
+  keys. Two that wait for each other are a cycle, or a group, as two tasks' are, and one that fails fails the asking
+  with what it failed with. Asked together or one by one, each answer is worked out once, which `engine.budgets`
+  holds.
 - **The engine, after its review** (23 December 2026): an answer known to stand is given without a walk up the
   askers for a cycle, which is looked for only where the task that asks is the one working the answer out; a gate
   that is free is taken without the engine's own lock; what is known of an answer is one object that is replaced and
