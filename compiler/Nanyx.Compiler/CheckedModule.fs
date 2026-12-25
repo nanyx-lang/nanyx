@@ -74,6 +74,9 @@ type internal CheckedModule =
       /// Of `Typed.ContextInstances`, `Typed.UseContexts` and `Typed.AssociatedArguments`, what is of the module's own
       /// nodes: what it brings to a program that reaches it (see `ProgramGathering`).
       OwnInstances: Map<NodeId, ContextInstance option list>
+      /// Of `Typed.Tests` and `Typed.ComponentExports`, the module's own.
+      OwnTests: Test list
+      OwnComponentExports: ComponentExport list
       OwnUseContexts: Map<NodeId, TypeExpr>
       OwnAssociatedArguments: Map<NodeId, Map<string, Ty>>
       /// The module as parsed, before desugaring.

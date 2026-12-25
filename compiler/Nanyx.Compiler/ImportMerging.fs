@@ -33,10 +33,7 @@ module internal ImportMerging =
           HostImport: string option
           /// The members of the ambient contexts carried in with imported functions, with the definitions that stand in for them.
           CarriedAmbientMembers: AmbientMember list
-          /// The definitions the modules imported export from a component, by the names they are inlined under.
-          ComponentExports: ComponentExport list
-          /// The tests of the modules imported, by the names they are inlined under.
-          Tests: Test list
+
           /// The modules that bring each name in unqualified, by the module's key, with the name of the module.
           /// The prelude is not one of them: a name it shares with an import is the import's, not ambiguous.
           UnqualifiedSources: Map<string, (string * string) list>
@@ -47,12 +44,11 @@ module internal ImportMerging =
           Merged: Set<string>
           /// The same, in the order they were first merged (see `CheckedModule.Imports`).
           MergedInOrder: string list
-          /// Whether a module whose tests the importer runs, as a test build's root runs the program's, holds a measured value
-          /// (see `MeasuredText.holdMeasured`): a test's `assert` may write one with `dbg`'s printers there.
-          HoldsMeasured: bool
-          /// The names the definitions inlined are written by, by the names they are inlined under (see
-          /// `TypedModule.WrittenNames`).
-          WrittenNames: Map<string, string> }
+          /// The modules first brought in by the import the compiler made of the host, the host's and those it
+          /// re-exports, by `originKey` (see `Hosts.importAlias`): what they export is written under the alias the
+          /// compiler gave that import (see `ModuleLinking.ownProgramWrittenNames`). One the module imports itself
+          /// first is written as it writes it.
+          HostModules: Set<string> }
 
     /// The modules each host's prelude re-exports from, by the prelude's file, as `originKey`s.
     let private preludeSources = System.Collections.Concurrent.ConcurrentDictionary<string, Set<string>>()
@@ -144,10 +140,7 @@ module internal ImportMerging =
 
           ImportedContextTypes: Map<SymbolId, Ty * Ty list>
           AmbientMembers: Set<string> -> AmbientMember list
-          ComponentExports: ComponentExport list
-          Tests: Test list
-          HoldsMeasured: bool
-          WrittenNames: Map<string, string>
+
           /// The definitions the module keeps private, by the names the import would bring them in under: none for
           /// an import that selects names, whose selection of one is an error of its own (see `unexportedSelections`).
           Unexported: (string * InferState.UnexportedName) list }
@@ -293,7 +286,7 @@ module internal ImportMerging =
             |> List.map (fun (name, info) -> name, withDefaultsInlined info)
         let selectedValues = exportedValues |> Set.filter isSelected
 
-        let tests = ModuleLinking.testsForImport qualifies item imported
+
         { ExportedValues = exportedValues
           SelectedValues = selectedValues
           SelectedTypes = exportedTypeDefs |> Map.fold (fun acc name _ -> if isSelected name then acc |> Set.add name else acc) Set.empty
@@ -361,10 +354,7 @@ module internal ImportMerging =
           ImportedContextTypes = RequiredContexts.ofImport imported.Subst imported.Typed.ContextTypes imported.RawSymbolTypes exportedSymbols.Keys
 
           AmbientMembers = ModuleLinking.ambientMembersForImport qualifies item imported
-          ComponentExports = ModuleLinking.componentExportsForImport qualifies item imported
-          Tests = tests
-          HoldsMeasured = not tests.IsEmpty && MeasuredText.holdMeasured imported.Subst imported.RawExprTypes.Values
-          WrittenNames = ModuleLinking.writtenNamesForImport qualifies item imported
+
           Unexported = unexportedOf item imported exportedValues exportedTypes }
 
     /// `contributionOf` the import `item` of `imported`, worked out once for the module and the way it is imported, and
@@ -606,18 +596,19 @@ module internal ImportMerging =
         { merged with
             Env = env
             State = state
-            HoldsMeasured = merged.HoldsMeasured || contribution.HoldsMeasured
+
             PreludeTypeNames = preludeTypeNames
 
             ImportedContextTypes = merged.ImportedContextTypes |> addEntries contribution.ImportedContextTypes
 
             ContextHomes = exportedSymbols |> Map.fold (fun acc id _ -> acc |> Map.add id imported.Typed.TypeDefs) merged.ContextHomes
             CarriedAmbientMembers = merged.CarriedAmbientMembers @ contribution.AmbientMembers (carried |> List.map fst |> Set.ofList)
-            ComponentExports = merged.ComponentExports @ contribution.ComponentExports
-            Tests = merged.Tests @ contribution.Tests
-            WrittenNames = merged.WrittenNames |> addEntries contribution.WrittenNames
+
             UnqualifiedSources = unqualifiedSources
             ImportedFiles = importedFiles
+            HostModules =
+                if item.Alias = Some Hosts.importAlias && not (merged.Merged.Contains importedKey) then merged.HostModules.Add importedKey
+                else merged.HostModules
             Merged = merged.Merged.Add importedKey
             MergedInOrder = if merged.Merged.Contains importedKey then merged.MergedInOrder else merged.MergedInOrder @ [ importedKey ] },
         importSymbol |> Option.map _.Id

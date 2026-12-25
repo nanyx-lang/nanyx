@@ -319,8 +319,9 @@ export def areaOf: float, float -> float = { width, height -> width * height }
   module doesn't export, it is `NYX0008`. The def is exported in the WIT interface its module names: the name its file
   declares with `module`, or else its file's name, or `main`.
 - **A program exports the defs of every module it imports,** directly or not, and its own. Each module's checked form
-  keeps its own and those its imports carry (`TypedModule.ComponentExports`), each by the name it is inlined under in
-  the importer (`ModuleLinking.componentExportsForImport`), and inlining keeps them though the program never calls
+  keeps its own (`CheckedModule.OwnComponentExports`), and the program's root gathers those of every module it
+  reaches (`TypedModule.ComponentExports`), each by the name a program holds it under
+  (`ModuleLinking.ownProgramComponentExports`), and inlining keeps them though the program never calls
   them (`ModuleLinking.reachedItems`). A module the program doesn't import exports nothing.
 - **A package with no `@entry` is a library component** if its modules mark defs `@component` ([#2326](https://github.com/nanyx-lang/nanyx/issues/2326)).
   `nanyx build` builds it from a root of its own making (`Package.libraryResult`), `__component.nyx` in the package's
