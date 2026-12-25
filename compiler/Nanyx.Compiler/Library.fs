@@ -402,14 +402,15 @@ module Compiler =
             let desugared, lambdaDefaults = FieldDefaults.withoutLambdaDefaults desugared
             // A definition's symbol is its name's, so that it is the same symbol each time its module is checked. Two
             // files of one name that declare no module are the same module by name, as `a/util.nyx` and `b/util.nyx`
-            // of a script, so such a file's path is part of its symbols' names too.
+            // of a script, so such a file's path is part of what its symbols are known by too.
             let declaredModule = FileImports.declaredName moduleBlocks desugared
             let definitionNames = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin declaredModule ast
             let undeclaredFile =
                 match origin, declaredModule with
                 | SourceFile path, None -> path
                 | _ -> ""
-            let symbolName (kind: SymbolKind) (name: string) = $"{kind}:{undeclaredFile}:{DefinitionNames.nameOf definitionNames name}"
+            let symbolOf (kind: SymbolKind) (name: string) (place: int) =
+                Definition { Kind = kind; Name = DefinitionNames.nameOf definitionNames name; File = undeclaredFile; Place = place }
             let initial =
                 { Env =
                     match origin with
@@ -428,7 +429,7 @@ module Compiler =
                         WorkflowMemberPlaces = memberPlaces
                         DelayCalls = delayCalls
                         Home = origin
-                        TopLevelNames = Some symbolName
+                        TopLevelSymbols = Some symbolOf
                         ScriptEntry = script |> Option.map snd
                         StandardLibraryExports = CheckedLibrary.standardLibraryExportPaths
                         StandardLibraryImports = CheckedLibrary.standardLibraryImportPaths }
@@ -1501,7 +1502,7 @@ module Compiler =
         | Result.Ok checkedModule ->
             // Types by node are only read for the root module, so only its are resolved: not those of every
             // imported module (the standard library included) on every compile.
-            let resolve = Map.map (fun _ ty -> Unifier.applySolved checkedModule.Subst ty)
+            let resolve (types: Map<'key, Ty>) = types |> Map.map (fun _ ty -> Unifier.applySolved checkedModule.Subst ty)
             // Nor are an imported module's resolved but for the nodes of its definitions that are inlined here, each by the
             // substitution of the module it came from, and those only when the backend asks: a check, and the compile
             // of a file that is not a build's root, never do. Each module the compilation has is then read only if a

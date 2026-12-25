@@ -28,7 +28,7 @@ let ``A test build's root reuses the build's checks of the package's modules`` (
         |> Set.ofSeq
     let built = build.Results |> List.map (snd >> quadrupleIds) |> Set.unionMany
     Assert.Equal(1, built.Count)
-    Assert.Equal<Set<int64>>(built, quadrupleIds root)
+    Assert.Equal<Set<SymbolId>>(built, quadrupleIds root)
 
 [<Fact>]
 let ``A second test build in the process gives the test root it made, until a module it tests changes`` () =

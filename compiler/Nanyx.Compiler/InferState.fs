@@ -336,10 +336,10 @@ type InferState =
             LocalContextVariables: Map<SymbolId, Map<Identifier, TyVar>>;
             /// The module being checked: the home of each nominal type it defines (see `NominalId`).
             Home: ModuleOrigin;
-            /// The name a declaration at the module's top level is known by outside it, from its kind and the name
-            /// the module writes: what its symbol's id is made from (see `SymbolId.ofName`). None in a state that is
-            /// no module's check, where every symbol is given the process's next id.
-            TopLevelNames: (SymbolKind -> string -> string) option;
+            /// The symbol of a declaration at the module's top level, from its kind, the name the module writes and
+            /// its place among the declarations of that kind and name (see `SymbolId.Definition`). None in a state
+            /// that is no module's check, where every symbol is given the process's next number.
+            TopLevelSymbols: (SymbolKind -> string -> int -> SymbolId) option;
             LocalNominals: Set<string>;
             LocalPrivateNominals: Set<string>;
             /// The type of every expression inferred so far, and of every `_` written in a type, by node. These are
@@ -715,7 +715,7 @@ let emptyState =
             LocalContextSignatures = Map.empty;
             LocalContextVariables = Map.empty;
             Home = InMemory;
-            TopLevelNames = None;
+            TopLevelSymbols = None;
             LocalNominals = Set.empty;
             LocalPrivateNominals = Set.empty;
             ExprTypes = Map.empty;
@@ -872,15 +872,14 @@ let internal declareSymbol (declarer: Declarer) (holder: NodeId) (name: string) 
         match declared with
         | None -> None, state
         | Some (_, span) ->
-            // A declaration at the module's top level has an id made from its name, the same whenever the module is
-            // checked. A second of a name, as a mistake writes, or as two contexts' members may be, is told from the
-            // first by its place among them.
+            // A declaration at the module's top level is known by its name, the same whenever the module is checked.
+            // A second of a name, as a mistake writes, or as two contexts' members may be, is told from the first by
+            // its place among them.
             let id =
-                match state.TopLevelNames, kind with
-                | Some nameOf, (TopLevelValue | TypeDefinition | ContextMember | UnitOfMeasure) ->
-                    let known = nameOf kind name
+                match state.TopLevelSymbols, kind with
+                | Some symbolOf, (TopLevelValue | TypeDefinition | ContextMember | UnitOfMeasure) ->
                     let rec free (place: int) =
-                        let id = SymbolId.ofName (if place = 1 then known else $"{known}#{place}")
+                        let id = symbolOf kind name place
                         if state.Symbols.ContainsKey id then free (place + 1) else id
                     free 1
                 | _ -> SymbolId.next ()
