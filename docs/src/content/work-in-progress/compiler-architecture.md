@@ -724,10 +724,10 @@ and the new run side by side across the whole test suite first, and must agree.
 | Stage | What is built | Done when |
 |---|---|---|
 | 0. The spine | Names, fingerprints, the engine and the store, as new code with its own tests. Nothing uses them yet. | The engine answers, keeps, checks and cuts off as this page says, in memory and from disk, on questions made up for its tests. |
-| 1. Names | Every definition has its name, and the backend uses it. | `inlinedRenames`, `ownRenames` and renaming by import are gone. |
+| 1. Names | Every definition has its name, and the backend uses it. | Renaming by import is gone. `ownRenames` goes in stage 4, with the names the compiler calls ([Where the steps stand](#where-the-steps-stand)). |
 | 2. Imports are scope | `Declared`, `Syntax`, `Resolved`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
 | 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
-| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. |
+| 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. The definitions the compiler calls take their names, and the backend knows them by those. | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. `OwnRenames` is gone. |
 | 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`, `Outcome`, Winch for development builds. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. `KeptRun`, `TestChanges` and `WatchedTests` are gone. The two kinds of build print the same across the suite. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
 
@@ -771,12 +771,52 @@ What an import brings in today is two things, and stage 2 separates them:
 |---|---|---|
 | 2.1 Made-up functions | The functions the backend makes for a definition are named from the definition's name and a made-up part, `total$lambda0`, not by putting text around it, `__lambda_total_0`. What reads such a name back, as a crash's stack does, reads the parts. | A definition's name can be any text without `$`, and stacks, coverage and `dbg` show it as written. |
 | 2.2 A module's own program | For each checked module, its own definitions as the backend takes them: each under its name, each reference written as the name of what the checker resolved it to, and a reference the compiler made up, such as `__less`, by a table of the library's names. Worked out from the module alone, whoever imports it. | It exists beside what there is, and for each program of the suite, gathered over the modules the root reaches, it has the definitions the root has today, one for one. |
-| 2.3 The root gathers | The backend is given the gathered program. The standard library's definitions and the root's own have their names by it. Those attached to types have theirs already, and an instance finds an attached definition by its type's name, which is its module's too. | The suite passes on the gathered program. |
-| 2.4 Imports are scope | The program half of an import is deleted: `Inlined`, the renames, `OwnRenames`, `WrittenNames`, the block-name tables, and their merging. | `ImportMerging` holds scope alone. This is the rest of stage 1. |
+| 2.3 The root gathers | The backend is given the gathered program. The standard library's definitions and the root's own have their names by it, but for those the compiler calls ([Where the steps stand](#where-the-steps-stand)). Those attached to types have theirs already, and an instance finds an attached definition by its type's name, which is its module's too. | The suite passes on the gathered program. |
+| 2.4 Imports are scope | The program half of an import is deleted: `Inlined`, the renames by import, `WrittenNames`, and their merging. | An import carries nothing the backend needs. |
 | 2.5 Questions | `Declared`, `Syntax`, `Resolved`, `Signature` and `Checked` are asked through the engine, `Checked` a module's definitions at a time, with budgets for an edit to a body and to a type, and for a definition and an export added to a module many import. | `ImportMerging` is gone. This is the rest of stage 2. |
 
 Steps 2.1 to 2.3 change no one's check and are each compared with what they replace across the suite. Step 2.5 is
 where the engine first answers the compiler's questions.
+
+### Where the steps stand
+
+Steps 2.1 and 2.3 are done, and 2.2 was done as part of 2.3: a module's own program is worked out from the module
+alone and gathered by the root ([Built so far](#built-so-far)). Two things those steps name are not done, and this is
+why, and when.
+
+**The names the compiler calls.** The standard library has 87 definitions whose names start `__`, all but five of
+them in the prelude: `__less`, `__interpolate`, `__spreadList`, `__mapStoreConverted` and the like. The parser
+writes calls of some as it reads syntax, the checker writes others, and the backend knows many by name: it reads a
+`__spreadList` to build a list in place, an `__interpolate` to write a string, a `__measuredIntToString` to know a
+program holds measured values. 66 constants in the parser and the checker spell those names, and the code that
+compares a name with one is spread through every pass of the backend. Tried on 25 December, giving those
+definitions their names (`nanyx/prelude:__less`) and finding the compiler's own references through the names each
+module writes its imports by ran every sample, and failed 77 tests: programs that leaked memory, allocated more,
+or printed a measured value without its unit, each because a pass no longer knew a definition it treats specially.
+
+So these keep the names the library writes them by, as the one exception to a name's form, until stage 4. They are
+still one name each, a function of the source alone, and no two definitions share one: the library is one
+namespace, and a program reaches one copy of it. Stage 4 makes each function an answer and rewrites what the
+backend knows a function by; that is where a pass comes to ask whether a function is the library's `__spreadList`
+by its name, and where these take the form every other name has.
+
+**`OwnRenames`.** It stays for as long as those names do. A program may define a `__less` of its own, and the
+checker's `x < y` must still reach the library's. Where the module is a program's root, its own takes the name
+`main.__less` for the backend, which is the one renaming to avoid a clash that is left. It goes with the exception
+above, in stage 4.
+
+Step 2.4 is done for what the backend needs: an import carries no definitions, types, instances, tests, exports or
+written names, and a module checked for an import builds no program. Still there, and scope more than program: the
+names an import's definitions are inlined under, which a reference is written by; the block-name tables; and the
+members of ambient contexts an import carries, which go with how contexts are carried in scope
+([Open questions](#open-questions)). They go in step 2.5, with `ImportMerging`.
+
+**Tables that step 2.5 turns into answers.** What each module says of itself for a program is kept in tables beside
+the module, by the module's identity, as the renames and an import's contribution were before them:
+`ModuleLinking`'s `keptRenames`, `keptProgramItems`, `keptProgramInstances`, `keptProgramTypes`,
+`keptProgramContexts` and `keptProgramNames`, `ImportMerging`'s `contributions`, and `RootProgram`'s `kept`. Each
+is a cache of its own, which [rule 1](#the-rules) ends. They are a module's own program, and become its answers
+when the engine first answers the compiler's questions.
 # Built so far
 
 - **The engine, in memory** (`compiler/Nanyx.Engine`, the first half of stage 0): `Fingerprint`, `Question`, `Input`
@@ -851,7 +891,8 @@ where the engine first answers the compiler's questions.
   what names its definitions (`TypedModule.Root`), and the backend asks for the program (`RootProgram.ofModule`).
   That is the first place a program is a thing apart from a checked module, as [Linking](#linking) has it. Not
   named yet: the definitions the compiler makes and calls by a name that starts `__`, the root's and the
-  library's, which wait for the table of those names; and so `OwnRenames` is still there for them.
+  library's, which wait for stage 4, and `OwnRenames` with them
+  ([Where the steps stand](#where-the-steps-stand)).
 - **Tests, exports and written names gathered** (step 2.4, in part): a program's tests, what its component
   exports, the names its definitions are written by and whether it keeps the printers of measured values are
   gathered from each module's own. Compared over 12,699 module checks first: tests and exports were the same in
