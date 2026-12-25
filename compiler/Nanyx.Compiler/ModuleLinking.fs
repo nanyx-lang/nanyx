@@ -371,14 +371,6 @@ module internal ModuleLinking =
             | _ -> None)
         |> Set.ofList
 
-    /// `byName`, something of `imported`'s by the names of its definitions or types, with the same under each name it
-    /// gives from its blocks (see `CheckedModule.BlockReExports`).
-    let internal withBlockReExports (imported: CheckedModule) (byName: Map<string, 'a>) : Map<string, 'a> =
-        imported.BlockReExports
-        |> List.fold (fun acc (name, target) ->
-            match byName |> Map.tryFind target with
-            | Some found -> acc |> Map.add name found
-            | None -> acc) byName
 
     /// The names of the values `imported` exports: its own exported definitions, those it re-exports from its blocks, and
     /// those of the program's parts, exported or not, which only the build's root imports (see `ComponentDefs.Parts`).
@@ -391,11 +383,6 @@ module internal ModuleLinking =
         let own = exportedTypeNames imported.Own
         imported.BlockReExports |> List.fold (fun acc (name, target) -> if own.Contains target then acc.Add name else acc) own
 
-    /// The units of measure `imported` exports, by name: those it declares with `export unit` (see `Units`), in any of
-    /// its files, if it is split across files. A unit it imports is not one of them: it is not exported where it is
-    /// imported (see `ImportMerging`).
-    let internal exportedUnits (imported: CheckedModule) : Map<string, UnitInfo> =
-        imported.Typed.Units |> Map.filter (fun _ info -> info.IsExport)
 
     /// What the file `module'` gives its importers by re-exporting its own `module name =` blocks at its top level, as
     /// `export shapes`: each re-export, with the names it gives that stand for a definition or type of the file. What a
@@ -412,16 +399,6 @@ module internal ModuleLinking =
         |> List.filter (fun blockImport -> blockImport.IsReExport && (NyxCompiler.InferState.blockAround state.ModuleBlocks blockImport.Import.Span).IsNone)
         |> List.map (fun blockImport -> blockImport, blockImport.Names |> Map.toList |> List.filter (snd >> defined.Contains))
 
-    /// The definitions `imported` exports attached to the type `typeName`, as `Email.parse` to `Email`, whether the module
-    /// defines the type or only attaches to it, as the prelude does to `list`.
-    let private attachedTo (imported: CheckedModule) (typeName: string) : Set<string> =
-        exportedValues imported |> Set.filter (fun name -> name.StartsWith(typeName + "."))
-
-    /// The exports of `imported` that `selection` brings in unqualified: each name it selects, and the definitions
-    /// attached to each type it selects, as `Email.parse` with `Email`, or `list.map` with `list`.
-    let internal selectedExports (imported: CheckedModule) (selection: (Identifier * SourceSpan) list) : Set<string> =
-        let names = selection |> List.map fst |> Set.ofList
-        names |> Seq.map (attachedTo imported) |> Set.unionMany |> Set.union names
 
 
     /// The names an importer inlines a module's own value definitions under, for the backend (see
@@ -462,7 +439,7 @@ module internal ModuleLinking =
     /// The names a program that reaches a module holds the module's own definitions under, by the names the module
     /// writes them by (see `inlinedRenamesAfresh`), worked out once for the module. Its being of the standard library
     /// or not is all that decides them.
-    let private programRenames (checkedModule: CheckedModule) : Map<string, string> =
+    let internal programRenames (checkedModule: CheckedModule) : Map<string, string> =
         keptRenames.GetValue(checkedModule, fun checkedModule -> inlinedRenamesAfresh (not checkedModule.InLibrary) checkedModule)
 
     /// The name a program holds each of `checkedModule`'s own definitions under (see `ownProgramItems`). Ask it for
@@ -560,28 +537,8 @@ module internal ModuleLinking =
         clashesAmong own (ofModules reExports @ blocks |> List.sortBy (fun (item, _) -> item.Span.Start))
         |> List.filter (fun diagnostic -> diagnostic.Span |> Option.exists spans.Contains)
 
-    /// The error for each name `item` selects that `imported` does not export, with the exports closest to it.
-    let internal unexportedSelections (item: ImportItem) (imported: CheckedModule) : Diagnostic list =
-        let own = Set.unionMany [ exportedValues imported; exportedTypes imported; Set.ofSeq (exportedUnits imported).Keys ]
-        let exports = imported.ReExports |> List.fold (fun names reExport -> Set.union names (Set.ofSeq (reExportSources reExport).Keys)) own
-        let shown =
-            match item.Source with
-            | ModuleImport name -> name
-            | PathImport path -> path
-        // A type the module only attaches definitions to, as the prelude does to `list`, is selected for them.
-        item.Selection
-        |> Option.defaultValue []
-        |> List.filter (fun (name, _) -> not (exports.Contains name) && (attachedTo imported name).IsEmpty)
-        |> List.map (fun (name, span) ->
-            NameSuggestions.unknown DiagnosticCodes.NotExported span $"'{shown}' does not export '{name}'" exports name)
 
-    /// The members of the ambient contexts `carried` names that `checkedModule` records (see
-    /// `TypedModule.AmbientMembers`), each under the name `ownProgramItems` inlines its definition under.
-    let internal ambientMembersForImport (checkedModule: CheckedModule) (carried: Set<string>) : AmbientMember list =
-        let renames = programRenames checkedModule
-        checkedModule.Typed.AmbientMembers
-        |> List.filter (fun ambient -> carried.Contains ambient.Context)
-        |> List.map (fun ambient -> { ambient with Definition = renames |> Map.tryFind ambient.Definition |> Option.defaultValue ambient.Definition })
+
 
 
 

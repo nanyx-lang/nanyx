@@ -161,13 +161,16 @@ module internal BinaryData =
                 numbers.Remove order[i] |> ignore
             order.RemoveRange(count, order.Count - count)
 
-    /// Writes `value`, of type `ty`, to `writer`, each string as `text` gives it and each `int64` as `ids` gives it: every
-    /// `int64` a checked module holds is a syntax node's or a symbol's id (see `CheckedPackages`). The writer's stream must
-    /// be seekable: the length of a `Lazy`'s part is written in front of it once the part is written.
-    let writeWith (writer: BinaryWriter) (text: string -> string) (ids: int64 -> int64) (ty: Type) (value: obj) =
+    /// Writes `value`, of type `ty`, to `writer`, each string as `text` gives it and each `int64` as `ids` gives it.
+    /// With `share`, a value held more than once is written once and referred back to. Without, each is written where
+    /// it is held, after `replace` has been given it: two values that are equal once `replace` has seen their parts are
+    /// then written as the same bytes, however they were made. The writer's stream must be seekable: the length of a
+    /// `Lazy`'s part is written in front of it once the part is written.
+    let private writeAs (share: bool) (replace: obj -> obj) (writer: BinaryWriter) (text: string -> string) (ids: int64 -> int64) (ty: Type) (value: obj) =
         let objects = Numbering<obj>(HashIdentity.Reference)
         let strings = Numbering<string>(StringComparer.Ordinal)
         let rec item (ty: Type) (value: obj) =
+            let value = if share || isNull value then value else replace value
             match value with
             | :? string as written ->
                 match strings.TryGetValue written with
@@ -177,13 +180,16 @@ module internal BinaryData =
                     writer.Write(text written)
                     strings.Add written
             | null -> if shared ty then writeCount writer 0; content ty value
-            | _ when shared ty ->
+            | _ when shared ty && share ->
                 match objects.TryGetValue value with
                 | true, index -> writeCount writer (index + 1)
                 | false, _ ->
                     writeCount writer 0
                     content ty value
                     objects.Add value
+            | _ when shared ty ->
+                writeCount writer 0
+                content ty value
             | _ -> content ty value
         and content (ty: Type) (value: obj) =
             match shape ty with
@@ -226,6 +232,18 @@ module internal BinaryData =
                 objects.ForgetFrom objectsBefore
                 strings.ForgetFrom stringsBefore
         item ty value
+
+    /// Writes `value`, of type `ty`, to `writer`, each string as `text` gives it and each `int64` as `ids` gives it: every
+    /// `int64` a checked module holds is a syntax node's or a symbol's id (see `CheckedPackages`). A value the graph
+    /// holds more than once is written once.
+    let writeWith (writer: BinaryWriter) (text: string -> string) (ids: int64 -> int64) (ty: Type) (value: obj) =
+        writeAs true id writer text ids ty value
+
+    /// Writes `value`, of type `ty`, to `writer` in the one way it can be written: nothing is referred back to but a
+    /// string, and each value is written as `replace` gives it, which takes out of it what is not the value's own, as
+    /// where it is in a file. Two values that are the same once `replace` has seen them are written as the same bytes.
+    let writeCanonical (writer: BinaryWriter) (replace: obj -> obj) (ty: Type) (value: obj) =
+        writeAs false replace writer id id ty value
 
     /// Writes `value` as `writeWith` does, each `int64` as it is.
     let write (writer: BinaryWriter) (text: string -> string) (ty: Type) (value: obj) = writeWith writer text id ty value

@@ -862,6 +862,20 @@ What a module shows, in 2.5.2 and 2.5.3, is an answer with a module for its key,
 whole, and 2.5.4 deletes it ([rule 8](#the-rules)): `Signature` and `Resolved` take its place. The same is true of
 `Checked` for a module, which the order of work already has until stage 6.
 
+Steps 2.5.1 and 2.5.2 are done ([Built so far](#built-so-far)). Three things 2.5.2 found are 2.5.3's to settle
+before a kept check can stand on what a module shows:
+
+- **Where a thing is declared.** What a module shows is written without places, but an importer's symbols still say
+  where each imported definition is declared, and its errors point there. A kept check would hold the places of
+  before an edit. An importer must ask where a symbol is declared when it is asked, by the symbol's name, in place
+  of holding it.
+- **An import's errors.** An importer reports the errors of the modules it imports through its import, and fails
+  when one can't be deferred. Those are not in what a module shows: a build gathers them from each module's own
+  check.
+- **Names made from a place or a counter.** A destructuring def's made-up definition is named by its line and
+  column, `__tuple_6_1`, so it has another name when a line is added above it. No importer is shown one, but a
+  program holds it by that name, and a definition's name must not move with its line.
+
 Step 2.5.3 keeps answers in memory, for a process that goes on: a watching command, the compile server, the
 editor. The store on disk, and so a new process finding a check to stand, is stage 3, and needs a checked module
 written as bytes, which 2.5.2 does for the part importers read and nothing yet does for the rest.
@@ -1011,6 +1025,16 @@ written as bytes, which 2.5.2 does for the part importers read and nothing yet d
   (`SymbolId.numberOf`). Two files of one name that declare no module have one name today (see A loose script's
   module, under [Open questions](#open-questions)), so such a file's path is part of what its symbols are known by
   until that is settled. This is the first step towards a module's check being an answer of the engine.
+- What a module shows is a value of its own (`Shown`, in `ModuleShows.fs`): its exports and their types, the types
+  and units it sees, the contexts its exports require, what it re-exports, and the few private definitions an
+  importer calls by name, the functions that give a field's or a parameter's default. Merging an import reads that
+  and nothing else of the checked module (`ImportMerging`). It is written as bytes with no place in a file, no
+  syntax node's number, and each type variable numbered by where the writing first meets it
+  (`ModuleShows.bytes`, `BinaryData.writeCanonical`), and its fingerprint is of those bytes. An edit to a body, a
+  blank line or a comment leaves the fingerprint as it was; an edit to a type, an export or an import doesn't. It
+  was compared over the suite before it was merged: each module the tests check was checked twice more, as it is
+  and two lines lower, some 17,500 comparisons, and all three fingerprints agreed once two names stopped being
+  made from a line and from the process's counter. Nothing stands on the fingerprint yet.
 
 # Open questions
 

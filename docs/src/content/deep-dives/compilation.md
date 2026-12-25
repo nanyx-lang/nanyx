@@ -185,6 +185,13 @@ solution to a type gives back the type itself, the same object, when it changes 
 changes nothing in is kept rather than copied (`Ty.map`, `Ty.mapList`): most of the types the checker reads hold no
 variable the solution has solved, and copying each of them was about a twentieth of what a warm check allocates.
 
+All that merging an import takes from the module imported is what the module shows (`Shown`, in `ModuleShows.fs`):
+its exports and their types, the types and units it sees, what its exports require and what it re-exports, worked out
+once for each checked module. It holds nothing of a body. Written as bytes it has no place in a file and none of the
+numbers a check hands out, so two checks of a module that differ only in a body are written alike, and have one
+fingerprint (`ModuleShows.fingerprint`). Nothing reads the fingerprint yet; it is what a kept check of an importer
+will stand on ([The compiler's architecture](../work-in-progress/compiler-architecture#step-25-in-steps)).
+
 Merging an import adds the tables it brings in, the names its definitions are written by and the instances of its
 contexts' calls among them, to the importer's (`ImportMerging.addEntries`). The smaller table is added to the larger,
 which is kept as it is, and an entry the importer has already is left alone: every module of the standard library
