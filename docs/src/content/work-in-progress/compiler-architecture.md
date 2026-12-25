@@ -839,10 +839,16 @@ when the engine first answers the compiler's questions.
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
   one of a group both get its answers. `groups.budgets` holds what a group may work out as it forms, stands, changes
-  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: handles
-  for keys, which today are written out as text at every asking; giving an asking up, where today an input may
-  change only between askings; the short way; an asking that isn't written down (`Asker.Use`); and taking shipped
-  answers without looking at what they read.
+  and breaks. With this, stage 0 was built as it was first written. Not built yet, added by the reviews: giving an
+  asking up, where today an input may change only between askings; the short way; an asking that isn't written down
+  (`Asker.Use`); and taking shipped answers without looking at what they read.
+- **Handles for keys** (the third of the four additions): a key is written out as text once, when the engine
+  first meets it, and after that the engine finds what it keeps for it by the key itself. What an answer read is
+  held as the engine's own handles, so finding whether it stands follows them, and writes out and looks up nothing.
+  The store still holds names: an answer taken from it names what it read, and those names are found the first
+  time it is looked at. On the machine these measurements are from, a release build, asking again for one of 2,000
+  answers that stand took 110 to 165 ns where it took 160 to 180, and an edit to one text, with the 40 answers
+  that each read 50 lengths asked for after it, took 8 microseconds where it took 15.
 - **Asking forward** (the second of the four additions): with each answer the engine keeps the answers that read
   it, and when an input's value changes, each answer the change reaches that way is no longer known to stand.
   Nothing else is looked at. There is no revision any more: an answer stands until a change reaches it. With 2
@@ -863,9 +869,8 @@ when the engine first answers the compiler's questions.
   for an asking, not three times; and a fingerprint is made without an array for its hash. In a release build on the
   machine these measurements are from, an answer that stands is given in 180 ns where it took 268, and after an edit
   each answer looked at takes 320 ns where it took 658, at 50 answers deep. Not done, and still the larger costs:
-  the key written as text and hashed at each asking, which handles for keys end; every answer written as bytes to
-  be fingerprinted, with or without a store; and nothing is ever dropped from memory, so a process that goes on
-  grows with every key that stops being asked for.
+  every answer written as bytes to be fingerprinted, with or without a store; and nothing is ever dropped from
+  memory, so a process that goes on grows with every key that stops being asked for.
 - **Names** (`Nanyx.Name`, in `compiler/Nanyx.Parser`): the type, how it is written and how it is read back. Nothing
   makes one from a program yet; that is stage 1.
 - **A name for each definition** (`DefinitionNames`, the first step of stage 1): the name of a definition, found
