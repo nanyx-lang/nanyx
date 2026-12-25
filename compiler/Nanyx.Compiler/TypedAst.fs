@@ -762,6 +762,20 @@ module DocTable =
           Modules = add table.Modules other.Modules
           TopLevel = add table.TopLevel other.TopLevel }
 
+/// How a module's own definitions are named where the module is the root of a program, which is what the backend
+/// compiles: the tools read a module as it is written, and its definitions by the names it writes, and the backend
+/// knows every definition by its one name (see `ModuleLinking.rootProgram`).
+type RootNames =
+    { /// The name of each of the module's own definitions that takes one, by the name the module writes it by.
+      Renames: Map<string, string>
+      /// How many of `TypedModule.Module`'s items, its last, are the module's own.
+      Own: int
+      /// The module's declared name, if it declares one.
+      Module: string option
+      /// Once the names are given, and `Renames` is empty: the name the module writes each of its own definitions by,
+      /// by the definition's name. A module's own definitions are exported from its WebAssembly as it writes them,
+      /// which is what whatever loads the module calls them by.
+      Written: Map<string, string> }
 /// `ExprTypes` holds the resolved type of every expression inference typed, and of every `_` written in a type that
 /// it read, by node; `CalleeTypes` the type of
 /// the function at each call or pipe, by the call's node; `SymbolTypes` the type of each declaration the module
@@ -905,4 +919,7 @@ type TypedModule =
       /// `perimeter` for an import's `shapes.perimeter`, `helper` for a private `shapes.helper`, `twice` for a block's
       /// `lib.outer.twice`, `ignore` for a module's own `main.ignore` (see `ModuleLinking.nameAsWritten`). A stack names a
       /// function so (see `Nanyx.Runtime.SpanTable`).
-      WrittenNames: Map<string, string> }
+      WrittenNames: Map<string, string>
+      /// What gives the module's own definitions their names where it is the root of a program (see `RootNames`). None
+      /// where they have them already, or the module is no program's root.
+      Root: RootNames option }

@@ -16,9 +16,9 @@ def alsoUnused: int -> int = { x -> unused(x) }
 
 dbg(used(1))"""
         )
-    Assert.Contains("(func $used", wat)
-    Assert.DoesNotContain("(func $unused", wat)
-    Assert.DoesNotContain("(func $alsoUnused", wat)
+    Assert.Contains("(func $script/main:used", wat)
+    Assert.DoesNotContain("(func $script/main:unused", wat)
+    Assert.DoesNotContain("(func $script/main:alsoUnused", wat)
 
 [<Fact>]
 let ``A function reached only through a closure is emitted`` () =
@@ -29,13 +29,13 @@ def apply: (int -> int), int -> int = { f, x -> f(x) }
 
 dbg(apply(double, 4))"""
     let wat = transpileWatNotInlined source
-    Assert.Contains("(func $double", wat)
+    Assert.Contains("(func $script/main:double", wat)
     runSource source |> withoutDbgLocations |> assertRan "8\n"
 
 [<Fact>]
 let ``A module without a start emits every function`` () =
     let wat = transpileWat (withFinalNewline "def unused: int -> int = { x -> x * 2 }")
-    Assert.Contains("(func $unused", wat)
+    Assert.Contains("(func $script/main:unused", wat)
 
 [<Fact>]
 let ``A use member that nothing calls is not bound, nor its function emitted`` () =
@@ -56,6 +56,6 @@ def main = {
 
 main()"""
     let wat = transpileWat source
-    Assert.DoesNotContain("(func $bye", wat)
+    Assert.DoesNotContain("(func $script/main:bye", wat)
     Assert.DoesNotContain("__use_part", wat)
     runSource source |> withoutDbgLocations |> assertRan "\"hello Ada\"\n"

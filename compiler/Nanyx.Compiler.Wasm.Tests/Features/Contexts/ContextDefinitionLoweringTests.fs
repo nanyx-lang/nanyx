@@ -31,7 +31,7 @@ greet(1)
 greet(2)
 """
     let wat = transpileWatNotInlined (source.ReplaceLineEndings "\n")
-    Assert.Equal(1, countOccurrences "(func $greet" wat)
+    Assert.Equal(1, countOccurrences "(func $script/main:greet" wat)
 
 [<Fact>]
 let ``Run - a definition that declares contexts passed as a value is lowered in its own form, and memory balances`` () =

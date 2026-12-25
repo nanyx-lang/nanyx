@@ -20,6 +20,7 @@ open Transpiler.Wasm.CodeGenCoreIr
 /// The name each function of a definition is written by, where a stack would show another (see `CoreIrEmit.nameMarker`):
 /// of those inlining leaves out too, which the places of the code inlined from them name.
 let internal nameMarkers (options: WasmOptions) (typed: TypedModule) (definitionFunctions: CoreIr.Function list) =
+    let typed = RootProgram.ofModule typed
     if options.Places then
         definitionFunctions
         |> List.filter (fun func -> not (func.Name.StartsWith "__" || Nanyx.MadeFunctions.isLifted func.Name))
@@ -242,6 +243,7 @@ let internal resumeType (context: CoreIrEmit.EmitContext) (result: CoreIr.IrType
 /// The text of a function from the core IR, noting the helpers it calls, whether it touches memory and its frame's drop
 /// entry in `emission`. A cached value's is the function that builds it, then its getter under its own name.
 let internal renderFunction
+    (exportedAs: string -> string)
     (context: CoreIrEmit.EmitContext)
     (emission: Emission)
     (cachedNames: Set<string>)
@@ -258,10 +260,10 @@ let internal renderFunction
     if cachedNames.Contains func.Name then
         let build = note (EmitCache.emitFunction context { func with Name = CoreIrCachedValues.buildName func.Name } None)
         let resumes = if machines.Contains (CoreIrCachedValues.buildName func.Name) then Some (resumeType context func.Result) else None
-        build + "\n\n" + CoreIrCachedValues.getter context.ShownFile func (exportNameOf functionContextRequirements specialisations func) resumes
+        build + "\n\n" + CoreIrCachedValues.getter context.ShownFile func (exportNameOf exportedAs functionContextRequirements specialisations func) resumes
     // An owning entry is a copy of a function, never exported as well.
     elif owningEntries.Contains func.Name then note (EmitCache.emitFunction context func None)
-    else note (emitFromCoreIr functionContextRequirements context specialisations func)
+    else note (emitFromCoreIr exportedAs functionContextRequirements context specialisations func)
 
 /// The start function, and how the module runs it: the start directive or the component entry that runs it, or, for an
 /// entry lifted with the callback ABI whose start function can stop, the entry (see `ComponentCallback`).
@@ -395,6 +397,7 @@ let internal componentExports
 /// call of it calls, which the module defines (see `ComponentImports`). Outside a component, nothing can call one, so a
 /// program that calls one is reported.
 let internal componentImports (options: WasmOptions) (typed: TypedModule) (facts: CoreIrFacts.ModuleFacts) =
+    let typed = RootProgram.ofModule typed
     let componentImports =
         let all = ComponentInterface.imports typed |> List.map (fun func -> ComponentInterface.externOf func, func)
         all |> List.filter (fun (declared, _) -> facts.Imports |> List.contains declared)
@@ -405,8 +408,9 @@ let internal componentImports (options: WasmOptions) (typed: TypedModule) (facts
             |> List.tryPick (function
                 | Kind (Def (ValueDef(_, name, _, value))) when name = func.Export.Definition -> Some value.Span
                 | _ -> None)
+        let written = typed.WrittenNames |> Map.tryFind func.Export.Definition |> Option.defaultValue func.Export.Definition
         let message =
-            $"'{func.Export.Definition}' imports '{func.Export.Name}' from {func.Export.Module}, which only a component built from the program can call: `nanyx build` builds one, and `nanyx run` and `nanyx test` can't run it"
+            $"'{written}' imports '{func.Export.Name}' from {func.Export.Module}, which only a component built from the program can call: `nanyx build` builds one, and `nanyx run` and `nanyx test` can't run it"
         raise (BackendFailure(match span with Some span -> Diagnostics.at DiagnosticCodes.ComponentImportOutsideComponent span message | None -> Diagnostics.general DiagnosticCodes.ComponentImportOutsideComponent message))
     | _ -> ()
     componentImports

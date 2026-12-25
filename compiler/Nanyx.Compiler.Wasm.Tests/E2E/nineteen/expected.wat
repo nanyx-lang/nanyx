@@ -644,7 +644,7 @@
   (data (i32.const 264) "\00\00\00\00\05\00\00\00[12] \00\00\00")
   (data (i32.const 280) "\00\00\00\00\05\00\00\00Hello\00\00\00")
 
-  (func $f$known (result i64) (local $__owned_0 i32)
+  (func $script/main:f$known (result i64) (local $__owned_0 i32)
     i32.const 272
     i32.const 288
     call $__nanyx_string_quote
@@ -655,7 +655,7 @@
     i64.const 7
   )
 
-  (func $main (result i64) (local $__owned_0 i32)
+  (func $script/main:main (result i64) (local $__owned_0 i32)
     i32.const 272
     i32.const 288
     call $__nanyx_string_quote
@@ -665,9 +665,9 @@
     call $__nanyx_drop_string
     i64.const 7
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 
-  (func $main$lambda1 (param $__env i32) (param $s i32) (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $script/main:main$lambda1 (param $__env i32) (param $s i32) (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
     i32.const 272
     local.get $s
     local.tee $__owned_1
@@ -680,9 +680,9 @@
     call $__nanyx_drop_string
     i32.const 0
   )
-  (export "main$lambda1" (func $main$lambda1))
+  (export "script/main:main$lambda1" (func $script/main:main$lambda1))
 
-  (func $main$lambda3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
+  (func $script/main:main$lambda3 (param $__env i32) (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
     local.get $x_i64
     local.get $y_i64
     i64.add
@@ -704,7 +704,7 @@
     end
     local.get $__checked_0
   )
-  (export "main$lambda3" (func $main$lambda3))
+  (export "script/main:main$lambda3" (func $script/main:main$lambda3))
 
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value

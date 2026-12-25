@@ -25,7 +25,7 @@ def twice = { f -> [f(), f()] }
 
 def both: [Async] ([Async] () -> int), (() -> int) -> list(int) = { waiting, pure -> twice(waiting) ++ twice(pure) }
 """
-    let specialisations = functionsNamed "twice" wat
+    let specialisations = functionsNamed (ownDefinition "twice") wat
     Assert.Equal(2, specialisations.Length)
     Assert.Equal(1, specialisations |> List.filter (fun name -> name.EndsWith "_waits") |> List.length)
 
@@ -37,7 +37,7 @@ let ``A function generic in contexts used only with functions that don't wait is
 
 def both: (() -> int), (() -> int) -> list(int) = { first, second -> twice(first) ++ twice(second) }
 """
-    Assert.Equal<string list>([ "twice#int" ], functionsNamed "twice" wat)
+    Assert.Equal<string list>([ ownDefinition "twice#int" ], functionsNamed (ownDefinition "twice") wat)
 
 /// A def with a local function generic in a context variable of its own, which it calls with a function that waits
 /// when `waits`, and with one that doesn't otherwise.

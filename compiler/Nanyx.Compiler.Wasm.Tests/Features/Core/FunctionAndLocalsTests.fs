@@ -14,7 +14,7 @@ def add: int, int -> int = { x, y -> x + y }"""
 
     let wat = transpileWat source
 
-    Assert.Contains("(func $add (param $x_i64 i64) (param $y_i64 i64) (result i64)", wat)
+    Assert.Contains("(func $script/M:add (param $x_i64 i64) (param $y_i64 i64) (result i64)", wat)
     Assert.Contains("local.get $x_i64", wat)
     Assert.Contains("local.get $y_i64", wat)
     Assert.Contains("call $__nanyx_int_add", wat)
@@ -30,10 +30,10 @@ def main = add(1, 2)"""
 
     let wat = transpileWatNotInlined source
 
-    Assert.Contains("(func $main (result i64)", wat)
+    Assert.Contains("(func $script/M:main (result i64)", wat)
     Assert.Contains("i64.const 1", wat)
     Assert.Contains("i64.const 2", wat)
-    Assert.Contains("call $add", wat)
+    Assert.Contains("call $script/M:add", wat)
 
 [<Fact>]
 let ``Transpile attached function on a built-in type`` () =
@@ -49,7 +49,7 @@ def main = 3 \ double"""
     let wat = transpileWatNotInlined source
 
     Assert.Contains("i64.const 3", wat)
-    Assert.Contains("call $int_double", wat)
+    Assert.Contains("call $script/M:int_double", wat)
 
 /// What the backend reports for `source`, which type-checks but which it cannot compile: the diagnostic, and the line
 /// and column (both from 1) it is reported at.
@@ -98,7 +98,7 @@ def incTwice = { x ->
 
     let wat = transpileWatNotInlined source
 
-    Assert.Contains("(func $incTwice (param $x_i64 i64) (result i64) (local $y_i64 i64)", wat)
+    Assert.Contains("(func $script/M:incTwice (param $x_i64 i64) (result i64) (local $y_i64 i64)", wat)
     // Set and read at once, and read again after (see `WatPeephole`).
     Assert.Contains("local.tee $y_i64", wat)
     Assert.Contains("local.get $y_i64", wat)
@@ -112,9 +112,9 @@ def one = 1"""
 
     let wat = transpileWat source
 
-    Assert.Contains("(func $one (result i64)", wat)
+    Assert.Contains("(func $script/M:one (result i64)", wat)
     Assert.Contains("i64.const 1", wat)
-    Assert.Contains("""(export "one" (func $one))""", wat)
+    Assert.Contains("""(export "one" (func $script/M:one))""", wat)
 
 [<Fact>]
 let ``Transpile magic dbg for int`` () =
@@ -152,7 +152,7 @@ def main = #ok"""
 
     let wat = transpileWat source
 
-    Assert.Contains("(func $main (result i32)", wat)
+    Assert.Contains("(func $script/M:main (result i32)", wat)
     Assert.Contains("i32.const 3", wat)
 
 [<Fact>]

@@ -40,7 +40,7 @@ let ``The second version calls itself with a tail call, and leaves the payload w
     Assert.Contains("call $__nanyx_return_set_i64", second)
     Assert.DoesNotContain("tag_box", second)
     Assert.Contains("call $__nanyx_return_take_i64", functionText "halvesFrom" wat)
-    Assert.Contains("call $half$parts", functionText "half" wat)
+    Assert.Contains("call $script/main:half$parts", functionText "half" wat)
 
 [<Fact>]
 let ``A map lookup that finds its key allocates nothing for the #some it gives`` () =
@@ -132,7 +132,7 @@ println(picked(30))
     Assert.Equal("small 3\nother\n", outcome.StandardOutput)
     Assert.Equal(0L, reportedMemory "live at exit" outcome)
     // No call takes the tag apart as its parts, so `pick` has no second version.
-    Assert.DoesNotContain("(func $pick$parts ", transpileWat source)
+    Assert.DoesNotContain("(func $script/main:pick$parts ", transpileWat source)
 
 /// `go(n)` calls itself through a function value `bounce` is given, in tail position all the way round. Its result is
 /// what a match takes apart at once, as `half`'s is.
@@ -165,6 +165,6 @@ let ``A loop through a function value whose result a match takes apart at once u
 let ``A function that tail-calls a function value has no second version, nor has one that tail-calls that`` () =
     let wat = transpileWat bouncing
     Assert.Contains("return_call_indirect", functionText "bounce" wat)
-    Assert.Contains("return_call $bounce", functionText "go" wat)
-    Assert.DoesNotContain("(func $bounce$parts ", wat)
-    Assert.DoesNotContain("(func $go$parts ", wat)
+    Assert.Contains("return_call $script/main:bounce", functionText "go" wat)
+    Assert.DoesNotContain("(func $script/main:bounce$parts ", wat)
+    Assert.DoesNotContain("(func $script/main:go$parts ", wat)

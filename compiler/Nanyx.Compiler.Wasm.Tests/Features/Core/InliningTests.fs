@@ -18,9 +18,9 @@ def sum: int, int -> int = { n, acc -> if n == 0 then acc else sum(n - 1, acc + 
 println("{sum(3, 0)}")
 """
     let wat = transpileWat source
-    Assert.DoesNotContain("call $double", functionText "sum" wat)
-    Assert.DoesNotContain("(func $double ", wat)
-    Assert.Contains("call $double", functionText "sum" (transpileWatNotInlined source))
+    Assert.DoesNotContain("call $script/main:double", functionText "sum" wat)
+    Assert.DoesNotContain("(func $script/main:double ", wat)
+    Assert.Contains("call $script/main:double", functionText "sum" (transpileWatNotInlined source))
     runSource source |> assertRan "12\n"
 
 [<Fact>]
@@ -36,7 +36,7 @@ let ``A call that a match in a tuple's element takes apart is inlined, and its t
 }
 """
     let body = functionText "nested" (transpileWat nested)
-    Assert.DoesNotContain("call $int_next", body)
+    Assert.DoesNotContain("call $nanyx/prelude:int_next", body)
     Assert.DoesNotContain("tag_box", body)
     runSource (nested + "\nprintln(nested(4))\nprintln(nested(int.maxValue).1)\n") |> assertRan "(4, 5)\n0\n"
 
@@ -50,7 +50,7 @@ println("{countdown(5)}")
     let wat = transpileWat source
     // Its call of itself is a jump back to its start (see `CoreIrEmitSelfCalls`).
     Assert.Contains("br $__again", functionText "countdown" wat)
-    Assert.Contains("call $countdown", wat)
+    Assert.Contains("call $script/main:countdown", wat)
     runSource source |> assertRan "0\n"
 
 [<Fact>]
@@ -67,7 +67,7 @@ def go: int -> int = { n -> if n == 0 then long(1) + long(2) else go(n - 1) }
 println("{go(2)}")
 """
     let source = template.Replace("STEPS", steps)
-    Assert.Contains("call $long", functionText "go" (transpileWat source))
+    Assert.Contains("call $script/main:long", functionText "go" (transpileWat source))
 
 [<Fact>]
 let ``A function over the size limit that the module calls once is inlined`` () =
@@ -84,8 +84,8 @@ def go: int -> int = { n -> if n == 0 then long(1) else go(n - 1) }
 println("{go(2)}")
 """
     let wat = transpileWat (template.Replace("STEPS", steps))
-    Assert.DoesNotContain("call $long", functionText "go" wat)
-    Assert.DoesNotContain("(func $long", wat)
+    Assert.DoesNotContain("call $script/main:long", functionText "go" wat)
+    Assert.DoesNotContain("(func $script/main:long", wat)
 
 [<Fact>]
 let ``A handler and the lambda it is given are inlined`` () =
@@ -99,7 +99,7 @@ println("{answer(2)}")
     // `apply` ends in a call of its lambda parameter and is called once, so it is inlined whatever its size, and then
     // the lambda, which is called once: `answer` calls neither.
     let answer = functionText "answer" (transpileWat source)
-    Assert.DoesNotContain("call $apply", answer)
+    Assert.DoesNotContain("call $script/main:apply", answer)
     Assert.DoesNotContain("call_indirect", answer)
     runSource source |> assertRan "42\n"
 
@@ -145,9 +145,9 @@ def main = {
     // thing `spin` does: a million of them would overflow the stack if each were an ordinary call. The lambda calls
     // `spin`, so it is not inlined.
     let loop = functionText "spin" (transpileWat source)
-    Assert.DoesNotContain("call $apply", loop)
+    Assert.DoesNotContain("call $script/main:apply", loop)
     Assert.DoesNotContain("call_indirect", loop)
-    Assert.Contains("return_call $spin$lambda", loop)
+    Assert.Contains("return_call $script/main:spin$lambda", loop)
     runSource source |> assertRan "1000000\n"
 
 [<Fact>]
@@ -159,7 +159,7 @@ def run: int -> int = { n -> if n == 0 then broken(1) else run(n - 1) }
 
 println("{run(2)}")
 """
-    Assert.DoesNotContain("call $broken", functionText "run" (transpileWat source))
+    Assert.DoesNotContain("call $script/main:broken", functionText "run" (transpileWat source))
     let outcome = runSource source
     Assert.NotEqual(0, outcome.ExitCode)
     Assert.Contains(":1:37: error NYX0101: Unknown identifier 'missing': 'missing' is not in scope (deferred from compile time)", outcome.StandardError)
@@ -286,7 +286,7 @@ def run: int -> int = { n ->
     | #error(_) -> 0
 }
 """
-    Assert.DoesNotContain("call $half", functionText "run" (transpileWat source))
+    Assert.DoesNotContain("call $script/main:half", functionText "run" (transpileWat source))
     use inlined = instantiateWasm source []
     let allocations, result = allocationsOf inlined "run" 100
     Assert.Equal(50, result)
@@ -324,7 +324,7 @@ def byHand: int -> #some(int) | #none = { n ->
     // the code of the nested match: the same instructions, on locals named differently. The two are in one program, so
     // their tags are numbered alike.
     let wat = transpileWat source
-    let block name = (functionText name wat |> withLocalsNumbered).Replace($"${name}", "$block")
+    let block name = (functionText name wat |> withLocalsNumbered).Replace($"${ownDefinition name}", "$block")
     Assert.Equal(block "byHand", block "byProc")
 
 [<Fact>]

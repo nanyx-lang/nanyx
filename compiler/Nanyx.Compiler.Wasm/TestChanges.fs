@@ -53,6 +53,7 @@ let private reached (next: string -> seq<string>) (from: seq<string>) : HashSet<
 /// what `stampsOf` gives. Nothing is noted unless builds are kept (see `LastBuild`), nor of a build that isn't a test
 /// build, which lowers no test's def, as nothing reaches one.
 let note (options: WasmOptions) (typed: TypedModule) (rootOf: string -> Function option) (functions: Function list) (start: Function option) : unit =
+    let typed = RootProgram.ofModule typed
     if LastBuild.Enabled && typed.Tests |> List.exists (fun test -> (rootOf test.Definition).IsSome) then
         lock gate (fun () ->
             build <- build + 1L
@@ -119,6 +120,7 @@ let note (options: WasmOptions) (typed: TypedModule) (rootOf: string -> Function
 /// The stamp of each of `typed`'s tests, in their order, as the last build of it with `options` that was noted gave
 /// them; none for a root no such build was noted of.
 let stampsOf (options: WasmOptions) (typed: TypedModule) : int64 list option =
+    let typed = RootProgram.ofModule typed
     match stamps.TryGetValue typed with
     | true, (earlier, found) when earlier = options -> Some found
     | _ -> None

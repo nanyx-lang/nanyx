@@ -11,6 +11,7 @@ open Transpiler.Wasm.Backend
 /// `CheckedExports.start`, rather than run as it is instantiated: a browser's engine gives an import the module's memory
 /// only once it is instantiated, so the compiler built for the browser runs the same build as the CLI.
 let assemble (options: WasmOptions) (typed: TypedModule) : byte array =
+    let typed = RootProgram.ofModule typed
     let wat, _ = transpileTypedModuleWithOptions { options with CrashToRuntime = true; ExportStart = true } typed
     WasmBinary.assemble wat
 

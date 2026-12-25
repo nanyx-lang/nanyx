@@ -23,6 +23,7 @@ open Transpiler.Wasm.CodeGenContextParameters
 /// module defines for a component import. Two that import one function with different types are an error, which
 /// the type checker reports only for two in one module.
 let internal foreignFunctions (typed: TypedModule) : Map<string, Extern> * TopLevelItem list =
+    let typed = RootProgram.ofModule typed
     let imports = ComponentInterface.imports typed
     let declared =
         typed.Module
@@ -50,21 +51,37 @@ let internal foreignFunctions (typed: TypedModule) : Map<string, Extern> * TopLe
                 | _ -> true)
         declared |> List.map (fun (name, declared, _) -> name, declared) |> Map.ofList, others
 
+/// The definition a component's export, as the caller that asked for it names it, is in the program `typed`: the
+/// caller reads the module as it is written, and the program knows its definitions by their names.
+let internal exportedDefinition (typed: TypedModule) (export: ComponentExport) : string =
+    typed.ComponentExports
+    |> List.tryFind (fun own -> own.Module = export.Module && own.Name = export.Name)
+    |> Option.map _.Definition
+    |> Option.defaultValue export.Definition
+
 // A specialisation is only called by the functions compiled with it; a definition that is not generic is exported,
 // unless the function is one of its specialisations on known context members (see `CoreIrLowerKnown`), or the
 // definition declares contexts, whose members no host could pass, or the function is a second version that gives a tag's
 // parts (see `CoreIrTagReturns`) or fills a hole with its result (see `CoreIrTailCons`), which only the module's own code calls.
-let internal exportNameOf (functionContextRequirements: Map<string, ContextMemberKey list>) (specialisations: Set<string>) (func: CoreIr.Function) =
+// `exportedAs` gives the name a definition is exported under: a definition of the root's own as the root writes it (see
+// `RootNames.Written`), and any other by its name.
+let internal exportNameOf (exportedAs: string -> string) (functionContextRequirements: Map<string, ContextMemberKey list>) (specialisations: Set<string>) (func: CoreIr.Function) =
     if func.TypeArguments.IsEmpty
        && not (specialisations.Contains func.Name)
        && not (functionContextRequirements.ContainsKey func.Source)
        && not (CoreIrTagReturns.isPartsName func.Name)
        && not (Nanyx.MadeFunctions.isFilling func.Name) then
-        Some func.Source
+        Some (exportedAs func.Source)
     else None
 
-let internal emitFromCoreIr (functionContextRequirements: Map<string, ContextMemberKey list>) (context: CoreIrEmit.EmitContext) (specialisations: Set<string>) (func: CoreIr.Function) =
-    EmitCache.emitFunction context func (exportNameOf functionContextRequirements specialisations func)
+let internal emitFromCoreIr (exportedAs: string -> string) (functionContextRequirements: Map<string, ContextMemberKey list>) (context: CoreIrEmit.EmitContext) (specialisations: Set<string>) (func: CoreIr.Function) =
+    EmitCache.emitFunction context func (exportNameOf exportedAs functionContextRequirements specialisations func)
+
+/// The name each definition of the program `typed` is exported under (see `exportNameOf`).
+let internal exportedAsOf (typed: TypedModule) : string -> string =
+    match typed.Root with
+    | Some root when not root.Written.IsEmpty -> fun name -> root.Written |> Map.tryFind name |> Option.defaultValue name
+    | _ -> id
 
 /// What lowering a module gives: its definitions, the keys of the context members each requires, and its functions
 /// in the core IR.
@@ -75,10 +92,12 @@ type internal LoweredModule =
 
 /// The types of `typed`'s nodes, its own and those of the definitions inlined from its imports.
 let internal allExprTypesOf (typed: TypedModule) =
+    let typed = RootProgram.ofModule typed
     typed.InlinedExprTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.ExprTypes
 
 /// `typed` lowered to the core IR, with the first thing that cannot be compiled reported where it is written.
 let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : LoweredModule =
+    let typed = RootProgram.ofModule typed
     let contextInstances = typed.ContextInstances
     let checkedTypes = typed.ExprTypes
     let allExprTypes = allExprTypesOf typed
@@ -319,7 +338,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 liftedOrigins |> Map.filter (fun _ origin -> unreadMembers.Contains origin.Lambda.Id) |> Map.keys |> Set.ofSeq
                 |> TableSet.ofSet "UnreadMembers"
               TopLevel = topLevelExprs
-              Exported = options.ComponentExports |> List.map (fun (_, func) -> func.Export.Definition)
+              Exported = options.ComponentExports |> List.map (fun (_, func) -> exportedDefinition typed func.Export)
               NamedTypes =
                 typed.TypeDefs
                 |> Map.filter (fun _ info -> not info.IsContext)

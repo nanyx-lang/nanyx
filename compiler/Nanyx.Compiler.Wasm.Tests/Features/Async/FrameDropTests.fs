@@ -32,11 +32,12 @@ let private dropping = { checkedOptions with Inline = false; FrameDrops = true; 
 let private instantiate (options: WasmOptions) (resumed: string list) (source: string) =
     let wat = transpileWatWith options source
     let exported =
-        [ suspending, "global"
-          suspended, "global"
-          frameDrop, "func"
-          yield! resumed |> List.map (fun name -> resumeEntry name, "func") ]
-        |> List.map (fun (name, kind) -> $"  (export \"{name}\" ({kind} ${name}))")
+        // A resume entry is exported under its definition's name as the source writes it.
+        [ suspending, "global", suspending
+          suspended, "global", suspended
+          frameDrop, "func", frameDrop
+          yield! resumed |> List.map (fun name -> resumeEntry name, "func", resumeEntry (ownDefinition name)) ]
+        |> List.map (fun (name, kind, defined) -> $"  (export \"{name}\" ({kind} ${defined}))")
         |> String.concat "\n"
     instantiateWat (wat.Substring(0, wat.LastIndexOf ')') + exported + "\n)") []
 

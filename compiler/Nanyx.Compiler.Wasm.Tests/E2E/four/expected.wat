@@ -1,8 +1,8 @@
 (module
-  (global $main__built (mut i32) (i32.const 0))
-  (global $main__value (mut i64) (i64.const 0))
+  (global $script/main:main__built (mut i32) (i32.const 0))
+  (global $script/main:main__value (mut i64) (i64.const 0))
 
-  (func $classify (param $x_i64 i64) (result i64)
+  (func $script/main:classify (param $x_i64 i64) (result i64)
     local.get $x_i64
       i64.const 0
       i64.eq
@@ -35,22 +35,22 @@
       )
     )
   )
-  (export "classify" (func $classify))
+  (export "classify" (func $script/main:classify))
 
-  (func $main__build (result i64)
+  (func $script/main:main__build (result i64)
     i64.const 20
   )
 
-  (func $main (result i64)
-    global.get $main__built
+  (func $script/main:main (result i64)
+    global.get $script/main:main__built
     i32.eqz
     if
-      call $main__build
-      global.set $main__value
+      call $script/main:main__build
+      global.set $script/main:main__value
       i32.const 1
-      global.set $main__built
+      global.set $script/main:main__built
     end
-    global.get $main__value
+    global.get $script/main:main__value
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )

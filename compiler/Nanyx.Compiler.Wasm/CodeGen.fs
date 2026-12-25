@@ -45,11 +45,13 @@ let allocatorModuleWat (options: WasmOptions) =
 /// The functions of `files` that `typed`, built with them as `WasmOptions.ShowValuesIn`, reports entering (see
 /// `ShownValues`): every one it could, for a tool to tell those it entered from those it didn't.
 let shownFunctions (files: string list) (typed: TypedModule) : ShownValues.ShownFunction list =
+    let typed = RootProgram.ofModule typed
     ShownValues.functionsIn (Set.ofList files) (allExprTypesOf typed) (snd (foreignFunctions typed))
 
 /// Where each coverage point of `files` that `typed`, built with them as `WasmOptions.CoverageIn`, records is written, by
 /// its number, then those of the functions of `parsed`, the files as written, that the build left out (see `Coverage`).
 let coveragePoints (files: string list) (typed: TypedModule) (parsed: Parser.Program.Module list) : Parser.Program.SourceSpan list =
+    let typed = RootProgram.ofModule typed
     let files = Set.ofList files
     let built = snd (foreignFunctions typed)
     Coverage.pointsIn files (allExprTypesOf typed) built |> Coverage.withSource files built parsed
@@ -64,6 +66,7 @@ type private Prepared =
       ExportTargets: Map<string, string> }
 
 let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
+    let typed = RootProgram.ofModule typed
     let loweredModule = Nanyx.Phases.step "laying out the module to lower" (fun () -> lowerTypedModule options typed)
     let defs = loweredModule.Definitions
     let lowered = loweredModule.Lowered
@@ -101,7 +104,7 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
     let exportTargets =
         options.ComponentExports
         |> List.map (fun (_, func) ->
-            match lowered.Roots |> Map.tryFind func.Export.Definition with
+            match lowered.Roots |> Map.tryFind (exportedDefinition typed func.Export) with
             | Some (target, _) -> func.Export.Definition, target.Name
             | None -> CoreIr.internalError $"no function for the component's export '{func.Export.Definition}'")
         |> Map.ofList
@@ -114,6 +117,7 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
 
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
 let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+    let typed = RootProgram.ofModule typed
     InlineCache.startBuild ()
     EmitCache.startBuild ()
     // Each stage is a step of its own in `--timings` (see `Nanyx.Phases.step`).
@@ -174,9 +178,10 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
         prepared.Lowered.Definitions
         |> List.choose (fun (name, _, expr) -> if Parser.Program.SourceSpan.isNone expr.Span then None else Some(name, expr.Span))
         |> Map.ofList
+    let exportedAs = exportedAsOf typed
     let render (func: CoreIr.Function) =
         try
-            renderFunction context emission cachedNames machines owningEntries functionContextRequirements specialisations func
+            renderFunction exportedAs context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
     let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map render |> String.concat "\n\n")
@@ -266,9 +271,11 @@ let cacheBetweenBuilds () =
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =
+    let typed = RootProgram.ofModule typed
     transpileTypedModuleWithOptions WasmOptions.Default typed
 
 let transpileTypedModuleToWat (typed: TypedModule) : string =
+    let typed = RootProgram.ofModule typed
     transpileTypedModuleWithReport typed |> fst
 
 /// `typed` as WebAssembly text compiled with `options`, with what the backend cannot compile reported as a diagnostic
@@ -277,6 +284,7 @@ let transpileTypedModuleToWat (typed: TypedModule) : string =
 /// chain of operators and once per branch of an `else if` chain. A process that keeps builds gives what it gave before
 /// for the same module and options (see `LastBuild`).
 let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Result<string, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     LastBuild.transpiled options typed <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
@@ -290,6 +298,7 @@ let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Re
 /// `typed`'s core IR, as text (see `CoreIr.Print`): each function the program runs, after inlining, pruning and
 /// reference counting, just before it is emitted. For working on the compiler: `nanyx wasm --ir` in a debug build.
 let tryCoreIrWith (options: WasmOptions) (typed: TypedModule) : Result<string, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     Nanyx.LargeStack.run <| fun () ->
     try
         let prepared = prepared options typed
@@ -303,4 +312,5 @@ let tryCoreIrWith (options: WasmOptions) (typed: TypedModule) : Result<string, D
 
 /// `tryTranspileTypedModuleWith` the default options.
 let tryTranspileTypedModuleToWat (typed: TypedModule) : Result<string, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     tryTranspileTypedModuleWith WasmOptions.Default typed

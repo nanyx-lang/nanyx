@@ -78,3 +78,18 @@ module internal ProgramGathering =
     /// What the modules of `reached` each say of their own nodes, by `own`, as one table. No node is two modules'.
     let byNode (own: CheckedModule -> Map<NodeId, 'value>) (reached: CheckedModule list) : Map<NodeId, 'value> =
         reached |> List.fold (fun gathered checkedModule -> gathered |> ImportMerging.addEntries (own checkedModule)) Map.empty
+
+/// A checked module as the root of a program, which is what the backend compiles.
+[<RequireQualifiedAccess>]
+module RootProgram =
+    let private kept = System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, TypedModule>()
+
+    /// `typed` with its own definitions under their names, as those of the modules it reaches are (see
+    /// `ModuleLinking.rootProgram`): worked out once for it, and itself where it is so already. The tools read a
+    /// module as it is written, so this is asked for where code is generated and nowhere before. A definition's
+    /// expressions may be nested deeper than the stack of the thread that asks.
+    let ofModule (typed: TypedModule) : TypedModule =
+        match typed.Root with
+        | None -> typed
+        | Some root when root.Renames.IsEmpty -> typed
+        | Some _ -> kept.GetValue(typed, fun typed -> Nanyx.LargeStack.run (fun () -> ModuleLinking.rootProgram typed))

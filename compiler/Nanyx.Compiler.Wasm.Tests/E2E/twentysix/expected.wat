@@ -648,14 +648,14 @@
   (type $ctx_fn_2 (func (param i32 i32) (result i32)))
   (type $ctx_fn_2_i32_i64_to_i32 (func (param i32 i64) (result i32)))
   (table $ctx_table 1 funcref)
-  (elem (i32.const 0) $main$lambda0)
+  (elem (i32.const 0) $script/input:main$lambda0)
 
   (data (i32.const 256) "\00\00\00\00\09\00\00\00input.nyx\00\00\00")
   (data (i32.const 276) "\00\00\00\00\0e\00\00\00[input.nyx:5] \00\00")
   (data (i32.const 300) "\00\00\00\00\00\00\00\00\00\00\00\00")
 
-  (global $items__built (mut i32) (i32.const 0))
-  (global $items__value (mut i32) (i32.const 0))
+  (global $script/input:items__built (mut i32) (i32.const 0))
+  (global $script/input:items__value (mut i32) (i32.const 0))
 
   (func $nanyx/prelude:list_filter#int (param $arg1 i32) (param $arg2 i32) (result i32) (local $__made_10 i32) (local $__match_tmp_0 i32) (local $__match_tmp_1 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__reuse_1 i32)
     (loop $__again (result i32)
@@ -851,7 +851,7 @@
     )
   )
 
-  (func $items__build (result i32)
+  (func $script/input:items__build (result i32)
     i64.const 1
     i64.const 2
     i64.const 3
@@ -875,28 +875,28 @@
     call $__nanyx_list_cons_i64
   )
 
-  (func $items (result i32)
-    global.get $items__built
+  (func $script/input:items (result i32)
+    global.get $script/input:items__built
     i32.eqz
     if
-      call $items__build
-      global.set $items__value
+      call $script/input:items__build
+      global.set $script/input:items__value
       i32.const 1
-      global.set $items__built
+      global.set $script/input:items__built
     end
-    global.get $items__value
+    global.get $script/input:items__value
     call $__nanyx_dup_list_int
   )
-  (export "items" (func $items))
+  (export "items" (func $script/input:items))
 
-  (func $main$lambda0 (param $__env i32) (param $-3C-arg-3E-_i64 i64) (result i32)
+  (func $script/input:main$lambda0 (param $__env i32) (param $-3C-arg-3E-_i64 i64) (result i32)
     local.get $-3C-arg-3E-_i64
     i64.const 2
     call $__nanyx_int_mod
     i64.const 0
     i64.eq
   )
-  (export "main$lambda0" (func $main$lambda0))
+  (export "script/input:main$lambda0" (func $script/input:main$lambda0))
 
   (func $__nanyx_drop_list_int (param $p i32)
     ;; list(int)
@@ -957,7 +957,7 @@
   (global $__nanyx_drop_pending_fn_int_to_bool (mut i32) (i32.const 0))
 
   (func $__nanyx_start (local $__match_tmp_0__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__for_cursor_0__in1__in1__in3 i32) (local $__for_end_0__in1__in1__in3_i64 i64) (local $__for___for_element_0__in1__in1__in3_i64 i64) (local $__owned_0 i32) (local $__owned_1 i32)
-    call $items
+    call $script/input:items
     i32.const 308
     call $nanyx/prelude:list_filter#int
     local.tee $__owned_0
@@ -998,12 +998,12 @@
     end
     local.get $__owned_0
     call $__nanyx_drop_list_int
-    global.get $items__built
+    global.get $script/input:items__built
     if
-      global.get $items__value
+      global.get $script/input:items__value
       call $__nanyx_drop_list_int
       i32.const 0
-      global.set $items__built
+      global.set $script/input:items__built
     end
   )
 

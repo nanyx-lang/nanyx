@@ -1,5 +1,5 @@
 (module
-  (func $boolToInt (param $b i32) (result i64)
+  (func $script/main:boolToInt (param $b i32) (result i64)
     local.get $b
     (if (result i64)
       (then
@@ -10,10 +10,10 @@
       )
     )
   )
-  (export "boolToInt" (func $boolToInt))
+  (export "boolToInt" (func $script/main:boolToInt))
 
-  (func $main (result i64)
+  (func $script/main:main (result i64)
     i64.const 1369
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )

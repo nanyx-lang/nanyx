@@ -18,6 +18,7 @@ let private runE2EFileTest testName =
     let inputPath = Path.Combine(e2eRootDir, testName, "input.nyx")
     let expected = loadE2EFile testName "expected.wat" |> normalizeOutput
     let actual = transpileWatFile inputPath |> normalizeOutput
+
     Assert.Equal(expected, actual)
 
 [<Fact>]

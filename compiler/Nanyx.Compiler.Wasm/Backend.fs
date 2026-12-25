@@ -24,12 +24,16 @@ let internal internalErrorDiagnostic (reason: string) (span: SourceSpan option) 
 /// What a function the core IR could not lower or finish is reported as: a feature the backend does not compile yet,
 /// or a broken invariant, at `span` if it is known.
 let lowerFailureDiagnostic (failure: CoreIrLowerInput.LowerFailure) (span: SourceSpan option) : Diagnostic =
+    // A definition the reason names is named as its module writes it, not by the name the backend knows it by, which
+    // has its package and module before it (see `Nanyx.Name`): `checked`, for `app/main:checked`.
+    let written (reason: string) =
+        System.Text.RegularExpressions.Regex.Replace(reason, @"(?<![\w./:-])[A-Za-z_][\w.-]*/[\w.-]+:(?=[\w`])", "")
     match failure, span with
     | CoreIrLowerInput.Internal reason, _ -> internalErrorDiagnostic reason span
     | CoreIrLowerInput.NotYet reason, Some span ->
-        Diagnostics.at DiagnosticCodes.UnsupportedByBackend span $"It can't compile {reason} yet"
+        Diagnostics.at DiagnosticCodes.UnsupportedByBackend span $"It can't compile {written reason} yet"
     | CoreIrLowerInput.NotYet reason, None ->
-        Diagnostics.general DiagnosticCodes.UnsupportedByBackend $"It can't compile {reason} yet"
+        Diagnostics.general DiagnosticCodes.UnsupportedByBackend $"It can't compile {written reason} yet"
 
 /// How a module is compiled.
 type WasmOptions =

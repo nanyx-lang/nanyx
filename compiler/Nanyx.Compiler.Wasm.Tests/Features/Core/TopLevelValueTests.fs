@@ -55,7 +55,7 @@ def sizes = { n: int ->
 println(sizes(1) + sizes(2) + sizes(3))
 """
     let wat = transpileWatWith checkedOptions source
-    Assert.Contains("(func $box#int__build", wat)
+    Assert.Contains("(func $script/main:box#int__build", wat)
     use reads = instantiateWat wat []
     let once = reads.Allocations
     use more =
@@ -82,9 +82,9 @@ let ``A value read through its getter is not inlined`` () =
 println(x)
 """
     let wat = transpileWat source
-    Assert.Contains("(func $x__build", wat)
-    Assert.Contains("global.get $x__built", wat)
-    Assert.Contains("call $x\n", wat.ReplaceLineEndings "\n")
+    Assert.Contains("(func $script/main:x__build", wat)
+    Assert.Contains("global.get $script/main:x__built", wat)
+    Assert.Contains("call $script/main:x\n", wat.ReplaceLineEndings "\n")
 
 [<Fact>]
 let ``A constant top-level value is inlined, with no getter`` () =
@@ -94,7 +94,7 @@ let ``A constant top-level value is inlined, with no getter`` () =
 println(limit)
 """
     let wat = transpileWat source
-    Assert.DoesNotContain("$limit__built", wat)
+    Assert.DoesNotContain("$script/main:limit__built", wat)
 
 [<Fact>]
 let ``Run - an empty list value, a list of undefined, is read as lists of different types`` () =

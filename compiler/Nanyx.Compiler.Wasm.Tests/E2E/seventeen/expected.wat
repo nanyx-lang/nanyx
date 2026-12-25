@@ -23,7 +23,7 @@
     local.get $r
   )
 
-  (func $f (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
+  (func $script/main:f (param $x_i64 i64) (param $y_i64 i64) (result i64) (local $__checked_0 i64)
     local.get $x_i64
     local.get $y_i64
     i64.add
@@ -45,10 +45,10 @@
     end
     local.get $__checked_0
   )
-  (export "f" (func $f))
+  (export "f" (func $script/main:f))
 
-  (func $main (result i64)
+  (func $script/main:main (result i64)
     i64.const 37
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )

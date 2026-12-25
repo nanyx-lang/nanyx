@@ -613,7 +613,7 @@
   (data (i32.const 256) "\00\00\00\00\00\00\00\00")
   (data (i32.const 264) "\00\00\00\00\04\00\00\00[9] ")
 
-  (func $sum (param $xs i32) (result i64) (local $__match_tmp_0 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
+  (func $script/main:sum (param $xs i32) (result i64) (local $__match_tmp_0 i32) (local $__payload_x_i64 i64) (local $__payload_rest i32) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
     local.get $xs
     local.tee $__match_tmp_0
       i32.eqz
@@ -635,7 +635,7 @@
         local.set $__payload_rest
     local.get $__payload_x_i64
     local.get $__payload_rest
-    call $sum
+    call $script/main:sum
     local.set $__checked_right_1
     local.tee $__checked_left_0
     local.get $__checked_right_1
@@ -665,7 +665,7 @@
       )
     )
   )
-  (export "sum" (func $sum))
+  (export "sum" (func $script/main:sum))
 
   (func $__nanyx_drop_list_int (param $p i32)
     ;; list(int)
@@ -718,7 +718,7 @@
     call $__nanyx_list_cons_i64
     call $__nanyx_list_cons_i64
     local.tee $__owned_0
-    call $sum
+    call $script/main:sum
     local.get $__owned_0
     call $__nanyx_drop_list_int
     local.set $__dbg_value__in1__in1__in3_i64

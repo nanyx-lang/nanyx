@@ -71,7 +71,7 @@
     local.get $r
   )
 
-  (func $factorial (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
+  (func $script/main:factorial (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
     local.get $n_i64
     i64.const 1
     i64.le_s
@@ -94,7 +94,7 @@
     drop
     end
     local.get $__checked_0
-    call $factorial
+    call $script/main:factorial
     local.set $__checked_right_2
     local.tee $__checked_left_1
     local.get $__checked_right_2
@@ -119,9 +119,9 @@
       )
     )
   )
-  (export "factorial" (func $factorial))
+  (export "factorial" (func $script/main:factorial))
 
-  (func $fib (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
+  (func $script/main:fib (param $n_i64 i64) (result i64) (local $__checked_0 i64) (local $__checked_left_1 i64) (local $__checked_right_2 i64)
     local.get $n_i64
     i64.const 1
     i64.le_s
@@ -143,7 +143,7 @@
     drop
     end
     local.get $__checked_0
-    call $fib
+    call $script/main:fib
     local.get $n_i64
     i64.const 2
     i64.sub
@@ -157,7 +157,7 @@
     drop
     end
     local.get $__checked_0
-    call $fib
+    call $script/main:fib
     local.set $__checked_right_2
     local.tee $__checked_left_1
     local.get $__checked_right_2
@@ -182,13 +182,13 @@
       )
     )
   )
-  (export "fib" (func $fib))
+  (export "fib" (func $script/main:fib))
 
-  (func $main (result i64) (local $f5_i64 i64) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
+  (func $script/main:main (result i64) (local $f5_i64 i64) (local $__checked_left_0 i64) (local $__checked_right_1 i64) (local $__checked_2 i64)
     i64.const 5
-    call $factorial
+    call $script/main:factorial
     i64.const 10
-    call $fib
+    call $script/main:fib
     local.set $__checked_right_1
     local.tee $__checked_left_0
     local.get $__checked_right_1
@@ -211,5 +211,5 @@
     end
     local.get $__checked_2
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )

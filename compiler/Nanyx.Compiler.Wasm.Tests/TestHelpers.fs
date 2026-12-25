@@ -65,12 +65,25 @@ let transpileWat (source: string) = transpileWatWith WasmOptions.Default source
 /// `source` compiled without inlining, for a test of how a call is lowered: inlined, the call would not be there.
 let transpileWatNotInlined (source: string) = transpileWatWith { WasmOptions.Default with Inline = false } source
 
-/// The text of the function `name` in `wat`, from its `(func` to the line that closes it.
+/// The name the definition `name` of a test's own source has in the program compiled from it: a source given as text
+/// is the module `main` of the package `script` (see `Nanyx.Name`).
+let ownDefinition (name: string) = $"script/main:{name}"
+
+/// The text of the function `name` in `wat`, from its `(func` to the line that closes it: the function of that name,
+/// or else the one a definition of the test's own source has (see `ownDefinition`).
 let functionText (name: string) (wat: string) =
     // A function with no parameters, result or locals has nothing after its name on its first line.
-    let start =
+    let startOf (name: string) =
         match wat.IndexOf($"(func ${name} ") with
         | -1 -> wat.IndexOf($"(func ${name}\n")
+        | found -> found
+    let start =
+        match startOf name with
+        | -1 ->
+            match startOf (ownDefinition name) with
+            // The source may declare a module of another name.
+            | -1 -> (let found = Regex.Match(wat, $@"\(func \$script/[^\s:]+:{Regex.Escape name}[ \n]") in if found.Success then found.Index else -1)
+            | found -> found
         | found -> found
     Assert.True(start >= 0, $"no function {name}")
     wat.Substring(start, wat.IndexOf("\n  )", start) - start)
@@ -105,6 +118,7 @@ let assertFixture featureName baseName =
     let source = loadFeatureFile featureName (baseName + ".nyx")
     let expected = loadFeatureFile featureName (baseName + ".wat") |> normalizeOutput
     let actual = transpileWat source |> normalizeOutput
+
     Assert.Equal(expected, actual)
 
 /// What `nanyx run <file>` produced.
@@ -851,6 +865,7 @@ let checkedOptions = { WasmOptions.Default with CheckMemory = true }
 type WasmProgram(engine: Wasmtime.Engine, store: Wasmtime.Store, instance: Wasmtime.Instance) =
     let memory = instance.GetMemory("memory")
     let counter (name: string) = instance.GetGlobal(name).GetValue() :?> int
+
     /// Calls the function `name` with `argument`, as the `i64` an int is held in where it takes an int, and gives what it
     /// returns: a pointer, or an int's low 32 bits.
     member _.Call(name: string, argument: int) : int =

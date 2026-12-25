@@ -557,25 +557,25 @@
   (data (i32.const 256) "\00\00\00\00\00\00\00\00")
   (data (i32.const 264) "\00\00\00\00\05\00\00\00[12] \00\00\00")
 
-  (global $r__built (mut i32) (i32.const 0))
-  (global $r__value (mut i64) (i64.const 0))
+  (global $script/main:r__built (mut i32) (i32.const 0))
+  (global $script/main:r__value (mut i64) (i64.const 0))
 
-  (func $r__build (result i64)
+  (func $script/main:r__build (result i64)
     i64.const 1
   )
 
-  (func $r (result i64)
-    global.get $r__built
+  (func $script/main:r (result i64)
+    global.get $script/main:r__built
     i32.eqz
     if
-      call $r__build
-      global.set $r__value
+      call $script/main:r__build
+      global.set $script/main:r__value
       i32.const 1
-      global.set $r__built
+      global.set $script/main:r__built
     end
-    global.get $r__value
+    global.get $script/main:r__value
   )
-  (export "r" (func $r))
+  (export "r" (func $script/main:r))
 
   (func $__nanyx_drop_string (param $p i32)
     ;; string
@@ -592,7 +592,7 @@
   )
 
   (func $__nanyx_start (local $__dbg_value__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32)
-    call $r
+    call $script/main:r
     local.set $__dbg_value__in1__in3_i64
     i32.const 272
     i32.const 0
@@ -614,10 +614,10 @@
     call $dbg_str
     local.get $__owned_0
     call $__nanyx_drop_string
-    global.get $r__built
+    global.get $script/main:r__built
     if
       i32.const 0
-      global.set $r__built
+      global.set $script/main:r__built
     end
   )
 

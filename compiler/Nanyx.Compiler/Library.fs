@@ -830,6 +830,10 @@ module Compiler =
                     else DeferredErrors.deferErrors (DeferredErrors.sitesOf state mismatchErrors sourceRoot)
                 let resolvedTypes, resolvedTypeDefs, resolvedItems = resolveTypes subst types state.ContextRequirements state.TypeDefs items
                 let own, placed = moduleFromTypedItems defer (StructuralInstances.callTargets state) state.OperatorCalls state.OperatorInstances state.ReadAs state.Collected state.OptionalArguments state.FilledDefaults state.FilledArguments state.BuiltInProperties state.WorkflowBlocks resolvedItems
+                // A name the module defines itself is its own, whatever an import writes under that name.
+                let state =
+                    let defined = own |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when state.ImportedNamesAsWritten.ContainsKey name -> Some name | _ -> None)
+                    if defined.IsEmpty then state else { state with ImportedNamesAsWritten = defined |> List.fold (fun names name -> names |> Map.remove name) state.ImportedNamesAsWritten }
                 Nanyx.Phases.nextStep "writing out the checked module"
                 let own = own |> ModuleLinking.writeBlockAliases state |> ModuleLinking.writeMemberAliases state |> ModuleLinking.writeAttachedNames state |> ModuleLinking.writeMemberCallInstances state |> writeCells state |> writeContextNames state |> nameIgnoredParameters state.ExprTypes subst
                 // Each `assert` is written out with its message's source text and values (see `Asserts`). A name with no
@@ -1048,7 +1052,8 @@ module Compiler =
                                     let backend = ownRenames |> Map.tryFind name |> Option.defaultValue name
                                     let written = ModuleLinking.nameAsWritten (FileImports.declaredName moduleBlocks desugared) name
                                     if backend = written then acc else acc |> Map.add backend written
-                                | _ -> acc) gatheredWrittenNames }
+                                | _ -> acc) gatheredWrittenNames
+                          Root = None }
                      Errors = moduleErrors
                      Undeferred = undeferred
                      ImportedErrors = merged.DeferredImportErrors |> List.distinctBy Diagnostics.inItsModule
@@ -1551,6 +1556,7 @@ module Compiler =
                                  checkedModule.Typed.ParameterNames.Value) }
                 // A context of an inlined definition that the program gives the name of to another is renamed in it (#3415).
                 |> ShadowedContexts.ofInlined renaming checkedModule.Own.Length
+            let typed = { typed with Root = Some (ModuleLinking.rootNames checkedModule) }
             // Callers that stop at errors (`nanyx run`, say) look at the diagnostics, and the typed module is still
             // there for the editor's features. The linters only look at a module that type-checked; a rule
             // configured as an error fails the compile as a compiler error does.
