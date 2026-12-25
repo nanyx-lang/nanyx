@@ -14,17 +14,16 @@ checked looked at 2
 signature 1
 signature looked at 1
 
+# `d` is not what changed, so its signature is not looked at.
 [a group of two, one of them changed]
 checked 2
 checked looked at 2
-signature looked at 1
 
 # `b` no longer calls `a`: each is checked alone, `b` for the signature `a` asks for.
 [a group of two, one changed so that they are no group]
 checked 2
 checked looked at 2
 signature 1
-signature looked at 1
 
 [a group of two, asked in a second process]
 checked from the store 2
