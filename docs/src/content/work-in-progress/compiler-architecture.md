@@ -828,6 +828,43 @@ the module, by the module's identity, as the renames and an import's contributio
 `keptProgramContexts` and `keptProgramNames`, `ImportMerging`'s `contributions`, and `RootProgram`'s `kept`. Each
 is a cache of its own, which [rule 1](#the-rules) ends. They are a module's own program, and become its answers
 when the engine first answers the compiler's questions.
+
+## Step 2.5, in steps
+
+Step 2.5 is one row above and is the largest step so far: it is where a check is first kept and found to stand.
+Two things in today's compiler stand between it and that, and neither is in the row.
+
+**Ids are handed out by the process.** A symbol and a syntax node each have a number from a counter that every
+check in the process shares (`SymbolId.next`, `NodeId.next`). Check a module again and its exports are other
+symbols. So an importer's check, kept, would hold symbols its import no longer has, and today nothing keeps one
+across a recheck of what it imports. A check can only stand on a module that was checked again if what it took
+from that module is the same after as before.
+
+**A check takes its imports whole.** It is given every name each import exports, with its type, and the types,
+contexts, units and keywords that come with them (`ImportMerging`), before it looks at a line of its own. It can't
+say which of them it used. So the narrowest thing a check can be said to have read is everything its imports show,
+and the page's narrow reads, a `Resolved` and a `Signature` for each name a definition writes, need the checker to
+ask for a name when it meets it.
+
+The first is small and the second is most of `ImportMerging`. So the step is taken coarse first and narrow after,
+which has the larger gain land first: on the 10,000-line program an edit to a widely used function rechecks 62 of
+77 files, 3.0 s of work, when it changed no type.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 2.5.1 Symbols that stay | A definition a module declares at its top level has a symbol whose id comes from its name, not from the counter. Locals keep the counter's: nothing outside a check holds one. | A module checked twice gives its importers the same symbols. |
+| 2.5.2 What a module shows | What the check of an importer takes from a module, as one value of its own: the scope half of today's contribution, with nothing of a body in it and no place in a file. It is written canonically, so it has a fingerprint. | An edit to a body leaves the fingerprint as it was, and an edit to a type, an export or an import doesn't, for every module of the suite, checked beside what there is. |
+| 2.5.3 Checks through the engine | In a process, `Parsed` for a file and `Checked` for a module are asked through the engine, with what a module shows as an answer between them: a module's check reads its files' `Parsed` and what each module it imports shows. Files are checked together by asking for them together. | `checkedSourceFiles`, `ParsedFiles` and `ParallelChecks` are gone. A budget: an edit to a body checks one module, and no importer. An edit to a type checks the module and those that import it. |
+| 2.5.4 Narrow reads | `Declared` from syntax; `Syntax`, `Resolved` and `Signature` for a definition. A check's scope is made from the names its definitions write, each asked for when it is met, in place of its imports merged. | `ImportMerging` is gone, and with it what a module shows as a whole. Budgets: a definition or an export added to a module many import checks nothing but what was added; a blank line or a comment checks nothing. |
+
+What a module shows, in 2.5.2 and 2.5.3, is an answer with a module for its key, which
+[rule 3](#the-rules) rules out after `Declared`. It is there to be stood on while the checker still takes imports
+whole, and 2.5.4 deletes it ([rule 8](#the-rules)): `Signature` and `Resolved` take its place. The same is true of
+`Checked` for a module, which the order of work already has until stage 6.
+
+Step 2.5.3 keeps answers in memory, for a process that goes on: a watching command, the compile server, the
+editor. The store on disk, and so a new process finding a check to stand, is stage 3, and needs a checked module
+written as bytes, which 2.5.2 does for the part importers read and nothing yet does for the rest.
 # Built so far
 
 - **The engine, in memory** (`compiler/Nanyx.Engine`, the first half of stage 0): `Fingerprint`, `Question`, `Input`
