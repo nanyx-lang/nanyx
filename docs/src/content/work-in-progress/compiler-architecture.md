@@ -813,8 +813,8 @@ where the engine first answers the compiler's questions.
 - **Imported definitions under their names** (stage 1, and the start of step 2.2): an imported definition, the
   standard library's among them, goes to the backend under its name, however it is imported, so it is in a program
   once, and an importer's reference to it is written by the symbol the checker resolved it to
-  ([Compilation](../deep-dives/compilation)). Still named as before: each module's own definitions where it is the
-  program's root, and the library's definitions whose names start `__`, which the compiler calls by those names. The
+  ([Compilation](../deep-dives/compilation)). Still named as before then: each module's own definitions where it is
+  the program's root, and the library's definitions whose names start `__`, which the compiler calls by those names. The
   definitions of the import of its host that the compiler writes for a module with an entry point have their names
   too, and a stack leaves the host's `run` out by the alias it is written under. A definition attached to a type has its name as any other does, under an alias or not, and what names one
   without a symbol, as an instance built of attached definitions does, is written through the names the module
@@ -844,6 +844,14 @@ where the engine first answers the compiler's questions.
   the compilation had checked again, and there the gather has those of the check the program's definitions come
   from. A fresh test run of the 10,000-line program, on a release build of the compiler, five runs by turns: 12.6 s
   before the root gathered, 11.6 s after, 11.5 s with this.
+- **The root's own definitions under their names** (the rest of step 2.3, but for the compiler's own): the module
+  a program is compiled from has its definitions under their names where the backend takes it, `app/main:total`,
+  as every module it reaches has. It is not so in the checked module, which the tools read as it is written: tried
+  there first, it changed what the linters, live mode and the editor's views saw. So the checked module carries
+  what names its definitions (`TypedModule.Root`), and the backend asks for the program (`RootProgram.ofModule`).
+  That is the first place a program is a thing apart from a checked module, as [Linking](#linking) has it. Not
+  named yet: the definitions the compiler makes and calls by a name that starts `__`, the root's and the
+  library's, which wait for the table of those names; and so `OwnRenames` is still there for them.
 - **Tests, exports and written names gathered** (step 2.4, in part): a program's tests, what its component
   exports, the names its definitions are written by and whether it keeps the printers of measured values are
   gathered from each module's own. Compared over 12,699 module checks first: tests and exports were the same in

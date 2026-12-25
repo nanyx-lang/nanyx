@@ -29,6 +29,7 @@ let private asBuilt (options: WasmOptions) = { options with DbgToEmbedder = true
 let stamps (options: WasmOptions) (typed: TypedModule) : int64 list option = TestChanges.stampsOf (asBuilt options) typed
 
 let rec assemble (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     match assembled.TryGetValue typed with
     | true, (earlier, result) when LastBuild.Enabled && earlier = options -> result
     | _ ->
@@ -37,6 +38,7 @@ let rec assemble (options: WasmOptions) (typed: TypedModule) : Result<byte array
         result
 
 and private assembleAfresh (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     let shown = NyxCompiler.PackageModules.shownFile options.SourceRoot
     tryTranspileTypedModuleWith (asBuilt options) typed
     |> Result.mapError DocTests.originalDiagnostic

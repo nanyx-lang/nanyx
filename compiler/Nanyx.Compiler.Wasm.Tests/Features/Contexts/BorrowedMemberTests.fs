@@ -34,8 +34,8 @@ def main = {
 [<Fact>]
 let ``A call of a function value that requires a context counts none of its members`` () =
     let wat = transpileWat clockLoop
-    Assert.Equal(0, countings (functionStarting "loopWith" wat))
-    Assert.Equal(0, countings (functionStarting "main$lambda" wat))
+    Assert.Equal(0, countings (functionStarting "script/main:loopWith" wat))
+    Assert.Equal(0, countings (functionStarting "script/main:main$lambda" wat))
     runSource clockLoop |> assertRan "1000\n"
 
 [<Fact>]

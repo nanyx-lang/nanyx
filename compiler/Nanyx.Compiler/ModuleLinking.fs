@@ -57,6 +57,29 @@ module internal ModuleLinking =
     let private renameReferencesInExpr (typed: TypedModule) (renames: Map<string, string>) (expr: Expression) : Expression =
         renameReferences typed.References typed.Symbols renames expr
 
+    /// `expr`, of a program's root, with each name of `renames` that names a top-level definition written as its new
+    /// name: one the checker resolved to something that is no parameter, local or pattern variable, and one the
+    /// compiler wrote with a type's name before it, `Point.show`, which no local can be named. A plain name the
+    /// checker resolved to nothing is left: it may be a local's, as a cell's is where it is read (see `CellSyntax`),
+    /// and a root's locals may be named as its definitions are.
+    let private renameRootReferences (typed: TypedModule) (renames: Map<string, string>) (expr: Expression) : Expression =
+        let rename (node: Expression) (name: string) =
+            match typed.References |> Map.tryFind node.Id |> Option.bind (fun id -> typed.Symbols |> Map.tryFind id) with
+            | Some symbol when symbol.Kind = Parameter || symbol.Kind = LocalValue || symbol.Kind = PatternVariable || symbol.Kind = ContextMember -> name
+            | None when not (name.Contains '.') -> name
+            | _ -> renames |> Map.tryFind name |> Option.defaultValue name
+        expr
+        |> mapExpressionKinds (fun current kind ->
+            match kind with
+            | IdentifierExpr name -> IdentifierExpr(rename current name)
+            | FunctionCall(name, rangeOpt, args) -> FunctionCall(rename current name, rangeOpt, args)
+            | Pipe(value, name, rangeOpt, args) -> Pipe(value, rename current name, rangeOpt, args)
+            | MemberAccess _ as access ->
+                match SyntaxTree.dottedName current with
+                | Some name when rename current name <> name -> IdentifierExpr(rename current name)
+                | _ -> access
+            | other -> other)
+
     /// The module's own top-level definitions, of `own`, that are named like a definition of a module it reaches, as a
     /// program names that one (`library` says whether a name is one), each with the name the backend knows it by:
     /// after the module, `moduleName`, as an importer names a private definition of it (see
@@ -676,6 +699,58 @@ module internal ModuleLinking =
         keptProgramInstances.GetValue(checkedModule, fun _ ->
             let renames = keptRenames.GetOrCreateValue(checkedModule).GetOrAdd(not checkedModule.InLibrary, fun qualified -> inlinedRenamesAfresh qualified checkedModule)
             checkedModule.OwnInstances |> renameInstances (fun name -> renames |> Map.tryFind name |> Option.defaultValue name))
+
+    /// What names the own definitions of `checkedModule` where it is the root of a program: each under its name, as
+    /// those of the modules it reaches are (see `ownProgramItems`). `rootProgram` then gives the module with them so:
+    /// the definitions, each reference to one that the checker resolved to it, and what the module knows of them by
+    /// name. Not named so yet: a definition whose name starts `__`, which the compiler made and calls by that name,
+    /// and one renamed already (see `CheckedModule.OwnRenames`).
+    let internal rootNames (checkedModule: CheckedModule) : RootNames =
+        { Renames =
+            programRenames checkedModule
+            |> Map.filter (fun name _ -> not (name.StartsWith "__") && not (checkedModule.OwnRenames.ContainsKey name))
+          Own = checkedModule.Own.Length
+          Module = checkedModule.Name
+          Written = Map.empty }
+
+    /// `typed` as the root of a program (see `rootNames`), by what `typed.Root` says. A module with none is given
+    /// back as it is.
+    let internal rootProgram (typed: TypedModule) : TypedModule =
+        match typed.Root with
+        | None -> typed
+        | Some root when root.Renames.IsEmpty -> typed
+        | Some root ->
+            let renames = root.Renames
+            let rename (name: string) = renames |> Map.tryFind name |> Option.defaultValue name
+            let inlined, own = List.splitAt (typed.Module.Length - root.Own) typed.Module
+            let named =
+                own
+                |> List.map (fun item ->
+                    match item.Kind with
+                    | Def (ValueDef(isExport, name, typeOpt, value)) ->
+                        { item with Kind = Def (ValueDef(isExport, rename name, typeOpt, renameRootReferences typed renames value)) }
+                    | Expr value -> { item with Kind = Expr (renameRootReferences typed renames value) }
+                    | _ -> item)
+            let byName (known: Map<string, 'a>) =
+                renames |> Map.fold (fun known name inlined -> match known |> Map.tryFind name with Some found -> known |> Map.add inlined found | None -> known) known
+            { typed with
+                Root = Some { root with Renames = Map.empty; Written = renames |> Map.fold (fun written name inlined -> written |> Map.add inlined name) Map.empty }
+                Module = inlined @ named
+                Types = byName typed.Types
+                // A field's default is given by a function of the module's, called by its name (see `FieldDefaults`).
+                TypeDefs =
+                    typed.TypeDefs
+                    |> Map.map (fun _ info ->
+                        if info.FieldDefaults.IsEmpty then info
+                        else { info with FieldDefaults = info.FieldDefaults |> Map.map (fun _ definition -> rename definition) })
+                DeclaredContexts = byName typed.DeclaredContexts
+                ContextInstances = renameInstances rename typed.ContextInstances
+                Tests = typed.Tests |> List.map (fun test -> { test with Definition = rename test.Definition })
+                ComponentExports = typed.ComponentExports |> List.map (fun export -> { export with Definition = rename export.Definition })
+                AmbientMembers = typed.AmbientMembers |> List.map (fun ambient -> { ambient with Definition = rename ambient.Definition })
+                ParameterDefaults = typed.ParameterDefaults |> Map.map (fun _ defaults -> { defaults with Defaults = defaults.Defaults |> Map.map (fun _ name -> rename name) })
+                WrittenNames =
+                    renames |> Map.fold (fun written name inlined -> written |> Map.add inlined (nameAsWritten root.Module name)) typed.WrittenNames }
 
     /// Keeps the first definition of each name, so a module inlined along two import paths appears once.
     let internal distinctDefinitions (items: TopLevelItem list) : TopLevelItem list =

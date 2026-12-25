@@ -2,10 +2,10 @@
   (memory 1)
   (export "memory" (memory 0))
 
-  (global $main__built (mut i32) (i32.const 0))
-  (global $main__value (mut i64) (i64.const 0))
+  (global $script/M:main__built (mut i32) (i32.const 0))
+  (global $script/M:main__value (mut i64) (i64.const 0))
 
-  (func $classify#tags_ (param $value i32) (result i64)
+  (func $script/M:classify#tags_ (param $value i32) (result i64)
     local.get $value
     i32.const 3
     call $__nanyx_equals_tags_ok
@@ -19,7 +19,7 @@
     )
   )
 
-  (func $main__build (result i64) (local $value__in1 i32)
+  (func $script/M:main__build (result i64) (local $value__in1 i32)
     i32.const 3
     i32.const 3
     call $__nanyx_equals_tags_ok
@@ -33,18 +33,18 @@
     )
   )
 
-  (func $main (result i64)
-    global.get $main__built
+  (func $script/M:main (result i64)
+    global.get $script/M:main__built
     i32.eqz
     if
-      call $main__build
-      global.set $main__value
+      call $script/M:main__build
+      global.set $script/M:main__value
       i32.const 1
-      global.set $main__built
+      global.set $script/M:main__built
     end
-    global.get $main__value
+    global.get $script/M:main__value
   )
-  (export "main" (func $main))
+  (export "main" (func $script/M:main))
 
   (func $__nanyx_equals_tags_ok (param $a i32) (param $b i32) (result i32)
     ;; #ok

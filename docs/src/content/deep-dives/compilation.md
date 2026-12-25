@@ -98,6 +98,17 @@ backend when a linter's rule is configured as an error.
   (`main.__less`, `CheckedModule.OwnRenames`), and its references to it are written so: the other definition is kept,
   so the code that calls it still reaches it. A module's own `ignore` needs no such name, now that the prelude's is
   `nanyx/prelude:ignore`. Its importers read the module by the names it writes.
+- The module a program is compiled from has its own definitions under their names too, `app/main:total`, but only
+  where the backend takes it. The checked module the tools read, the editor, the linters and the debugger's views
+  among them, keeps the names it writes, and carries what names them for a program (`TypedModule.Root`, a
+  `RootNames`). The backend asks for the program (`RootProgram.ofModule`), which is the module with its own
+  definitions renamed, each reference the checker resolved to one written as its name, and what the module knows of
+  them by name, their types, tests, exports and defaults, under those names (`ModuleLinking.rootProgram`). A text
+  compiled with no file is the module `main` of the package `script`, so its `total` is `script/main:total`. Still
+  named as written there: a definition whose name starts `__`, which the compiler made and calls by that name, as a
+  script's `__script`. A module's own definitions are exported from its WebAssembly under the names it writes
+  (`RootNames.Written`), since those are what whatever loads the module calls them by, and a message that names a
+  definition names it as its module writes it (`Backend.lowerFailureDiagnostic`).
 - An import written in a block, a function's body say, is merged with the module's own imports, ahead of them so that
   none replaces theirs (`ImportMerging.mergeLocal`), and its module is inlined with theirs. The names it brings in are
   noted with the span from the import to the end of its block (`InferState.LocalImport`), and the block declares them

@@ -1,8 +1,8 @@
 (module
-  (global $main__built (mut i32) (i32.const 0))
-  (global $main__value (mut i64) (i64.const 0))
+  (global $script/M:main__built (mut i32) (i32.const 0))
+  (global $script/M:main__value (mut i64) (i64.const 0))
 
-  (func $threshold (param $x_i64 i64) (result i64)
+  (func $script/M:threshold (param $x_i64 i64) (result i64)
     local.get $x_i64
     i64.const 10
     i64.ge_s
@@ -15,22 +15,22 @@
       )
     )
   )
-  (export "threshold" (func $threshold))
+  (export "threshold" (func $script/M:threshold))
 
-  (func $main__build (result i64)
+  (func $script/M:main__build (result i64)
     i64.const 1
   )
 
-  (func $main (result i64)
-    global.get $main__built
+  (func $script/M:main (result i64)
+    global.get $script/M:main__built
     i32.eqz
     if
-      call $main__build
-      global.set $main__value
+      call $script/M:main__build
+      global.set $script/M:main__value
       i32.const 1
-      global.set $main__built
+      global.set $script/M:main__built
     end
-    global.get $main__value
+    global.get $script/M:main__value
   )
-  (export "main" (func $main))
+  (export "main" (func $script/M:main))
 )

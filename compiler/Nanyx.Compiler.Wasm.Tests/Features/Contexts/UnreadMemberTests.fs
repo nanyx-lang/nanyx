@@ -30,13 +30,13 @@ let ``Run - a member nothing reads is not lowered, nor what only it calls`` () =
     let source = (provider + "\nprintln(provide({ _ -> greet(\"ada\") }))\n").ReplaceLineEndings "\n"
     runSource source |> assertRan "hello ada\n"
     // Without inlining, which would leave out `loud` anyway, the closure `provide` passes `f` keeps it.
-    Assert.DoesNotContain("(func $loud", transpileWatNotInlined source)
+    Assert.DoesNotContain("(func $script/main:loud", transpileWatNotInlined source)
 
 [<Fact>]
 let ``Run - a member read by name is lowered, with what it calls`` () =
     let source = (provider + "\nprintln(provide({ _ -> shout(greet(\"ada\")) }))\n").ReplaceLineEndings "\n"
     runSource source |> assertRan "hello ada!\n"
-    Assert.Contains("(func $loud", transpileWatNotInlined source)
+    Assert.Contains("(func $script/main:loud", transpileWatNotInlined source)
 
 [<Fact>]
 let ``Run - a member read only by a definition the program calls is lowered`` () =

@@ -15,7 +15,7 @@ let ``A call of the function itself in tail position goes back to its start`` ()
 println(total(3, 1_000_000, 0))
 """
     let code = functionText "total" (transpileWat source)
-    Assert.DoesNotContain("call $total", code)
+    Assert.DoesNotContain("call $script/main:total", code)
     Assert.Contains("br $__again", code)
     // `step` is passed on as it is, so it isn't written.
     Assert.DoesNotContain("local.set $step", code)
@@ -29,7 +29,7 @@ let ``A call of itself that is not in tail position stays a call`` () =
 println(depth(10))
 """
     let code = functionText "depth" (transpileWat source)
-    Assert.Contains("call $depth", code)
+    Assert.Contains("call $script/main:depth", code)
     Assert.DoesNotContain("$__again", code)
     runSource source |> assertRan "10\n"
 

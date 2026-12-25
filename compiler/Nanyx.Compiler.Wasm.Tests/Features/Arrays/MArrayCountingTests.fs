@@ -25,7 +25,7 @@ println(memory {{
 [<Fact>]
 let ``Reading and writing an MArray's elements counts nothing of its array`` () =
     let wat = transpileWat (churn 5)
-    let start = wat.IndexOf "(func $churn"
+    let start = wat.IndexOf "(func $script/main:churn"
     Assert.True(start >= 0, "no function churn")
     let text = wat.Substring(start, wat.IndexOf("\n  )", start) - start)
     Assert.DoesNotContain("call $__nanyx_dup_array_int", text)

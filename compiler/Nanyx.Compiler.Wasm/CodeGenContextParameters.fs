@@ -21,6 +21,7 @@ let internal carried (context: Ty) =
 /// lambda's type, and the contexts in that type's variables. The type checker keeps them out of the lambda's type, so
 /// they are put there for the backend: a function value carries their members.
 let internal localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) (local: LambdaLifting.LocalDefinition) (lambda: Expression) =
+    let typed = RootProgram.ofModule typed
     match checkedTypes |> Map.tryFind lambda.Id with
     | Some lambdaTy ->
         typed.Symbols
@@ -50,6 +51,7 @@ let internal localContextOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>)
 /// Each local function whose value carries contexts it requires, by its lambda's node (see
 /// `localContextOf`).
 let internal localContextsOf (typed: TypedModule) (checkedTypes: Map<NodeId, Ty>) (liftedOrigins: Map<string, LambdaLifting.LiftedOrigin>) =
+    let typed = RootProgram.ofModule typed
     liftedOrigins
     |> Map.values
     |> Seq.choose (fun origin ->

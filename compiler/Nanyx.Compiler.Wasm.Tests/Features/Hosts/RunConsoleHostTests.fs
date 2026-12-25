@@ -70,7 +70,7 @@ def main = {{
 }}
 """
     let wat = transpileWat source
-    Assert.DoesNotContain("(func $main", wat)
+    Assert.DoesNotContain("(func $script/main:main", wat)
     Assert.Equal(0, countOccurrences "call_indirect" wat)
     Assert.DoesNotContain("fd_read", wat)
     Assert.DoesNotContain("console_host_read", wat)
@@ -93,6 +93,6 @@ def main = {
     let wat = transpileWatNotInlined source
     // `main` takes the members of `Console`, which `run` passes from its `use`: it is not closed over
     // the instance of the module that declares `Console` and adapted to the type `run` takes.
-    Assert.Contains("(func $main (param $__ctx_Console_flush i32)", wat)
+    Assert.Contains("(func $script/main:main (param $__ctx_Console_flush i32)", wat)
     Assert.DoesNotContain("$__adapt_fn_unit_to_unit_to_fn_unit_to_unit_ctx", wat)
     runSourceWithInput "Ada\n" source |> assertRan "hello Ada\n"

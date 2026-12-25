@@ -715,7 +715,7 @@
   (data (i32.const 360) "\00\00\00\00\02\00\00\0025\00\00")
   (data (i32.const 372) "\00\00\00\00\02\00\00\0080\00\00")
 
-  (func $printPerson (param $p i32) (result i32) (local $__dbg_value_1_i64 i64) (local $__dbg_value_2_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
+  (func $script/main:printPerson (param $p i32) (result i32) (local $__dbg_value_1_i64 i64) (local $__dbg_value_2_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32)
     i32.const 272
     local.get $p
     i32.load offset=8
@@ -778,9 +778,9 @@
     call $__nanyx_drop_string
     i32.const 0
   )
-  (export "printPerson" (func $printPerson))
+  (export "printPerson" (func $script/main:printPerson))
 
-  (func $main (result i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32) (local $__owned_4 i32) (local $__owned_5 i32)
+  (func $script/main:main (result i32) (local $__owned_0 i32) (local $__owned_1 i32) (local $__owned_2 i32) (local $__owned_3 i32) (local $__owned_4 i32) (local $__owned_5 i32)
     i32.const 272
     i32.const 316
     call $__nanyx_string_quote
@@ -821,7 +821,7 @@
     call $__nanyx_drop_string
     i32.const 0
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 
   (func $__dbg_show_int (param $__dbg_value_i64 i64) (result i32) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32)
     i32.const 0

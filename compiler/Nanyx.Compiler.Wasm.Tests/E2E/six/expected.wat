@@ -23,16 +23,16 @@
     end
   )
 
-  (func $isEven (param $n_i64 i64) (result i32)
+  (func $script/main:isEven (param $n_i64 i64) (result i32)
     local.get $n_i64
     i64.const 2
     call $__nanyx_int_mod
     i64.const 0
     i64.eq
   )
-  (export "isEven" (func $isEven))
+  (export "isEven" (func $script/main:isEven))
 
-  (func $fizzbuzz (param $n_i64 i64) (result i64) (local $mod3_i64 i64) (local $mod5_i64 i64)
+  (func $script/main:fizzbuzz (param $n_i64 i64) (result i64) (local $mod3_i64 i64) (local $mod5_i64 i64)
     local.get $n_i64
     i64.const 3
     call $__nanyx_int_mod
@@ -77,10 +77,10 @@
       )
     )
   )
-  (export "fizzbuzz" (func $fizzbuzz))
+  (export "fizzbuzz" (func $script/main:fizzbuzz))
 
-  (func $main (result i64)
+  (func $script/main:main (result i64)
     i64.const 30
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )

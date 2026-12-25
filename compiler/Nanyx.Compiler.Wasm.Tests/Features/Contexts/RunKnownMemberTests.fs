@@ -25,9 +25,9 @@ println(label(Point(x = 1, y = 2)))
     // The instance built from `Point.show` is known where `label` is called, and `label` passes it on as known to
     // `describe`, which calls it directly: neither is passed the member, and neither makes a closure.
     let label = functionText "label#rec_x_int_y_int$known" wat
-    Assert.StartsWith("""(func $label#rec_x_int_y_int$known (param $value i32) (result i32)""", label)
-    Assert.Contains("call $describe#rec_x_int_y_int$known", label)
-    Assert.Contains("call $Point_show", functionText "describe#rec_x_int_y_int$known" wat)
+    Assert.StartsWith("""(func $script/main:label#rec_x_int_y_int$known (param $value i32) (result i32)""", label)
+    Assert.Contains("call $script/main:describe#rec_x_int_y_int$known", label)
+    Assert.Contains("call $script/main:Point_show", functionText "describe#rec_x_int_y_int$known" wat)
     Assert.DoesNotContain("Point_show$fn", wat)
     runSource source |> assertRan "point <(1, 2)>\n"
 
@@ -53,9 +53,9 @@ def main = {
 main()
 """
     let wat = transpileWatNotInlined source
-    Assert.Contains("""call $Point_show""", wat)
-    Assert.Contains("""call $Size_show""", wat)
-    Assert.Equal(2, countOccurrences "(func $describe#" wat)
+    Assert.Contains("""call $script/main:Point_show""", wat)
+    Assert.Contains("""call $script/main:Size_show""", wat)
+    Assert.Equal(2, countOccurrences "(func $script/main:describe#" wat)
     // Each specialisation calls its instance's member directly.
     for specialisation in [ "describe#rec_x_int_y_int$known"; "describe#rec_height_int_width_int$known" ] do
         Assert.DoesNotContain("call_indirect", functionText specialisation wat)
@@ -79,7 +79,7 @@ main()
 """
     let wat = transpileWatNotInlined source
     // `showAll` is not passed the member, but makes the closure over it that `list.map` takes.
-    Assert.Contains("""(func $showAll#rec_x_int_y_int$known (param $values i32) (result i32)""", wat)
+    Assert.Contains("""(func $script/main:showAll#rec_x_int_y_int$known (param $values i32) (result i32)""", wat)
     Assert.Contains("Point_show$fn", wat)
     runSource source |> assertRan "(1, 2)\n(3, 4)\n"
 
@@ -101,7 +101,7 @@ main()
 """
     let wat = transpileWatNotInlined source
     // `walk` is specialised on the lifted lambda, which it calls directly with its static closure (#1877).
-    Assert.Contains("""(func $walk$known (param $n_i64 i64) (param $acc_i64 i64) (result i64)""", wat)
+    Assert.Contains("""(func $script/main:walk$known (param $n_i64 i64) (param $acc_i64 i64) (result i64)""", wat)
     let walk = functionText "walk$known" wat
     Assert.Contains("$lambda", walk)
     Assert.DoesNotContain("call_indirect", walk)
@@ -125,7 +125,7 @@ main()
     let wat = transpileWatNotInlined source
     // `shout` is specialised on the lifted lambda and still takes the closure, which is the lambda's environment, but
     // calls the lambda directly (#1877).
-    Assert.Contains("""(func $shout$known (param $name i32) (param $__ctx_Greet_greet i32) (result i32)""", wat)
+    Assert.Contains("""(func $script/main:shout$known (param $name i32) (param $__ctx_Greet_greet i32) (result i32)""", wat)
     let shout = functionText "shout$known" wat
     Assert.Contains("$lambda", shout)
     Assert.DoesNotContain("call_indirect", shout)
@@ -184,9 +184,9 @@ def main = {
     let wat = transpileWatNotInlined source
     // `run` and `stepOnce` are specialised on both members (#1299): `addThree` is called directly and the limit is a
     // constant, so neither is passed a member.
-    Assert.Contains("""(func $run$known (param $n_i64 i64) (param $acc_i64 i64) (result i64)""", wat)
+    Assert.Contains("""(func $script/main:run$known (param $n_i64 i64) (param $acc_i64 i64) (result i64)""", wat)
     let stepOnce = functionText "stepOnce$known" wat
-    Assert.Contains("call $addThree", stepOnce)
+    Assert.Contains("call $script/main:addThree", stepOnce)
     Assert.Contains("i64.const 1000003", stepOnce)
     Assert.DoesNotContain("call_indirect", stepOnce)
     Assert.DoesNotContain("call_indirect", functionText "run$known" wat)
@@ -209,7 +209,7 @@ def main = {
 main()
 """
     let wat = transpileWatNotInlined source
-    Assert.Equal(3, countOccurrences "(func $clamp$known" wat)
+    Assert.Equal(3, countOccurrences "(func $script/main:clamp$known" wat)
     runSource source |> assertRan "5\n9\n10\n"
 [<Fact>]
 let ``A use of a cell's value passes the value the cell holds then`` () =

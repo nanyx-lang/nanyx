@@ -102,7 +102,7 @@ def main = {
 """
     let wat = transpileWatNotInlined source
     // Building `greet` passes `__composeForward` the two functions, and none of `Console`'s members.
-    Assert.Contains("(func $greet (result i32)", wat)
+    Assert.Contains("(func $script/main:greet (result i32)", wat)
     runSource source |> assertRan "hello ada!\n[hello bob!\n]"
 
 [<Fact>]

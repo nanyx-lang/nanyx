@@ -16,9 +16,13 @@ let private typedModule (source: string) =
     Assert.True(errors.IsEmpty, $"Unexpected errors: %A{errors}")
     result.Typed.Value
 
-/// `source` compiled without inlining, since these tests are about how it is lowered.
+/// `source` compiled without inlining, since these tests are about how it is lowered. The report names a definition
+/// of the source's own as the source writes it, without the package and module the backend knows it by (see
+/// `ownDefinition`): what these tests read is which functions there are.
 let private compileWithReport (source: string) =
-    transpileTypedModuleWithOptions { WasmOptions.Default with Inline = false } (typedModule source)
+    let own (name: string) = if name.StartsWith(ownDefinition "") then name.Substring((ownDefinition "").Length) else name
+    let wat, report = transpileTypedModuleWithOptions { WasmOptions.Default with Inline = false } (typedModule source)
+    wat, { report with Functions = report.Functions |> List.map own; Specialisations = report.Specialisations |> List.map (fun (name, definition) -> own name, own definition) }
 
 /// The diagnostic the backend gives `source`, which type-checks but which it cannot compile.
 let private backendError (source: string) =
@@ -77,12 +81,12 @@ def main = {
 """
     let wat, report = compileWithReport source
     Assert.Equal<string list>([ "id#int"; "id#string"; "id#tags_ok"; "main" ], report.Functions)
-    Assert.Equal(1, countOccurrences "(func $id#int " wat)
-    Assert.Equal(1, countOccurrences "(func $id#string " wat)
-    Assert.Equal(1, countOccurrences "(func $id#tags_ok " wat)
-    Assert.Equal(2, countOccurrences "call $id#int\n" wat)
+    Assert.Equal(1, countOccurrences "(func $script/main:id#int " wat)
+    Assert.Equal(1, countOccurrences "(func $script/main:id#string " wat)
+    Assert.Equal(1, countOccurrences "(func $script/main:id#tags_ok " wat)
+    Assert.Equal(2, countOccurrences "call $script/main:id#int\n" wat)
     // A generic definition exists only as its specialisations.
-    Assert.Equal(0, countOccurrences "(func $id " wat)
+    Assert.Equal(0, countOccurrences "(func $script/main:id " wat)
     Assert.Equal(0, countOccurrences "(export \"id\"" wat)
 
 [<Fact>]
@@ -107,8 +111,8 @@ def main = {
     let wat, report = compileWithReport source
     for name in [ "wrap#int"; "wrap#string"; "orElse#int"; "orElse#string"; "roundTrip#int"; "roundTrip#string" ] do
         Assert.Contains(name, report.Functions)
-        Assert.Equal(1, countOccurrences $"(func ${name} " wat)
-    Assert.Contains("call $wrap#string\n    local.get $fallback\n    return_call $orElse#string", wat)
+        Assert.Equal(1, countOccurrences $"(func ${ownDefinition name} " wat)
+    Assert.Contains("call $script/main:wrap#string\n    local.get $fallback\n    return_call $script/main:orElse#string", wat)
 
 [<Fact>]
 let ``Records, tuples and nominal values go through the core IR`` () =
@@ -260,11 +264,11 @@ def main = {
     for name in [ "twice"; "plain#rec_x_int_y_int$known"; "main" ] do
         Assert.Contains(name, report.Functions)
     Assert.DoesNotContain("Point_show$fn", report.Functions)
-    Assert.Contains("""(func $plain#rec_x_int_y_int$known (param $value i32) (result i32)""", wat)
-    Assert.Contains("""return_call $Point_show""", wat)
+    Assert.Contains("""(func $script/main:plain#rec_x_int_y_int$known (param $value i32) (result i32)""", wat)
+    Assert.Contains("""return_call $script/main:Point_show""", wat)
     // A member that is not known, such as a `use` of a lambda chosen as the program runs, arrives in a parameter of its
     // own, after the function's own parameters.
-    Assert.Contains("""(func $twice (param $__ctx_Ask_ask i32) (result i64)""", wat)
+    Assert.Contains("""(func $script/main:twice (param $__ctx_Ask_ask i32) (result i64)""", wat)
 
 [<Fact>]
 let ``Floats, pipes, guards and for loops go through the core IR`` () =
@@ -307,7 +311,7 @@ dbg(broken(2))
     let wat, report = transpileTypedModuleWithOptions { WasmOptions.Default with Inline = false } result.Typed.Value
     // The script's statements are its entry point, run by the console host's `run`, which the module has too.
     let functions = withoutPrinters report.Functions
-    Assert.Equal<string list>([ "broken"; "fine" ], functions |> List.filter (fun name -> name = "broken" || name = "fine"))
+    Assert.Equal<string list>([ ownDefinition "broken"; ownDefinition "fine" ], functions |> List.filter (fun name -> name = ownDefinition "broken" || name = ownDefinition "fine"))
     Assert.Equal("__nanyx_start", List.last functions)
     Assert.Contains("call $__nanyx_crashed\n    unreachable", wat)
     Assert.Contains("(start $__nanyx_start)", wat)
@@ -368,7 +372,7 @@ def size: int -> int = { n ->
     // `WatPeephole`).
     let instructions =
         (functionText "size" wat).Split '\n' |> Array.map _.Trim() |> Array.filter (fun line -> not (line.StartsWith ";;")) |> String.concat "\n"
-    Assert.Matches(@"local\.(get|tee) \$\S+\ncall \$limit\n(?s:.*)i64\.mul\n(?s:.*)local\.get \$__checked_\d+\ni64\.ge_s", instructions)
+    Assert.Matches(@"local\.(get|tee) \$\S+\ncall \$script/main:limit\n(?s:.*)i64\.mul\n(?s:.*)local\.get \$__checked_\d+\ni64\.ge_s", instructions)
 
 [<Fact>]
 let ``A function that reads a field of any record is specialised for each layout it is given`` () =
@@ -385,8 +389,8 @@ def main = {
     Assert.Equal<string list>([ "nOf#int#rec_"; "nOf#int#rec_a_int"; "nOf#int#rec_a_int_b_int"; "main" ], report.Functions)
     // Each reads `n` from where its layout puts it, rather than looking the field up at run time.
     for name, load in [ "nOf#int#rec_", "i64.load"; "nOf#int#rec_a_int", "i64.load offset=8"; "nOf#int#rec_a_int_b_int", "i64.load offset=16" ] do
-        Assert.Contains($"(func ${name} (param $r i32) (result i64)\n    local.get $r\n    {load}\n  )", wat)
-    let specialisations = wat.Substring(wat.IndexOf "(func $nOf#")
+        Assert.Contains($"(func ${ownDefinition name} (param $r i32) (result i64)\n    local.get $r\n    {load}\n  )", wat)
+    let specialisations = wat.Substring(wat.IndexOf "(func $script/main:nOf#")
     Assert.DoesNotContain("call $__nanyx_open_field", specialisations)
 
 /// What the core IR lowers from `typed`, with no contexts, records or lifted functions.
@@ -448,7 +452,7 @@ let ``A function of 2,000 statements compiles on a 1 MB stack`` () =
     let source = String.concat "\n" ([ "def main = {"; "  def v0 = 0" ] @ statements @ [ "  v1000"; "}"; "" ])
     let typed = typedModule source
     let _, report = Nanyx.LargeStack.runWithStack (1024 * 1024) (fun () -> transpileTypedModuleWithReport typed)
-    Assert.Contains("main", report.Functions)
+    Assert.Contains(ownDefinition "main", report.Functions)
 
 [<Fact>]
 let ``A script of 2,000 top-level statements compiles on a 1 MB stack`` () =

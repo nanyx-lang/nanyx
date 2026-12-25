@@ -626,7 +626,7 @@
   )
   (export "script/other:message" (func $script/other:message))
 
-  (func $main (result i32) (local $__owned_0 i32)
+  (func $script/input:main (result i32) (local $__owned_0 i32)
     i32.const 316
     i32.const 264
     call $__nanyx_string_quote
@@ -636,7 +636,7 @@
     call $__nanyx_drop_string
     i32.const 264
   )
-  (export "main" (func $main))
+  (export "main" (func $script/input:main))
 
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value

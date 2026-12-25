@@ -246,6 +246,40 @@ let ``A program's tests are its root's, then each module's before those of the m
         result.Typed.Value.Tests |> List.map (fun test -> test.Module, test.Name, test.Definition))
 
 [<Fact>]
+let ``A program's root has its definitions under their names for the backend, and as it writes them for the tools`` () =
+    let modules = [ "util.nyx", "module util\nexport def twice = { n -> n * 2 }" ]
+    let source =
+        "module main\nimport util\ntype Point = (x: int)\ndef Point.show = { p -> \"{p.x}\" }\ndef helper = { n -> twice(n) }\n"
+        + "def total = { (count: int) ->\n  def doubled = helper(count)\n  def inner = { (helper: int) -> helper + 1 }\n  doubled + inner(count)\n}\n"
+    let result = compileImportingAll modules source
+    Assert.True(result.Diagnostics.IsEmpty, $"Unexpected diagnostics: %A{result.Diagnostics}")
+    let named (typed: TypedModule) =
+        typed.Module
+        |> List.choose (function Kind (Def (ValueDef(_, name, _, _))) when not (name.StartsWith "nanyx/") && not (name.StartsWith "__") -> Some name | _ -> None)
+    // As written, for the tools.
+    Assert.Equal<string list>([ "test/util:twice"; "Point.show"; "helper"; "total" ], named result.Typed.Value)
+    // Under their names, for the backend, with what is known of them by name.
+    let program = RootProgram.ofModule result.Typed.Value
+    Assert.Equal<string list>([ "test/util:twice"; "test/main:Point.show"; "test/main:helper"; "test/main:total" ], named program)
+    Assert.True(program.Types.ContainsKey "test/main:total")
+    Assert.Equal(Some "total", program.WrittenNames |> Map.tryFind "test/main:total")
+    // A reference the checker resolved to the definition is written by its name; a local of the same name is not.
+    let total = program.Module |> List.pick (function Kind (Def (ValueDef(_, "test/main:total", _, value))) -> Some value | _ -> None)
+    let names = ResizeArray<string>()
+    total
+    |> NyxCompiler.ExpressionRewrites.mapExpressionKinds (fun _ kind ->
+        match kind with
+        | IdentifierExpr name
+        | FunctionCall(name, _, _) -> names.Add name
+        | _ -> ()
+        kind)
+    |> ignore
+    Assert.Contains("test/main:helper", names)
+    Assert.Contains("helper", names)
+    // The program of a program is itself.
+    Assert.Same(program, RootProgram.ofModule program)
+
+[<Fact>]
 let ``A field read in an imported definition keeps no definition attached under the field's name`` () =
     let modules = [ "span.nyx", "module span\nexport type Span = (first: int, last: int)\nexport def width = { (s: Span) -> s.last - s.first }" ]
     let result = compileImportingAll modules "module main\nimport span\ndef x = width(Span(first = 1, last = 4))"

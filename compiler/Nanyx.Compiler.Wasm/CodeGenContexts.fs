@@ -335,6 +335,7 @@ let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string
 /// that nothing constrains, holds nothing. Only these need a version that waits (see `WaitingMember`), so a program
 /// whose workflows never wait has none, and no state machine for one.
 let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<string>) : Set<string> =
+    let typed = RootProgram.ofModule typed
     let calleeTypes = typed.InlinedCalleeTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
     let rec mayWait (generic: Map<int, string option>) (ty: Ty) =
         match ty with
@@ -443,6 +444,7 @@ let waitingVersionsOf (layouts: ContextLayouts) (name: string) : (ContextMemberK
 /// The contexts each of `defs`, the top-level functions, declares, as the type checker found them
 /// (`TypedModule.ContextTypes`), by the function's name, its symbol being declared in the file of its value.
 let declaredContextsOf (typed: TypedModule) (defs: (string * TypeExpr option * Expression) list) : Map<string, Ty list> =
+    let typed = RootProgram.ofModule typed
     let bySymbol =
         typed.Symbols
         |> Map.values

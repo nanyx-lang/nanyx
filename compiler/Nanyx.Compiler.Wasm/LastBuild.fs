@@ -24,6 +24,7 @@ let private binaries = ConditionalWeakTable<string, byte array>()
 
 /// What `transpile` gives for `typed` compiled with `options`; or what it gave before for the same module and options.
 let transpiled (options: WasmOptions) (typed: TypedModule) (transpile: unit -> Result<string, Diagnostic>) : Result<string, Diagnostic> =
+    let typed = RootProgram.ofModule typed
     if not Enabled then transpile ()
     else
         let kept = texts.GetValue(typed, fun _ -> ref [])

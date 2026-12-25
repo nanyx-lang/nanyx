@@ -31,7 +31,7 @@
 
   (data (i32.const 256) "\00\00\00\00R\00\00\0012:27: error NYX0201: Type mismatch: 'bool' vs 'int' (deferred from compile time)\0a\00\00")
 
-  (func $inRange (param $x_i64 i64) (param $lo_i64 i64) (param $hi_i64 i64) (result i32)
+  (func $script/main:inRange (param $x_i64 i64) (param $lo_i64 i64) (param $hi_i64 i64) (result i32)
     local.get $x_i64
     local.get $lo_i64
     i64.ge_s
@@ -40,9 +40,9 @@
     i64.le_s
     i32.and
   )
-  (export "inRange" (func $inRange))
+  (export "inRange" (func $script/main:inRange))
 
-  (func $check (param $a i32) (param $b i32) (result i64)
+  (func $script/main:check (param $a i32) (param $b i32) (result i64)
     local.get $a
     local.get $b
     i32.or
@@ -55,9 +55,9 @@
       )
     )
   )
-  (export "check" (func $check))
+  (export "check" (func $script/main:check))
 
-  (func $main (result i64)
+  (func $script/main:main (result i64)
     i32.const 264
     call $__nanyx_write_stderr
     call $__nanyx_deferred
@@ -75,5 +75,5 @@
       )
     )
   )
-  (export "main" (func $main))
+  (export "main" (func $script/main:main))
 )
