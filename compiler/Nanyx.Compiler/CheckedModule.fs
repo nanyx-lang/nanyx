@@ -81,6 +81,11 @@ type internal CheckedModule =
       OwnAssociatedArguments: Map<NodeId, Map<string, Ty>>
       /// The module as parsed, before desugaring.
       Syntax: Module
+      /// The module's other files, if it is split across files (see `PartialModules`).
+      Fragments: string list
+      /// Whether it was checked as the root of a program, and holds the program gathered from every module it reaches
+      /// (see `Inlined`): what it holds is then of their bodies too, not of what they show alone.
+      IsProgram: bool
       /// The expressions made up for each node of `Syntax` (see `CompileResult.Lowered`).
       Lowered: Map<NodeId, NodeId list>
       /// The doc comments of the module's file (see `CompileResult.DocComments`).

@@ -150,6 +150,16 @@ file isn't kept. So typing in a small file that imports a large module
 does not check the large one again on every change. A package build also hands each file's compile the modules the
 files before it checked (`Package.build`).
 
+A kept check stands on less than the text of every file it read. When one of those files has changed, it still
+stands if the module's own files read the same and each module it merged shows what it showed the check
+(`Compiler.keptCheck`, [Compilation](compilation)): what a module shows holds nothing of a body, so an edit to a
+body checks that module again and none that imports it, and an edit to a type, an export or an import checks those
+that import it too. A module with an error is not stood on: its importers are checked again, and report it through
+their imports. The check of a program's root is the exception. It holds the program gathered from every module it
+reaches, their bodies too, so it stands only while every file it read reads the same. A package's file is checked as
+a root only if it is one: it has an entry point, or it is the root the build makes up
+(`CheckedFor.ForPackageFile`); any other is checked as an import of it is, and holds what is its own.
+
 One module, `nanyx/prelude`, is never imported by name: the compiler imports it, unqualified, into every
 other module, so its definitions are what a file sees with no imports at all. A module's own definitions
 and its explicit imports take precedence over the prelude's, so a module can define its own `proc`.

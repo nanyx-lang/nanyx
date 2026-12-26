@@ -40,6 +40,10 @@ module internal ImportMerging =
           ImportedFiles: Map<SymbolId, ImportedFile>
           /// The module's re-exports as each is merged, with the module it re-exports from.
           ReExports: ReExported list
+          /// What a module shows as the compilation has it now, by its origin, if it has it: a module that re-exports
+          /// another was checked with the other as it was then, and may have been kept since (see `Compiler.keptCheck`),
+          /// while the other was checked again and says where its definitions are now.
+          ShownNow: ModuleOrigin -> Shown option
           /// The modules merged, by `originKey`.
           Merged: Set<string>
           /// The same, in the order they were first merged (see `CheckedModule.Imports`).
@@ -620,7 +624,7 @@ module internal ImportMerging =
                 | Some [] -> merged
                 | names ->
                     let reImport = { Source = reExported.Item.Source; Alias = item.Alias; Selection = names; Span = SourceSpan.none }
-                    mergeWithReExports preludeKey reExported.Origin reImport through reExported.Shows merged |> fst) merged
+                    mergeWithReExports preludeKey reExported.Origin reImport through (merged.ShownNow reExported.Origin |> Option.defaultValue reExported.Shows) merged |> fst) merged
         merged, through
 
     /// Merges the import `item` as written. `as m & (a, b)` is an import under `m` and an import of `a` and `b`

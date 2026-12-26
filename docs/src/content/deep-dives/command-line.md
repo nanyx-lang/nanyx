@@ -259,10 +259,12 @@ and bytes, and must hash the same for the kept build to stand. The key also hold
 of the files beside the compiler, where the packages it ships and their checks are, so that a compiler built again
 from a changed package is another compiler.
 
-Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read, and checks it
-again when one has changed, whether a build checked it as an import or as a file of the package (`keptCheck`), so a
-warm build checks only the files that changed and those that import them, and lints only those
-([Linters](linters#running-them)); and the package store reads the lockfile and
+Its caches need nothing more: `Library.checkedSourceFiles` keeps a module with the files its check read and what
+the modules it merged showed it, and checks it again when its own files have changed or one of those modules shows
+something else, whether a build checked it as an import or as a file of the package (`keptCheck`), so a warm build
+checks only the files that changed and those that import a file whose types, exports or imports changed, and lints
+only those ([Linters](linters#running-them)). On the 10,000-line program, an edit to the body of a function 62 of
+its 77 files reach checks one file and the program's root, 0.2 s where it was 1.3 s. The package store reads the lockfile and
 the cache as they are. Every build reads the manifests of its packages, its host and its linters again, but a manifest
 whose text is the same as last time isn't parsed again (`Manifest.parse`), nor type-checked again
 (`ManifestTypes.check`): the official linter's manifest alone took about 4 ms to parse on every edit under `--watch`. A file whose check is reused is given the compile made of it before, its types resolved and
@@ -298,7 +300,7 @@ another.
 And they keep each function's lowering to the core IR (`LowerCache.fs`). Lowering reads the typed module through
 tables that write each read down (`LowerReads.fs`): its definition and others', the types of their nodes, the contexts
 they require, and so on. A module the server didn't check again keeps its nodes' ids, so a definition an edit didn't
-touch reads the same nodes. A module it did check again, the edited file and those that import it, has new ids for
+touch reads the same nodes. A module it did check again, the edited file and those that had to be checked with it, has new ids for
 the same code, so the next compile pairs them: when a definition's read finds the same code at the same places, its
 nodes' ids then and now are paired as the two are walked side by side, and a later read by one of the old ids reads by
 the new (`LowerReads.replayed`). The pairing is shared by every function a compile replays (`LowerReads.Pairings`), so

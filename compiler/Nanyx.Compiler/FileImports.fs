@@ -53,9 +53,12 @@ module FileImports =
             Some (Diagnostics.at DiagnosticCodes.PathImportWithoutAlias item.Span $"An import of a file path needs an alias for what the file exports{example}" |> Diagnostics.about path)
         | _ -> None
 
-    /// The errors for importing, with `item`, a file that declares the module name `name` (if any) and is `syntax` as
-    /// parsed: a named module imported by its path, and an entrypoint.
-    let importedFile (item: ImportItem) (name: string option) (syntax: Module) : Diagnostic list =
+    /// Whether a file that is `syntax` as parsed is an entrypoint: it has top-level statements.
+    let isEntrypoint (syntax: Module) : bool = syntax |> List.exists (function Kind (Expr _) -> true | _ -> false)
+
+    /// The errors for importing, with `item`, a file that declares the module name `name` (if any) and is an entrypoint
+    /// or not (see `isEntrypoint`): a named module imported by its path, and an entrypoint.
+    let importedFile (item: ImportItem) (name: string option) (entrypoint: bool) : Diagnostic list =
         let shown =
             match item.Source with
             | PathImport path -> path
@@ -66,7 +69,7 @@ module FileImports =
                 [ Diagnostics.at DiagnosticCodes.NamedModuleImportedByPath item.Span $"'{path}' declares the module name '{name}', so it is imported by its name, with `import {name}` in a file of its package, not by file path" |> Diagnostics.about path ]
             | _ -> []
         let entrypoint =
-            if syntax |> List.exists (function Kind (Expr _) -> true | _ -> false) then
+            if entrypoint then
                 [ Diagnostics.at DiagnosticCodes.EntrypointImported item.Span $"'{shown}' has top-level statements, so it is an entrypoint and cannot be imported: move the definitions to share into a file without top-level statements" |> Diagnostics.about shown ]
             else
                 []

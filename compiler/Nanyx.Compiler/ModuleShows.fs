@@ -14,6 +14,8 @@ open Nanyx.Engine
 type internal Shown =
     { /// The declared module name, if any.
       Name: string option
+      /// Whether its file has top-level statements, so that it is run and can't be imported (see `FileImports`).
+      IsEntrypoint: bool
       /// The names of the values it exports (see `ModuleLinking.exportedValues`), and of the types and contexts (see
       /// `ModuleLinking.exportedTypes`).
       ExportedValues: Set<string>
@@ -157,6 +159,7 @@ module internal ModuleShows =
                   checkedModule.Typed.AmbientMembers |> List.map _.Definition |> Set.ofList ]
         let renames = ModuleLinking.programRenames checkedModule |> Map.filter (fun name _ -> called.Contains name)
         { Name = checkedModule.Name
+          IsEntrypoint = FileImports.isEntrypoint checkedModule.Syntax
           ExportedValues = exportedValues
           ExportedTypes = exportedTypes
           OwnExportedTypes = ModuleLinking.exportedTypeNames checkedModule.Own
