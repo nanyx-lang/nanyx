@@ -300,7 +300,9 @@ Some of those number something the first time they're asked. The cache keeps the
 answers, in order. The next compile asks the module the same questions again, in that order, so they number what the
 emit would have numbered, and it uses the text if every answer is the same. Static data is named by token
 ([Memory management](./memory-management#allocator)), so a literal moving elsewhere changes no answer. An entry no
-compile has used for two compiles is dropped.
+compile has used for two compiles is dropped. A function the passes before gave back as the object it was is found
+by that object, with no comparison of its body: one emitted with no export, and one emitted with an export, as each
+test is, by the export's name too.
 
 They keep what inlining makes of each function too (`InlineCache.fs`), in the same way. Inlining into a function reads
 the function as it was lowered, and asks the module about others as it goes: a callee as it is by then, inlined into

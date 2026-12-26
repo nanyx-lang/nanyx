@@ -64,6 +64,12 @@ let private entries = ConcurrentDictionary<Key, Entry>()
 /// its key into `entries`, whose other versions of a function of the same name it would be compared with, body and all.
 let private byFunction = System.Runtime.CompilerServices.ConditionalWeakTable<Function, Key * Entry>()
 
+/// The same for a function emitted with an export, as each test is, by the function and the export's name. Its key holds
+/// a copy of the function under another name, a new object at each build, so that without this an exported function
+/// an edit didn't touch was found in `entries` by comparing its whole body with the copy kept there.
+let private byExported =
+    System.Runtime.CompilerServices.ConditionalWeakTable<Function, ConcurrentDictionary<string, Key * Entry>>()
+
 /// How many emits the cache has answered, for the tests.
 let mutable internal Hits = 0
 let mutable private build = 0
@@ -132,19 +138,37 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
             | Some name -> keyOf context { func with Name = func.Name + " " + name }
             | None -> keyOf context func
         let current = Volatile.Read &build
+        let ofTheFunction =
+            match exportName with
+            | None ->
+                match byFunction.TryGetValue func with
+                | true, (seen, entry) when seen.Settings = key.Settings -> Some entry
+                | _ -> None
+            | Some name ->
+                match byExported.TryGetValue func with
+                | true, exported ->
+                    match exported.TryGetValue name with
+                    | true, (seen, entry) when seen.Settings = key.Settings -> Some entry
+                    | _ -> None
+                | false, _ -> None
         let found =
-            match exportName, byFunction.TryGetValue func with
-            | None, (true, (seen, entry)) when seen.Settings = key.Settings -> Some entry
-            | _ ->
+            match ofTheFunction with
+            | Some entry -> Some entry
+            | None ->
                 match entries.TryGetValue key with
                 | true, entry -> Some entry
                 | false, _ -> None
+        // The entry is the function's from now on, whichever way it was found.
+        let keep (entry: Entry) =
+            match exportName with
+            | None -> byFunction.AddOrUpdate(func, (key, entry))
+            | Some name -> byExported.GetValue(func, fun _ -> ConcurrentDictionary<string, Key * Entry>()).[name] <- (key, entry)
         match found with
         // A question whose answer differs stops the replay, so the questions after it are asked again by the emit itself.
         // Those before it were asked as the emit asks them, so numbering them again is harmless.
         | Some entry when answersSame context func entry.Asked ->
             entry.Used <- current
-            if exportName.IsNone then byFunction.AddOrUpdate(func, (key, entry))
+            keep entry
             Interlocked.Increment &Hits |> ignore
             entry.Emitted
         | _ ->
@@ -154,5 +178,5 @@ let emitFunction (context: EmitContext) (func: Function) (exportName: string opt
             if not (asked |> Seq.exists (function ProbeId _ -> true | _ -> false)) then
                 let entry = { Asked = List.ofSeq asked; Emitted = emitted; Used = current }
                 entries[key] <- entry
-                if exportName.IsNone then byFunction.AddOrUpdate(func, (key, entry))
+                keep entry
             emitted
