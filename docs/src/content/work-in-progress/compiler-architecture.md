@@ -849,6 +849,29 @@ Three things the steps have to settle, each where it is met:
 Each step is compared with the cache it replaces over the suite before the cache is deleted, and each has its
 budget, as [Guards](#guards) has it. `KeptCompiles`, `TestChanges` and the kept test root stay as they are.
 
+**What a spike of step 4.2 found** (26 December 2026, not merged). Lowering was given a way to skip the replay of
+a function no change reaches: each kept lowering was filed under every key it read, a node's id or a name, a build
+said which keys belonged to definitions that were not the ones the build before had, and a lowering none of them
+reached was given back as it was. Run beside the replay on the 10,000-line program, over edits to a leaf body and
+to a core body, it was never wrong: no lowering it would have skipped failed its replay. It also saved nothing,
+for three reasons, each of which changes a step above.
+
+- **Lifting lambdas makes a third of the program anew at every build.** After an edit to one leaf function, 676 of
+  1,972 definitions had nodes with new ids: the 26 of the edited module, and 650 in modules nothing touched, each
+  a definition with a lambda in it, which lifting writes again with new nodes each time. So half the kept lowerings
+  were reached by changes that were not changes. Step 4.1 has to tell a definition as it is before lifting, or
+  lifting has to give back the definition it gave before.
+- **A key at a time is too fine.** The program has 50,000 nodes. Filing each lowering under each node it read,
+  and looking each changed node up, cost what the replays it saved did. The inputs are a definition's, two each,
+  as this section has them, and a lowering is filed under the definitions it read, a handful. That needs each node
+  to be known by its definition, an index kept a definition at a time.
+- **Only a fifth of the lowerings could be skipped at all**, since the rest read by a key that is neither a node
+  nor a name. Those keys hold nodes and names, and are a definition's too.
+
+A replay costs 67 microseconds a function, 0.16 s for the program. To be worth having, finding that a function
+stands has to cost a hundredth of that, which a count of changed definitions against a handful of names does and a
+walk of its reads does not.
+
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
