@@ -726,7 +726,7 @@ and the new run side by side across the whole test suite first, and must agree.
 | 0. The spine | Names, fingerprints, the engine and the store, as new code with its own tests. Nothing uses them yet. | The engine answers, keeps, checks and cuts off as this page says, in memory and from disk, on questions made up for its tests. |
 | 1. Names | Every definition has its name, and the backend uses it. | Renaming by import is gone. `ownRenames` goes in stage 4, with the names the compiler calls ([Where the steps stand](#where-the-steps-stand)). |
 | 2. Imports are scope | `Declared`, `Syntax`, `Resolved`, `Checked` and `Signature` as questions, `Checked` a module's definitions at a time for now, around today's checker. An import puts names in scope and copies nothing. | `ImportMerging` and `Inlined` are gone; the root gathers the program. |
-| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `checkedSourceFiles`, `KeptCompiles` and the checked library's modules are gone. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
+| 3. Cut-off and the store | Answers are kept on disk and stand while their reads do. Shipped answers stand unlooked at. The short way, for `check`. | `KeptCompiles` and the checked library's modules are gone; `checkedSourceFiles` goes before it, in step 2.5.3. An edit that changes no type rechecks the definitions of one file. A `check` with nothing changed is no slower than `KeptRun` made it. |
 | 4. Functions as answers | `Lowered`, `Summary`, `Optimised`, `Emitted`, `Reach` and `Places` as questions; emit leaves names in, and holds no place in a file. A tag's hash comes from its name. A function gives a tag back in one form. First, a table of the definitions the compiler calls, which every pass asks in place of comparing a name with a constant; then those definitions take their names ([Where the steps stand](#where-the-steps-stand)). | The backend's caches are gone, and so are second versions that give a tag's parts. The library's functions are shipped. `OwnRenames` is gone. |
 | 5. The linker | Linking, binary out, the two kinds of build, numbers that only grow, `Compiled`, `Outcome`, Winch for development builds. | The text is no longer the route to a binary. `nanyx hello` compiles its own line. A `run` with no edit compiles nothing for the machine. `KeptRun`, `TestChanges` and `WatchedTests` are gone. The two kinds of build print the same across the suite. |
 | 6. Checking by definition | `Checked` on one definition, with cells filled in place. | `Solving`, `CheckedModule` and `TypedModule` are gone. An edit to one body checks one definition. |
@@ -825,9 +825,10 @@ members of ambient contexts an import carries, which go with how contexts are ca
 **Tables that step 2.5 turns into answers.** What each module says of itself for a program is kept in tables beside
 the module, by the module's identity, as the renames and an import's contribution were before them:
 `ModuleLinking`'s `keptRenames`, `keptProgramItems`, `keptProgramInstances`, `keptProgramTypes`,
-`keptProgramContexts` and `keptProgramNames`, `ImportMerging`'s `contributions`, and `RootProgram`'s `kept`. Each
-is a cache of its own, which [rule 1](#the-rules) ends. They are a module's own program, and become its answers
-when the engine first answers the compiler's questions.
+`keptProgramContexts` and `keptProgramNames`, `ImportMerging`'s `contributions`, and `RootProgram`'s `kept`. Step
+2.5.2 added two of the same kind, `ModuleShows`' `kept` and `fingerprints`. Each is a cache of its own, which
+[rule 1](#the-rules) ends. They are a module's own program and what it shows, and become its answers when the
+engine first answers the compiler's questions.
 
 ## Step 2.5, in steps
 
@@ -900,7 +901,8 @@ written as bytes, which 2.5.2 does for the part importers read and nothing yet d
   and `Engine`, which answers a question, keeps the answer with what it read, finds a kept answer to stand or works
   it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
-  it asks through, so work that moves to another thread still asks through it. Nothing in the compiler uses it yet.
+  it asks through, so work that moves to another thread still asks through it. The compiler uses its `Fingerprint`
+  and asks it nothing yet.
 - **Groups** (in the engine): a question may give a way to work a group of its answers out together. A cycle among
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
@@ -1047,9 +1049,12 @@ written as bytes, which 2.5.2 does for the part importers read and nothing yet d
   syntax node's number, and each type variable numbered by where the writing first meets it
   (`ModuleShows.bytes`, `BinaryData.writeCanonical`), and its fingerprint is of those bytes. An edit to a body, a
   blank line or a comment leaves the fingerprint as it was; an edit to a type, an export or an import doesn't. It
-  was compared over the suite before it was merged: each module the tests check was checked twice more, as it is
-  and two lines lower, some 17,500 comparisons, and all three fingerprints agreed once two names stopped being
-  made from a line and from the process's counter.
+  was compared over the suite before it was merged: each module the tests compile from, a program's root, was
+  checked twice more, as it is and two lines lower, some 17,500 comparisons, and all three fingerprints agreed
+  once two names stopped being made from a line and from the process's counter. A module checked only as an import
+  was not checked again so. What a module shows still holds the machine's paths, in the home of each type and
+  unit and in the symbol of a file that declares no module, which is no matter in one process and must be gone
+  before stage 3 writes it to the store ([rule 6](#the-rules)).
 - A kept check stands on what its imports show (`Compiler.keptCheck`): while a module's own files read the same
   and each module it merged has no error and shows what it showed the check, the check is not made again, though
   a file one of them read has changed. An edit to a body checks its module again and no module that imports it; an
