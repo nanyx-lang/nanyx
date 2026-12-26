@@ -780,6 +780,98 @@ module shows as one (steps 2.5.3.2 and 2.5.3.3), files checked together through 
 [rule 1](#the-rules) is not kept. What is built in the backend meanwhile is built to the design's shape, a
 function at a time and by name, so that it becomes stage 4's questions and is not written twice.
 
+## Stage 4, as it is taken
+
+Stage 4 has each of the backend's passes as a question of one function. It is taken before the checker's own
+questions are finished ([The order, changed](#the-order-changed-on-26-december-2026)), so it can't start where the
+design has it start, from `Checked` of a definition. This says where it starts from, and in what steps.
+
+**What an edit costs today, and why.** The backend already keeps what each pass made of each function, in a cache
+of the pass's own: `LowerCache`, `InlineCache`, `FunctionMemo`, `EmitCache`. Measured after an edit to one leaf
+function of the 10,000-line program, 2,372 of the 2,414 functions come out of lowering as the objects they were,
+and 1,094 of the 1,096 that are emitted. Nothing is made again that needn't be. The second it takes goes on
+proving that, a function at a time: lowering reads again everything each function read, inlining asks each
+function's questions again, emit asks each one's again, and the passes between walk every function to find that
+it is the same. Each proof is small, there are some 2,400 functions and twenty passes, and none of it is less for
+an edit that touched one function than for one that touched a hundred.
+
+The engine was built for this. With each answer it keeps the answers that read it, and after a change it looks
+only at what the change reaches ([The engine](#the-engine), asking forward). A function no change reaches is not
+looked at, so an edit costs by what it touches. What the backend lacks is the thing a change is a change to.
+
+**What a build tells the engine.** For each definition of the program, by name, two inputs:
+
+- **Its body**: what the checked module holds of the definition, its syntax and the types, instances and contexts
+  the checker found at its nodes, written without a place in a file or a node's number, as what a module shows is
+  ([Built so far](#built-so-far)). An edit above a definition, or a check of its module again, leaves it as it was.
+- **Its signature**: its type, the contexts it requires and what a caller is told of its parameters, which is what
+  another definition's lowering reads of it.
+
+A build tells them a module at a time. A module whose check is the one the build before had, as every module an
+edit didn't reach now is, is told again by nothing at all; one that was checked again has each of its definitions
+written and fingerprinted, and those that come out as they were change nothing. So telling costs by the modules an
+edit rechecks, which the first part of step 2.5.3 made few.
+
+What every function reads of the program as a whole, as the layouts of its contexts, is one more input, and a
+change to it reaches every function, as it empties `LowerCache` today.
+
+**A pass as a question.** Each pass keeps the passes it has, and is asked through the engine. `Lowered` for a
+function runs today's lowering, which already writes down every read it makes of the typed module (`LowerReads`).
+Each such read is of some definition's body or signature, so what it wrote down says which inputs the answer
+read. The functions it calls are named in its answer, and whoever asked for it asks for those: nothing asks for a
+function from inside another's lowering, so functions that call each other are no cycle. The same holds pass by
+pass: what `InlineCache` writes down of inlining into a function, and `EmitCache` of emitting one, are the reads
+of those questions.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 4.1 Definitions told | The two inputs of each definition, written canonically, told a module at a time. Nothing reads them yet. | Over the suite, a definition has the same two fingerprints after its module is checked again and after it is moved down its file, and others after an edit to its body or its type. |
+| 4.2 `Lowered` | Lowering a function is a question, whose reads are the definitions its lowering wrote down. | `LowerCache` and its replay are gone. A budget: an edit to one body lowers the functions of that definition, and looks at no other. |
+| 4.3 What a caller is told | `Summary` for a function: what inlining and reference counting read of it today from the whole program, as whether it is in a cycle or called once, and which parameters it owns. Functions that call each other are summarised as a group. | Inlining and ownership read summaries, and no pass after lowering walks every function. |
+| 4.4 `Optimised` | Inlining, the passes between and reference counting as one question of a function, reading the summaries, and the bodies only of what it inlines. | `InlineCache` and `FunctionMemo` are gone. A budget: an edit to a body optimises that function and those that inline it. |
+| 4.5 `Emitted` | A function's text, then its bytes, with what it names left as names. | `EmitCache` is gone. This is where stage 5's linker takes over. |
+
+Three things the steps have to settle, each where it is met:
+
+- **Places.** A lowered function holds the lines its code came from, so that a crash can name them, and a
+  definition moved down its file would be lowered again. [Narrow reads](#narrow-reads) has a function hold places
+  within its definition; until `Start` is a question, a body's input holds how far each of its nodes is from the
+  definition's first line, and the first line is told apart.
+- **Numbers given in order.** Emit asks the module for a tag's number, a function's table slot and a probe's
+  number, each given the first time it is asked, so a function's text depends on which functions were emitted
+  before it. `EmitCache` asks every function's questions again in order to keep that so. Left as names, they are
+  the linker's ([Linking](#linking)); until then step 4.5 keeps the order by asking in the order of the
+  functions' names.
+- **What inlining marks.** Inlining into a function marks the functions it inlines as placed, which later
+  functions read. That is a write to the module from inside a pass, and it becomes part of what a function's
+  `Optimised` answer says, gathered by whoever asks.
+
+Each step is compared with the cache it replaces over the suite before the cache is deleted, and each has its
+budget, as [Guards](#guards) has it. `KeptCompiles`, `TestChanges` and the kept test root stay as they are.
+
+**What a spike of step 4.2 found** (26 December 2026, not merged). Lowering was given a way to skip the replay of
+a function no change reaches: each kept lowering was filed under every key it read, a node's id or a name, a build
+said which keys belonged to definitions that were not the ones the build before had, and a lowering none of them
+reached was given back as it was. Run beside the replay on the 10,000-line program, over edits to a leaf body and
+to a core body, it was never wrong: no lowering it would have skipped failed its replay. It also saved nothing,
+for three reasons, each of which changes a step above.
+
+- **Lifting lambdas makes a third of the program anew at every build.** After an edit to one leaf function, 676 of
+  1,972 definitions had nodes with new ids: the 26 of the edited module, and 650 in modules nothing touched, each
+  a definition with a lambda in it, which lifting writes again with new nodes each time. So half the kept lowerings
+  were reached by changes that were not changes. Step 4.1 has to tell a definition as it is before lifting, or
+  lifting has to give back the definition it gave before.
+- **A key at a time is too fine.** The program has 50,000 nodes. Filing each lowering under each node it read,
+  and looking each changed node up, cost what the replays it saved did. The inputs are a definition's, two each,
+  as this section has them, and a lowering is filed under the definitions it read, a handful. That needs each node
+  to be known by its definition, an index kept a definition at a time.
+- **Only a fifth of the lowerings could be skipped at all**, since the rest read by a key that is neither a node
+  nor a name. Those keys hold nodes and names, and are a definition's too.
+
+A replay costs 67 microseconds a function, 0.16 s for the program. To be worth having, finding that a function
+stands has to cost a hundredth of that, which a count of changed definitions against a handful of names does and a
+walk of its reads does not.
+
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
