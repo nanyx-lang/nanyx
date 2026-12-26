@@ -937,6 +937,11 @@ build's order.
 | 2.5.3.3 `Checked`, asked | A module's check is a question that reads its files' `Parsed` and what each module it merged shows. The check of a program's root is one too, and reads the checks of every module it reaches, whose bodies it holds. | `checkedSourceFiles` and `keptCheck` are gone. The budgets of the first part hold as counts of the engine's: an edit to a body checks one module and the root; an edit to a type checks those that import it too. |
 | 2.5.3.4 Checked together | A build asks for the checks of its files together (`Engine.AskAll`). | `ParallelChecks` is gone, and a fresh build is no slower than with it. |
 
+Step 2.5.3.1 is done, but for one thing its row says: every compilation of a process parses in one world, the
+disk's, whatever reader it was given, since a parse needs only the text it is told. That is safe because the world
+gives a caller the parse of the text the caller told it, and parses apart for one that told it another meanwhile.
+A compilation is given a world of its own reader's in 2.5.3.3, where a check reads files through it.
+
 Each is compared with what it replaces over the suite before the old is deleted. `KeptCompiles`, the kept compile
 of a test root and the checked files of packages stay until stage 3, which is where what they keep is written to
 the store.
@@ -947,7 +952,7 @@ the store.
   it out again, cuts off where an answer comes out as it was, answers one question once however many ask at once, and
   reports a question that asks for itself, in one asker or between two, as a cycle. A question is handed the `Asker`
   it asks through, so work that moves to another thread still asks through it. The compiler uses its `Fingerprint`
-  and asks it nothing yet.
+  and asks it for each file's parse (see A world, below).
 - **Groups** (in the engine): a question may give a way to work a group of its answers out together. A cycle among
   such answers, through whatever other questions, is worked out that way and not reported; the group grows if it
   meets more of itself; a question that knows its group from the start asks for it as one. Two tasks that each begin
@@ -1100,6 +1105,14 @@ the store.
   was not checked again so. What a module shows still holds the machine's paths, in the home of each type and
   unit and in the symbol of a file that declares no module, which is no matter in one process and must be gone
   before stage 3 writes it to the store ([rule 6](#the-rules)).
+- **A world** (`World`, in `World.fs`, step 2.5.3.1): a reader and an engine, and the first question the compiler
+  asks through the engine, `Parsed`, with a file's text as its input. `ParsedFiles` is gone. A parse is written as
+  the text it is of, so its fingerprint is the text's and no tree is written out to make one. A check no longer
+  takes a file's parse away: every check of a file from one text reads the same tree, with the same nodes' ids,
+  which the suite passed with before the switch. The engine can be told to give no asking up when an input changes
+  (`Engine.GivesUp`), which a process of many compilations at once needs: a change to one's file would otherwise
+  give up every other's asking. `world.budgets` holds that a build with nothing changed parses nothing, and an
+  edit to one file parses one.
 - A kept check stands on what its imports show (`Compiler.keptCheck`): while a module's own files read the same
   and each module it merged has no error and shows what it showed the check, the check is not made again, though
   a file one of them read has changed. An edit to a body checks its module again and no module that imports it; an

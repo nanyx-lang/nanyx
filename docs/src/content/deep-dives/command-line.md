@@ -122,11 +122,14 @@ an error is checked each time, for its diagnostics.
 
 A build then reads each source file for the module it declares and whether it has an `@entry`
 (`PackageModules.readDeclaration`), several files at once (`PackageModules.readAhead`), and for the files it imports
-(`ParallelChecks`), before it checks it. All three start from the file's syntax, so it is parsed once: `ParsedFiles`
-keeps what the first of them parsed, by the file's path with the text it was parsed from, and the file's check takes
-it away, since a module's check owns its syntax and a second check of the file must have nodes of its own. A check that
-writes a package's checked file parses the file itself (`ParsedFiles.afresh`): its nodes' ids must be given after it
-starts (`CheckedPackages`).
+(`ParallelChecks`), before it checks it. All three start from the file's syntax, so it is parsed once: the parse is
+asked of a world (`World.Parsed`, in `World.fs`), which is a reader and the engine that keeps what is worked out from
+what it read ([The compiler's architecture](../work-in-progress/compiler-architecture#the-second-part-of-step-253)).
+The file's text is the engine's input and its parse an answer, kept until the file is given other text. A later
+check of the file from the same text is given the same parse, so its nodes keep their ids from one check to the
+next. Source that is no file's is parsed where it is asked for and kept by nobody. A check that writes a package's
+checked file parses the file itself (`World.ParsedAfresh`): its nodes' ids must be given after it starts
+(`CheckedPackages`).
 
 On the same package of 10,000 lines, a `nanyx check` in a process of its own takes about 1.8 s with both, against
 2.15 s without.

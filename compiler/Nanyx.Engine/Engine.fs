@@ -473,8 +473,16 @@ and [<Sealed>] Engine(store: Store) =
     /// Whether an input's value has changed since the command's asking `asker` is part of began.
     member private _.Overtaken(asker: Asker) = asker.Started <> Volatile.Read &changes
 
+    /// Whether an asking under way when an input changes is given up, as it is unless this is set to false. An
+    /// editor wants it so: the text it asked about is no longer there. A process whose commands each read their own
+    /// files, several at once, does not: a change to one command's file would give up every other's asking. An
+    /// asking that goes on gives an answer that may be of some inputs as they were and some as they are, as a
+    /// command that reads files while they are saved has always given; what it finished after the change is still
+    /// not known to stand, and the next asking looks at it.
+    member val GivesUp = true with get, set
+
     member internal this.ReadFrom(asker: Asker, input: Input<'key, 'value>, key: 'key) : 'value =
-        if this.Overtaken asker then raise AskingGivenUp
+        if this.GivesUp && this.Overtaken asker then raise AskingGivenUp
         let kept = this.Told(input, key)
         kept.Refresh asker |> ignore
         let held = kept.Held
@@ -496,7 +504,7 @@ and [<Sealed>] Engine(store: Store) =
     /// the answer itself is `wanted`, and not only whether it stands, it is there to be read.
     member private this.Ensure(asker: Asker, question: Question<'key, 'answer>, key: 'key, kept: Kept, wanted: bool) : Held =
         // An asking a change has overtaken stops at the next thing it asks.
-        if this.Overtaken asker then raise AskingGivenUp
+        if this.GivesUp && this.Overtaken asker then raise AskingGivenUp
         let standing = if kept.Stands then kept.Held else null
         if not (isNull standing) && (standing.Loaded || not wanted) then standing
         else
@@ -619,6 +627,6 @@ and [<Sealed>] Engine(store: Store) =
                 ensure ()
         let held = ensure ()
         // An answer that was worked out while an input changed is not given: it may be of what is no longer there.
-        if this.Overtaken asker then raise AskingGivenUp
+        if this.GivesUp && this.Overtaken asker then raise AskingGivenUp
         asker.Note(kept, held.Fingerprint)
         unbox<'answer> held.Answer

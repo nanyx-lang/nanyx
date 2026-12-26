@@ -38,6 +38,25 @@ let ``An asking under way when an input changes is given up, and the next gives 
     Assert.Equal<Map<string, int>>(Map [ "waiting", 1; "waiting looked at", 1 ], work)
 
 [<Fact>]
+let ``An engine that gives nothing up lets an asking go on, and the next finds what it finished not to stand`` () =
+    let texts = Dictionary(dict [ "a", "four" ])
+    let text = textsFrom texts
+    use reached = new ManualResetEventSlim()
+    use letOn = new ManualResetEventSlim()
+    let waiting = waitingLength text reached letOn
+    let engine = Engine(GivesUp = false)
+    let asking = onOwnThread (fun () -> engine.Ask(waiting, "a"))
+    Assert.True(reached.Wait(TimeSpan.FromSeconds 30.0))
+    engine.Set(text, "a", "sevens!")
+    letOn.Set()
+    // It read `four`, and says so: a command that read a file while it was saved is given what it read.
+    Assert.Equal(4, asking.Result)
+    // The next asking is not: the answer is looked at, and worked out again.
+    let answer, work = engine.Measure(fun () -> engine.Ask(waiting, "a"))
+    Assert.Equal(7, answer)
+    Assert.Equal<Map<string, int>>(Map [ "waiting", 1; "waiting looked at", 1 ], work)
+
+[<Fact>]
 let ``An asking given up stops at the next thing it asks`` () =
     let texts = Dictionary(dict [ "a", "four"; "b", "three" ])
     let text = textsFrom texts
