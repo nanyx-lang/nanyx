@@ -76,7 +76,7 @@ module Componentizer =
                 // The store holds error.txt open until it is disposed, and Windows won't let it be read or deleted
                 // until then, so the run is over, and the store gone, before either.
                 let run () =
-                    use engine = ProgramStack.engine id
+                    use engine = ProgramStack.optimisingEngine id
                     use module' = load engine componentizer
                     use linker = new Linker(engine)
                     use store = new Store(engine)

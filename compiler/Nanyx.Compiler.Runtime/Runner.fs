@@ -305,8 +305,10 @@ module WasmRunner =
         ProgramStack.run <| fun () ->
         // Only a run that can be stopped pays for the checks that let it be (see `Config.WithEpochInterruption`).
         let stoppable = stop.CanBeCanceled
+        // A profile is of the program's own time, so a profiled run is compiled as one that is to run fast is.
+        let makeEngine = if profiled.IsSome then ProgramStack.optimisingEngine else ProgramStack.engine
         use engine =
-            ProgramStack.engine (fun config ->
+            makeEngine (fun config ->
                 let config = if profiled.IsSome then GuestProfiler.Configure config else config
                 if stoppable then config.WithEpochInterruption true else config)
         match compile engine program with

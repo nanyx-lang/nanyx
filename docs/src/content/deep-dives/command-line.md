@@ -47,9 +47,20 @@ message alone would leave out.
 
 # Profiling
 
+A program the compiler runs itself, under `run`, `test` and the commands that watch, is compiled for the machine by
+Winch, Wasmtime's one-pass compiler, and not by Cranelift, its optimising one (`ProgramStack.compiler` in
+`ProgramStack.fs`). Such a program is compiled again after every edit, and Winch takes 0.08 s over the module of a
+10,000-line program where Cranelift takes 0.3 s; its code runs somewhat slower, which the tests of that program
+don't show. wasmtime-dotnet can ask only for Cranelift, so the runtime asks Wasmtime's C API
+(`wasmtime_config_strategy_set`), as it does for the profiler, and turns on the tail calls Winch leaves off. Cranelift
+still compiles a program on a machine that is not x86-64, where Winch has not been tried with tail calls; a program
+that is profiled, whose own time is what is measured; and the linters and the componentizer, which are compiled once
+and kept (`ProgramStack.optimisingEngine`). `NANYX_WASM_COMPILER=cranelift` asks for Cranelift everywhere. A release
+build is not run by the compiler, and is compiled by whatever runs it.
+
 `run --profile <file>` runs the program with Wasmtime's guest profiler (`GuestProfiler` in `Profiling.fs`), which
 wasmtime-dotnet doesn't wrap: the runtime calls Wasmtime's C API from the native library wasmtime-dotnet ships
-(`wasmtime_guestprofiler_new`, `_sample` and `_finish`, in Wasmtime 48), with the engine, store and module handles
+(`wasmtime_guestprofiler_new`, `_sample` and `_finish`, in Wasmtime 51), with the engine, store and module handles
 wasmtime-dotnet keeps internal, read by reflection. The engine is made with epoch interruption; a timer moves the epoch
 on every 10 ms, and the store's epoch deadline callback takes a sample each time. Once the program stops, however it
 stops, the profile is written. Its frames are named from the module's name section. The profiler gives each frame the

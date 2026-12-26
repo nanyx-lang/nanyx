@@ -131,7 +131,7 @@ module WasmLinter =
     /// the answers to its questions, it runs the build in an instance of its own, as `runIn` does, with `defaultTimeout`.
     /// Or why the build can't be run. With `kept`, a directory, the compiled build is kept there (see `compiledFor`).
     let compileKeptIn (kept: string option) (start: string) (wasm: byte array) : Result<(byte array -> Result<byte array, string>) -> Result<byte array, RunError>, RunError> =
-        let engine = ProgramStack.engine (fun config -> config.WithEpochInterruption true)
+        let engine = ProgramStack.optimisingEngine (fun config -> config.WithEpochInterruption true)
         match compiledFor engine kept wasm with
         | Error error -> Error error
         | Ok module' ->

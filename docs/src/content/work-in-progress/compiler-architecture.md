@@ -1105,6 +1105,11 @@ the store.
   was not checked again so. What a module shows still holds the machine's paths, in the home of each type and
   unit and in the symbol of a file that declares no module, which is no matter in one process and must be gone
   before stage 3 writes it to the store ([rule 6](#the-rules)).
+- **Winch for development builds** (part of stage 5, taken first): a program the compiler runs is compiled for the
+  machine by Winch on x86-64 (`ProgramStack.compiler`), on Wasmtime 51, which the compiler moved to from 48 for
+  Winch's tail calls. On the 10,000-line program, compiling the module takes 0.08 s where it took 0.3 s, on every
+  run and after every edit, and its 495 tests run in the time they did. The suite passes with Winch as with
+  Cranelift. Cranelift stays for arm64, for a profiled run, and for the linters and the componentizer.
 - **A world** (`World`, in `World.fs`, step 2.5.3.1): a reader and an engine, and the first question the compiler
   asks through the engine, `Parsed`, with a file's text as its input. `ParsedFiles` is gone. A parse is written as
   the text it is of, so its fingerprint is the text's and no tree is written out to make one. A check no longer
@@ -1154,11 +1159,13 @@ the store.
   constant stack with epoch interruption on, gave a trap its frames, and wrote the same bytes each time. Its code
   ran a loop of calls 1.15 times slower than Cranelift's and a loop over memory 1.5 times slower. Still to be
   confirmed:
-  - the same on Wasmtime 48, which the compiler ships, and on arm64, where Winch had tail calls later than on x86-64;
-  - that wasmtime-dotnet can ask for Winch, or that the C API is called for it as it is for the profiler;
-  - a crash's places: in one small module the innermost frame's offset differed by two bytes between the compilers;
-  - how much longer the tests themselves take, which decides whether a run of every test, as CI's is, should be
-    Cranelift's.
+  - the same on arm64, where Winch had tail calls later than on x86-64, and where development builds are still
+    Cranelift's;
+  - how much longer a program that computes for long takes, which the suite's tests, each a few milliseconds, don't
+    show.
+
+  Done since, on x86-64 ([Built so far](#built-so-far)): the compiler ships Wasmtime 51, asks its C API for Winch,
+  and the whole suite passes under it, the crash stacks, the debugger and coverage among it.
 - **A tag's hash.** [Linking](#linking) has a tag's hash and order come from its name, so that its number can be
   the link's own. Two ways: the link writes a table in static data, from a tag's number to a hash of its name, and
   hashing a tag is a load from it; or the hash is a constant wherever the code knows which tag it has. The cost is

@@ -1,6 +1,16 @@
 namespace Nanyx.Runtime
 
+open System.Reflection
+open System.Runtime.InteropServices
 open Wasmtime
+
+/// What of Wasmtime's own API the compiler calls for a `Config`, where wasmtime-dotnet has no way to say it.
+module private WasmtimeConfig =
+    /// `WASMTIME_STRATEGY_WINCH`.
+    let winch = 2uy
+
+    [<DllImport("wasmtime")>]
+    extern void wasmtime_config_strategy_set(nativeint config, byte strategy)
 
 /// The stacks a program runs on. Wasmtime runs WebAssembly on the native stack of the thread that calls into it, and
 /// stops a program that recurses too deeply once it has used `guestStack` bytes of it, with a `StackOverflow` trap
@@ -20,8 +30,41 @@ module ProgramStack =
     /// `config` with the guest's stack limit, `guestStack`.
     let configured (config: Config) : Config = config.WithMaximumStackSize guestStack
 
-    /// A new engine with the guest's stack limit, configured by `configure` too.
-    let engine (configure: Config -> Config) : Engine = new Engine(configure (configured (new Config())))
+    /// Which of Wasmtime's compilers turns a program's WebAssembly into this machine's code.
+    type Compiler =
+        /// One pass over the WebAssembly, optimising nothing: several times faster to compile, and its code somewhat
+        /// slower to run.
+        | Winch
+        /// The optimising compiler.
+        | Cranelift
+
+    /// The compiler a program the compiler runs itself is compiled with, by `run`, `test` and the commands that
+    /// watch: Winch, since such a program is compiled again after every edit, and how long that takes is what a
+    /// development build is judged by (see The principle, in The compiler's architecture). On a 10,000-line program
+    /// Winch takes 0.08 s where Cranelift takes 0.3 s. Cranelift where Winch can't be used: on a machine that is not
+    /// x86-64, where Winch has not been tried with the tail calls every program makes, and where the environment
+    /// variable `NANYX_WASM_COMPILER` is `cranelift`.
+    let compiler : Compiler =
+        let asked = System.Environment.GetEnvironmentVariable "NANYX_WASM_COMPILER"
+        let cranelift = System.String.Equals(asked, "cranelift", System.StringComparison.OrdinalIgnoreCase)
+        if not cranelift && RuntimeInformation.ProcessArchitecture = Architecture.X64 then Winch else Cranelift
+
+    /// `config`, which wasmtime-dotnet can ask only for Cranelift, asked for Winch through Wasmtime's own API, and for
+    /// the tail calls Winch leaves off unless it is asked.
+    let private withWinch (config: Config) : Config =
+        let handle = config.GetType().GetProperty("NativeHandle", BindingFlags.NonPublic ||| BindingFlags.Instance)
+        WasmtimeConfig.wasmtime_config_strategy_set((handle.GetValue config :?> SafeHandle).DangerousGetHandle(), WasmtimeConfig.winch)
+        config.WithTailCalls true
+
+    /// A new engine for a program the compiler runs, with the guest's stack limit, configured by `configure` too. Its
+    /// modules are compiled by `compiler`.
+    let engine (configure: Config -> Config) : Engine =
+        let config = configured (new Config())
+        new Engine(configure (match compiler with Winch -> withWinch config | Cranelift -> config))
+
+    /// A new engine whose modules are compiled by Cranelift, optimising: for a module that is compiled once and kept,
+    /// as a linter's is, or whose running is what is measured, as a profiled program's is.
+    let optimisingEngine (configure: Config -> Config) : Engine = new Engine(configure (configured (new Config())))
 
     /// Runs `action`, which runs a program, on a thread with a stack of `threadStack` bytes, waiting for it, and gives
     /// its result or raises what it raised.

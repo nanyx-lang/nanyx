@@ -63,7 +63,7 @@
 
   <ItemGroup>
     <!-- Embeds the Wasmtime engine; the package ships the native library for every platform the CLI is published for. -->
-    <PackageReference Include="Wasmtime" Version="48.0.2" />
+    <PackageReference Include="Wasmtime" Version="51.0.2" />
   </ItemGroup>
 
   <ItemGroup>
