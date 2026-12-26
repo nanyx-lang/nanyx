@@ -43,7 +43,7 @@ All of this was checked on 2026-11-21, from the sources linked and from a spike 
 
 **The embedding we use can't run a WASI 0.3 component, and the next version can't either.**
 
-- **wasmtime-dotnet 48.0.2**, which `Nanyx.Compiler.Runtime` references, has no component API.
+- **wasmtime-dotnet 48.0.2**, which `Nanyx.Compiler.Runtime` referenced when this was written (it references 51.0.2 now), has no component API.
   - Its `Config` has only `WithComponentModel`.
   - The native library it ships does export Wasmtime's component C API (`wasmtime_component_*`), but it contains no
     WASI 0.3 at all. Every `wasi:` interface name in it is `@0.2.12`.
