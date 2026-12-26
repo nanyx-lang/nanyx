@@ -307,7 +307,7 @@ module Compiler =
         // The kinds of the workflow keywords the modules `imports` bring in declare (see `CheckedModule.KeywordKinds`).
         let importedKeywordKinds (imports: ImportItem list) =
             imports
-            |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some imported.KeywordKinds | Error _ -> None)
+            |> List.choose (fun item -> match importModule item with Ok (_, imported) -> Some (ModuleShows.ofChecked imported).KeywordKinds | Error _ -> None)
             |> List.fold (fun kinds imported -> Attributes.withKeywordKinds imported kinds) Map.empty
         // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
         // parsed, or the errors it has (see `parseWithDocs`).

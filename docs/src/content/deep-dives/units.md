@@ -83,7 +83,7 @@ unit it is a decimal of. `Units.declare` reports:
   that is no whole number of the dimension's default storage unit ([`NYX0300`](../standard-tools/errors#nyx0300));
 - a unit of a name that is no dimension (`NYX0109`), and a unit declared twice (`NYX0113`).
 
-An import brings in the units its module declares with `export unit` (`ModuleLinking.exportedUnits`), unqualified, since
+An import brings in the units its module declares with `export unit` (`Shown.ExportedUnits`), unqualified, since
 a literal can't be written with a qualifier, or only those it selects. Two imports that bring in different units of one
 name make it ambiguous (`InferState.AmbiguousUnits`), which is reported as `NYX0105` only where the name is written
 (`Units.unitNamed`), unless the module declares a unit of that name itself.

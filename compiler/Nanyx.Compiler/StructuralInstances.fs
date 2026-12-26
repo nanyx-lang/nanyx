@@ -730,7 +730,9 @@ module internal StructuralInstances =
         ContextInference.typeExprWith (fun nominal -> nameOf (definesNominal nominal) nominal.Name) (fun alias -> nameOf (definesAlias alias) alias) names ty
 
     /// `state` with a made-up name the module sees for each type `ty` names that it sees by no name, as one a selective
-    /// import left out, so the definition derived for `ty` can write it (see `writtenIn`).
+    /// import left out, so the definition derived for `ty` can write it (see `writtenIn`). The name is made from how
+    /// many types the module sees so far, as `ReachedTypes.addTo` makes one, so that a module checked again makes the
+    /// same name.
     let private namingUnseen (names: Map<int, string>) (ty: Ty) (state: InferState) : InferState =
         let mutable unseen: (string * TypeDefInfo) list = []
         let note fits name =
@@ -738,7 +740,7 @@ module internal StructuralInstances =
                 state.TypeDefs |> Map.tryPick (fun _ info -> if fits info then Some info else None) |> Option.iter (fun info -> unseen <- (name, info) :: unseen)
             name
         ContextInference.typeExprWith (fun nominal -> note (definesNominal nominal) nominal.Name) (fun alias -> note (definesAlias alias) alias) names ty |> ignore
-        { state with TypeDefs = unseen |> List.distinctBy fst |> List.fold (fun typeDefs (name, info) -> typeDefs |> Map.add $"__{name}_{NodeId.next ()}" info) state.TypeDefs }
+        { state with TypeDefs = unseen |> List.distinctBy fst |> List.fold (fun typeDefs (name, info) -> typeDefs |> Map.add $"__{name}_{typeDefs.Count}" info) state.TypeDefs }
     /// The definition that is the derived instance of `ctxName` for a value of the type `ty`, if one can be derived
     /// (see `derivable`), with the variables of `ty` it requires the context of, in the order it requires them. It
     /// is written the first time it is asked for, to be inferred with the module's other definitions, and is

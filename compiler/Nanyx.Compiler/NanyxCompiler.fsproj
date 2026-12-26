@@ -215,6 +215,7 @@
     <Compile Include="OwnedDefinitions.fs" />
     <Compile Include="ModuleOrigins.fs" />
     <Compile Include="ReachedTypes.fs" />
+    <Compile Include="ModuleShows.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="ProgramGathering.fs" />
     <Compile Include="TestChecks.fs" />
@@ -342,6 +343,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Nanyx.Parser\Nanyx.Parser.fsproj" />
     <ProjectReference Include="..\Nanyx.Formatter\Nanyx.Formatter.fsproj" />
+    <ProjectReference Include="..\Nanyx.Engine\Nanyx.Engine.fsproj" />
   </ItemGroup>
 
 </Project>

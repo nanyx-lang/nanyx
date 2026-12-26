@@ -41,7 +41,7 @@ facades re-export are plain `module`s, which the library's own files import dire
 and theirs use each other and every other module imports the prelude: the prelude re-exporting them from another
 module would be an import cycle. So `nanyx/collections` and `nanyx/time` re-export them from the prelude, selecting
 each by its type, which brings the definitions attached to it, `list.map` with `list`, though the prelude only
-attaches to `list` and doesn't define it (`ModuleLinking.selectedExports`). A program that imports one of them merges
+attaches to `list` and doesn't define it (`ModuleShows.selectedExports`). A program that imports one of them merges
 the prelude a second time, selected, as the re-export's made-up import; the prelude's definitions for the backend
 are still those of its own first, whole import (`ImportMerging.mergeImport`).
 
