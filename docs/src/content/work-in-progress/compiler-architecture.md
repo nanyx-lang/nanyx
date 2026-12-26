@@ -895,6 +895,51 @@ Three things 2.5.2 found were 2.5.3's to settle before a kept check could stand 
 Step 2.5.3 keeps answers in memory, for a process that goes on: a watching command, the compile server, the
 editor. The store on disk, and so a new process finding a check to stand, is stage 3, and needs a checked module
 written as bytes, which 2.5.2 does for the part importers read and nothing yet does for the rest.
+
+### The second part of step 2.5.3
+
+The first part made a kept check stand on what its imports show. The second moves that keeping into the engine,
+which is where [rule 1](#the-rules) puts it, and deletes `checkedSourceFiles`, `ParsedFiles` and `ParallelChecks`.
+It changes how nothing is checked and makes no edit cheaper. It is worth doing for what stands on it: step 2.5.4's
+questions are asked through the engine or not at all, and stage 3's store keeps what the engine keeps.
+
+Four things in today's compiler have no place in the engine as it is, and each is settled here before it is built.
+
+**One process, one text for each file.** A compilation is given a function that reads a file: the disk's, or an
+editor's, which gives the unsaved text of a file it has open. Two compilations in one process may be given two, and
+today's cache compares texts for each. An input of the engine has one value at a time. So the text of a file is an
+input of **a world**: a reader and the engine that keeps what was worked out from what it read. A command has one
+world, which reads the disk. The language server has one, which reads its buffers. A caller that passes a reader of
+its own, as a test does, makes a world for it. The compile server tells its world which files changed, and the
+world reloads those ([The engine](#the-engine), asking forward); a command that has no such list reloads every file
+its questions read, once, as it starts.
+
+**What a check is of.** A module is checked under a build: its package's table of modules, its host, whether it is
+a test build. Today that is compared whole with what the kept check was made under. As a question, a check's key is
+the file and the build, and the build is written into the key as a fingerprint of it, so two builds that are the
+same build ask the same question. A check that writes a package's checked file is no question: it is made once, in
+a process of its own, with ids from another start.
+
+**An import cycle.** The language reports a cycle of imports where the file being compiled enters it, and a module
+with such an error is not kept. To the engine a cycle of questions is the compiler's own mistake. So the cycle is
+looked for before the checks are asked: the files a file imports are read from its `Parsed`, as `ParallelChecks`
+reads them today, and a file on a cycle is checked as it is now, outside the engine, with its error.
+
+**What a listener is told.** A build tells its listener each module as its check starts and ends, and each one it
+found checked, which is how `--timings` and the tests of this step count work. The engine counts what it works out
+and what it finds standing, by kind and key (`Engine.Measure`). The listener is told from that count, in the
+build's order.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 2.5.3.1 A world | The reader and the engine as one thing a compilation is given. `Parsed` is asked of it, with a file's text as its input. A parse is kept by the text it is of, and its fingerprint is the text's, so nothing is written out to make one. | `ParsedFiles` is gone. A budget: a build with nothing changed parses nothing; an edit to one file parses one. |
+| 2.5.3.2 What a module shows, asked | `Shown` is a question of a file and a build, answered from today's check. | `ModuleShows`' tables are gone. |
+| 2.5.3.3 `Checked`, asked | A module's check is a question that reads its files' `Parsed` and what each module it merged shows. The check of a program's root is one too, and reads the checks of every module it reaches, whose bodies it holds. | `checkedSourceFiles` and `keptCheck` are gone. The budgets of the first part hold as counts of the engine's: an edit to a body checks one module and the root; an edit to a type checks those that import it too. |
+| 2.5.3.4 Checked together | A build asks for the checks of its files together (`Engine.AskAll`). | `ParallelChecks` is gone, and a fresh build is no slower than with it. |
+
+Each is compared with what it replaces over the suite before the old is deleted. `KeptCompiles`, the kept compile
+of a test root and the checked files of packages stay until stage 3, which is where what they keep is written to
+the store.
 # Built so far
 
 - **The engine, in memory** (`compiler/Nanyx.Engine`, the first half of stage 0): `Fingerprint`, `Question`, `Input`
