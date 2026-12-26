@@ -746,6 +746,40 @@ themselves then take. If Winch holds there, the program stays one module until i
 doesn't, the program is more than one module from the start of stage 5, and what `Emitted` leaves as names in stage
 4 is designed for calls between them.
 
+## The order, changed on 26 December 2026
+
+The stages above are in the order the design depends on them. They are not being done in that order any more, and
+this is why. Once a kept check stood on what its imports show (step 2.5.3's first part), checking stopped being
+what an edit costs. On the 10,000-line program, on the machine these measurements are from:
+
+| | From nothing | After an edit to a body 62 files reach |
+|---|---|---|
+| Checking | 1.95 s | 0.22 s |
+| Generating WebAssembly | 5.67 s | 1.37 s |
+| Running the tests | 2.07 s | 0.91 s |
+| The whole run | 10.8 s | 2.6 s |
+
+Roc runs the same program's tests from nothing in 0.3 s, and after such an edit in 0.26 s, in a new process each
+time. It is fast at doing everything again, not at keeping what it did. Every step left before stage 4 works on
+checking, a tenth of the loop.
+
+So the rest of stage 2 and stage 3 are parked, and the parts of stages 4 and 5 that pay are taken first:
+
+- **What an edit runs over the whole program again.** After an edit to one body, 1.37 s goes on passes that read
+  every function: inlining 0.33 s, reference counting 0.17 s, working out who owns each parameter 0.11 s, lowering
+  0.10 s, and a dozen smaller ones. [Rule 7](#the-rules) has none in a development build. Each becomes a function's
+  own, kept while what it read of other functions is as it was.
+- **The text.** From nothing, 1.8 s goes on writing each function as text, joining and pruning it, reading it back
+  and assembling it. The binary is written from the functions.
+- **One thread.** From nothing, lowering and inlining take 2.1 s on one thread of a machine with many.
+- **Running.** Compiling the module for the machine is 0.27 s after any edit, and the tests an edit reaches 0.47 s.
+
+Parked, and still what the design needs before its store: the module's check as a question, which takes in what a
+module shows as one (steps 2.5.3.2 and 2.5.3.3), files checked together through the engine (2.5.3.4), narrow reads
+(2.5.4) and stage 3. Until they are done `checkedSourceFiles`, `ParallelChecks` and `ImportMerging` stay, and
+[rule 1](#the-rules) is not kept. What is built in the backend meanwhile is built to the design's shape, a
+function at a time and by name, so that it becomes stage 4's questions and is not written twice.
+
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
