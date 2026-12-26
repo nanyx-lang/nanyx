@@ -56,6 +56,11 @@ and LinterPackage =
 type PackageBuild =
     { Package: Package
       Results: (string * CompileResult) list
+      /// The check of every module the build has, those of its own files and of every module they reach: a build
+      /// after it that has the very same has a program whose every definition is as it was (see `Package.testResult`).
+      /// A file's own compile is not enough to tell: its check stands while the modules it imports show what they
+      /// did, though a body in one of them has changed.
+      Checks: obj list
       Diagnostics: Diagnostic list
       /// Whether every error in the package is a type or name error deferred to run time (see
       /// `CompileResult.ErrorsDeferred`), so a debug build can run its `@entry`. True when there are none.
@@ -868,14 +873,16 @@ module Package =
     /// file's path as its compile starts, each module's check as it starts and ends, and each module already checked
     /// where it is needed again, its own file's included. A file that is not among `files` is read by `readFile`.
     /// The files that can be are checked first, several at once (see `ParallelChecks`): the build then finds each checked,
-    /// and tells `listener` what its check told, in the file's turn.
-    let private compileAll (listener: CompileListener) (readFile: string -> string) (modules: PackageModules) (options: LinterOptions) (files: (string * string) list) : (string * CompileResult) list =
+    /// and tells `listener` what its check told, in the file's turn. With the compiles, it gives the check of every
+    /// module it has (see `PackageBuild.Checks`).
+    let private compileAll (listener: CompileListener) (readFile: string -> string) (modules: PackageModules) (options: LinterOptions) (files: (string * string) list) : (string * CompileResult) list * obj list =
         let checkedOnce = Collections.Generic.Dictionary<string, CheckedModule>()
         Nanyx.LargeStack.run <| fun () ->
         // The files that can be are checked ahead, several at once; the rest as the build reaches them.
         let ahead = ParallelChecks.precheck readFile modules files checkedOnce
-        files
-        |> List.map (fun (file, source) ->
+        let results =
+          files
+          |> List.map (fun (file, source) ->
             listener.FileStarted file
             let origin = SourceFile (Path.GetFullPath file)
             let key = ModuleOrigins.originKey origin
@@ -898,6 +905,7 @@ module Package =
                 | Result.Ok checked -> checkedOnce.TryAdd(checkedKey, checked) |> ignore
                 | Result.Error _ -> ()
             file, Compiler.compileChecked checkedModules options origin source checkedModule |> withFileErrors modules file source)
+        results, [ for checkedModule in checkedOnce.Values -> box checkedModule ]
 
     /// Compiles `source` as the file at `filePath` (which need not hold it yet: an editor's unsaved buffer, say), with
     /// the linters `options` gives: as a source file of the package it is in, if it is in one, or else on its own.
@@ -922,7 +930,7 @@ module Package =
         | Result.Ok (Some modules) ->
             let modules = PackageModules.reading readFile modules
             let sources = modules.Files |> List.map (fun file -> file, readFile file)
-            Some (compileAll CompileListener.none readFile modules Linters.none sources)
+            Some (fst (compileAll CompileListener.none readFile modules Linters.none sources))
         | _ -> None
 
     /// The full path of every source file of the package the file at `filePath` is a source file of, as
@@ -987,8 +995,9 @@ module Package =
         // The root of a program made of parts is compiled last, when what it imports is checked.
         let root = modules.EntryRoot |> Option.map _.Path |> Option.toList
         let sources = package.Sources @ root |> List.map (fun file -> file, SharedFiles.readText file)
+        let compiled, checks = compileAll listener SharedFiles.readText modules package.Linters sources
         let results =
-            compileAll listener SharedFiles.readText modules package.Linters sources
+            compiled
             |> List.map2 (fun (_, source) (file, result) ->
                 let directives = directiveErrors package.Manifest.Path file source
                 file,
@@ -1003,6 +1012,7 @@ module Package =
             not (result.Diagnostics |> List.exists Diagnostics.isError) || (not result.TypeChecked && result.ErrorsDeferred)
         { Package = package
           Results = results
+          Checks = checks
           // A file's errors are reported once, though each file that imports it reports them too.
           Diagnostics = entryErrors @ (results |> List.collect (fun (_, result) -> result.Diagnostics |> List.map Diagnostics.inItsModule) |> List.distinct)
           ErrorsDeferred = entryErrors.IsEmpty && results |> List.forall (snd >> deferred) }
@@ -1098,12 +1108,13 @@ module Package =
         $"{imports}\n@entry\ndef run = {{ index -> {arms}() }}\n"
 
     /// The compile of the test root `testResult` made last, by the first module it tests, with the root's path and
-    /// source and the modules it tests: the root is no file of the package's, so no check of it is kept, but all it
-    /// imports are the modules it tests, and the library, so the same source compiled against the same compiles of them
-    /// is the same compile. A test build of a program nobody has edited since the last is given it, the very typed root,
-    /// so that the backend finds the program it built from it (see `Transpiler.Wasm.LastBuild`).
+    /// source, the modules it tests and the check of every module the build had (see `PackageBuild.Checks`): the root is
+    /// no file of the package's, so no check of it is kept, but all it reaches are the build's modules, so the same
+    /// source compiled against the same checks of them is the same compile. A test build of a program nobody has edited
+    /// since the last is given it, the very typed root, so that the backend finds the program it built from it (see
+    /// `Transpiler.Wasm.LastBuild`).
     let private keptRootCompiles =
-        System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, string * string * TypedModule list * CompileResult>()
+        System.Runtime.CompilerServices.ConditionalWeakTable<TypedModule, string * string * TypedModule list * obj list * CompileResult>()
 
     /// The compile of the root a test build of the package `build` built (see `testBuild`) is compiled from, if its
     /// modules have tests: no file of the package's, compiled as `testRootIn` from `testRootSource`. Its `Typed.Tests`
@@ -1141,11 +1152,13 @@ module Package =
             | [] -> Some (compiled ())
             | first :: _ ->
                 match keptRootCompiles.TryGetValue first with
-                | true, (earlierPath, earlierSource, earlierTested, result) when
+                | true, (earlierPath, earlierSource, earlierTested, earlierChecks, result) when
                     earlierPath = path
                     && String.Equals(earlierSource, source)
                     && earlierTested.Length = testedModules.Length
                     && List.forall2 (fun a b -> obj.ReferenceEquals(a, b)) earlierTested testedModules
+                    && earlierChecks.Length = build.Checks.Length
+                    && (let now = Collections.Generic.HashSet<obj>(build.Checks, HashIdentity.Reference) in earlierChecks |> List.forall now.Contains)
                     ->
                     Some result
                 | _ ->
@@ -1153,7 +1166,7 @@ module Package =
                     // Kept only when it compiled cleanly: an error's fixes name what the package exports, which the
                     // modules it tests don't hold.
                     if result.Typed.IsSome && not (result.Diagnostics |> List.exists Diagnostics.isError) then
-                        keptRootCompiles.AddOrUpdate(first, (path, source, testedModules, result))
+                        keptRootCompiles.AddOrUpdate(first, (path, source, testedModules, build.Checks, result))
                     result |> Some
 
     /// `package` as `nanyx run --files-in-memory` builds it, if its host has a root for that: with that root's `run` in

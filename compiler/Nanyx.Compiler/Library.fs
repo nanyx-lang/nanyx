@@ -114,6 +114,24 @@ module Compiler =
     let private checkedStandardLibrary =
         System.Collections.Concurrent.ConcurrentDictionary<string * string, Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list> * (string * Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>) list>>()
 
+    /// What a module is checked for.
+    type private CheckedFor =
+        /// For a module that imports it: it holds what is its own.
+        | ForImport
+        /// As the root of a program, which it gathers (see `ProgramGathering`).
+        | ForProgram
+        /// As a file of a package a build compiles: the root of a program if it has an entry point, or is the root
+        /// the build makes up, and as for an import if not.
+        | ForPackageFile
+
+    /// What a check stood on (see `CheckedSourceFile.StoodOn`).
+    type private Standing =
+        { /// The module's own files, its other fragments' among them, each with the text the check read.
+          Own: (string * string) list
+          /// What each module the check merged showed it (see `ModuleShows`), by `originKey`, but for the standard
+          /// library's, which are the same for as long as the process runs.
+          Shown: (string * Shown) list }
+
     /// A source file's module as a compilation that imported it checked it (see `checkedSourceFiles`).
     type private CheckedSourceFile =
         { /// The package whose module table its imports were resolved through.
@@ -123,23 +141,93 @@ module Compiler =
           Read: (string * string) list
           Module: CheckedModule
           /// The modules it imports, all the way down, as `checkedStandardLibrary` keeps them.
-          Imports: (string * Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>) list }
+          Imports: (string * Lazy<Result<CheckedModule, CompilationPhase * Diagnostic list>>) list
+          /// What the check stood on, where that is known: while the module's own files read the same and each module
+          /// it merged shows the same, the check stands, though a file one of those modules read has changed (see
+          /// `keptCheck`).
+          StoodOn: Standing option }
 
-    /// The source files' modules this process has checked as imports, by `originKey`, each kept while every file its
-    /// check read still reads the same, so the language server does not check a large module again each time a file
-    /// that imports it changes. Only a module that checked without errors is kept: an error can depend on which file
-    /// the compilation started from (an import cycle is reported where that file enters it).
+    /// The source files' modules this process has checked as imports, by `originKey`, each kept while it stands (see
+    /// `keptCheck`), so the language server does not check a large module again each time a file that imports it
+    /// changes. Only a module that checked without errors is kept: an error can depend on which file the compilation
+    /// started from (an import cycle is reported where that file enters it).
     let private checkedSourceFiles = System.Collections.Concurrent.ConcurrentDictionary<string, CheckedSourceFile>()
 
+    /// What the check `checked` of the file at `path` stood on, in the compilation that made it, whose reads are `read`;
+    /// none if a file of its own was not read through `read`, or the compilation lacks a module it merged. None for the
+    /// root of a program, which holds the bodies of what it reaches.
+    let private standingOf (compilation: CheckedModules) (path: string) (read: (string * string) seq) (checked: CheckedModule) : Standing option =
+        if checked.IsProgram then None else
+        let own = path :: checked.Fragments |> List.map (fun file -> read |> Seq.tryFind (fun (readFile, _) -> readFile = file))
+        let shown =
+            checked.Imports
+            |> List.filter (fun importKey -> not (importKey.StartsWith(StandardLibrary.importPrefix, StringComparison.Ordinal)))
+            |> List.map (fun importKey ->
+                match compilation.TryGetChecked importKey with
+                | true, Ok imported -> Some (importKey, ModuleShows.ofChecked imported)
+                | _ -> None)
+        if List.forall Option.isSome own && List.forall Option.isSome shown then Some { Own = List.choose id own; Shown = List.choose id shown }
+        else None
+
     /// The check `checkedSourceFiles` keeps of the module `key`, if it was kept for the package `checkedModules` compiles
-    /// and every file it read reads the same now. A package checked to write its checked file reuses none: its ids move.
-    let private keptCheck (checkedModules: CheckedModules) (key: string) : CheckedSourceFile option =
+    /// and it stands: every file it read reads the same now; or its own files do, and each module it merged, as
+    /// `current` gives it now, by `originKey`, has no errors and shows what it showed the check. So an edit to a body
+    /// checks its module again and no module that imports it, and an edit to a type, an export or an import checks
+    /// those that import it too. A module with an error is checked again by its importers, which report it through
+    /// their imports. A package checked to write its checked file reuses none: its ids move.
+    let private keptCheck (checkedModules: CheckedModules) (key: string) (current: string -> Result<CheckedModule, CompilationPhase * Diagnostic list>) : CheckedSourceFile option =
         let readsTheSame (file: string, text: string) =
             try checkedModules.ReadFile file = text with _ -> false
         // A program's root changes no other module's check, so one checked without it is that module's with it.
         let withoutRoot (package: PackageModules option) = package |> Option.map (fun package -> { package with EntryRoot = None })
+        let showsTheSame (importKey: string, before: Shown) =
+            match current importKey with
+            | Ok imported when imported.Errors.IsEmpty && imported.ImportedErrors.IsEmpty ->
+                let now = ModuleShows.ofChecked imported
+                obj.ReferenceEquals(now, before) || ModuleShows.fingerprint now = ModuleShows.fingerprint before
+            | _ -> false
         match checkedSourceFiles.TryGetValue key with
-        | true, kept when checkedModules.Writing.IsNone && withoutRoot kept.Package = withoutRoot checkedModules.Package && List.forall readsTheSame kept.Read -> Some kept
+        | true, kept when checkedModules.Writing.IsNone && withoutRoot kept.Package = withoutRoot checkedModules.Package ->
+            if List.forall readsTheSame kept.Read then Some kept
+            else
+
+                match kept.StoodOn with
+                | Some stoodOn when kept.Module.ImportedErrors.IsEmpty && List.forall readsTheSame stoodOn.Own && List.forall showsTheSame stoodOn.Shown ->
+                    // The check now stands on its modules as they are, and has read what their checks read, where the
+                    // process keeps those: the next compilation finds nothing changed. A module the process keeps no
+                    // check of, as one read from a package's checked file, read what this check said it read.
+                    let parts =
+                        stoodOn.Shown
+                        |> List.choose (fun (importKey, _) ->
+                            match checkedSourceFiles.TryGetValue importKey, checkedModules.TryGetChecked importKey with
+                            | (true, part), (true, Ok imported) when obj.ReferenceEquals(part.Module, imported) -> Some (importKey, part)
+                            | _ -> None)
+                    let ready (checkedModule: Result<CheckedModule, CompilationPhase * Diagnostic list>) =
+                        let read = lazy checkedModule
+                        read.Force() |> ignore
+                        read
+                    let readNow = stoodOn.Own @ (parts |> List.collect (fun (_, part) -> part.Read))
+                    let filesNow = readNow |> List.map fst |> Set.ofList
+                    let importsNow = parts |> List.collect (fun (importKey, part) -> (importKey, ready (Ok part.Module)) :: part.Imports)
+                    let keysNow = importsNow |> List.map fst |> Set.ofList
+                    let importsBefore =
+                        kept.Imports
+                        |> List.filter (fun (importKey, _) -> not (keysNow.Contains importKey))
+                        |> List.map (fun (importKey, imported) ->
+                            // One the compilation has is as it is now, not as it was when this check was made.
+                            if importKey.StartsWith(StandardLibrary.importPrefix, StringComparison.Ordinal) then importKey, imported
+                            else
+                                match checkedModules.TryGetChecked importKey with
+                                | true, now -> importKey, ready now
+                                | false, _ -> importKey, imported)
+                    let again =
+                        { kept with
+                            Read = readNow @ (kept.Read |> List.filter (fun (file, _) -> not (filesNow.Contains file))) |> List.distinct
+                            Imports = importsNow @ importsBefore |> List.distinctBy fst
+                            StoodOn = standingOf checkedModules key stoodOn.Own kept.Module }
+                    checkedSourceFiles.[key] <- again
+                    Some again
+                | _ -> None
         | _ -> None
 
     /// `kept`, the kept check of the module `key`, reused by `checkedModules`: reported as reused, with its imports.
@@ -228,19 +316,19 @@ module Compiler =
     /// error says which phase it came from. The check is reported to the listener of `checkedModules` as it starts
     /// and ends, by the module's `originKey`, with the imports' checks inside it.
     let rec internal typecheckModule (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
-        typecheckModuleAs false checkedModules origin source visited
+        typecheckModuleAs ForProgram checkedModules origin source visited
 
-    /// `typecheckModule`, of a module another imports (`asImport`), or of a program's own.
-    and private typecheckModuleAs (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+    /// `typecheckModule`, of a module checked for `checkedFor`.
+    and private typecheckModuleAs (checkedFor: CheckedFor) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         checkedModules.Listener.ModuleStarted key
         let stopwatch = System.Diagnostics.Stopwatch.StartNew()
-        let checkedModule = checkModule asImport checkedModules origin source visited
+        let checkedModule = checkModule checkedFor checkedModules origin source visited
         checkedModules.Listener.ModuleFinished(key, stopwatch.Elapsed)
         checkedModule
 
     /// `typecheckModuleAs`, unreported.
-    and private checkModule (asImport: bool) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+    and private checkModule (checkedFor: CheckedFor) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
         Nanyx.Phases.step "a module's host and source" <| fun () ->
         let key = originKey origin
@@ -312,6 +400,11 @@ module Compiler =
         // The doc comments of the module's other files, if it is split across files, by the file, noted as each file is
         // parsed, or the errors it has (see `parseWithDocs`).
         let fragmentDocs = ResizeArray<string * Lazy<FileDocComments>>()
+        // The module's other files, as each is read.
+        let fragments = ResizeArray<string>()
+        let readFragment (file: string) =
+            fragments.Add file
+            checkedModules.ReadFile file
         let parseFragment (path: string) (text: string) : Result<ParsedFile, Diagnostic list> =
             match parseWithDocs checkedModules.Writing.IsSome path text with
             | Ok ((parsed, docs), []) ->
@@ -326,7 +419,7 @@ module Compiler =
             // A module split across files is checked as one: its other files' items join this one's.
             |> Result.bind (fun ((parsed, docComments), syntaxDiagnostics) ->
                 let packages = Option.toList checkedModules.Package @ Option.toList hostModules
-                PartialModules.assemble parseFragment (PartialModules.otherFragments checkedModules.ReadFile packages checkedModules.Edited origin) parsed
+                PartialModules.assemble parseFragment (PartialModules.otherFragments readFragment packages checkedModules.Edited origin) parsed
                 |> Result.map (fun assembled -> (let ast, _, _ = parsed in ast), docComments, assembled, syntaxDiagnostics)
                 |> Result.mapError (fun diagnostics -> syntaxDiagnostics @ diagnostics))
             |> Result.mapError (fun diagnostics -> Parsed, diagnostics)
@@ -449,6 +542,11 @@ module Compiler =
                   UnqualifiedSources = Map.empty
                   ImportedFiles = Map.empty
                   ReExports = []
+                  ShownNow =
+                    fun shownOrigin ->
+                        match checkedModules.TryGetChecked(originKey shownOrigin) with
+                        | true, Ok shown -> Some (ModuleShows.ofChecked shown)
+                        | _ -> None
                   Merged = Set.empty }
             // A re-export written in a block counts for the block's exports, not the file's (see `Visibility.blockExports`).
             let reExportItems =
@@ -890,7 +988,20 @@ module Compiler =
                     | true, Ok checkedModule -> Some checkedModule
                     | _ -> None
                 let reachedModules = ProgramGathering.modules checkedAt key merged.MergedInOrder
-                // A program is its root's: a module checked for an import gathers none, and holds what is its own.
+                // A program is its root's: a module checked for an import gathers none, and holds what is its own. Nor
+                // does a file of a package that is the root of no program: one with no entry point, that isn't the
+                // root the build makes up.
+                let asImport =
+                    match checkedFor with
+                    | ForImport -> true
+                    | ForProgram -> false
+                    | ForPackageFile ->
+                        let isBuildRoot =
+                            match origin, checkedModules.Package with
+                            | SourceFile path, Some package ->
+                                PackageModules.isEntryRoot package path || package.TestRoot |> Option.exists (PackageModules.samePath path)
+                            | _ -> false
+                        entries.IsEmpty && script.IsNone && not isBuildRoot
                 let programModules = if asImport then [] else reachedModules
                 let gathered = if asImport then [] else ProgramGathering.items programModules
                 let gatheredInstances = ProgramGathering.byNode ModuleLinking.ownProgramInstances programModules
@@ -1083,6 +1194,8 @@ module Compiler =
                      OwnUseContexts = ownUseContexts
                      OwnAssociatedArguments = ownAssociatedArguments
                      Syntax = ast
+                     Fragments = List.ofSeq fragments
+                     IsProgram = not asImport
                      DocComments = docComments
                      Lowered = lowered
                      Subst = subst
@@ -1183,7 +1296,7 @@ module Compiler =
                         let isTestRoot = checkedModules.Package |> Option.bind _.TestRoot |> Option.exists (PackageModules.samePath fullPath)
                         let allowedInRoot (diag: Diagnostic) =
                             diag.Code = DiagnosticCodes.EntrypointImported.Code || diag.Code = DiagnosticCodes.NamedModuleImportedByPath.Code
-                        match FileImports.importedFile item imported.Name imported.Syntax |> List.filter (fun diag -> not (isTestRoot && allowedInRoot diag)) with
+                        match (let shown = ModuleShows.ofChecked imported in FileImports.importedFile item shown.Name shown.IsEntrypoint) |> List.filter (fun diag -> not (isTestRoot && allowedInRoot diag)) with
                         | [] -> checkedImport
                         | diags -> Error diags
                     | failed -> failed
@@ -1227,7 +1340,7 @@ module Compiler =
                         | None ->
                             lazy
                                 (let own = CheckedModules(None, None, checkedModules.Listener)
-                                 let checkedModule = typecheckModuleAs true own origin source visited
+                                 let checkedModule = typecheckModuleAs ForImport own origin source visited
                                  checkedModule, own.Imported)
                     let checking = checkedStandardLibrary.GetOrAdd((key, source), check)
                     if checking.IsValueCreated then checkedModules.Listener.ModuleReused key
@@ -1237,7 +1350,7 @@ module Compiler =
                     checkedModule
                 | SourceFile path when checkedModules.Edited.IsNone -> typecheckSourceFile checkedModules origin path visited
                 | SourceFile _
-                | InMemory -> typecheckModuleAs true checkedModules origin (readSource ()) visited
+                | InMemory -> typecheckModuleAs ForImport checkedModules origin (readSource ()) visited
             checkedModules.[key] <- checkedModule
             checkedModule
 
@@ -1325,11 +1438,12 @@ module Compiler =
             | hostPackages when hostPackages |> List.exists (fun hostModules -> (PackageModules.ownerOf hostModules path).IsSome) ->
                 CheckedLibrary.tryFindShipped key checkedModules.ReadFile
                 |> Option.map (fun shipped ->
-                    let kept = { Package = checkedModules.Package; Read = shipped.Read; Module = shipped.Module; Imports = shipped.Imports }
+                    let kept = { Package = checkedModules.Package; Read = shipped.Read; Module = shipped.Module; Imports = shipped.Imports; StoodOn = None }
                     checkedSourceFiles.[key] <- kept
                     kept)
             | _ -> None
-        match keptCheck checkedModules key |> Option.orElseWith (fun () -> if writing then None else shipped ()) with
+        let current (importKey: string) = typecheckImport checkedModules (SourceFile importKey) (fun () -> checkedModules.ReadFile importKey) (visited.Add key)
+        match keptCheck checkedModules key current |> Option.orElseWith (fun () -> if writing then None else shipped ()) with
         | Some kept -> reuseKept checkedModules key kept
         | None ->
             let read = ResizeArray<string * string>()
@@ -1343,14 +1457,14 @@ module Compiler =
             let own =
                 if writing then checkedModules
                 else CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
-            let checkedModule = typecheckModuleAs true own origin (reading path) visited
+            let checkedModule = typecheckModuleAs ForImport own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
                 checkedModules.AddImported(importKey, imported)
             match checkedModule with
             | _ when writing -> ()
             | Ok checked when checked.Errors.IsEmpty ->
-                checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = List.ofSeq read; Module = checked; Imports = imports }
+                checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = List.ofSeq read; Module = checked; Imports = imports; StoodOn = standingOf own path read checked }
             | _ -> checkedSourceFiles.TryRemove key |> ignore
             checkedModule
 
@@ -1366,7 +1480,8 @@ module Compiler =
     /// so, or as an import, whose reads all read the same is not checked again: a warm build checks only what changed.
     and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
-        match keptCheck checkedModules key with
+        let current (importKey: string) = typecheckImport checkedModules (SourceFile importKey) (fun () -> checkedModules.ReadFile importKey) (Set.singleton key)
+        match keptCheck checkedModules key current with
         | Some kept -> reuseKept checkedModules key kept
         | None ->
         let read = ResizeArray<string * string>([ key, source ])
@@ -1396,14 +1511,14 @@ module Compiler =
                                    result)
                           own.AddImported(offeredKey, offer)
                           yield offer ]
-        let checkedModule = typecheckModuleAs false own origin source Set.empty
+        let checkedModule = typecheckModuleAs ForPackageFile own origin source Set.empty
         let unused = System.Collections.Generic.HashSet(offered |> List.filter (fun offer -> not offer.IsValueCreated), HashIdentity.Reference)
         let imports = own.Imported |> List.filter (fun (_, imported) -> not (unused.Contains imported))
         for importKey, imported in imports do
             checkedModules.AddImported(importKey, imported)
         match checkedModule with
         | Ok checked when checked.Errors.IsEmpty && readsKnown && checkedModules.Writing.IsNone ->
-            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports }
+            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports; StoodOn = standingOf own key read checked }
         | _ -> ()
         checkedModule
 

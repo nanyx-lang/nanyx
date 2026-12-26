@@ -74,7 +74,7 @@ let ``A later build that puts its linters off is given the runs of the files it 
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], lintedBy ())
     Assert.Equal<string list>([], lintedBy ())
     System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
-    Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], lintedBy ())
+    Assert.Equal<string list>([ "shared.nyx" ], lintedBy ())
     // A build that runs its linters as it compiles reports them itself, though the one before it put them off.
     let now = Package.build (found package options)
     Assert.Equal<string list>([ "test/everyDef"; "test/everyDef"; "test/everyDef" ], codes now.Diagnostics)

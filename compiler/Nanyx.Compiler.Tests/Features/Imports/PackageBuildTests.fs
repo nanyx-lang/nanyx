@@ -99,7 +99,7 @@ export def run: int -> int = {{ n -> twice(n) }}
     Assert.Equal(1, (Set.unionMany seen).Count)
 
 [<Fact>]
-let ``A second build in the process checks only the files that changed, and those that read them`` () =
+let ``A second build in the process checks only the files that changed, and those that import what shows something else`` () =
     // A file no other file imports was checked again by every build, though nothing it read had changed: a warm
     // `nanyx test` under the compile server spent most of its check on files nobody had touched.
     let files =
@@ -126,7 +126,11 @@ let ``A second build in the process checks only the files that changed, and thos
         checks |> Seq.filter (fun name -> name.EndsWith ".nyx") |> Seq.sort |> List.ofSeq
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], checked ())
     Assert.Equal<string list>([], checked ())
+    // A comment changes nothing the file shows the files that import it, so their checks stand (see `KeptModules`).
     System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
+    Assert.Equal<string list>([ "shared.nyx" ], checked ())
+    // An export does.
+    System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\nexport def another: int = 2\n")
     Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], checked ())
     System.IO.File.AppendAllText(package.Path "src/lone.nyx", "\n-- edited\n")
     Assert.Equal<string list>([ "lone.nyx" ], checked ())
@@ -161,8 +165,9 @@ let ``A second build in the process lints only the files it checked again`` () =
     let options = { Linters = [ linter ]; Severities = Map.empty }
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], lintedWith options)
     Assert.Equal<string list>([], lintedWith options)
+    // The file that imports it stands, so it isn't linted again either.
     System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
-    Assert.Equal<string list>([ "a.nyx"; "shared.nyx" ], lintedWith options)
+    Assert.Equal<string list>([ "shared.nyx" ], lintedWith options)
     // Another linter, though it is the same rules under the same name, may say something else, as may other severities.
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], lintedWith { options with Linters = [ reporting "test" ] })
     linted.Clear()
@@ -186,8 +191,13 @@ let ``A second build in the process gives the typed module it made of each file 
         [ for file in [ "a.nyx"; "lone.nyx"; "shared.nyx" ] do if obj.ReferenceEquals(one[file].Typed.Value, other[file].Typed.Value) then file ]
     Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same first second)
     System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\n-- edited\n")
-    // An edit changes the check of the file and of those that import it. A file it didn't reach inlines nothing from
-    // them, and reads only their contexts, which are as they were: its compile is given back.
+    // An edit that changes nothing the file shows changes its check alone. A file that imports it stands, and one it
+    // didn't reach inlines nothing from it and reads only its contexts, which are as they were: the compile of each
+    // is given back.
     let third = compiles ()
-    Assert.Equal<string list>([ "lone.nyx" ], same second third)
-    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same third (compiles ()))
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx" ], same second third)
+    // One that changes what it shows changes the check of each file that imports it too.
+    System.IO.File.AppendAllText(package.Path "src/shared.nyx", "\nexport def another: int = 2\n")
+    let fourth = compiles ()
+    Assert.Equal<string list>([ "lone.nyx" ], same third fourth)
+    Assert.Equal<string list>([ "a.nyx"; "lone.nyx"; "shared.nyx" ], same fourth (compiles ()))

@@ -862,16 +862,31 @@ What a module shows, in 2.5.2 and 2.5.3, is an answer with a module for its key,
 whole, and 2.5.4 deletes it ([rule 8](#the-rules)): `Signature` and `Resolved` take its place. The same is true of
 `Checked` for a module, which the order of work already has until stage 6.
 
-Steps 2.5.1 and 2.5.2 are done ([Built so far](#built-so-far)). Three things 2.5.2 found are 2.5.3's to settle
-before a kept check can stand on what a module shows:
+Steps 2.5.1 and 2.5.2 are done ([Built so far](#built-so-far)), and 2.5.3 is taken in two parts. The first is done:
+a kept check stands on what its imports show, inside today's shape, where `checkedSourceFiles` keeps it. That is
+the gain the step is for, and it settles what a check must stand on before the engine is given it. The second is
+what the row says: `Parsed`, what a module shows and `Checked` asked through the engine, and `checkedSourceFiles`,
+`ParsedFiles` and `ParallelChecks` gone. Until then the rule a check stands by is written twice over, once here
+and once in the engine it will move to, and [rule 1](#the-rules) is not kept: `checkedSourceFiles` is a cache of
+its own, and so are the tables that keep what a module shows and its fingerprint.
+
+Three things 2.5.2 found were 2.5.3's to settle before a kept check could stand on what a module shows:
 
 - **Where a thing is declared.** What a module shows is written without places, but an importer's symbols still say
-  where each imported definition is declared, and its errors point there. A kept check would hold the places of
-  before an edit. An importer must ask where a symbol is declared when it is asked, by the symbol's name, in place
-  of holding it.
+  where each imported definition is declared, and its errors point there. A kept check holds the places of before
+  an edit. Half of this is settled: a module that is checked reads what each module shows as it is now, a
+  re-exported module's too, so the root an editor compiles, which is checked afresh, says where things are now. A
+  check that stood still holds the old places of what it imports. An importer must ask where a symbol is declared
+  when it is asked, by the symbol's name, in place of holding it: that is 2.5.4's, with the rest of what an
+  importer holds of its imports.
 - **An import's errors.** An importer reports the errors of the modules it imports through its import, and fails
-  when one can't be deferred. Those are not in what a module shows: a build gathers them from each module's own
-  check.
+  when one can't be deferred. Those are not in what a module shows. Settled for now by not standing on a module
+  that has an error, or imports one: its importers are checked again, as they were. A build that gathers each
+  module's errors from the module's own check would let them stand.
+- **A program is its root's, bodies and all.** The check of a root gathers the program, so it holds the bodies of
+  every module it reaches and can't stand on what they show. A root is checked again when any file it reaches
+  changes, and a package's file is a root only if it has an entry point. Gathering the program is a question of its
+  own in stage 4; until then a root's check is what an edit to a body costs beyond its own module.
 - **Names made from a place or a counter.** A destructuring def's made-up definition is named by its line and
   column, `__tuple_6_1`, so it has another name when a line is added above it. No importer is shown one, but a
   program holds it by that name, and a definition's name must not move with its line.
@@ -1034,7 +1049,17 @@ written as bytes, which 2.5.2 does for the part importers read and nothing yet d
   blank line or a comment leaves the fingerprint as it was; an edit to a type, an export or an import doesn't. It
   was compared over the suite before it was merged: each module the tests check was checked twice more, as it is
   and two lines lower, some 17,500 comparisons, and all three fingerprints agreed once two names stopped being
-  made from a line and from the process's counter. Nothing stands on the fingerprint yet.
+  made from a line and from the process's counter.
+- A kept check stands on what its imports show (`Compiler.keptCheck`): while a module's own files read the same
+  and each module it merged has no error and shows what it showed the check, the check is not made again, though
+  a file one of them read has changed. An edit to a body checks its module again and no module that imports it; an
+  edit to a type, an export or an import checks those that import it too (`KeptModuleTests`, `PackageBuildTests`).
+  A file of a package is checked as the root of a program only if it is one, so the others hold what is their own
+  and can stand. It was compared with a fresh check wherever a check stood: 17 times over the suite and 214 times
+  under `nanyx test --watch` on the 10,000-line program, with what the module shows, its definitions' types, its
+  imports and its diagnostics the same each time. On that program an edit to the body of a function 62 of 77 files
+  reach checks in 0.2 s where it took 1.3 s, and the run after it takes 2.5 s where it took 4.1 s. This is the first
+  part of step 2.5.3, done where the old cache is; the engine is given it in the second.
 
 # Open questions
 
