@@ -67,8 +67,8 @@ module internal ParallelChecks =
                 let _, source = sources[key]
                 let imports =
                     try
-                        // The parse is the one the file's check starts from (see `ParsedFiles`).
-                        match ParsedFiles.read key source with
+                        // The parse is the one the file's check starts from (see `World`).
+                        match World.disk.Parsed(key, source) with
                         | _, _, _ :: _ -> None
                         | (syntax, _, _), _, [] ->
                             importsOf syntax

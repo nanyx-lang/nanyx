@@ -1,0 +1,11 @@
+# What a world may work out in each scenario of WorldTests.fs (see Step 2.5.3, in The compiler's architecture): a
+# file's parse, asked of the world with the file's text.
+
+[three files parsed the first time]
+Parsed 3
+
+[the same three asked again, nothing changed]
+
+[one of the three given other text, and all three asked]
+Parsed 1
+Parsed looked at 1

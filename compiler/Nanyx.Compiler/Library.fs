@@ -35,10 +35,10 @@ module Compiler =
     /// syntax errors found, which may be none (see `parseModuleFileWithDocsRecovering`), or the errors for contexts
     /// joined with `&` or `+` rather than separated by `,` (see `ContextSeparators`) and keywords written in an old
     /// order (see `KeywordOrder`), after the syntax errors. It is as the build parsed it to read what it declares and
-    /// imports, if it did (see `ParsedFiles`), unless it is to be parsed `afresh`.
+    /// imports, if it did (see `World`), unless it is to be parsed `afresh`.
     let private parseWithDocs (afresh: bool) (filePath: string) (source: string) =
         let (items, _, _) as parsedModule, docComments, errors =
-            if afresh then ParsedFiles.afresh filePath source else ParsedFiles.take filePath source
+            if afresh then World.ParsedAfresh(filePath, source) else World.disk.Parsed(filePath, source)
         let parsed = parsedModule, docComments
         // An error at a character an earlier look-alike's fix rewrites, as the second of a pair of curly quotes
         // is, is that diagnostic's.
@@ -1540,7 +1540,7 @@ module Compiler =
         CheckedLibrary.reading <- false
         NodeId.startAt CheckedLibrary.firstId
         SymbolId.startAt CheckedLibrary.firstId
-        ParsedFiles.clear ()
+        World.disk.Forget()
         Nanyx.LargeStack.run (fun () ->
             let checkedModules = CheckedModules(None)
             let libraryErrors =

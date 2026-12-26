@@ -79,9 +79,9 @@ module PackageModules =
 
     /// The name the file at `filePath`, whose text is `source`, declares, with the span of its declaration, whether
     /// it exports it, and the file as parsed; None if it does not parse, which compiling it reports. The parse is kept
-    /// for the file's check (see `ParsedFiles`).
+    /// for the file's check (see `World`).
     let private parse (filePath: string) (source: string) =
-        match ParsedFiles.read filePath source with
+        match World.disk.Parsed(filePath, source) with
         | (syntax, _, moduleBlocks), _, [] -> Some (FileImports.declaration moduleBlocks syntax, FileImports.exportsModule moduleBlocks syntax, syntax)
         | _ -> None
 
