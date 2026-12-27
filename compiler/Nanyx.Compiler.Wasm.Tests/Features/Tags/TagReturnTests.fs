@@ -40,7 +40,9 @@ let ``The second version calls itself with a tail call, and leaves the payload w
     Assert.Contains("call $__nanyx_return_set_i64", second)
     Assert.DoesNotContain("tag_box", second)
     Assert.Contains("call $__nanyx_return_take_i64", functionText "halvesFrom" wat)
-    Assert.Contains("call $script/main:half$parts", functionText "half" wat)
+    // A development build keeps `half` as it is written beside its second version; a release build makes it a wrapper.
+    Assert.DoesNotContain("call $script/main:half$parts", functionText "half" wat)
+    Assert.Contains("call $script/main:half$parts", functionText "half" (transpileWatWith { Transpiler.Wasm.Backend.WasmOptions.Default with Release = true } halving))
 
 [<Fact>]
 let ``A map lookup that finds its key allocates nothing for the #some it gives`` () =
