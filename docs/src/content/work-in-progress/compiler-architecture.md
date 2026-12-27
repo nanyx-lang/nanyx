@@ -1010,6 +1010,19 @@ takes a unit whole. Two things that needed nothing else are done. A table read b
 hash, not by comparing it with names that begin as it does, and the loop that looked through every function asked
 for, once for each definition, to find the generic ones nothing specialised, is a lookup. Lowering an edit went
 from 0.14 s to 0.11 s.
+
+Lifting is the next part of step 4.3.2 done. It is kept by definition, not by unit: lifting a definition reads
+little of the program, each read is written down, and a definition that is the same object as at the build before
+is taken as it was lifted where each read has the answer it had
+([The compile server](../deep-dives/command-line#the-compile-server)). A unit's lifting kept whole would need the
+same reads checked, since what a definition's lifting reads is by name and not only of its unit's imports: whether
+a local of some name requires contexts is asked of the whole program. An edit to one file of the program of 10,000
+lines lifts 12 definitions and takes 1,295 as they were. Over the suite, 4,250 programs lifted both ways, none
+differed. The definitions of an untouched module are now the same objects from build to build, lambdas and all,
+which is what the first spike found missing, so the lowering cache no longer walks them to pair their ids: lowering
+an edit went from 0.11 s to 0.07 s, lifting from 0.02 s to under 0.01 s, and a whole edit from 1.06 s to 1.00 s.
+The kept definitions are held for the process, with their modules' checks, and not by the engine. The layout of
+contexts and the members nothing reads are still worked out for the whole program.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import

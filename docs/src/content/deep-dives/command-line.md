@@ -336,6 +336,17 @@ lowered afresh. On examples/thaw under
 before the ids were paired, and lowering takes about 22 ms rather than 27; most of what is left is the module as a
 whole, its lambdas lifted and its contexts laid out, and replaying the reads.
 
+Lambda lifting, which runs before lowering, keeps each definition as it lifted it, with the definition
+(`LambdaLifting.lift`): the definition lifted, the functions lifted out of it, the wrappers it asked for, and what
+lifting it read of the rest of the program, such as how many parameters a function it names has, whether a function
+requires contexts, and the members a lambda is passed. A module the server didn't check again gives the same
+definitions, the same objects, at the next compile, so lifting reads the same again and, where every answer is the
+same, takes the definition as it was. Its lambdas are then the objects they were, with the ids their nodes had, and
+the lowering cache finds them the same without comparing them: only the definitions of the modules an edit reached
+are lifted again and walked. This is kept in any process, not only a server's, since it is kept with the definition
+and goes when the module's check does. The wrapper of a top-level function is made once for its name and number of
+parameters.
+
 A function the lowering or inlining cache gives back is the very object it gave before, so the passes after inlining
 keep what they make of each function with the function itself (`FunctionMemo.fs`): giving a function its temporaries,
 leaving out its unread closures, its unused regions and, in a release build, its needless overflow checks, its owning entry, taking records apart to reuse their fields,

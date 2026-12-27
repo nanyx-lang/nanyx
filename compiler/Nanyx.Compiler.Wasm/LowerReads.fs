@@ -215,6 +215,27 @@ let private pairWithin (ids: Renumbering) (before: obj) (now: obj) =
                 pair ids (fieldsBefore[index] :?> Parser.Program.Expression) (fieldsNow[index] :?> Parser.Program.Expression))
         | _ -> true
 
+/// Whether `before` and `now`, answers read then and now that are not one object, hold the same code, the same
+/// objects, if any, and are otherwise equal: a lifted lambda of a definition lifting kept as it was is (see
+/// `LambdaLifting.lift`), since each build makes the value that holds the lambda anew. Its nodes have the ids they had,
+/// so nothing is paired, the code isn't walked, and the replay hasn't read code anew.
+let private holdsSameCode (before: obj) (now: obj) =
+    match before, now with
+    | null, _
+    | _, null -> false
+    | _ ->
+        match codeFieldsOf (before.GetType()) with
+        | Some code when obj.ReferenceEquals(before.GetType(), now.GetType()) && code.Tag before = code.Tag now ->
+            let tag = code.Tag before
+            let fieldsBefore, fieldsNow = code.Fields[tag] before, code.Fields[tag] now
+            (fieldsBefore, fieldsNow)
+            ||> Array.forall2 (fun held holds ->
+                   obj.ReferenceEquals(held, holds) || (not (isNull held) && not (held :? Parser.Program.Expression) && held.Equals holds))
+        | _ -> false
+
+/// How many answers that hold code replays have compared and walked side by side, for the tests.
+let mutable internal Walked = 0
+
 /// The tables whose answers hold code: a definition's, and a lifted lambda's.
 let private codeTables = set [ "Definitions"; "Lifted" ]
 
@@ -286,7 +307,7 @@ let replayed (pairings: Pairings) (tables: Tables) (reads: Read list) : Read lis
     let typed = tables.TryFind "ExprTypes"
     let live (id: Parser.Program.NodeId) = ids.ContainsKey id || typed |> Option.exists (fun reread -> not (isNull (reread (box id))))
     let sameCode (before: obj) (now: obj) =
-        if obj.ReferenceEquals(before, now) then true
+        if obj.ReferenceEquals(before, now) || holdsSameCode before now then true
         else
             anew <- true
             let pairing = struct (before, now)
@@ -296,6 +317,7 @@ let replayed (pairings: Pairings) (tables: Tables) (reads: Read list) : Read lis
                 // Paired apart first, and kept only when it is the same code at the same places: a walk that stops at a
                 // node at another place leaves nothing behind, for another function's read to be renumbered through.
                 let paired = Renumbering()
+                System.Threading.Interlocked.Increment &Walked |> ignore
                 let same = sameAnswer before now && pairWithin paired before now
                 if same then
                     for pair in paired do
