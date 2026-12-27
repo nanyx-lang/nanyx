@@ -51,6 +51,35 @@ let private references (e: Expr) : string list =
 let private calls (e: Expr) : string list =
     chooseExprs (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) e
 
+/// What inlining reads of a function as it is given, before it goes over it: the functions it calls or makes a closure
+/// over, those it calls, a name for each call, those it makes a closure over, and whether it is small enough, and
+/// names nothing, to be shown to other modules (see `shownLimit`).
+type private Written =
+    { References: string list
+      Calls: string list
+      ClosedOver: string list
+      Shown: bool }
+
+/// `Written` of each function, kept with it (see `FunctionMemo`): inlining reads these of every function of the
+/// program at each build, and walks only the functions an edit changed.
+let private written =
+    FunctionMemo.Memo(fun (f: Function) ->
+        let references = references f.Body
+        let closedOver = ResizeArray<string>()
+        f.Body
+        |> iterExprs (fun e ->
+            match e.Kind with
+            | MakeClosure(name, _, _) -> closedOver.Add name
+            | _ -> ()
+            for atom in directAtoms e do
+                match atom with
+                | AStaticClosure(name, _, _) -> closedOver.Add name
+                | _ -> ())
+        { References = references
+          Calls = calls f.Body
+          ClosedOver = List.ofSeq closedOver
+          Shown = references.IsEmpty && size f.Body <= shownLimit })
+
 /// Whether `f` is a handler: a function whose body ends in a call through one of its parameters, as one that runs its
 /// lambda parameter under a `use` does.
 let private isHandler (f: Function) =
@@ -128,17 +157,12 @@ let private calledOnce (exported: Set<string>) (functions: Map<string, Function>
     let calledAt = Dictionary<string, int>()
     let closedOver = HashSet<string>()
     for f in functions.Values do
-        f.Body
-        |> iterExprs (fun e ->
-            match e.Kind with
-            | Call _ when exported.Contains f.Name -> ()
-            | Call(name, _) -> calledAt.[name] <- (match calledAt.TryGetValue name with | true, n -> n + 1 | _ -> 1)
-            | MakeClosure(name, _, _) -> closedOver.Add name |> ignore
-            | _ -> ()
-            for atom in directAtoms e do
-                match atom with
-                | AStaticClosure(name, _, _) -> closedOver.Add name |> ignore
-                | _ -> ())
+        let written = written.Of f
+        if not (exported.Contains f.Name) then
+            for name in written.Calls do
+                calledAt.[name] <- (match calledAt.TryGetValue name with | true, n -> n + 1 | _ -> 1)
+        for name in written.ClosedOver do
+            closedOver.Add name |> ignore
     calledAt |> Seq.choose (fun pair -> if pair.Value = 1 && not (closedOver.Contains pair.Key) then Some pair.Key else None) |> Set.ofSeq
 
 /// Inlines calls into one function, `f`, reading the module through `reads`: the functions it may call as they are by
@@ -394,9 +418,9 @@ let private withTemporaries =
 /// build's, which is compiled a module at a time.
 let inlineCalls (withinModules: bool) (start: string option) (exported: string list) (kept: Set<string>) (functions: Function list) : Function list =
     let byName = functions |> List.map (fun f -> f.Name, f) |> Map.ofList
-    let edges = byName |> Map.map (fun _ f -> references f.Body)
+    let edges = byName |> Map.map (fun _ f -> (written.Of f).References)
     let cyclic = inCycles byName edges + kept + Set.ofList (Option.toList start)
-    let callEdges = byName |> Map.map (fun _ f -> calls f.Body)
+    let callEdges = byName |> Map.map (fun _ f -> (written.Of f).Calls)
     let exportedNames = Set.ofList exported
     let once = calledOnce exportedNames byName
     let placed = HashSet<string>()
@@ -413,7 +437,7 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
           Placed = placed
           Exported = exportedNames
           Units = (if withinModules then unitsOf functions else Map.empty)
-          Shown = (if withinModules then functions |> List.filter (fun f -> size f.Body <= shownLimit && (references f.Body).IsEmpty) |> List.map _.Name |> Set.ofList else Set.empty)
+          Shown = (if withinModules then functions |> List.filter (fun f -> (written.Of f).Shown) |> List.map _.Name |> Set.ofList else Set.empty)
           Prepare = fun name -> preparing.Value name }
     let rec inlineInto (name: string) =
         if inlined.Add name then
@@ -454,7 +478,7 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
             let name = pending.Pop()
             if current.ContainsKey name && reached.Add name then
                 prepare name
-                references current.[name].Body |> List.iter pending.Push
+                (written.Of current.[name]).References |> List.iter pending.Push
     // Only once nothing more is inlined: a temporary can be read only where it is computed, which would hide its value
     // from a caller that inlines the function.
     functions

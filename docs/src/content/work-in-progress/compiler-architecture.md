@@ -1034,6 +1034,14 @@ layouts, the contexts each definition's annotation requires, and the tables lowe
 milliseconds, and each still made for the whole program: step 4.3.2's "preparing an untouched unit does nothing" is
 not met, and whether those few milliseconds are worth the same treatment is for step 4.3.3 to say, since the tables
 are what its question would replace.
+
+Step 4.3.4 is begun in the same way, where it needed nothing else. The passes already keep what they make of each
+function with the function, but several read the whole program first, by walking every function at each build:
+which functions closures are over, asked three times a build, which are state machines, asked four times, and
+inlining's graph of calls. Those two questions were 11 ms each time they were asked, for the program of 10,000
+lines. Each function's part of the answer is now kept with it. The passes of an edit went from 0.16 s to about 0.09 s:
+splitting tag returns from 0.03 s to 0.01 s, inlining from 0.05 s to 0.03 s, and three passes that were 0.01 s each
+no longer show. A whole edit is 0.86 s, where it was 1.06 s before step 4.3.3 was begun.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
