@@ -44,8 +44,13 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
     let definitionFunctions, startFunction =
         if options.Inline then
             step "splitting tag returns" (fun () ->
-                let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
-                checkedAfter "splitting tag returns" (CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction))
+                let all = definitionFunctions @ Option.toList startFunction
+                let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName all
+                // A development build gives each function its second version whoever calls it, but for one a closure
+                // is over, which is called as every function value is, and whose result may hold a tag its type
+                // doesn't name, as an adapter's does.
+                let values = if options.Release then Set.empty else CoreIrClosureEntries.targets all
+                checkedAfter "splitting tag returns" (CoreIrTagReturns.split (not options.Release) (machines + cachedNames + values) definitionFunctions startFunction))
         else definitionFunctions, startFunction
 
     // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.

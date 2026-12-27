@@ -250,7 +250,11 @@ let private wrapped = FunctionMemo.MemoFor wrapper
 
 let private partsCalledIn = FunctionMemo.Memo(fun func -> partsCalled func.Body)
 
-let split (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
+/// With `whoeverCalls`, a development build's, each such function has its second version whether or not a call here
+/// takes its tag apart, and stays as it is written beside it, no wrapper: which functions the program has then
+/// follows from each function and the functions it calls, and from no caller, as a build a module at a time needs
+/// (see Stage 4, in The compiler's architecture). What nothing calls is left out after (see `CoreIrReach`).
+let split (whoeverCalls: bool) (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
     // Those whose second version can be built, given the others': one that can't be built is left out, and so then is
     // one with a tail call to it, until none is left out.
     let rec buildable (candidates: Candidates) =
@@ -286,6 +290,7 @@ let split (excluded: Set<string>) (definitions: Function list) (start: Function 
             definitions
             |> List.collect (fun func ->
                 match parts |> Map.tryFind func.Name with
+                | Some second when whoeverCalls -> [ func; second ]
                 | Some second when wanted.Contains second.Name -> [ wrapped.Of(candidates, func); second ]
                 | _ -> [ func ])
         definitions, start

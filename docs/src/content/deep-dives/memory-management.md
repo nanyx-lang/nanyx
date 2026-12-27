@@ -91,7 +91,12 @@ worker/wrapper does for a function that returns a constructed value (`CoreIrTagR
   cell, and calls the function itself.
 - **The function itself** becomes a wrapper that calls its second version and builds the cell, for every other use:
   a result that is kept or passed on, a closure over the function, and an export. A function no call takes apart
-  keeps its own body, and has no second version.
+  keeps its own body, and has no second version. That is a release build. A development build keeps the function
+  as it is written beside its second version, with no wrapper, and makes the second version whether or not a call
+  takes the tag apart, leaving it out after if nothing calls it: whether a function has one then depends on no
+  caller, which a build a module at a time needs
+  ([Stage 4](../work-in-progress/compiler-architecture#stage-4-as-it-is-taken)). A function a closure is over has
+  none there.
 - **Not every function.** Only one whose result is a union of tags some of which have payloads, and not a state machine
   ([Async](./async)), whose result its caller reads only once it carries on, nor a cached value's. Nor one that gives a
   value of another union held alike where its own is given, with a tag whose payload is held otherwise: `allSome` gives

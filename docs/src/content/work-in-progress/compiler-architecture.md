@@ -854,7 +854,7 @@ so two units may each hold one; the link keeps one of each name.
 |---|---|---|
 | Its parameters and result, as the core IR has them | Every caller's lowering and emit | Read from the function |
 | Which parameters it owns | Reference counting in its callers | All of them, in a development build, so nothing crosses (step 4.2, below) |
-| How it gives a tag back, whole or as parts ([Giving back a tag](#giving-back-a-tag)) | Its callers' emit | A second version made where some caller in the program wants one |
+| Whether it has a second version that gives a tag as parts | Its callers' lowering | Both forms, in a development build, each from the function and what it calls (step 4.2, below) |
 | Whether it can wait | Its callers, which become state machines if it can | Worked out for the whole program at once |
 | What it reaches, as one fingerprint | The tests that reach it ([Linking](#linking)) | `TestChanges`, over the whole program |
 
@@ -896,7 +896,17 @@ modules, since the call from the other module was no longer a tail call. With ev
 can always pass on what the caller has, the step that worked ownership out, 0.2 s of every build of a program of
 10,000 lines, is 0.02 s, and that program's tests run in the time they did. A program that only walks a value it
 shares runs up to 2.2 times slower. A release build infers what it did. Waiting is already worked out from the
-functions a function calls. The form a tag is given in is still to do.
+functions a function calls.
+
+The form a tag is given in is done too, another way than [Giving back a tag](#giving-back-a-tag) has it. One form
+for each function, with a wrapper for the callers that want the other, made a caller that keeps the tag allocate a
+cell where the function gave one that was static or packed: twice the blocks, in two of the suite's programs. So a
+development build keeps both: the function as it is written, which gives the tag whole, and its second version,
+which gives the parts, each made from the function and the functions it calls. A caller calls the one it wants,
+and what nothing calls is left out, by the reach of today and by the link later; in step 4.3 a unit's second
+version is an answer of its own, asked for when something reaches it. A function a closure is over has no second
+version: an adapter's result can hold a tag its type doesn't name, which the second version would not match.
+Nothing ran slower or compiled slower for it.
 
 Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
 [Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives
