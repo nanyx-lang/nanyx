@@ -981,6 +981,18 @@ specialisations and made functions it asked for, the layout of the program's con
 The first spike's finding, that lifting gives the nodes it makes new ids at every build, is met another way than
 it was to be: lifting becomes the unit's own in step 4.3.2, so an untouched unit's lambdas are not lifted again,
 and no ids need remembering.
+
+Step 4.3.2 is begun with the types of nodes, the largest part of preparing. A program's root gathered the type of
+every node of every definition it inlines into one table at each build, 35,000 nodes for the program of 10,000
+lines. It now keeps the table it gathered for the program and adds the nodes of the definitions a build has that
+the build before didn't, or whose module was checked again
+([The compile server](../deep-dives/command-line#the-compile-server)): 240 nodes for an edit to one file. A
+module's own nodes, as the row above has it, would be every node the module has, which for the library is about a
+hundred times what hello world inlines, so the table stays the definitions a program keeps. The table is still
+one for the program, kept for the process and not by the engine: it becomes an answer of the unit's with lowering,
+in step 4.3.3. Over the suite, 3,727 compiles, it gave every node the type gathering afresh gave it. Preparing an
+edit went from 0.10 s to 0.06 s. Lifting, the layout of contexts and the members nothing reads are still worked
+out for the whole program.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
