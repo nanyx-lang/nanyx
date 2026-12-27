@@ -1051,6 +1051,14 @@ the cost of the text being one: joining it and pruning it 36 ms, writing each fu
 placing data addresses 13 ms, and reading it again to assemble it 50 ms. Those are the link's, step 4.4 and stage
 5: text kept by unit with numbers put in at the link, which no walk kept by function gets nearer.
 
+The first of those is done without the link. The text is kept in pieces, each function's and the rest
+([Compilation](../deep-dives/compilation)), and what was done to the whole of it for every edit, pruning it,
+placing its data's addresses and reading it to assemble it, is done to the rest and to the functions an edit
+changed: 0.11 s of an edit became 0.04 s. It is still text, written and read, and still joined once, 0.01 s of that, since
+the text is what the backend gives: writing the binary from the functions, with numbers put in at the link, is
+step 4.4's and stage 5's still. Over the suite, 4,200 modules written both ways were the same text, and read the
+same.
+
 The times of an edit move with the machine from one sitting to the next, by a tenth of a second and more, so each
 figure here is against main measured in the same sitting, not against the figure before it.
 ## Stages 1 and 2, in steps

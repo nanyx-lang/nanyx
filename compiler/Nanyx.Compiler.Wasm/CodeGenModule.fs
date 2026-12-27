@@ -613,7 +613,8 @@ type internal ModuleText =
       StaticData: string
       CachedGlobals: string
       Tasks: string
-      Functions: string
+      /// The text of each of the program's functions, in order.
+      Functions: string list
       Support: SupportFunctions
       Start: string
       StartDirective: string
@@ -622,22 +623,24 @@ type internal ModuleText =
       NameMarkers: string list }
 
 /// The module `text` makes, without what nothing references (see `WatUnreferenced`): its pieces in order, each that has
-/// anything, or `(module)` when none of its declarations, functions and data has.
-let internal assemble (text: ModuleText) =
+/// anything, or `(module)` when none of its declarations, functions and data has. The functions are left apart from
+/// the rest (see `ModulePieces`), which is pruned by what they refer to.
+let internal assemble (text: ModuleText) : ModulePieces.Module =
     let allImports =
         text.Declarations
         |> List.filter (fun line -> not (String.IsNullOrWhiteSpace line))
         |> String.concat "\n\n"
+    let noFunctions = text.Functions |> List.forall String.IsNullOrWhiteSpace
 
-    if String.IsNullOrWhiteSpace text.Functions && String.IsNullOrWhiteSpace allImports && String.IsNullOrWhiteSpace text.StaticData then
-        "(module)"
+    if noFunctions && String.IsNullOrWhiteSpace allImports && String.IsNullOrWhiteSpace text.StaticData then
+        { Rest = "(module)"; Functions = [] }
     else
         let parts =
             [ if not (String.IsNullOrWhiteSpace allImports) then allImports
               if not (String.IsNullOrWhiteSpace text.StaticData) then text.StaticData
               if not (String.IsNullOrWhiteSpace text.CachedGlobals) then text.CachedGlobals
               if not (String.IsNullOrWhiteSpace text.Tasks) then text.Tasks
-              if not (String.IsNullOrWhiteSpace text.Functions) then text.Functions
+              if not noFunctions then ModulePieces.functionsField
               if not (String.IsNullOrWhiteSpace text.Support.Drops) then text.Support.Drops
               if not (String.IsNullOrWhiteSpace text.Support.Equalities) then text.Support.Equalities
               if not (String.IsNullOrWhiteSpace text.Support.Orderings) then text.Support.Orderings
@@ -647,5 +650,7 @@ let internal assemble (text: ModuleText) =
               if not (String.IsNullOrWhiteSpace text.StartDirective) then text.StartDirective
               if text.LibraryFiles.Count > 0 then text.LibraryFiles |> Seq.map CoreIrEmit.libraryMarker |> String.concat "\n"
               if not text.NameMarkers.IsEmpty then String.concat "\n" text.NameMarkers ]
-        let body = String.concat "\n\n" parts
-        WatUnreferenced.prune $"(module\n{body}\n)"
+        let body = String.concat ModulePieces.separator parts
+        let functions = if noFunctions then [] else text.Functions
+        { Rest = WatUnreferenced.pruneWith (functions |> Seq.collect WatUnreferenced.referencesIn) $"(module\n{body}\n)"
+          Functions = functions }

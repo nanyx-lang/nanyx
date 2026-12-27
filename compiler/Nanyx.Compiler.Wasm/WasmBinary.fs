@@ -908,7 +908,12 @@ let assemble (wat: string) : byte array =
     Nanyx.LargeStack.run <| fun () ->
         let assembler =
             Nanyx.Phases.step "reading the text to assemble" (fun () ->
-                let assembler = Assembler(if LastBuild.Enabled then readKeeping wat else read wat)
+                // A text the backend joined from its pieces is read by them, where builds are kept (see `ModulePieces`).
+                let assembler =
+                    Assembler(
+                        match ModulePieces.tryOf wat with
+                        | Some pieces when LastBuild.Enabled -> readPieces pieces
+                        | _ -> if LastBuild.Enabled then readKeeping wat else read wat)
                 assembler.Read()
                 assembler)
         let earlier = keptBodies

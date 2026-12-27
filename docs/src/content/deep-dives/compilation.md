@@ -315,6 +315,18 @@ when a function added ahead of its callee moves it one further on; so the module
 gives, byte for byte (`Features/Binary/KeptAssemblyTests.fs`). Only the module before is kept. On a program of 10,000
 lines this takes assembling from about 350 ms to about 120 ms for an edit.
 
+That program's text is 18 million characters, nearly all of it its functions, so even finding where each field ends
+went through all of it for every edit, as pruning it and placing its data's addresses had before. The backend keeps
+the text in pieces instead (`ModulePieces.fs`): the text of each of the program's functions, and the rest, with a
+field that stands where the functions go. A function's text is the object it was at the build before where the
+function is unchanged (`EmitCache`), so what is made of it is kept with it: the drop and dup functions it refers
+to, which the rest is pruned by (`WatUnreferenced.referencesIn`, `pruneWith`); its text with its data's addresses,
+for as long as each is where it was (`DataAddresses.resolveKept`); and the fields it reads as
+(`WatSyntax.readPieces`). The pieces are joined into the text once, which is what the backend gives, and `assemble`
+finds the pieces a text was joined from by the text itself, where builds are kept, and reads only the rest
+(`Features/Binary/ModulePiecesTests.fs`). For an edit to one file of that program, pruning, placing and reading
+went from 0.11 s to 0.04 s, the joining with them.
+
 The tests run programs that print, trap, make a million tail calls, and use closures, records and tags from the binary
 and the text and compare what they do (`Features/Binary/WasmBinaryTests.fs`), assemble every end-to-end test's module
 and validate it, and run the memory-checked examples from both. Every module a test compiles with `transpileWatWith` is

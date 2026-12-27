@@ -51,10 +51,28 @@ let private isItemAt (text: string) (at: int) =
     || String.CompareOrdinal(text, at, "  ;;", 0, 4) = 0
     || (at < text.Length && text.[at] = ')' && (at + 1 = text.Length || text.[at + 1] = '\n'))
 
+/// The functions that may be left out that each text refers to, kept with the text (see `referencesIn`).
+let private referencesKept = System.Runtime.CompilerServices.ConditionalWeakTable<string, string array>()
+
+/// The functions that may be left out that `text`, a function of the program's as it is written, refers to, each once.
+/// They are kept with the text, which is the object it was at the build before where the function is unchanged (see
+/// `EmitCache`), so a build searches only the functions an edit changed.
+let referencesIn (text: string) : string array =
+    referencesKept.GetValue(text, fun text ->
+        let found = HashSet<string>()
+        let mutable at = text.IndexOf(removablePrefix, StringComparison.Ordinal)
+        while at >= 0 do
+            if startsIdentifier text at then
+                let name = identifierAt text at
+                if removable name then found.Add name |> ignore
+            at <- text.IndexOf(removablePrefix, at + 1, StringComparison.Ordinal)
+        Array.ofSeq found)
+
 /// `wat`, a whole module, without the functions that may be left out that nothing kept refers to. Every such function,
 /// and every reference to one, has `removablePrefix` in it, so the text is searched for that and not read line by line:
-/// a program's own functions, nearly all of the text, name few of them.
-let prune (wat: string) : string =
+/// a program's own functions, nearly all of the text, name few of them. `referred` are functions referred to by what
+/// is not in `wat`: the program's own functions, which are kept apart from it (see `ModulePieces`).
+let pruneWith (referred: string seq) (wat: string) : string =
     let isProgram = wat.Contains("\n  (func $__nanyx_start", StringComparison.Ordinal)
     if not isProgram then wat
     else
@@ -105,6 +123,8 @@ let prune (wat: string) : string =
                             | false, _ -> referredBy.[owner] <- ResizeArray [ name ]
                         | None -> reach name
                 at <- wat.IndexOf(removablePrefix, at + 1, StringComparison.Ordinal)
+            for name in referred do
+                reach name
             while pending.Count > 0 do
                 match referredBy.TryGetValue(pending.Pop()) with
                 | true, names -> names |> Seq.iter reach
@@ -120,3 +140,6 @@ let prune (wat: string) : string =
                         kept.Append(wat, from, upTo - from) |> ignore
                         from <- stop
                 kept.Append(wat, from, wat.Length - from).ToString()
+
+/// `wat`, a whole module with its functions in it, without the functions that may be left out that nothing kept refers to.
+let prune (wat: string) : string = pruneWith Seq.empty wat
