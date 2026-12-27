@@ -780,6 +780,103 @@ module shows as one (steps 2.5.3.2 and 2.5.3.3), files checked together through 
 [rule 1](#the-rules) is not kept. What is built in the backend meanwhile is built to the design's shape, a
 function at a time and by name, so that it becomes stage 4's questions and is not written twice.
 
+## Stage 4, as it is taken
+
+Stage 4 has each of the backend's passes as a question of one function. It is taken before the checker's own
+questions are finished ([The order, changed](#the-order-changed-on-26-december-2026)), and it is not taken a
+function at a time. A development build is compiled **a source module at a time**. This says why, what that
+changes on this page, and in what steps.
+
+**What an edit costs today, and why.** The backend already keeps what each pass made of each function, in a cache
+of the pass's own: `LowerCache`, `InlineCache`, `FunctionMemo`, `EmitCache`. Measured after an edit to one leaf
+function of the 10,000-line program, 2,372 of the 2,414 functions come out of lowering as the objects they were,
+and 1,094 of the 1,096 that are emitted. Nothing is made again that needn't be. The second it takes goes on
+proving that, a function at a time: lowering reads again everything each function read, inlining asks each
+function's questions again, emit asks each one's again, and the passes between walk every function to find that
+it is the same. Each proof is small, there are some 2,400 functions and twenty passes, and none of it is less for
+an edit that touched one function than for one that touched a hundred.
+
+**A function at a time was tried first** (26 December 2026, two spikes, not merged). Lowering was given a way to
+skip the replay of a function no change reaches: each kept lowering filed under the nodes and names it read, and
+a build saying which of those belonged to definitions that were not the ones the build before had.
+
+- It was never wrong. On the 10,000-line program, over edits to a leaf body and to a core body, no lowering it
+  would have skipped failed its replay, and every test passed with the replays skipped.
+- Lifting lambdas made a third of the program anew at every build: 676 of 1,972 definitions had nodes with new
+  ids after an edit to one function, 650 of them in modules nothing touched. With lifting giving the nodes it
+  makes the ids they had (`NodeId.remembering`, on a branch), 42 did, and 2,131 of the 2,375 kept lowerings could
+  be skipped.
+- Skipping nine lowerings in ten took the step from 0.16 s to 0.11 s. A replay costs 67 microseconds a function;
+  what is left is the bookkeeping that still meets every function, and the 244 an edit does reach.
+
+So it works, and it is worth about a twentieth of a second a pass, for twenty passes, each of which needs its own
+way to say what it read. That is the design as [Questions](#questions) has it, and it is weeks for a second.
+
+**A module at a time was measured against it.** Two things were asked.
+
+- *What does it cost the program?* Compiling a module by itself means nothing of another module is inlined into
+  it. With inlining refused between two functions of different source modules, a specialisation left free since
+  it belongs to the module that asked for it, the 10,000-line program's 495 tests pass and run in the time they
+  did (1.32 to 1.47 s against 1.38 to 1.52 s), inlining takes 0.8 s from nothing where it took 1.0 s, and the
+  program built is 456 KB where it was 486 KB. Those tests compute little; a loop that calls a small function of
+  another module many times would show a cost they don't.
+- *What does it save?* Every pass after lowering was run over one module's functions and a stand-in for each
+  function of another module they name: 26 functions and 24 stand-ins in 2.5 to 5 ms for the module that was
+  edited, 21 and 5 in about 1 ms for a core module, where the same passes take about 500 ms over the program. The
+  stand-ins are not yet what they stand for, so this is a time and not a build.
+
+For an edit to a leaf function that makes, with units all the way through: 0.1 s to check, about 0.03 s for the
+module's own lowering, passes and emit, about 0.05 s to link what was kept, 0.08 s for Winch and 0.03 s for the
+tests. Some 0.3 s, where it is 1.4 s today and Roc takes 0.26 s.
+
+**What changes on this page.** [Terms](#terms) has a module as no unit of code generation or of linking, and
+[rule 3](#the-rules) has no answer a module's after `Declared`. In a development build both now bend, by the
+page's own [principle](#the-principle): a development build favours how fast it compiles, and a coarse unit that
+is compiled whole is quicker to keep than a fine one that is proved unchanged. A release build is as the page has
+it, one program optimised as a whole. What does not change: a definition has one name, everything refers to a
+definition by name, and what one module's code reads of another's is a small answer a function at a time, which
+is the page's `Summary`. Whether the units are linked into one output module or several is still the link's own
+choice ([Linking](#linking)), made by what is quickest.
+
+**A unit** is a source module's definitions as the backend takes them, with the specialisations and the functions
+lifted from lambdas that its own code asked for. A generic definition used at a type is the unit's that used it,
+so two units may each hold one; the link keeps one of each name.
+
+**What crosses units** is a summary of each function, kept with its unit and read by the units that call it:
+
+| What | Read by | Today |
+|---|---|---|
+| Its parameters and result, as the core IR has them | Every caller's lowering and emit | Read from the function |
+| Which parameters it owns | Reference counting in its callers | Worked out for the whole program at once, to a fixed point |
+| How it gives a tag back, whole or as parts ([Giving back a tag](#giving-back-a-tag)) | Its callers' emit | A second version made where some caller in the program wants one |
+| Whether it can wait | Its callers, which become state machines if it can | Worked out for the whole program at once |
+| What it reaches, as one fingerprint | The tests that reach it ([Linking](#linking)) | `TestChanges`, over the whole program |
+
+A unit whose summaries come out as they were leaves the units that call it as they were. Units that call each
+other are summarised together, as functions that call each other are today.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 4.1 No inlining across modules | A development build inlines only within a source module, and a specialisation into the module that asked for it. A release build inlines as it does. | The suite passes built so, and programs that compute for long are timed both ways. |
+| 4.2 Summaries | Each function's summary, worked out from its own unit and the summaries of what it calls: ownership, waiting and the form a tag is given in, in place of the whole program's fixed points. | Over the suite, the summaries give every function what the whole-program passes gave it, or the difference is one this page means. |
+| 4.3 A unit through the passes | Lowering, the passes and emit run over one unit against the summaries of the rest, and a unit is kept while its definitions and the summaries it read are as they were. | An edit to a body runs the passes over its module's functions and no other. `LowerCache`, `InlineCache`, `FunctionMemo` and `EmitCache` are gone. A budget: one unit, and the units whose summaries it changed. |
+| 4.4 The link | Kept units joined into the program: names turned to numbers, what nothing reaches left out, the binary written from the units' bytes. | The text is no longer joined, pruned, read and assembled. This is stage 5's linker, begun. |
+
+Three things the steps have to settle, each where it is met:
+
+- **What is prepared for the whole program before lowering.** Lifting, the layouts of contexts and the types of
+  each node are worked out for the program at every build, about 0.25 s of an edit. They become a unit's own, but
+  for what every unit reads of the program as a whole, as its contexts' layouts, which is one answer all units
+  read.
+- **Numbers given in order.** Emit asks the module for a tag's number, a function's table slot and a probe's
+  number, each given the first time it is asked. A unit is emitted with names in their place, and the link gives
+  the numbers ([Linking](#linking)).
+- **Top-level values and the start function.** A module's top-level values are built in an order the whole
+  program decides. That order is the link's, from each unit's own.
+
+Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
+[Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives
+the nodes it makes the ids they had, so that a unit whose text did not change is the unit it was.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
