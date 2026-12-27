@@ -54,11 +54,24 @@ type Recording private () =
 /// A table of the typed module's, by key, whose reads are written down (see `Recording`).
 [<Sealed; AllowNullLiteral>]
 type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
+    /// The table by its keys' hashes, for a table read by name, made at its first read: a replay reads each definition a
+    /// function of the build before read, ten thousand reads a build of a large program, and finding a name among
+    /// thousands that begin alike, a package's and module's, by comparing them costs many times what hashing it does.
+    let byName =
+        if typeof<'K> = typeof<string> then lazy (Dictionary<'K, 'V>(map, HashIdentity.Structural)) else null
+
+    let find (key: 'K) : 'V option =
+        if isNull byName then map.TryFind key
+        else
+            match byName.Value.TryGetValue key with
+            | true, value -> Some value
+            | false, _ -> None
+
     /// The table's name, which a read of it is written down by.
     member _.Name = name
 
     member _.TryFind(key: 'K) : 'V option =
-        let answer = map.TryFind key
+        let answer = find key
         Recording.Note(name, box key, Table<'K, 'V>.Answer answer)
         answer
 
@@ -75,7 +88,7 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
     member _.UnrecordedKeys = map.Keys
 
     /// The answer a read of `key` has now, for a replay (see `Tables`).
-    member _.Reread(key: obj) : obj = Table<'K, 'V>.Answer(map.TryFind(unbox<'K> key))
+    member _.Reread(key: obj) : obj = Table<'K, 'V>.Answer(find (unbox<'K> key))
 
     /// A read's answer as it is written down: the value, or null for none.
     static member private Answer(answer: 'V option) : obj =

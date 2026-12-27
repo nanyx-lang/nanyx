@@ -78,6 +78,8 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
     // The code the cache's replays read anew, paired once for all of them (see `LowerReads.Pairings`).
     let pairings = Pairings()
     let names = System.Collections.Generic.Dictionary<SpecKey, string>()
+    // The definitions a function was asked for of, under any key: those `names` has a key of.
+    let asked = System.Collections.Generic.HashSet<string>()
     let usedNames = System.Collections.Generic.HashSet<string>(input.Definitions |> Seq.map (fst >> sanitizeIdentifier))
     let specialisationNames = NameSupply(usedNames)
     let pending = System.Collections.Generic.Queue<SpecKey * Map<int, Ty> * Lowering>()
@@ -122,6 +124,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
                         else
                             specialisationNames.Fresh(specialisationName specKey)
                     names.[specKey] <- candidate
+                    asked.Add specKey.Definition |> ignore
                     requestedAt.[specKey] <- span |> Option.orElse (requestSpan key)
                     pending.Enqueue((specKey, bindings, lowering))
                     candidate
@@ -232,8 +235,7 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
     // A definition may be generic only because an error left its type open. Unless it was specialised, it is lowered
     // with its type variables defaulted, so that it still exists, and reports its errors when it is called.
     for (name, expr) in input.Definitions do
-        let specialised = names.Keys |> Seq.exists (fun key -> key.Definition = name)
-        if not (input.Lifted.ContainsKey name) && isGeneric name && not specialised && not (deferredMessages expr).IsEmpty then
+        if not (input.Lifted.ContainsKey name) && isGeneric name && not (asked.Contains name) && not (deferredMessages expr).IsEmpty then
             lowerWithRequests (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
 
     // The descriptions of the types the module's `Type` values stand for, once every function that numbers one is

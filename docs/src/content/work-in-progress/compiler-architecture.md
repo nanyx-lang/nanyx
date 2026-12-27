@@ -993,6 +993,23 @@ one for the program, kept for the process and not by the engine: it becomes an a
 in step 4.3.3. Over the suite, 3,727 compiles, it gave every node the type gathering afresh gave it. Preparing an
 edit went from 0.10 s to 0.06 s. Lifting, the layout of contexts and the members nothing reads are still worked
 out for the whole program.
+
+Step 4.3.3 was measured before anything of it was built. After an edit to one file of the program of 10,000
+lines, lowering reads again what 2,050 functions of untouched units read, 110,000 reads, to find each as it was:
+65 ms of lowering's 140 ms. The definitions are 17 ms of that, where a call finds each context member 15 ms, the
+types of nodes 8 ms, the functions asked for 7 ms and the lifted lambdas 7 ms. Asking for the functions stays,
+since it is what names them and queues them. The rest can't be skipped for an untouched unit yet. With the cache
+on for every build of the suite, 66 of 29,864 replays of a function of an untouched unit found a read that had
+changed: a definition's, in a specialisation on another module's context members; where a definition is declared;
+a node's type; a context's parameters; an ambient member. Each of those tables is made from the whole program
+(the lifted lambdas and the wrappers lifting makes where something needs one, the types of nodes once the contexts
+of the functions they name are carried into them), so what an untouched unit reads of them can change with an
+edit elsewhere. The suite's builds are of other programs over one library, which an edit never is, so the count
+overstates it, but it names what must be the unit's own first: the rest of step 4.3.2 comes before this step
+takes a unit whole. Two things that needed nothing else are done. A table read by name is read by the name's
+hash, not by comparing it with names that begin as it does, and the loop that looked through every function asked
+for, once for each definition, to find the generic ones nothing specialised, is a lookup. Lowering an edit went
+from 0.14 s to 0.11 s.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
