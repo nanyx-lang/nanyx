@@ -26,17 +26,21 @@ println("{sum(3, 0)}")
 [<Fact>]
 let ``A call that a match in a tuple's element takes apart is inlined, and its tag is never made`` () =
     let nested =
-        normalized """def nested: int -> (int, int) = { n ->
+        normalized """def after: int -> #some(int) | #last = { n ->
+  if n == int.maxValue then #last else #some(n + 1)
+}
+
+def nested: int -> (int, int) = { n ->
   (
     n
-    match int.next(n)
+    match after(n)
       | #some(x) -> x
       | #last -> 0
   )
 }
 """
     let body = functionText "nested" (transpileWat nested)
-    Assert.DoesNotContain("call $nanyx/prelude:int_next", body)
+    Assert.DoesNotContain("call $script/main:after", body)
     Assert.DoesNotContain("tag_box", body)
     runSource (nested + "\nprintln(nested(4))\nprintln(nested(int.maxValue).1)\n") |> assertRan "(4, 5)\n0\n"
 

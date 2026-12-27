@@ -18,6 +18,10 @@ open Transpiler.Wasm.CoreIrRewrite
 /// The most core IR nodes a function has to be inlined for its size alone.
 let sizeLimit = 40
 
+/// The most core IR nodes a function that calls nothing has for its body to be shown to other units (see
+/// `InlineCache.Module.Shown`).
+let private shownLimit = 12
+
 /// The most core IR nodes a handler has to be inlined where it is called more than once.
 let private handlerLimit = 4 * sizeLimit
 
@@ -238,7 +242,8 @@ type private Inliner(reads: InlineCache.Reads, f: Function) =
         let site (call: Expr) : (Function * Atom list) option =
             match call.Kind with
             | Call(name, args) ->
-                let cyclic = reads.IsCyclic name
+                // A function of another unit is no more inlined than one in a cycle.
+                let cyclic = reads.IsCyclic name || reads.IsApart name
                 if not cyclic && name <> f.Name then reads.Prepare name
                 match reads.Callee name with
                 | Some callee when
@@ -360,6 +365,17 @@ type private Inliner(reads: InlineCache.Reads, f: Function) =
         let result = sequence 0 body
         result, changed
 
+/// The unit of each of `functions` that is of one, by name: the source module of the definition it was lowered from,
+/// which its name starts with (see `Nanyx.Name`). A specialisation is the unit's that asked for it, which may be any,
+/// and a function the compiler made for no definition is no module's: neither has one.
+let private unitsOf (functions: Function list) : Map<string, string> =
+    functions
+    |> List.choose (fun f ->
+        match Nanyx.Name.tryOfText f.Source with
+        | Some name when f.TypeArguments.IsEmpty -> Some (f.Name, $"{name.Package}/{name.Module}")
+        | _ -> None)
+    |> Map.ofList
+
 /// A function inlined into with its temporaries (see `CoreIrSimplify.withTemporaries`), kept with it (see `FunctionMemo`):
 /// a function the inline cache gave back is the same object, and so is this.
 let private withTemporaries =
@@ -373,7 +389,10 @@ let private withTemporaries =
 /// they are, for `CoreIrReach` to leave out. A host's instance makes a closure over each member of its contexts, which
 /// inlining shows most programs never call: hello world reaches 1 function of the 44 it is lowered to. A function is
 /// inlined into before any call to it is looked at, so each is inlined into as it would be if all were.
-let inlineCalls (start: string option) (exported: string list) (kept: Set<string>) (functions: Function list) : Function list =
+///
+/// `withinModules` has a function inlined only into functions of its own source module (see `unitsOf`): a development
+/// build's, which is compiled a module at a time.
+let inlineCalls (withinModules: bool) (start: string option) (exported: string list) (kept: Set<string>) (functions: Function list) : Function list =
     let byName = functions |> List.map (fun f -> f.Name, f) |> Map.ofList
     let edges = byName |> Map.map (fun _ f -> references f.Body)
     let cyclic = inCycles byName edges + kept + Set.ofList (Option.toList start)
@@ -393,6 +412,8 @@ let inlineCalls (start: string option) (exported: string list) (kept: Set<string
           CalledOnce = once
           Placed = placed
           Exported = exportedNames
+          Units = (if withinModules then unitsOf functions else Map.empty)
+          Shown = (if withinModules then functions |> List.filter (fun f -> size f.Body <= shownLimit && (references f.Body).IsEmpty) |> List.map _.Name |> Set.ofList else Set.empty)
           Prepare = fun name -> preparing.Value name }
     let rec inlineInto (name: string) =
         if inlined.Add name then

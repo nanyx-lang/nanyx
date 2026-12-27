@@ -31,6 +31,8 @@ type Read =
     /// It inlined a function, which is then placed.
     | Place of string
     | Exported of bool
+    /// Whether a function is of another unit than the one inlined into (see `Module.Units`).
+    | Apart of string * bool
 
 /// What inlining into the module's functions is given, the same for each function in a build.
 type Module =
@@ -39,8 +41,22 @@ type Module =
       CalledOnce: Set<string>
       Placed: HashSet<string>
       Exported: Set<string>
+      /// The unit each function is compiled in, by its name, where functions are inlined only within one: the source
+      /// module of the definition it was lowered from (see Stage 4, in The compiler's architecture). A function that is
+      /// of no one unit, as a specialisation is, which is the unit's that asked for it, has none, and so has every
+      /// function where a build inlines across the whole program.
+      Units: Map<string, string>
+      /// The functions small enough, and calling nothing, that a unit shows their bodies to the units that call them: a
+      /// wrapper of one instruction, as `UInt32.rotateLeft` is, which is inlined wherever it is called.
+      Shown: Set<string>
       /// Inlines into a function, if it isn't yet.
       Prepare: string -> unit }
+
+/// Whether `callee` is of another unit than `name` (see `Module.Units`).
+let private apart (m: Module) (name: string) (callee: string) =
+    match m.Units |> Map.tryFind name, m.Units |> Map.tryFind callee with
+    | Some one, Some other -> one <> other && not (m.Shown.Contains callee)
+    | _ -> false
 
 /// The module as inlining into `name` reads it, with each read written down in `record`, if given.
 type Reads private (m: Module, name: string, record: ResizeArray<Read> option) =
@@ -72,6 +88,9 @@ type Reads private (m: Module, name: string, record: ResizeArray<Read> option) =
 
     member _.IsExported = let answer = m.Exported.Contains name in note (Exported answer) answer
 
+    /// Whether `callee` is of another unit than the function inlined into, and so is not inlined into it.
+    member _.IsApart(callee: string) = let answer = apart m name callee in note (Apart(callee, answer)) answer
+
     static member Recording(m: Module, name: string, record: ResizeArray<Read>) = Reads(m, name, Some record)
 
 /// Reads the module again as the reads written down did, in order, and says whether every answer is the one they had.
@@ -95,7 +114,8 @@ let private readsSame (m: Module) (name: string) (reads: Read list) =
             | Place callee ->
                 if m.Placed.Add callee then placed.Add callee
                 true
-            | Exported answer -> m.Exported.Contains name = answer)
+            | Exported answer -> m.Exported.Contains name = answer
+            | Apart(callee, answer) -> apart m name callee = answer)
     if not same then
         for callee in placed do
             m.Placed.Remove callee |> ignore

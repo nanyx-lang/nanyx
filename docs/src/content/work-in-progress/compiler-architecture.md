@@ -874,6 +874,12 @@ Three things the steps have to settle, each where it is met:
 - **Top-level values and the start function.** A module's top-level values are built in an order the whole
   program decides. That order is the link's, from each unit's own.
 
+Step 4.1 is done ([Inlining](../deep-dives/inlining#where-it-runs)), with one thing the step's row did not have: a
+function of at most 12 core IR nodes that calls nothing is still inlined across modules. Without it, a program
+that leans on the library's one-instruction wrappers ran up to 1.75 times slower; with it, four programs that
+compute for seconds ran in the time they did. Such a function's body is part of what its unit shows the others,
+so step 4.2's summary holds it.
+
 Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
 [Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives
 the nodes it makes the ids they had, so that a unit whose text did not change is the unit it was.
