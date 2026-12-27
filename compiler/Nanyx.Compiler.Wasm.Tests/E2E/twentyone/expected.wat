@@ -641,6 +641,8 @@
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value
     call $__nanyx_string_quote
+    local.get $__dbg_value
+    call $__nanyx_drop_string
   )
 
   (func $__nanyx_drop_string (param $p i32)

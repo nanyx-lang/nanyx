@@ -33,8 +33,10 @@ at a point the program determines, not when a collector decides to run, and ther
 - **Each name holds a reference.** When a value is used again after it has been passed on (stored in a record, say,
   or given to a function that keeps it), the compiler takes another reference first. After a value's last use, it
   gives its reference up, on every branch of an `if` or `match`.
-- **A function that only reads a parameter borrows it.** The caller keeps its reference, and the call costs no
-  counting at all.
+- **A function that only reads a parameter borrows it,** in a release build. The caller keeps its reference, and the
+  call costs no counting at all. A development build works none of this out, and a function there owns each
+  parameter: it is compiled a module at a time, and what a function owns has to follow from the function alone
+  ([Memory management](./memory-management#inserting-counts)).
 - **Taking a value apart hands its fields over.** When a `match` arm takes apart a value nothing else refers to, the
   names it binds take over the value's references to its fields, and the value itself is freed.
 - **Tail calls still use no stack.** A value that dies at a [tail call](../tour/functions#tail-recursion) is given up

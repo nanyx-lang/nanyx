@@ -754,6 +754,8 @@
     call $__nanyx_drop_string
     local.get $p
     i64.load offset=12
+    local.get $p
+    call $__nanyx_drop_rec_age_int_name_string_score_int
     local.set $__dbg_value_2_i64
     i32.const 300
     i32.const 0
@@ -844,6 +846,8 @@
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value
     call $__nanyx_string_quote
+    local.get $__dbg_value
+    call $__nanyx_drop_string
   )
 
   (func $__nanyx_drop_rec_age_int_name_string_score_int (param $p i32)

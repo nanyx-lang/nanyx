@@ -1,6 +1,7 @@
 module TranspilerWasmTests.Features.Memory.ClosureEntry
 
 open Xunit
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 // A function a closure is over borrows its environment, so a caller that holds the closure past the call counts it
@@ -22,7 +23,7 @@ let ``Closure entry - a function that only calls a closure it is given borrows i
         + """
 def run: int -> int = { k -> repeat(10, { x -> x + k }, 0) + 1 }
 """
-    let wat = transpileWatNotInlined (source.ReplaceLineEndings "\n")
+    let wat = transpileWatWith { WasmOptions.Default with Inline = false; Release = true } (source.ReplaceLineEndings "\n")
     let loop = functionText "repeat" wat
     Assert.Equal(0, countOccurrences "call $__nanyx_dup_fn" loop)
     Assert.Equal(0, countOccurrences "call $__nanyx_drop_fn" loop)

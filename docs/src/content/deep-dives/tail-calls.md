@@ -78,7 +78,8 @@ out of tail position, so:
 - **Drops go before a tail call.** A variable that dies at a tail call is dropped before the call, not after.
 - **Arguments to a tail call are owned.** If the callee only borrowed an argument the caller owns, the caller would
   have to keep it alive until the call returns. So an argument passed in a tail call that the caller owns makes the
-  callee own that parameter.
+  callee own that parameter, in a release build. In a development build every function owns its parameters
+  ([Memory management](./memory-management#inserting-counts)), so no caller has to make one.
 - **A closure that dies at a tail call is passed owned.** A function called through a closure borrows its
   environment, so the caller would have to drop the closure after the call. A tail call of a closure that dies there
   calls the function's owning entry instead (see "Closures have two entries" in

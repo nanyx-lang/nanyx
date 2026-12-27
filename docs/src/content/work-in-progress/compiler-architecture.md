@@ -853,7 +853,7 @@ so two units may each hold one; the link keeps one of each name.
 | What | Read by | Today |
 |---|---|---|
 | Its parameters and result, as the core IR has them | Every caller's lowering and emit | Read from the function |
-| Which parameters it owns | Reference counting in its callers | Worked out for the whole program at once, to a fixed point |
+| Which parameters it owns | Reference counting in its callers | All of them, in a development build, so nothing crosses (step 4.2, below) |
 | How it gives a tag back, whole or as parts ([Giving back a tag](#giving-back-a-tag)) | Its callers' emit | A second version made where some caller in the program wants one |
 | Whether it can wait | Its callers, which become state machines if it can | Worked out for the whole program at once |
 | What it reaches, as one fingerprint | The tests that reach it ([Linking](#linking)) | `TestChanges`, over the whole program |
@@ -885,6 +885,18 @@ function of at most 12 core IR nodes that calls nothing is still inlined across 
 that leans on the library's one-instruction wrappers ran up to 1.75 times slower; with it, four programs that
 compute for seconds ran in the time they did. Such a function's body is part of what its unit shows the others,
 so step 4.2's summary holds it.
+
+Step 4.2 is done for ownership, by taking it out of the summary: in a development build a function owns every
+parameter, and nothing is worked out ([Memory management](../deep-dives/memory-management#inserting-counts)). The
+row above had ownership follow from a function's own unit and the functions it calls. It can't: a tail call that
+passes what the caller owns makes the callee own it, so what a function owns depends on who calls it. The first
+rule tried counted only the tail calls of a function's own module, which gave 1,884 of the suite's 134,740
+functions another answer and passed the suite, and ran out of stack on a loop whose continuation crosses two
+modules, since the call from the other module was no longer a tail call. With every parameter owned a tail call
+can always pass on what the caller has, the step that worked ownership out, 0.2 s of every build of a program of
+10,000 lines, is 0.02 s, and that program's tests run in the time they did. A program that only walks a value it
+shares runs up to 2.2 times slower. A release build infers what it did. Waiting is already worked out from the
+functions a function calls. The form a tag is given in is still to do.
 
 Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
 [Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives

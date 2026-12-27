@@ -243,6 +243,8 @@
   (export "main" (func $script/main:main))
 
   (func $script/main:main$lambda1 (param $__env i32) (param $a_i64 i64) (param $b_i64 i64) (result i64) (local $__checked_0 i64)
+    local.get $__env
+    call $__nanyx_drop_rec_0_word
     local.get $a_i64
     local.get $b_i64
     i64.add
@@ -267,6 +269,8 @@
   (export "script/main:main$lambda1" (func $script/main:main$lambda1))
 
   (func $script/main:main$lambda3 (param $__env i32) (result i64)
+    local.get $__env
+    call $__nanyx_drop_rec_0_word
     i64.const 42
   )
   (export "script/main:main$lambda3" (func $script/main:main$lambda3))

@@ -677,12 +677,16 @@
     local.get $__ctx_Describe_a_describe
     i32.load
     call_indirect (type $ctx_fn_2_i32_i64_to_i32)
+    local.get $__ctx_Describe_a_describe
+    call $__nanyx_drop_fn_int_to_string
     local.set $xString
     local.get $__ctx_Describe_b_describe
     local.get $y
     local.get $__ctx_Describe_b_describe
     i32.load
     call_indirect (type $ctx_fn_2)
+    local.get $__ctx_Describe_b_describe
+    call $__nanyx_drop_fn_string_to_string
     local.set $yString
     i32.const 272
     i32.const 0
@@ -785,11 +789,15 @@
   (export "main" (func $script/main:main))
 
   (func $script/main:main$lambda1 (param $__env i32) (param $i_i64 i64) (result i32)
+    local.get $__env
+    call $__nanyx_drop_rec_0_word
     i32.const 360
   )
   (export "script/main:main$lambda1" (func $script/main:main$lambda1))
 
   (func $script/main:main$lambda4 (param $__env i32) (param $s i32) (result i32)
+    local.get $__env
+    call $__nanyx_drop_rec_0_word
     local.get $s
   )
   (export "script/main:main$lambda4" (func $script/main:main$lambda4))
@@ -797,6 +805,8 @@
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value
     call $__nanyx_string_quote
+    local.get $__dbg_value
+    call $__nanyx_drop_string
   )
 
   (func $__nanyx_drop_string (param $p i32)

@@ -108,3 +108,22 @@ def loop: (int, int) -> int = { n, acc ->
 println("{loop(1000000, 0)}")
 """
     runSource source |> assertRan "1000000\n"
+
+// The caller owns the list, and `visit`, which only reads it, is in another module: a development build is compiled a
+// module at a time, so what `visit` owns can't follow from this call (see `CoreIrCounting.inferOwnership`).
+[<Fact>]
+let ``Run - a tail call that passes what the caller owns to a function of another module that only reads it uses no stack`` () =
+    use directory = new TempDirectory()
+    directory.Write "helpers.nyx" """export def visit: list(int), (int -> int) -> int = { items, next ->
+  next(list.length(items))
+}
+"""
+    directory.Write "main.nyx" """import "./helpers.nyx" as h
+
+def loop: int, int -> int = { n, sum ->
+  if n == 0 then sum else h.visit([n, n], { len -> loop(n - 1, sum + len) })
+}
+
+println(loop(1000000, 0))
+"""
+    runFile (Path.Combine(directory.Path, "main.nyx")) |> assertRan "2000000\n"

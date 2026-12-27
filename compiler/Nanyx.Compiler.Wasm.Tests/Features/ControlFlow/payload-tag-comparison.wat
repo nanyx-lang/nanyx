@@ -224,6 +224,8 @@
     i32.const 260
     local.tee $__owned_0
     call $__nanyx_equals_tags_some_int
+    local.get $value
+    call $__nanyx_drop_tags_some_int
     local.get $__owned_0
     call $__nanyx_drop_tags_some_int
     (if (result i64)
