@@ -914,12 +914,12 @@ Each step is compared with what it replaces over the suite before that is delete
 ### Step 4.3, in steps
 
 Where an edit's time goes now, measured on 27 December 2026 with steps 4.1 and 4.2 in: `nanyx test --watch` on a
-program of 10,000 lines, one function's body edited in a file two others import, 1.1 s from the save to the tests'
+program of 10,000 lines, one function's body edited in a file few others import, 1.1 s from the save to the tests'
 result. A sampling profile over eight such edits gives each part:
 
 | Part of an edit | Time | What it is doing |
 |---|---|---|
-| Checking | 0.11 s | Finding each of 110 files' kept check, and checking one |
+| Checking | 0.11 s | Finding each file's kept check, and checking one |
 | Preparing the program to lower | 0.18 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
 | Lowering | 0.17 s | Asking of each of 2,000 definitions whether what its lowering read is as it was; lowering a few |
 | The passes | 0.18 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
