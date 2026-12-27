@@ -45,7 +45,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         if options.Inline then
             step "splitting tag returns" (fun () ->
                 let machines = CoreIrSplitPoints.stateMachines CoreIrLowerInput.startFunctionName (definitionFunctions @ Option.toList startFunction)
-                checkedAfter "splitting tag returns" (CoreIrTagReturns.split (machines + cachedNames) definitionFunctions startFunction))
+                checkedAfter "splitting tag returns" (CoreIrTagReturns.split (not options.Release) (machines + cachedNames) definitionFunctions startFunction))
         else definitionFunctions, startFunction
 
     // Only what the program can run (see `CoreIrReach`): a function inlined wherever it is called is not reached.

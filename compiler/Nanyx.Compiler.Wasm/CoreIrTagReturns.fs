@@ -250,7 +250,7 @@ let private wrapped = FunctionMemo.MemoFor wrapper
 
 let private partsCalledIn = FunctionMemo.Memo(fun func -> partsCalled func.Body)
 
-let split (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
+let split (whoeverCalls: bool) (excluded: Set<string>) (definitions: Function list) (start: Function option) : Function list * Function option =
     // Those whose second version can be built, given the others': one that can't be built is left out, and so then is
     // one with a tail call to it, until none is left out.
     let rec buildable (candidates: Candidates) =
@@ -286,6 +286,6 @@ let split (excluded: Set<string>) (definitions: Function list) (start: Function 
             definitions
             |> List.collect (fun func ->
                 match parts |> Map.tryFind func.Name with
-                | Some second when wanted.Contains second.Name -> [ wrapped.Of(candidates, func); second ]
+                | Some second when whoeverCalls || wanted.Contains second.Name -> [ wrapped.Of(candidates, func); second ]
                 | _ -> [ func ])
         definitions, start
