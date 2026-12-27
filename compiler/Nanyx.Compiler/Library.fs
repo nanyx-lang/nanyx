@@ -1176,7 +1176,8 @@ module Compiler =
                                     let written = ModuleLinking.nameAsWritten (FileImports.declaredName moduleBlocks desugared) name
                                     if backend = written then acc else acc |> Map.add backend written
                                 | _ -> acc) gatheredWrittenNames
-                          Root = None }
+                          Root = None
+                          Sources = if asImport then [] else ProgramGathering.sources checkedAt key merged.MergedInOrder }
                      Errors = moduleErrors
                      Undeferred = undeferred
                      ImportedErrors = merged.DeferredImportErrors |> List.distinctBy Diagnostics.inItsModule

@@ -914,21 +914,27 @@ Each step is compared with what it replaces over the suite before that is delete
 ### Step 4.3, in steps
 
 Where an edit's time goes now, measured on 27 December 2026 with steps 4.1 and 4.2 in: `nanyx test --watch` on a
-program of 10,000 lines, one function's body edited in a file few others import, 1.1 s from the save to the tests'
-result. A sampling profile over eight such edits gives each part:
+program of 10,000 lines, one function's body edited in a file few others import, 1.0 s from the save to the tests'
+result. Each part is the median of its steps over twelve such edits, as `--timings` gives them:
 
 | Part of an edit | Time | What it is doing |
 |---|---|---|
-| Checking | 0.11 s | Finding each file's kept check, and checking one |
-| Preparing the program to lower | 0.18 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
-| Lowering | 0.17 s | Asking of each of 2,000 definitions whether what its lowering read is as it was; lowering a few |
-| The passes | 0.18 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
-| Writing functions' text | 0.05 s | Asking of each function whether what its text asked the module is as it was |
-| Joining, reading and assembling the text | 0.12 s | The whole program's, [the link's](#linking) to replace in step 4.4 |
+| Checking | 0.12 s | Finding each file's kept check, and checking one |
+| Preparing the program to lower | 0.14 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
+| Lowering | 0.13 s | Asking of each of 2,400 functions whether what its lowering read is as it was; lowering three |
+| The passes | 0.13 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
+| The module's tables, functions' text and support functions | 0.09 s | Asking of each function whether what its text asked the module is as it was |
+| Joining, reading and assembling the text | 0.14 s | The whole program's, [the link's](#linking) to replace in step 4.4 |
 | Compiling for the machine and running 7 tests | 0.10 s | |
-| Outside the compiler's steps | 0.19 s | The watching command's own work between runs, not yet looked at |
+| Steps too short to be listed, and the time between them | 0.14 s | |
 
-So the passes are a sixth of an edit, and nearly all of generation is the cost of asking, of every definition and
+A first table here, from a sampling profile and one run, gave 0.19 s to the watching command's own work outside
+the compiler's steps. Over twelve edits it is 0.05 s. Stopwatches inside the two largest parts say what they hold.
+Of preparing, 0.04 to 0.06 s is gathering the types of every node of the program into one table, 0.015 s laying out
+its contexts, and 0.013 s finding the context members nothing reads. Of lowering, 0.06 s is 2,375 replays, each
+reading again what a lowering read, 0.02 s a loop that looks through every function asked for once for each
+definition, and the rest is spread thin.
+So the passes are an eighth of an edit, and nearly all of generation is the cost of asking, of every definition and
 every function of the program, whether it is as it was. A unit answers that once for all it holds. Step 4.3 is
 taken in the order of what each part costs:
 
@@ -945,6 +951,32 @@ of them, though their checks stand ([Built so far](#built-so-far)), because lowe
 than checking does, the body of a generic function it specialises and of a function it inlines. Step 4.3.1 finds
 out what, and the steps after it narrow what touches a unit to that, a module's `Shown` and those bodies, where
 the measurements say it pays.
+
+Step 4.3.1 is done. A program's root tells the backend the modules it was gathered from
+(`TypedModule.Sources`), each with the modules it imports, the names of its definitions, and its check by a
+number that stays for as long as the check is kept. Nothing reads them yet. With them, each build's functions were
+compared with those of the build before it in the same process, module by module, where neither the module nor one
+it imports had been checked again:
+
+- **Edits to the program of 10,000 lines.** An edit to a body in a file few import touches 2 of the program's 114
+  modules. Of the other 112, all 2,092 functions lowered as they had, 2,053 of them the same object, and all 1,234
+  that the passes keep came through as the same object. An edit to a body in a file many import touches 70, since
+  a module is touched by any module it imports being checked again; none of the rest differed.
+- **The suite, 4,274 builds in one process,** each of another program over the same library. Of 130,000 functions
+  of modules not touched, 948 differed from the build before. Of the 40 names that differed most often, 37 were
+  specialisations: of a generic function at the types the program used it at, or on the context members the
+  program gave it, as the host's `provide` is made for each program's entry. Those are the unit's that asks for
+  them, as [Stage 4, as it is taken](#stage-4-as-it-is-taken) has it. The other three were functions of a host that
+  require a context or provide one, and their lambdas: a function is passed the members the program reads of a
+  context, and a provider leaves out those it doesn't, so the layout of a program's contexts is read by every
+  unit, as the same section says. The names beyond those 40 were not looked at one by one; step 4.3.3 compares
+  again before it takes anything whole.
+- **Functions that are no module's.** 284 of the program's functions are made for a type and not from a
+  definition: the printers `dbg` uses, the adapters between function types, the boxes. They are the unit's that
+  asks, as a specialisation is.
+
+So an untouched unit can be taken whole, given three things beside its own module and its imports: the
+specialisations and made functions it asked for, the layout of the program's contexts, and the build's options.
 
 The first spike's finding, that lifting gives the nodes it makes new ids at every build, is met another way than
 it was to be: lifting becomes the unit's own in step 4.3.2, so an untouched unit's lambdas are not lifted again,
