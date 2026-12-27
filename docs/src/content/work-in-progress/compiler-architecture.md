@@ -957,12 +957,14 @@ it imports had been checked again:
   that the passes keep came through as the same object. An edit to a body in a file many import touches 70, since
   a module is touched by any module it imports being checked again; none of the rest differed.
 - **The suite, 4,274 builds in one process,** each of another program over the same library. Of 130,000 functions
-  of modules not touched, 948 differed from the build before, and all but two were specialisations: of a generic
-  function at the types the program used it at, or on the context members the program gave it, as the host's
-  `provide` is made for each program's entry. Those are the unit's that asks for them, as
-  [Stage 4, as it is taken](#stage-4-as-it-is-taken) has it. The two were one function that requires a context,
-  whose parameters are the members the program reads of it: the layout of a program's contexts is read by every
-  unit, as the same section says.
+  of modules not touched, 948 differed from the build before. Of the 40 names that differed most often, 36 were
+  specialisations: of a generic function at the types the program used it at, or on the context members the
+  program gave it, as the host's `provide` is made for each program's entry. Those are the unit's that asks for
+  them, as [Stage 4, as it is taken](#stage-4-as-it-is-taken) has it. The other four were functions of a host that
+  require a context or provide one, and their lambdas: a function is passed the members the program reads of a
+  context, and a provider leaves out those it doesn't, so the layout of a program's contexts is read by every
+  unit, as the same section says. The names beyond those 40 were not looked at one by one; step 4.3.3 compares
+  again before it takes anything whole.
 - **Functions that are no module's.** 284 of the program's functions are made for a type and not from a
   definition: the printers `dbg` uses, the adapters between function types, the boxes. They are the unit's that
   asks, as a specialisation is.
