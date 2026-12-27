@@ -946,6 +946,30 @@ than checking does, the body of a generic function it specialises and of a funct
 out what, and the steps after it narrow what touches a unit to that, a module's `Shown` and those bodies, where
 the measurements say it pays.
 
+Step 4.3.1 is done. A program's root tells the backend the modules it was gathered from
+(`TypedModule.Sources`), each with the modules it imports, the names of its definitions, and its check by a
+number that stays for as long as the check is kept. Nothing reads them yet. With them, each build's functions were
+compared with those of the build before it in the same process, module by module, where neither the module nor one
+it imports had been checked again:
+
+- **Edits to the program of 10,000 lines.** An edit to a body in a file few import touches 2 of the program's 114
+  modules. Of the other 112, all 2,092 functions lowered as they had, 2,053 of them the same object, and all 1,234
+  that the passes keep came through as the same object. An edit to a body in a file many import touches 70, since
+  a module is touched by any module it imports being checked again; none of the rest differed.
+- **The suite, 4,274 builds in one process,** each of another program over the same library. Of 130,000 functions
+  of modules not touched, 948 differed from the build before, and all but two were specialisations: of a generic
+  function at the types the program used it at, or on the context members the program gave it, as the host's
+  `provide` is made for each program's entry. Those are the unit's that asks for them, as
+  [Stage 4, as it is taken](#stage-4-as-it-is-taken) has it. The two were one function that requires a context,
+  whose parameters are the members the program reads of it: the layout of a program's contexts is read by every
+  unit, as the same section says.
+- **Functions that are no module's.** 284 of the program's functions are made for a type and not from a
+  definition: the printers `dbg` uses, the adapters between function types, the boxes. They are the unit's that
+  asks, as a specialisation is.
+
+So an untouched unit can be taken whole, given three things beside its own module and its imports: the
+specialisations and made functions it asked for, the layout of the program's contexts, and the build's options.
+
 The first spike's finding, that lifting gives the nodes it makes new ids at every build, is met another way than
 it was to be: lifting becomes the unit's own in step 4.3.2, so an untouched unit's lambdas are not lifted again,
 and no ids need remembering.
