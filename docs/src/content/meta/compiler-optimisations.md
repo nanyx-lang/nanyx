@@ -65,7 +65,7 @@ match getA()
 
 It makes no closures and allocates nothing of its own. So use a workflow wherever it reads better: it is not slower than the code it stands for.
 
-Inlining changes no behaviour. A call in tail position is still one after inlining, and a crash reports the line the code was written on, not the line of the call it was inlined into. Debug and release builds inline alike, so a debug run costs nearly what a release build does: a release build also leaves out [overflow checks](#overflow-checks).
+Inlining changes no behaviour. A call in tail position is still one after inlining, and a crash reports the line the code was written on, not the line of the call it was inlined into. A release build inlines across the whole program. A debug build, which `nanyx run` and `nanyx test` make, inlines within each module, and across modules only generic functions and the very smallest ones, so that an edit to one module compiles that module alone: a handler written in another module is called there, not inlined, unless it is generic. A release build also leaves out [overflow checks](#overflow-checks).
 
 # Overflow checks
 

@@ -82,7 +82,7 @@ release builds' programs slower to compile them sooner is not made.
 | Definition | A top-level `def`, type, context or unit of a module, or a definition attached to a type. The unit every stage works on. |
 | Name | A definition's one identity: its package, its module and its own name. See [Names](#names). |
 | Instance | A generic definition at particular type arguments. Its name is the definition's with those arguments. |
-| Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking. |
+| Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking, but that a development build generates code a module at a time for as long as that is the quickest way to ([Stage 4, as it is taken](#stage-4-as-it-is-taken)). |
 | Output module | A WebAssembly module the link writes. A unit of linking and of compiling for the machine, and nothing more. Which functions' code it holds is the link's choice, and need not follow any module of the source: the two share a word and nothing else. |
 | Signature | What code outside a definition can depend on: its type, and the contexts it requires. Nothing of its body. |
 | Question | A function from a key to an answer, which reads other questions' answers and nothing else. Each stage is one. |
@@ -526,7 +526,7 @@ The text format is written only for a person to read, by `--wat`.
 |---|---|---|
 | Used by | `run`, `test`, `--watch`, the compile server | `build --release` |
 | Modules | The runtime and standard library as one module, compiled for the machine once and kept; the program as another, which imports it | One |
-| Inlining | Small functions, within a package | Across the whole program |
+| Inlining | Within a source module; a specialisation into the module that asked for it; a function of a few instructions wherever it is called | Across the whole program |
 | Unused code | Left in the library's module, which is shared | Left out |
 | Numbers | The library's are fixed; the program's come after them | Given together, as tightly as they fit |
 | What the program sees of them | Nothing | Nothing |
@@ -605,7 +605,10 @@ These are what keep the design from eroding. A change that needs to break one ch
 1. **One way to keep work.** Nothing but the engine remembers an answer. No stage has a cache of its own.
 2. **Stages meet only through questions.** A stage does not read another's data structures, only its answers.
 3. **A module is scope and nothing else.** After `Declared`, no question has a module for its key, and no answer is
-   a module's. An output module is the link's, and is no module of the source ([Linking](#linking)).
+   a module's. An output module is the link's, and is no module of the source ([Linking](#linking)). Two answers
+   break this for now, each named where it is made and each to go: what a module shows
+   ([Step 2.5, in steps](#step-25-in-steps)), and a development build's unit of generated code
+   ([Stage 4, as it is taken](#stage-4-as-it-is-taken)).
 4. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
    depends on, and its answer will be kept when it shouldn't be. A test's run, which uses its module through an
    asking that isn't written down, is the one exception ([Linking](#linking)).
@@ -839,7 +842,10 @@ is the page's `Summary`. Whether the units are linked into one output module or 
 choice ([Linking](#linking)), made by what is quickest.
 
 **A unit** is a source module's definitions as the backend takes them, with the specialisations and the functions
-lifted from lambdas that its own code asked for. A generic definition used at a type is the unit's that used it,
+lifted from lambdas that its own code asked for. What is kept of a unit is the engine's to keep
+([rule 1](#the-rules)): a unit's code is an answer whose key is the unit, which read the unit's definitions and
+the summaries of the functions it calls, and stands while those do. The caches the passes have today go as the
+unit takes their place, and none is made for it. A generic definition used at a type is the unit's that used it,
 so two units may each hold one; the link keeps one of each name.
 
 **What crosses units** is a summary of each function, kept with its unit and read by the units that call it:
@@ -873,6 +879,12 @@ Three things the steps have to settle, each where it is met:
   the numbers ([Linking](#linking)).
 - **Top-level values and the start function.** A module's top-level values are built in an order the whole
   program decides. That order is the link's, from each unit's own.
+
+Step 4.1 is done ([Inlining](../deep-dives/inlining#where-it-runs)), with one thing the step's row did not have: a
+function of at most 12 core IR nodes that calls nothing is still inlined across modules. Without it, a program
+that leans on the library's one-instruction wrappers ran up to 1.75 times slower; with it, four programs that
+compute for seconds ran in the time they did. Such a function's body is part of what its unit shows the others,
+so step 4.2's summary holds it.
 
 Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
 [Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives
@@ -1273,7 +1285,9 @@ the store.
   context's member answers to, where the context is one the check infers, is where that is least sure.
 - **Inlining in development builds.** How small a function must be to be inlined across functions, and whether
   across modules of one package at all, is to be measured, not decided here.
-- **The program's output modules.** One output module for the program beside the library's is the first cut.
+- **The program's output modules.** A development build generates code a source module at a time
+  ([Stage 4, as it is taken](#stage-4-as-it-is-taken)); whether each such unit is an output module of its own, or
+  all are linked into one, is this question, and is settled by what is quickest. One output module for the program beside the library's is the first cut.
   Compiling it for the machine is the one cost after an edit that still grows with the program. With Winch it grows
   a fifth to a seventh as fast, so one should do for a program several times 10,000 lines. Whether a larger one is
   split, and by which rule, is measured before stage 4 and not at stage 5

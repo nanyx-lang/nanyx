@@ -36,7 +36,25 @@ A workflow's block desugars to calls of its context's members, each keyword's co
 and before reference counting (`CoreIrCounting.fs`) and reuse, so it never has to cancel the dup and drop pairs it
 would otherwise leave, and reuse sees the simplified code. It is off with `WasmOptions.Inline` (`--no-inline` on
 `nanyx run` and `nanyx build`), which tells at once whether a misbehaving program is the inliner's doing; some tests
-run programs both ways and check they print the same. Debug and release builds inline alike.
+run programs both ways and check they print the same.
+
+A release build inlines across the whole program. A development build, which `run`, `test` and the commands that
+watch make, inlines a function only into functions of its own source module (`InlineCache.Module.Units`): it is
+compiled a module at a time, so that an edit to one module compiles that module again and no other
+([The compiler's architecture](../work-in-progress/compiler-architecture#stage-4-as-it-is-taken)), and a function
+inlined into another module would make that module's code depend on its body. Two kinds of function are still
+inlined wherever they are called:
+
+- A specialisation of a generic definition, which is compiled for the module that asked for it: `list.map` at the
+  types a module uses it at is that module's, and the lambda it is given is inlined into it as before.
+- A function of at most 12 core IR nodes that calls nothing (`InlineCache.Module.Shown`), such as
+  `UInt32.rotateLeft`, which is one instruction: its body is part of what its module shows the others.
+
+So a handler that is not generic and is written in another module is called, not inlined, in a development build,
+and a workflow run under it keeps its closures. Timed on four programs that compute for seconds, a loop of integer
+arithmetic, one of `UInt32.rotateLeft`, one that maps over a list and one that trims strings, a development build
+ran each in the time it did before; without the second kind above, the rotate ran 1.75 times slower and the list
+1.3 times.
 
 In a program with a start function it goes over only the functions the start reaches once calls are inlined into it,
 and leaves the rest for `CoreIrReach` to drop. A host's instance makes a closure over every member of its contexts,

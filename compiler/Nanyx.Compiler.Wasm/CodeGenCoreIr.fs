@@ -35,7 +35,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
         if options.Inline then
             let inlined =
                 step "inlining" (fun () ->
-                    CoreIrInline.inlineCalls (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction))
+                    CoreIrInline.inlineCalls (not options.Release) (startFunction |> Option.map _.Name) exported cachedNames (definitionFunctions @ Option.toList startFunction))
             checkedAfter "inlining" (List.take definitionFunctions.Length inlined, startFunction |> Option.map (fun _ -> List.last inlined))
         else definitionFunctions, startFunction
 
