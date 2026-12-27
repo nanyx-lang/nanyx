@@ -375,7 +375,10 @@ Which functions closures are over (`CoreIrClosureEntries.targets`, read by three
 (`CoreIrSplitPoints.stateMachines`, read by four), and what inlining reads of every function before it starts, the
 functions each calls and makes closures over, were each a walk of every function of the program for each pass that
 asked. Each function's part is kept with the function, so a compile walks the functions an edit changed and joins
-the rest.
+the rest. So are what the module's text is made from once the passes are done: the tags, strings and static data
+each function names (`CoreIrFacts.collect`), the types it drops and promotes, for which the module has a support
+function each (`CoreIrDrop.collect`, `CoreIrPromotion.collect`), the types of its calls through closures that call
+an owning entry, and whether it calls a handler's intrinsic.
 
 The chain holds only while every pass keeps to it: one pass that makes a new object of a function it was given before
 has every pass after it make that function again, on every build, and nothing fails. It broke twice that way. Taking

@@ -46,15 +46,19 @@ let intrinsics = set [ Names.handle; Names.capture; Names.resume; Names.resumabl
 /// The intrinsics that can stop the function that calls them: split points (see `CoreIrSplitPoints`).
 let waits = set [ Names.handle; Names.capture; Names.resume ]
 
-/// Whether a function among `functions` calls one of the intrinsics.
-let calledIn (functions: CoreIr.Function list) : bool =
-    functions
-    |> List.exists (fun func ->
+/// Whether a function calls one of the intrinsics, kept with the function (see `FunctionMemo`).
+let private callsOne =
+    FunctionMemo.Memo(fun (func: CoreIr.Function) ->
         func.Body
         |> CoreIrRewrite.existsExpr (fun expr ->
             match expr.Kind with
             | CoreIr.CallRuntime(name, _, _) -> intrinsics.Contains name
-            | _ -> false))
+            | _ -> false)
+        |> box)
+
+/// Whether a function among `functions` calls one of the intrinsics.
+let calledIn (functions: CoreIr.Function list) : bool =
+    functions |> List.exists (fun func -> unbox<bool> (callsOne.Of func))
 
 /// A running block's fields: its prompt, its function, kept until the block ends, and the frame it stopped in while a
 /// continuation holds it.
