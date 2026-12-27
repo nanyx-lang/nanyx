@@ -23,23 +23,43 @@ let private namesRead (expr: Expression) : string list =
     | BinaryOp(op, _, _, _) -> op :: Option.toList (SyntaxTree.operatorFunction op)
     | _ -> []
 
-/// The lambdas of `module'` that are the value of a member of an instance of one of `plainContexts` that a `use` loads,
-/// `use Console(write = { ... })`, where no expression of the module reads a member of that name, by node.
-let lambdas (plainContexts: Set<string>) (module': Module) : Set<NodeId> =
-    let expressions = module' |> List.collect SyntaxTree.ofItem |> List.collect SyntaxTree.expressionsWithin
-    let read = expressions |> Seq.collect namesRead |> Set.ofSeq
+/// What one top-level item has to do with the members nothing reads: the names its expressions read, and each lambda
+/// that is the value of a member of an instance a `use` in it loads by the instance's name, with the name and the
+/// member's.
+type private Written =
+    { Read: string array
+      Loaded: (string * string * NodeId) list }
+
+/// `Written` of each item, kept with the item: it is read from what the item says alone (see `KeptFacts`).
+let private written = KeptFacts.Kept<unit, Written>()
+
+
+let private writtenIn (item: TopLevelItem) : Written =
+    let expressions = SyntaxTree.ofItem item |> List.collect SyntaxTree.expressionsWithin
     let loaded (expr: Expression) =
         match expr.Kind with
         | Block statements -> statements |> List.choose (function { Kind = UseStatement value } -> Some value | _ -> None)
         | UseIn(value, _) -> [ value ]
         | _ -> []
-    expressions
-    |> List.collect loaded
-    |> List.collect (fun value ->
-        match value.Kind with
-        | FunctionCall(context, _, [ Kind (RecordExpr fields) ]) when plainContexts.Contains context -> fields
-        | _ -> [])
-    |> List.choose (function
-        | NamedField(name, (Kind (Lambda _) as lambda)) when not (read.Contains name) -> Some lambda.Id
-        | _ -> None)
+    { Read = expressions |> Seq.collect namesRead |> Seq.distinct |> Array.ofSeq
+      Loaded =
+        expressions
+        |> List.collect loaded
+        |> List.collect (fun value ->
+            match value.Kind with
+            | FunctionCall(context, _, [ Kind (RecordExpr fields) ]) ->
+                fields |> List.choose (function NamedField(name, (Kind (Lambda _) as lambda)) -> Some (context, name, lambda.Id) | _ -> None)
+            | _ -> []) }
+
+/// The lambdas of `module'` that are the value of a member of an instance of one of `plainContexts` that a `use` loads,
+/// `use Console(write = { ... })`, where no expression of the module reads a member of that name, by node.
+let lambdas (plainContexts: Set<string>) (module': Module) : Set<NodeId> =
+    let items = module' |> List.map (fun item -> written.Of(item, (), fun () -> writtenIn item))
+    let read = System.Collections.Generic.HashSet<string>()
+    for item in items do
+        for name in item.Read do
+            read.Add name |> ignore
+    items
+    |> List.collect _.Loaded
+    |> List.choose (fun (context, name, lambda) -> if plainContexts.Contains context && not (read.Contains name) then Some lambda else None)
     |> Set.ofList

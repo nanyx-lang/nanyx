@@ -334,9 +334,15 @@ let extractTypeLayouts (module': Module) : Map<string, string list> * Map<string
 /// the def the call is in, or of a local function in it, which may hold it where the function is used (#3966). Any other context variable, as a lambda's
 /// that nothing constrains, holds nothing. Only these need a version that waits (see `WaitingMember`), so a program
 /// whose workflows never wait has none, and no state machine for one.
+/// The names each definition calls with a function that can wait, kept with the definition by its module's check and
+/// the names `Async` is known by (see `membersCalledWaiting`).
+let private calledWaiting = KeptFacts.Kept<int64 * Set<string>, Set<string>>()
+
 let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<string>) : Set<string> =
     let typed = RootProgram.ofModule typed
-    let calleeTypes = typed.InlinedCalleeTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes
+    // A node's callee's type: an inlined definition's node has it from the module it is from.
+    let calleeType (node: NodeId) =
+        typed.InlinedCalleeTypes.Value |> Map.tryFind node |> Option.orElseWith (fun () -> typed.CalleeTypes |> Map.tryFind node)
     let rec mayWait (generic: Map<int, string option>) (ty: Ty) =
         match ty with
         | TyFunc(input, output, contexts) ->
@@ -353,31 +359,44 @@ let membersCalledWaiting (typed: TypedModule) (module': Module) (waiting: Set<st
         match Unifier.unalias callee with
         | TyFunc(input, output, _) -> mayWait generic input || mayWait generic output
         | _ -> false
-    if waiting.IsEmpty then Set.empty
-    else
-        module'
-        |> List.collect (function
-            | Kind (Def (ValueDef(_, name, _, value))) ->
-                let within = SyntaxTree.expressionsWithin value
-                // A local function generic in a context variable of its own may be used where it holds `Async` too.
-                let ofLocals =
-                    within
-                    |> List.collect (fun expr ->
-                        match expr.Kind with
-                        | Block statements -> statements |> List.choose (function Kind (DefStatement(_, _, _, (Kind (Lambda _) as lambda))) -> Some lambda | _ -> None)
-                        | _ -> [])
-                    |> List.choose (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.orElse (typed.InlinedExprTypes.Value |> Map.tryFind lambda.Id))
-                let generic =
-                    (typed.Types |> Map.tryFind name |> Option.toList) @ ofLocals
-                    |> List.fold (fun acc ty -> FunctionContexts.variablesIn ty |> Map.fold (fun acc id varName -> acc |> Map.add id varName) acc) Map.empty
-                within |> List.map (fun expr -> generic, expr)
-            | Kind (Expr value) -> SyntaxTree.expressionsWithin value |> List.map (fun expr -> Map.empty, expr)
-            | _ -> [])
+    // The names one top-level item calls so.
+    let calledIn (item: TopLevelItem) : Set<string> =
+        match item with
+        | Kind (Def (ValueDef(_, name, _, value))) ->
+            let within = SyntaxTree.expressionsWithin value
+            // A local function generic in a context variable of its own may be used where it holds `Async` too.
+            let ofLocals =
+                within
+                |> List.collect (fun expr ->
+                    match expr.Kind with
+                    | Block statements -> statements |> List.choose (function Kind (DefStatement(_, _, _, (Kind (Lambda _) as lambda))) -> Some lambda | _ -> None)
+                    | _ -> [])
+                |> List.choose (fun lambda -> typed.ExprTypes |> Map.tryFind lambda.Id |> Option.orElse (typed.InlinedExprTypes.Value |> Map.tryFind lambda.Id))
+            let generic =
+                (typed.Types |> Map.tryFind name |> Option.toList) @ ofLocals
+                |> List.fold (fun acc ty -> FunctionContexts.variablesIn ty |> Map.fold (fun acc id varName -> acc |> Map.add id varName) acc) Map.empty
+            within |> List.map (fun expr -> generic, expr)
+        | Kind (Expr value) -> SyntaxTree.expressionsWithin value |> List.map (fun expr -> Map.empty, expr)
+        | _ -> []
         |> List.choose (fun (generic, expr) ->
-            match expr.Kind, calleeTypes |> Map.tryFind expr.Id with
+            match expr.Kind, calleeType expr.Id with
             | FunctionCall(name, _, _), Some callee when passesWaiting generic callee -> Some name
             | _ -> None)
         |> Set.ofList
+    if waiting.IsEmpty then Set.empty
+    else
+        // A definition's calls are read from its nodes' types, which are its module's check's: they are kept with the
+        // definition for as long as that check stands, and the names that wait are the same (see `KeptFacts`).
+        let checks = KeptFacts.checksOf typed
+        module'
+        |> List.map (fun item ->
+            match item with
+            | Kind (Def (ValueDef(_, name, _, _))) ->
+                match checks.TryGetValue name with
+                | true, check -> calledWaiting.Of(item, (check, waiting), fun () -> calledIn item)
+                | false, _ -> calledIn item
+            | _ -> calledIn item)
+        |> Set.unionMany
 
 /// The capturing members of `info`, a context, that the backend compiles (see `ResumingUses.isCompiled` and
 /// `WasmHandlers`).

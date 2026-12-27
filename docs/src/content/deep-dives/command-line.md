@@ -347,6 +347,14 @@ are lifted again and walked. This is kept in any process, not only a server's, s
 and goes when the module's check does. The wrapper of a top-level function is made once for its name and number of
 parameters.
 
+Two things the backend read every definition of the program for at each compile are kept with the definition in the
+same way (`KeptFacts.fs`): the names it calls with a function that can wait, which decide the members of a context
+that get a version that waits (`membersCalledWaiting`), and the names it reads and the context members it loads,
+which decide the members nothing reads (`UnreadMembers.lambdas`). The first is read from the types of the
+definition's nodes, so it is kept by the number of its module's check too (`ProgramSource.Check`), and worked out
+again when the module is checked again. A compile joins what each definition has, and reads through only the
+definitions it didn't have before.
+
 A function the lowering or inlining cache gives back is the very object it gave before, so the passes after inlining
 keep what they make of each function with the function itself (`FunctionMemo.fs`): giving a function its temporaries,
 leaving out its unread closures, its unused regions and, in a release build, its needless overflow checks, its owning entry, taking records apart to reuse their fields,

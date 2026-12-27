@@ -10,6 +10,7 @@
     <Compile Include="ContextMemberKey.fs" />
     <Compile Include="Identifiers.fs" />
     <Compile Include="ClosureSyntax.fs" />
+    <Compile Include="KeptFacts.fs" />
     <Compile Include="LambdaLifting.fs" />
     <Compile Include="UnreadMembers.fs" />
     <Compile Include="WatText.fs" />
