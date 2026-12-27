@@ -292,6 +292,7 @@
     <Compile Include="Features\Packages\HostNameTests.fs" />
     <Compile Include="Features\Packages\KeptModuleTests.fs" />
     <Compile Include="Features\Packages\ProgramSourceTests.fs" />
+    <Compile Include="Features\Packages\InlinedNodeTypeTests.fs" />
     <Compile Include="Features\Packages\LockfileAndCacheTests.fs" />
     <Compile Include="Features\Packages\CheckedPackageIdTests.fs" />
     <Compile Include="Features\Packages\ManifestTests.fs" />
