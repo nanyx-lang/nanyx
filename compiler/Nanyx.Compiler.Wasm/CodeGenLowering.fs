@@ -105,14 +105,22 @@ let internal allExprTypesOf (typed: TypedModule) =
 /// `typed` lowered to the core IR, with the first thing that cannot be compiled reported where it is written.
 let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : LoweredModule =
     let typed = RootProgram.ofModule typed
+    let watch = System.Diagnostics.Stopwatch.StartNew()
+    let marks = System.Text.StringBuilder()
+    let mark (label: string) =
+        marks.AppendFormat("{0}={1:0.0} ", label, watch.Elapsed.TotalMilliseconds) |> ignore
+        watch.Restart()
     let contextInstances = typed.ContextInstances
     let checkedTypes = typed.ExprTypes
     let allExprTypes = allExprTypesOf typed
+    mark "allExprTypes"
     let externs, module' = foreignFunctions typed
+    mark "foreign"
     // Its coverage points, numbered before anything else is wrapped, as `coveragePoints` numbers them.
     let module', allExprTypes = Coverage.wrap (Set.ofList options.CoverageIn) allExprTypes module'
     // The values the program's own code binds and gives, each made a `dbg` of it, when it shows them.
     let module', allExprTypes = ShownValues.wrap (Set.ofList options.ShowValuesIn) allExprTypes module'
+    mark "wraps"
     // The definitions synthesized instances are made of are passed as function values.
     let synthesizedMembers =
         contextInstances
@@ -122,11 +130,14 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             | Some (InstanceDerived members) -> Some (members |> List.map (fun (_, definition, _) -> definition))
             | _ -> None) >> List.concat)
         |> Set.ofSeq
+    mark "synthesized"
     // Each record type's fields, in the order a record stores them, and their types, which lifting leaves as they are.
     let typeLayouts, typeFieldTypes = extractTypeLayouts module'
+    mark "typeLayouts"
     // The module's types, and the contexts of the modules it imports that it doesn't name itself, which a definition
     // inlined from one of them may require (see `TypedModule.InlinedTypeDefs`).
     let typeDefs = typed.InlinedTypeDefs.Value |> Map.fold (fun acc name info -> acc |> Map.add name info) typed.TypeDefs
+    mark "typeDefs"
     match CodeGenContexts.capturingMemberNamed typeDefs typed.References module' with
     | Some (expr, what) -> raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet what) (Some expr.Span)))
     | None -> ()
@@ -135,13 +146,16 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         let what = $"'{name}' given as a function value, which requires a context with a member that captures its continuation: write a function that calls it, as in `{{ x -> {name}(x) }}`,"
         raise (BackendFailure (lowerFailureDiagnostic (CoreIrLowerInput.NotYet what) (Some expr.Span)))
     | None -> ()
+    mark "capturingChecks"
     // The members of each context, as a function value that requires the context takes them.
     let contextLayouts = contextLayoutsOf typeDefs typeLayouts (membersCalledWaiting typed module')
+    mark "contextLayouts"
     // A lambda lifted out of a function that requires contexts captures the function's members it may call, by the names
     // of the parameters they come in, so that it can call them and pass them on.
     let memberCaptures =
         let defs = module' |> List.choose (function Kind (Def (ValueDef(_, name, typeOpt, expr))) -> Some(name, typeOpt, expr) | _ -> None)
         contextMemberKeys defs contextLayouts typeLayouts
+    mark "memberCaptures"
     // A function that is passed context members where it is called: one whose type requires contexts, or context variables,
     // or a local function that requires contexts, whose call may be passed one the def around it has.
     let localsRequiringContexts =
@@ -172,11 +186,14 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 (CoreIrLowerTypes.contextMembersOf contextLayouts plain |> List.map fst) @ CoreIrLowerInstances.writtenKeys contextLayouts written)
             |> Option.defaultValue []
         ofType @ ofLocal |> Set.ofList
+    mark "localsRequiring"
     // The lambdas of the context members nothing reads, before lifting takes them out of their `use`s.
     let unreadMembers = UnreadMembers.lambdas (contextLayouts.Plain.Keys |> Set.ofSeq) module'
+    mark "unreadMembers"
     let module', liftedOrigins, functionWrappers, useKeys, useBindingContexts =
         Nanyx.Phases.step "lifting lambdas" (fun () ->
             LambdaLifting.lift (waitingMembersOf contextLayouts) (externs |> Map.map (fun _ declared -> declared.Parameters.Length)) synthesizedMembers memberCaptures requiresContexts passedMembers typed.UseContexts (typed.AmbientMembers |> List.map _.Definition) module')
+    mark "lift"
     let localContexts = localContextsOf typed checkedTypes liftedOrigins
     let withLocalContexts (exprTypes: Map<NodeId, Ty>) =
         localContexts
@@ -188,6 +205,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
     let localCallees =
         let bySymbol = localContexts |> Map.values |> Seq.map (fun (symbol, _, lambdaTy, contexts) -> symbol, (contexts, lambdaTy)) |> Map.ofSeq
         typed.References |> Map.filter (fun _ symbol -> bySymbol.ContainsKey symbol) |> Map.map (fun _ symbol -> bySymbol.[symbol])
+    mark "localContexts"
     let defs =
         module'
         |> List.choose (function
@@ -217,10 +235,13 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             | contextTypes -> Some (name, contextTypes))
         |> Map.ofList
 
+    mark "defsAndTypes"
     let functionContextRequirements = contextMemberKeys defs contextLayouts typeLayouts
 
+    mark "requirements"
     let declaredContexts = declaredContextsOf typed defs
 
+    mark "declaredContexts"
     // The ambient context instance: the definition the type checker found for each member of an ambient context
     // (`TypedModule.AmbientMembers`) stands in for that member whenever a callee requires the context and the caller
     // has nothing else to supply.
@@ -237,6 +258,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> ContextMemberKey.plain ambient.Context ambient.Member, wrapper))
         |> Map.ofList
 
+    mark "ambient"
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
     // need. Each is emitted once, after the passes that optimise it (see `CodeGen.transpileTypedModuleWithOptions`): the
     // emitter fails only on a bug in the compiler, which that emit reports at the definition, so a function isn't
@@ -367,6 +389,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 |> Table.ofMap "DimensionPrinters"
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions" }
+        mark "input"
+        eprintfn "PREP %s" (string marks)
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
         try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModule input CoreIrReach.namedBy ignore)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.

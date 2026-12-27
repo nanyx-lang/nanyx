@@ -1021,8 +1021,19 @@ lines lifts 12 definitions and takes 1,295 as they were. Over the suite, 4,250 p
 differed. The definitions of an untouched module are now the same objects from build to build, lambdas and all,
 which is what the first spike found missing, so the lowering cache no longer walks them to pair their ids: lowering
 an edit went from 0.11 s to 0.07 s, lifting from 0.02 s to under 0.01 s, and a whole edit from 1.06 s to 1.00 s.
-The kept definitions are held for the process, with their modules' checks, and not by the engine. The layout of
-contexts and the members nothing reads are still worked out for the whole program.
+The kept definitions are held for the process, with their modules' checks, and not by the engine.
+
+The layout of contexts and the members nothing reads were the rest of what preparing read the whole program for:
+18 ms and 14 ms of an edit's 65 ms of preparing. Each is a fact of the whole program, a context has a member's
+version that waits if any definition calls it with a function that can wait, and a member is unread if no
+definition reads its name, but each is joined from what one definition says alone. That is now kept with the
+definition, the first by its module's check since it reads its nodes' types, and a build reads through only the
+definitions it didn't have before. Over the suite, 1,620,000 facts taken as kept were each worked out again
+beside, and none differed. Preparing an edit went from 0.07 s to 0.03 s. What is left of it is the record types'
+layouts, the contexts each definition's annotation requires, and the tables lowering reads, each a few
+milliseconds, and each still made for the whole program: step 4.3.2's "preparing an untouched unit does nothing" is
+not met, and whether those few milliseconds are worth the same treatment is for step 4.3.3 to say, since the tables
+are what its question would replace.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
