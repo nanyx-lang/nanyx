@@ -914,21 +914,27 @@ Each step is compared with what it replaces over the suite before that is delete
 ### Step 4.3, in steps
 
 Where an edit's time goes now, measured on 27 December 2026 with steps 4.1 and 4.2 in: `nanyx test --watch` on a
-program of 10,000 lines, one function's body edited in a file few others import, 1.1 s from the save to the tests'
-result. A sampling profile over eight such edits gives each part:
+program of 10,000 lines, one function's body edited in a file few others import, 1.0 s from the save to the tests'
+result. Each part is the median of its steps over twelve such edits, as `--timings` gives them:
 
 | Part of an edit | Time | What it is doing |
 |---|---|---|
-| Checking | 0.11 s | Finding each file's kept check, and checking one |
-| Preparing the program to lower | 0.18 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
-| Lowering | 0.17 s | Asking of each of 2,000 definitions whether what its lowering read is as it was; lowering a few |
-| The passes | 0.18 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
-| Writing functions' text | 0.05 s | Asking of each function whether what its text asked the module is as it was |
-| Joining, reading and assembling the text | 0.12 s | The whole program's, [the link's](#linking) to replace in step 4.4 |
+| Checking | 0.12 s | Finding each file's kept check, and checking one |
+| Preparing the program to lower | 0.14 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
+| Lowering | 0.13 s | Asking of each of 2,400 functions whether what its lowering read is as it was; lowering three |
+| The passes | 0.13 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
+| The module's tables, functions' text and support functions | 0.09 s | Asking of each function whether what its text asked the module is as it was |
+| Joining, reading and assembling the text | 0.14 s | The whole program's, [the link's](#linking) to replace in step 4.4 |
 | Compiling for the machine and running 7 tests | 0.10 s | |
-| Outside the compiler's steps | 0.19 s | The watching command's own work between runs, not yet looked at |
+| Steps too short to be listed, and the time between them | 0.14 s | |
 
-So the passes are a sixth of an edit, and nearly all of generation is the cost of asking, of every definition and
+A first table here, from a sampling profile and one run, gave 0.19 s to the watching command's own work outside
+the compiler's steps. Over twelve edits it is 0.05 s. Stopwatches inside the two largest parts say what they hold.
+Of preparing, 0.04 to 0.06 s is gathering the types of every node of the program into one table, 0.015 s laying out
+its contexts, and 0.013 s finding the context members nothing reads. Of lowering, 0.06 s is 2,375 replays, each
+reading again what a lowering read, 0.02 s a loop that looks through every function asked for once for each
+definition, and the rest is spread thin.
+So the passes are an eighth of an edit, and nearly all of generation is the cost of asking, of every definition and
 every function of the program, whether it is as it was. A unit answers that once for all it holds. Step 4.3 is
 taken in the order of what each part costs:
 
