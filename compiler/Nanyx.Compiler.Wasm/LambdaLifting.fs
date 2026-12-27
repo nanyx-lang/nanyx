@@ -60,6 +60,64 @@ let private annotateFromMemberType (memberType: TypeExpr option) (args: (string 
     if declared.IsEmpty then args
     else List.map2 (fun (name, annotation) ty -> name, Some (annotation |> Option.defaultValue ty)) args declared
 
+/// What lifting a definition reads of the rest of the program, each read with its answer kept (see `LiftedBefore`).
+type private LiftRead =
+    /// How many names the definition's owner had made before it.
+    | NamesMade of owner: string
+    /// The number of parameters of the top-level function of this name.
+    | Arity of string
+    /// Whether a top-level definition has this name.
+    | Named of string
+    /// The fields of the top-level record value of this name.
+    | RecordValue of string
+    /// The type parameters and members of the record type of this name.
+    | RecordType of string
+    /// The type of the member of this name of any record type that has one.
+    | MemberOfAny of string
+    | UseContext of NodeId
+    /// The members of the plain context of this name that have a version that waits.
+    | WaitingMembers of string
+    | MemberCaptures of string
+    | RequiresContexts of string
+    | PassedMembers of LocalDefinition option * Expression
+
+/// What lifting a definition did, in order: a function it lifted out, or a wrapper it asked for, which may be made
+/// already.
+type private LiftEvent =
+    | LiftedOut of name: string * TopLevelItem * LiftedOrigin
+    | WrapperAsked of string
+
+/// A definition as it was last lifted, kept with the definition for as long as its module's check is: what lifting it
+/// read, the definition lifted, what it did, the names it made, and what it noted of the `use`s it left behind. A build
+/// that lifts the same definition, the same object, reads the same again, and where each answer is the same takes the
+/// rest as it is, so the definitions of a module no build checked again are the same objects from build to build, with
+/// the ids their nodes had (see Step 4.3.2, in The compiler's architecture).
+type private LiftedBefore =
+    { Reads: (LiftRead * obj) list
+      Item: TopLevelItem
+      Events: LiftEvent list
+      Made: string list
+      NamesMade: int
+      UseKeys: (string * ContextMemberKey) list
+      BindingContexts: (string * string) list
+      PassesMembers: bool }
+
+let private liftedBefore = System.Runtime.CompilerServices.ConditionalWeakTable<TopLevelItem, LiftedBefore>()
+
+/// The wrapper of each top-level function made so far, by its name and number of parameters, which are all it is made
+/// of: the same object at each build.
+let private wrapperItems = System.Collections.Concurrent.ConcurrentDictionary<struct (string * int), TopLevelItem>()
+
+/// How many definitions this thread's lifting took as they were last lifted, and how many it lifted, for the tests.
+[<Sealed; AbstractClass>]
+type internal LiftCounts private () =
+    [<System.ThreadStatic; DefaultValue>]
+    static val mutable private kept: int
+    [<System.ThreadStatic; DefaultValue>]
+    static val mutable private afresh: int
+    static member Kept with get () = LiftCounts.kept and set (value: int) = LiftCounts.kept <- value
+    static member Afresh with get () = LiftCounts.afresh and set (value: int) = LiftCounts.afresh <- value
+
 /// Closure conversion. Every function value is a closure block: a tuple of the function's table slot
 /// followed by the values it captures. A lifted function takes that block as its first parameter,
 /// `__env`, and starts by binding each captured name to the matching field; a call through a value
@@ -105,6 +163,12 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
     // The context members the `use`s in scope load: each local a binding is evaluated into, with the keys the
     // member is in scope by (its own, and its name), oldest first.
     let mutable useMembers: (string * ContextMemberKey list) list = []
+    // What lifting the definition in hand has read, done, made and noted so far (see `LiftedBefore`).
+    let reads = ResizeArray<LiftRead * obj>()
+    let events = ResizeArray<LiftEvent>()
+    let madeHere = ResizeArray<string>()
+    let useKeysHere = ResizeArray<string * ContextMemberKey>()
+    let bindingContextsHere = ResizeArray<string * string>()
     // How many names each owner has made so far: what lifting names (`<owner>$lambda0`, `<owner>$rec0_go`) and
     // the locals it binds are numbered within the definition they come from, so that a name doesn't depend on the rest of
     // the program and an edit elsewhere renames nothing here (see `EmitCache`).
@@ -122,7 +186,10 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
     let made = System.Collections.Generic.HashSet<string>()
     let rec fresh (name: int -> string) =
         let candidate = name (next ())
-        if made.Add(sanitizeIdentifier candidate) then candidate else fresh name
+        if made.Add(sanitizeIdentifier candidate) then
+            madeHere.Add(sanitizeIdentifier candidate)
+            candidate
+        else fresh name
     // Whether some lambda is passed the members of contexts where it is called, which may be the ambient instance's.
     let mutable passesMembers = false
 
@@ -169,15 +236,40 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             | _ -> None)
         |> Map.ofList
 
+    /// What `read` reads now.
+    let answer (read: LiftRead) : obj =
+        match read with
+        | NamesMade owner -> box (match counters.TryGetValue owner with | true, number -> number | false, _ -> 0)
+        | Arity name -> box (topLevelArities |> Map.tryFind name)
+        | Named name -> box (topLevelNames.Contains name)
+        | RecordValue name -> box (topLevelRecords |> Map.tryFind name)
+        | RecordType name -> box (recordTypes |> Map.tryFind name)
+        | MemberOfAny memberName -> box (recordTypes |> Map.toSeq |> Seq.tryPick (fun (_, (_, members)) -> members |> Map.tryFind memberName))
+        | UseContext node -> box (useContexts |> Map.tryFind node)
+        | WaitingMembers context -> box (waitingMembers |> Map.tryFind context)
+        | MemberCaptures name -> box (memberCaptures |> Map.tryFind name)
+        | RequiresContexts name -> box (requiresContexts name)
+        | PassedMembers(local, lambda) -> box (passedMembers local lambda)
+    /// `read`, written down with its answer.
+    let ask (read: LiftRead) : 'answer =
+        let answer = answer read
+        reads.Add((read, answer))
+        unbox<'answer> answer
+    let arityOf (name: string) : int option = ask (Arity name)
+    let recordValue (name: string) : RecordField list option = ask (RecordValue name)
+    let recordType (name: string) : (string list * Map<string, TypeExpr>) option = ask (RecordType name)
+    let useContext (node: NodeId) : TypeExpr option = ask (UseContext node)
+    let requiresContexts (name: string) : bool = ask (RequiresContexts name)
+    let passedMembers (local: LocalDefinition option) (lambda: Expression) : Set<ContextMemberKey> = ask (PassedMembers(local, lambda))
+
     /// The type a context declares for a member: of the named context (with its type parameters bound
     /// to the instance's arguments), or of any record type with such a member when the context is not named.
     let memberType (contextType: TypeExpr option) (memberName: string) : TypeExpr option =
         match contextType with
         | Some (Kind (TypeName name)) ->
-            recordTypes |> Map.tryFind name |> Option.bind (fun (_, members) -> members |> Map.tryFind memberName)
+            recordType name |> Option.bind (fun (_, members) -> members |> Map.tryFind memberName)
         | Some (Kind (TypeApply(name, arguments))) ->
-            recordTypes
-            |> Map.tryFind name
+            recordType name
             |> Option.bind (fun (parameters, members) ->
                 members
                 |> Map.tryFind memberName
@@ -185,21 +277,25 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                     if parameters.Length = arguments.Length then
                         substituteTypeParameters (List.zip parameters arguments |> Map.ofList) ty
                     else ty))
-        | _ -> recordTypes |> Map.toSeq |> Seq.tryPick (fun (_, (_, members)) -> members |> Map.tryFind memberName)
+        | _ -> ask (MemberOfAny memberName)
 
     /// The wrapper that lets the top-level function `name` be called as a function value.
     let wrapperOf (name: string) =
+        events.Add(WrapperAsked name)
         match wrappers.TryGetValue name with
         | true, existing -> existing
         | _ ->
             let wrapperName = Nanyx.MadeFunctions.wrapper name
-            let parameters = [ for index in 1 .. topLevelArities.[name] -> $"__arg{index}" ]
-            let arguments =
-                match parameters with
-                | [] -> []
-                | _ -> [ Expression.synthetic (TupleExpr (parameters |> List.map (fun p -> Expression.synthetic (IdentifierExpr p)))) ]
-            let call = Expression.synthetic (FunctionCall(name, None, arguments))
-            lifted.Add(TopLevelItem.synthetic (Def (ValueDef(false, wrapperName, None, Expression.synthetic (Lambda((ClosureSyntax.envParameter, None) :: (parameters |> List.map (fun p -> p, None)), call, false))))))
+            let wrapper =
+                wrapperItems.GetOrAdd(struct (name, topLevelArities.[name]), fun (struct (name, arity)) ->
+                    let parameters = [ for index in 1 .. arity -> $"__arg{index}" ]
+                    let arguments =
+                        match parameters with
+                        | [] -> []
+                        | _ -> [ Expression.synthetic (TupleExpr (parameters |> List.map (fun p -> Expression.synthetic (IdentifierExpr p)))) ]
+                    let call = Expression.synthetic (FunctionCall(name, None, arguments))
+                    TopLevelItem.synthetic (Def (ValueDef(false, wrapperName, None, Expression.synthetic (Lambda((ClosureSyntax.envParameter, None) :: (parameters |> List.map (fun p -> p, None)), call, false))))))
+            lifted.Add wrapper
             wrappers.[name] <- wrapperName
             wrapperName
 
@@ -213,7 +309,20 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
         | WaitingMember _ ->
             let name = ContextMemberKey.text key
             useKeys.[name] <- key
+            useKeysHere.Add((name, key))
             name
+
+    /// The function `lambda` lifted out under `name`, with where it came from.
+    let liftedOut (name: string) (lambda: Expression) (origin: LiftedOrigin) =
+        let item = TopLevelItem.synthetic (Def (ValueDef(false, name, None, lambda)))
+        lifted.Add item
+        origins.[name] <- origin
+        events.Add(LiftedOut(name, item, origin))
+
+    /// Notes that `local`, which a `use` binding is evaluated into, binds a member of the plain context `context`.
+    let bindsContext (local: string) (context: string) =
+        bindingContexts.[local] <- context
+        bindingContextsHere.Add((local, context))
 
     /// `captured` with the context members of `owner` and of the `use`s in scope that `body` may call after it, those it
     /// does not capture already. `body` may call a member when it names it (as a call, a value or an operator, by its
@@ -302,7 +411,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             rebuild (FunctionCall(ForSyntax.builtIn, None, List.map recur iterables @ [ { lambda with Kind = Lambda(args, liftExpr (Set.union scope innerScope) body, false) } ]))
         | Lambda(args, body, _) -> liftLambda scope None expr args body
         // A top-level function used as a value: a closure over a wrapper that takes an environment.
-        | IdentifierExpr name when topLevelArities.ContainsKey name && not (scope.Contains name) ->
+        | IdentifierExpr name when not (scope.Contains name) && (arityOf name).IsSome ->
             closureOf expr (wrapperOf name) []
         | Block statements ->
             // The records defined in this block, for `use ctx` where `ctx` is one of them.
@@ -317,7 +426,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                 statements
                 |> List.choose (function
                     | Kind (UseStatement(Kind (IdentifierExpr name) as value)) when localRecords.ContainsKey name ->
-                        Some (name, useContexts |> Map.tryFind value.Id)
+                        Some (name, useContext value.Id)
                     | _ -> None)
                 |> Map.ofList
             // A lambda bound to a context member takes the types of its parameters from the member's declared type.
@@ -346,8 +455,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                     let captured =
                         LambdaCaptures.capturedFrom scope (parameterNames |> Set.add name |> Set.add liftedName) (innerScope |> Set.add liftedName |> Set.add ClosureSyntax.envParameter) liftedBody
                         |> withMembers (passedMembers local lambda) body liftedBody
-                    lifted.Add(TopLevelItem.synthetic (Def (ValueDef(false, liftedName, None, liftedLambda local lambda args captured liftedBody))))
-                    origins.[liftedName] <- { Owner = owner; LocalName = Some name; Captured = captured; Source = None; Lambda = lambda; Local = local }
+                    liftedOut liftedName (liftedLambda local lambda args captured liftedBody) { Owner = owner; LocalName = Some name; Captured = captured; Source = None; Lambda = lambda; Local = local }
                     [ keep (DefStatement(isExport, name, None, closureOf lambda liftedName captured)) ]
                 | DefStatement(isExport, name, typeOpt, Kind (RecSyntax.Call rhs)) ->
                     [ keep (DefStatement(isExport, name, typeOpt, recur rhs)) ]
@@ -367,13 +475,12 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                 | UseStatement value ->
                     let namedFields (fields: RecordField list) =
                         fields |> List.choose (function NamedField(name, value) -> Some (name, value) | PositionalField _ -> None)
-                    let instance = useContexts |> Map.tryFind value.Id
+                    let instance = useContext value.Id
                     // Each member of `instance`, read from `instanceValue`.
                     let membersOf (instanceValue: Expression) =
                         match instance with
                         | Some (Kind (TypeApply(contextName, _))) ->
-                            recordTypes
-                            |> Map.tryFind contextName
+                            recordType contextName
                             |> Option.map (fun (_, members) -> members.Keys |> List.ofSeq)
                             |> Option.defaultValue []
                             |> List.map (fun name -> name, Expression.from value (MemberAccess(instanceValue, name, None)))
@@ -398,8 +505,8 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                             [], instance, fieldsOf (Expression.from value (IdentifierExpr recordName)) localRecords.[recordName]
                         // A top-level record of a plain context (one of a parameterised context is read below): read
                         // from `value` itself, which has the record's type, as a top-level value is evaluated by it.
-                        | IdentifierExpr recordName when instance.IsNone && topLevelRecords.ContainsKey recordName && not (scope.Contains recordName) ->
-                            [], None, fieldsOf value topLevelRecords.[recordName]
+                        | IdentifierExpr recordName when instance.IsNone && not (scope.Contains recordName) && (recordValue recordName).IsSome ->
+                            [], None, fieldsOf value (recordValue recordName).Value
                         | IdentifierExpr _ -> [], instance, membersOf value
                         // Any other instance is evaluated once, into a local its members are read from.
                         | _ when instance.IsSome ->
@@ -424,7 +531,7 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                                 let key = contextMemberKey contextType memberName
                                 let local = $"__use_{sanitizeIdentifier (ContextMemberKey.text key)}_{next ()}"
                                 match contextType with
-                                | Some (Kind (TypeName contextName)) -> bindingContexts.[local] <- contextName
+                                | Some (Kind (TypeName contextName)) -> bindsContext local contextName
                                 | _ -> ()
                                 memberName, key, local, liftMember contextType memberName value)
                         // A member of a plain context with a version that waits is bound to that version too.
@@ -432,10 +539,10 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
                             locals
                             |> List.collect (fun (memberName, key, local, value) ->
                                 match contextType with
-                                | Some (Kind (TypeName contextName)) when waitingMembers |> Map.tryFind contextName |> Option.exists (Set.contains memberName) ->
+                                | Some (Kind (TypeName contextName)) when (ask (WaitingMembers contextName): Set<string> option) |> Option.exists (Set.contains memberName) ->
                                     let waitingKey = ContextMemberKey.waiting key |> Option.defaultValue (WaitingMember(contextName, memberName))
                                     let waitingLocal = $"__use_{sanitizeIdentifier (ContextMemberKey.text waitingKey)}_{next ()}"
-                                    bindingContexts.[waitingLocal] <- contextName
+                                    bindsContext waitingLocal contextName
                                     [ memberName, key, local, value; memberName, waitingKey, waitingLocal, ClosureSyntax.waitingOf value ]
                                 | _ -> [ memberName, key, local, value ])
                         // Each member by its key, and a parameterised context's by its own name too, as the block can
@@ -476,12 +583,12 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             rebuild (Match(values |> List.map recur, arms |> List.map liftArm))
         // An attached function used as a value, `int.toString`: the parser reads it as a member access.
         | MemberAccess(Kind (IdentifierExpr qualifier), field, _) when
-            topLevelArities.ContainsKey $"{qualifier}.{field}" && not (scope.Contains qualifier) ->
+            not (scope.Contains qualifier) && (arityOf $"{qualifier}.{field}").IsSome ->
             closureOf expr (wrapperOf $"{qualifier}.{field}") []
         // A value attached to a type, `Map.empty`, has nothing to lift, though a top-level function bears the type's
         // name: the `map` in it is the type's, not that function (#1841).
         | MemberAccess(Kind (IdentifierExpr qualifier), field, _) when
-            topLevelNames.Contains $"{qualifier}.{field}" && not (scope.Contains qualifier) ->
+            not (scope.Contains qualifier) && (ask (Named $"{qualifier}.{field}"): bool) ->
             expr
         // `use value in body` is the block `{ use value; body }`: what it loads is in scope for `body` only.
         | UseIn(value, body) ->
@@ -519,16 +626,15 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             |> withMembers (passedMembers local lambda) body liftedBody
         let name = fresh (fun number -> Nanyx.MadeFunctions.lambda owner number)
         if not (passedMembers local lambda).IsEmpty then passesMembers <- true
-        lifted.Add(TopLevelItem.synthetic (Def (ValueDef(false, name, None, liftedLambda local lambda args captured liftedBody))))
-        origins.[name] <- { Owner = owner; LocalName = None; Captured = captured; Source = Some lambda; Lambda = lambda; Local = local }
+        liftedOut name (liftedLambda local lambda args captured liftedBody) { Owner = owner; LocalName = None; Captured = captured; Source = Some lambda; Lambda = lambda; Local = local }
         closureOf lambda name captured
 
-    let liftItem (item: TopLevelItem) : TopLevelItem =
+    let liftAfresh (item: TopLevelItem) : TopLevelItem =
         match item.Kind with
         // A definition's own lambda is the function being defined; lift inside its body only.
         | Def (ValueDef(isExport, name, typeOpt, (Kind (Lambda(args, body, takesUnit)) as lambda))) ->
             owner <- name
-            ownerMembers <- memberCaptures |> Map.tryFind name |> Option.defaultValue [] |> List.map (fun key -> contextMemberParameter key, key)
+            ownerMembers <- (ask (MemberCaptures name): ContextMemberKey list option) |> Option.defaultValue [] |> List.map (fun key -> contextMemberParameter key, key)
             let scope = Set.union (args |> List.map fst |> Set.ofList) (LambdaCaptures.boundNames body |> Set.ofList) |> Set.union (ownerMembers |> List.map fst |> Set.ofList)
             { item with Kind = Def (ValueDef(isExport, name, typeOpt, { lambda with Kind = Lambda(args, liftExpr scope body, takesUnit) })) }
         | Def (ValueDef(isExport, name, typeOpt, rhs)) ->
@@ -540,6 +646,56 @@ let lift (waitingMembers: Map<string, Set<string>>) (externArities: Map<string, 
             ownerMembers <- []
             { item with Kind = Expr (liftExpr (LambdaCaptures.boundNames expr |> Set.ofList) expr) }
         | _ -> item
+
+    /// Whether `before`, a definition as it was last lifted, is what lifting it now would give: each read has the answer
+    /// it had, and no other definition has made a name it made.
+    let stands (before: LiftedBefore) =
+        before.Reads |> List.forall (fun (read, answered) -> (let now = answer read in obj.ReferenceEquals(answered, now) || (not (isNull answered) && answered.Equals now)))
+        && before.Made |> List.forall (made.Contains >> not)
+
+    /// `item` lifted: as it was last lifted, where that stands (see `LiftedBefore`), or afresh, and kept.
+    let liftItem (item: TopLevelItem) : TopLevelItem =
+        match item.Kind with
+        | Def (ValueDef(_, name, _, _)) ->
+            match liftedBefore.TryGetValue item with
+            | true, before when stands before ->
+                LiftCounts.Kept <- LiftCounts.Kept + 1
+                for event in before.Events do
+                    match event with
+                    | LiftedOut(liftedName, liftedItem, origin) ->
+                        lifted.Add liftedItem
+                        origins.[liftedName] <- origin
+                    | WrapperAsked wrapped -> wrapperOf wrapped |> ignore
+                for name in before.Made do made.Add name |> ignore
+                counters[name] <- before.NamesMade
+                for (name, key) in before.UseKeys do useKeys.[name] <- key
+                for (local, context) in before.BindingContexts do bindingContexts.[local] <- context
+                if before.PassesMembers then passesMembers <- true
+                before.Item
+            | _ ->
+                LiftCounts.Afresh <- LiftCounts.Afresh + 1
+                let passedBefore = passesMembers
+                passesMembers <- false
+                reads.Clear()
+                events.Clear()
+                madeHere.Clear()
+                useKeysHere.Clear()
+                bindingContextsHere.Clear()
+                ask (NamesMade name) |> ignore<int>
+                let liftedItem = liftAfresh item
+                liftedBefore.AddOrUpdate(
+                    item,
+                    { Reads = List.ofSeq reads
+                      Item = liftedItem
+                      Events = List.ofSeq events
+                      Made = List.ofSeq madeHere
+                      NamesMade = (match counters.TryGetValue name with | true, number -> number | false, _ -> 0)
+                      UseKeys = List.ofSeq useKeysHere
+                      BindingContexts = List.ofSeq bindingContextsHere
+                      PassesMembers = passesMembers })
+                passesMembers <- passesMembers || passedBefore
+                liftedItem
+        | _ -> liftAfresh item
 
     let items = module' |> List.map liftItem
 
