@@ -287,7 +287,9 @@ compiled. After an edit, a file the edit didn't reach is given its compile too, 
 compile reads the modules it inlines definitions from, which are as they were, and of every other module only the
 contexts it declares, which are compared. A file that is compiled again inlines the definitions of the modules it
 imports, and reads the types of their nodes resolved once for each module, however many files import it and however many
-builds compile them (`InlinedTypes.fs`). The server, and `--watch`, keep what that module was compiled to, its WebAssembly text by the options it was
+builds compile them (`InlinedTypes.fs`). A build of a program after another looks up only the nodes of the definitions
+it has that the build before didn't, those of the modules checked again, and adds them to the table it gathered
+then (`InlinedTypes.ofProgram`). The server, and `--watch`, keep what that module was compiled to, its WebAssembly text by the options it was
 compiled with and the binary by the text (`LastBuild.fs`), and give it again: a `build`, `run` or `test` with no edit
 since the last does no work in the backend. A test build's root, which is no file of the package's and so has no kept
 check, is kept with the compiles of the modules it tests (`Package.testResult`), and its binary with it

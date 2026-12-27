@@ -90,10 +90,17 @@ type internal LoweredModule =
       ContextRequirements: Map<string, ContextMemberKey list>
       Lowered: CoreIrLowerInput.Lowered<unit> }
 
+/// The entries of `own` and of `inlined`, a module's and those of the definitions inlined from its imports, with
+/// `inlined`'s where both have one. The fewer are added to the more: a program's root is often a few definitions over
+/// a program of thousands, whose table a build after an edit is given as it was (see `InlinedTypes.ofProgram`).
+let private withInlined (own: Map<'K, 'V>) (inlined: Map<'K, 'V>) : Map<'K, 'V> =
+    if own.Count <= inlined.Count then own |> Map.fold (fun acc key value -> if acc.ContainsKey key then acc else acc.Add(key, value)) inlined
+    else inlined |> Map.fold (fun acc key value -> acc.Add(key, value)) own
+
 /// The types of `typed`'s nodes, its own and those of the definitions inlined from its imports.
 let internal allExprTypesOf (typed: TypedModule) =
     let typed = RootProgram.ofModule typed
-    typed.InlinedExprTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.ExprTypes
+    withInlined typed.ExprTypes typed.InlinedExprTypes.Value
 
 /// `typed` lowered to the core IR, with the first thing that cannot be compiled reported where it is written.
 let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : LoweredModule =
@@ -260,7 +267,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 |> carryPlainContexts typeDefs functionContextTypes (functionWrappers |> Map.toList |> List.map (fun (function', wrapper) -> wrapper, function') |> Map.ofList) module'
                 |> withLocalContexts
                 |> Table.ofMap "ExprTypes"
-              CalleeTypes = typed.InlinedCalleeTypes.Value |> Map.fold (fun acc id ty -> acc |> Map.add id ty) typed.CalleeTypes |> Table.ofMap "CalleeTypes"
+              CalleeTypes = withInlined typed.CalleeTypes typed.InlinedCalleeTypes.Value |> Table.ofMap "CalleeTypes"
               AssociatedArguments = typed.AssociatedArguments |> Table.ofMap "AssociatedArguments"
               AssociatedContextVariables = functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts) |> Table.ofMap "AssociatedContextVariables"
               DefinitionTypes = typed.Types |> Table.ofMap "DefinitionTypes"
