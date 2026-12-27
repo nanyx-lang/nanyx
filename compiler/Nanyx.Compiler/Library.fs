@@ -1627,14 +1627,12 @@ module Compiler =
             let inlined =
                 lazy
                     (Nanyx.Phases.step "the types of inlined definitions" (fun () ->
-                        // The nodes are kept a definition at a time, each node once.
-                        let inlinedNodes = System.Collections.Generic.HashSet<NodeId>()
-                        let inlinedDefinitions = ResizeArray<NodeId seq>()
-                        for item in checkedModule.Inlined do
+                        // The nodes of a definition, each node once: those `met` has are left out.
+                        let nodesOf (met: System.Collections.Generic.HashSet<NodeId>) (item: TopLevelItem) : NodeId seq =
                             match item.Kind with
                             | Def (ValueDef(_, _, _, expr)) ->
                                 let ofDefinition = ResizeArray<NodeId>()
-                                let add (id: NodeId) = if inlinedNodes.Add id then ofDefinition.Add id
+                                let add (id: NodeId) = if met.Add id then ofDefinition.Add id
                                 expr
                                 |> mapExpressionKinds (fun node kind ->
                                     add node.Id
@@ -1644,9 +1642,9 @@ module Compiler =
                                     | _ -> ()
                                     kind)
                                 |> ignore
-                                inlinedDefinitions.Add ofDefinition
-                            | _ -> ()
-                        InlinedTypes.ofModules offered inlinedDefinitions))
+                                ofDefinition
+                            | _ -> Seq.empty
+                        InlinedTypes.ofProgram (checkedModules.FileName origin) offered checkedModule.Inlined nodesOf))
             let renaming = InlinedTypes.renaming offered (fun name -> checkedModule.Typed.TypeDefs |> Map.tryFind name |> Option.map _.Home)
             let imported = offered |> List.map snd
             let typed =
