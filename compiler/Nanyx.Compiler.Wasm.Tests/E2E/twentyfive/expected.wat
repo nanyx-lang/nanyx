@@ -482,6 +482,19 @@
     i32.store
     i32.const 0
   )
+  (func $__nanyx_retain (param $count i32)
+    (local $n i32)
+    local.get $count
+    i32.load
+    local.tee $n
+    if
+      local.get $count
+      local.get $n
+      i32.const 1
+      i32.add
+      i32.store
+    end
+  )
   (func $__nanyx_string_alloc (param $len i32) (result i32)
     local.get $len
     local.get $len
@@ -619,7 +632,9 @@
       i32.eqz
     (if (result i64)
       (then
-        i64.const 0
+        local.get $__match_tmp_0
+    call $__nanyx_drop_list_int
+    i64.const 0
       )
       (else
         local.get $__match_tmp_0
@@ -633,6 +648,27 @@
     local.get $__match_tmp_0
       i32.load offset=8
         local.set $__payload_rest
+    local.get $__match_tmp_0
+    i32.const 4
+    i32.sub
+    i32.load
+    i32.const 1
+    i32.eq
+    if
+      local.get $__match_tmp_0
+      i32.const 4
+      i32.sub
+      call $__nanyx_free
+    else
+      local.get $__payload_rest
+    call $__nanyx_dup_list_int
+    drop
+      local.get $__match_tmp_0
+      i32.const 4
+      i32.sub
+      call $__nanyx_release
+      drop
+    end
     local.get $__payload_x_i64
     local.get $__payload_rest
     call $script/main:sum
@@ -695,6 +731,19 @@
     end
   )
 
+  (func $__nanyx_dup_list_int (param $p i32) (result i32)
+    block $shared
+      local.get $p
+      i32.eqz
+      br_if $shared
+      local.get $p
+      i32.const 4
+      i32.sub
+      call $__nanyx_retain
+    end
+    local.get $p
+  )
+
   (func $__nanyx_drop_string (param $p i32)
     ;; string
     local.get $p
@@ -709,7 +758,7 @@
     end
   )
 
-  (func $__nanyx_start (local $__dbg_value__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32) (local $__owned_1 i32)
+  (func $__nanyx_start (local $__dbg_value__in1__in1__in3_i64 i64) (local $__interp_len i32) (local $__interp_base i32) (local $__interp_cursor i32) (local $__interp_ptr i32) (local $__interp_copy_len i32) (local $__owned_0 i32)
     i64.const 1
     i64.const 2
     i64.const 3
@@ -717,10 +766,7 @@
     call $__nanyx_list_cons_i64
     call $__nanyx_list_cons_i64
     call $__nanyx_list_cons_i64
-    local.tee $__owned_0
     call $script/main:sum
-    local.get $__owned_0
-    call $__nanyx_drop_list_int
     local.set $__dbg_value__in1__in1__in3_i64
     i32.const 272
     i32.const 0
@@ -738,9 +784,9 @@
     call $__nanyx_int_text_write
     drop
     local.get $__interp_base
-    local.tee $__owned_1
+    local.tee $__owned_0
     call $dbg_str
-    local.get $__owned_1
+    local.get $__owned_0
     call $__nanyx_drop_string
   )
 

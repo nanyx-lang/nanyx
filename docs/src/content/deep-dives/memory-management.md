@@ -514,7 +514,8 @@ which compares the values by their structure (`CoreIrEquality.fs`,
 On the IR, following the paper:
 
 1. **Ownership.** A function either owns a parameter (and must consume or drop it) or borrows it (the caller keeps
-   it alive). Parameters are inferred as borrowed when the function only reads them.
+   it alive). A release build infers a parameter as borrowed when the function only reads it; a development build
+   has a function own them all (see Ownership, below).
 2. **`dup` and `drop`.** Inserted by liveness: a variable is dropped where it dies, on every branch, and duplicated
    when it is used again after being passed to an owning call.
 3. **Drop specialisation.** A `drop` right after a `match` that took the value apart becomes a check: if the count
@@ -548,10 +549,16 @@ keeps them all, since what embeds it may give up the values its functions return
   it does not use it either; in a scrutinee the function borrows, it does neither (see below). Reading a field takes a reference to the value read.
 - **Ownership.** A function called through a closure (a lifted lambda, or the wrapper of a function passed as a
   value) borrows its environment and owns its other parameters: a call through a closure passes them on owned, or a
-  new reference to one if it is used again, and keeps its own reference to the closure. Another function borrows a
-  parameter on the heap it never takes over, and owns it otherwise; this is worked out over the whole module at
-  once, until nothing changes. Calling a closure only borrows it, so a function that is given one and only calls it
-  borrows that parameter too.
+  new reference to one if it is used again, and keeps its own reference to the closure. In a release build, another
+  function borrows a parameter on the heap it never takes over, and owns it otherwise; this is worked out over the
+  whole module at once, until nothing changes. Calling a closure only borrows it, so a function that is given one
+  and only calls it borrows that parameter too. In a development build, another function owns every parameter and
+  nothing is worked out (`CoreIrCounting.inferOwnership`): what a function borrows depends on the functions it
+  calls, and, at a tail call, on who calls it, and a development build compiles a module without reading the others
+  ([Stage 4](../work-in-progress/compiler-architecture#stage-4-as-it-is-taken)). A caller that uses a value again
+  after such a call takes a reference first, and the function gives its own up. A walk that only reads a value
+  shared with its caller ran 2.2 times slower so, where the walk was all a program did; the tests of a program of
+  10,000 lines ran in the time they did. The next four points are a release build's.
 - **What a function only reads in a match is borrowed** ([#1468](https://github.com/nanyx-lang/nanyx/issues/1468)),
   inferred as Lean 4 does (`borrowedFrom` and `couldReuse` in `CoreIrCounting.fs`). Matching on a parameter does not
   take it over: the scrutinee that copies it, and the names its patterns bind, are borrowed with it, and so is the

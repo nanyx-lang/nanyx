@@ -5,6 +5,7 @@ module TranspilerWasmTests.Features.Contexts.KnownMembers
 
 open System
 open Xunit
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 [<Fact>]
@@ -148,7 +149,7 @@ def run: int -> int = { by ->
 println(run(3))
 println(run(5))
 """
-    let wat = transpileWat source
+    let wat = transpileWatWith { WasmOptions.Default with Release = true } source
     // The lambda is inlined into `walk`, which reads what it captures from the closure it borrows (#1877).
     let walk = functionText "walk$known" wat
     Assert.Contains("(param $__ctx_Step_step i32)", walk)

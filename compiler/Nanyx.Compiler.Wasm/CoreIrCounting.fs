@@ -258,7 +258,12 @@ let private couldReuse (func: Function) (borrowed: Set<int>) : bool =
 /// parameter that a tail call passes something the caller owns to is owned as well: the caller could otherwise only
 /// drop it after the call, which would then not be a tail call (see "Reference counting" in
 /// `docs/src/content/deep-dives/tail-calls.md`).
-let internal inferOwnership (functions: Function list) : Ownership =
+///
+/// Without `borrows`, such a function owns every parameter, and nothing is inferred: a development build's, which is
+/// compiled a module at a time (see Stage 4, in The compiler's architecture). What a function owns then follows from
+/// the function alone, and never from the functions it calls or from who calls it, in its module or another; and a
+/// tail call can always pass on what the caller owns.
+let internal inferOwnership (borrows: bool) (functions: Function list) : Ownership =
     let indirect = CoreIrClosureEntries.targets functions
     let owningEntries = indirect |> Set.map CoreIrClosureEntries.owningName
     let members = CoreIrClosureEntries.memberCounts functions
@@ -271,10 +276,10 @@ let internal inferOwnership (functions: Function list) : Ownership =
     let uses = Dictionary<string, Use array>()
     for f in functions do
         if not (indirect.Contains f.Name || owningEntries.Contains f.Name) then
-            uses.[f.Name] <- f.Params |> List.map (fun p -> if isCounted p then Borrowed else Owned) |> Array.ofList
+            uses.[f.Name] <- f.Params |> List.map (fun p -> if borrows && isCounted p then Borrowed else Owned) |> Array.ofList
     let current () =
         Seq.append (uses |> Seq.map (fun pair -> pair.Key, List.ofArray pair.Value)) entries |> Map.ofSeq
-    let mutable changed = true
+    let mutable changed = borrows
     while changed do
         changed <- false
         let ownership = current ()

@@ -6,6 +6,7 @@ module TranspilerWasmTests.Features.Contexts.BorrowedMember
 
 open System.Text.RegularExpressions
 open Xunit
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 /// How many times `code` counts a function value up or down.
@@ -33,7 +34,7 @@ def main = {
 
 [<Fact>]
 let ``A call of a function value that requires a context counts none of its members`` () =
-    let wat = transpileWat clockLoop
+    let wat = transpileWatWith { WasmOptions.Default with Release = true } clockLoop
     Assert.Equal(0, countings (functionStarting "script/main:loopWith" wat))
     Assert.Equal(0, countings (functionStarting "script/main:main$lambda" wat))
     runSource clockLoop |> assertRan "1000\n"
@@ -50,7 +51,7 @@ def main = {
   println(doubled \list.fold(0, { acc, x -> if x < 0 then ticks() // 1ms else acc + x }))
 }
 """
-    let wat = transpileWat source
+    let wat = transpileWatWith { WasmOptions.Default with Release = true } source
     Assert.Equal(0, countings (functionStarting "nanyx/prelude:list_map" wat))
     Assert.Equal(0, countings (functionStarting "nanyx/prelude:list_fold" wat))
     runSource source |> assertRan "1001000\n"

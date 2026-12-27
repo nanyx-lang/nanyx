@@ -80,8 +80,8 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
                 checkedAfter "leaving out overflow checks" (definitionFunctions |> List.map CoreIrIntRanges.withoutNeedlessChecks, startFunction |> Option.map CoreIrIntRanges.withoutNeedlessChecks))
         else definitionFunctions, startFunction
 
-    // Reference counting, inserted over the whole module at once, since which parameters a function owns depends on
-    // the functions it calls; then drop specialisation and reuse. Each function a closure is over gets its owning entry
+    // Reference counting, inserted over the whole module at once, since which parameters a release build's function
+    // owns depends on the functions it calls and on who calls it; then drop specialisation and reuse. Each function a closure is over gets its owning entry
     // first, and keeps it only if something can call it (see `CoreIrClosureEntries`).
     let closureTargets = step "closures' owning entries" (fun () -> CoreIrClosureEntries.targets (definitionFunctions @ Option.toList startFunction))
     let owningEntries = closureTargets |> Set.map CoreIrClosureEntries.owningName
@@ -91,7 +91,7 @@ let internal optimised (options: WasmOptions) (cachedNames: Set<string>) (export
             CoreIrClosureEntries.withOwningEntries closureTargets (CoreIrClosureEntries.memberCounts (definitionFunctions @ Option.toList startFunction)) definitionFunctions)
     // A record built from the fields of one that dies there takes the one apart, to reuse its block (#2209).
     let all = step "reusing records' fields" (fun () -> CoreIrReuseFields.rewrite (definitions @ Option.toList startFunction) |> CoreIrCheck.after "reusing fields")
-    let ownership = step "working out who owns each parameter" (fun () -> CoreIrCounting.inferOwnership all)
+    let ownership = step "working out who owns each parameter" (fun () -> CoreIrCounting.inferOwnership options.Release all)
     let counted =
         step "reference counting" (fun () -> CoreIrCounting.insert ownership all |> CoreIrCheck.after "reference counting")
         |> fun counted -> step "reusing blocks" (fun () -> CoreIrReuse.insert counted |> CoreIrCheck.after "reuse")

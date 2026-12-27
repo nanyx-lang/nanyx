@@ -19,10 +19,15 @@ let private typedModule (source: string) =
 /// `source` compiled without inlining, since these tests are about how it is lowered. The report names a definition
 /// of the source's own as the source writes it, without the package and module the backend knows it by (see
 /// `ownDefinition`): what these tests read is which functions there are.
-let private compileWithReport (source: string) =
+let private compileWithReportWith (options: WasmOptions) (source: string) =
     let own (name: string) = if name.StartsWith(ownDefinition "") then name.Substring((ownDefinition "").Length) else name
-    let wat, report = transpileTypedModuleWithOptions { WasmOptions.Default with Inline = false } (typedModule source)
+    let wat, report = transpileTypedModuleWithOptions options (typedModule source)
     wat, { report with Functions = report.Functions |> List.map own; Specialisations = report.Specialisations |> List.map (fun (name, definition) -> own name, own definition) }
+
+let private compileWithReport (source: string) = compileWithReportWith { WasmOptions.Default with Inline = false } source
+
+/// A release build's, where a function borrows what it only reads (see `CoreIrCounting.inferOwnership`).
+let private compileReleaseWithReport (source: string) = compileWithReportWith { WasmOptions.Default with Inline = false; Release = true } source
 
 /// The diagnostic the backend gives `source`, which type-checks but which it cannot compile.
 let private backendError (source: string) =
@@ -176,7 +181,7 @@ def size: string -> int = { s -> s.length }
 
 def main = heads(([1, 2] ++ []) ++ [3]) + word("yes") + size(greet("Ada"))
 """
-    let wat, report = compileWithReport source
+    let wat, report = compileReleaseWithReport source
     // Its own `isNone` keeps its name beside the prelude's, which is `nanyx/prelude:isNone` (#3221).
     Assert.Equal<string list>([ "greet"; "differ"; "isNone"; "heads"; "word"; "size"; "main" ], report.Functions)
     Assert.Contains("call $__nanyx_string_equals\n    i32.eqz", wat)
@@ -384,7 +389,7 @@ def main = {
   nOf(small) + nOf((a = 2, n = 3)) + nOf((a = 4, b = 5, n = 6)) + nOf((n = 7))
 }
 """
-    let wat, report = compileWithReport source
+    let wat, report = compileReleaseWithReport source
     // One specialisation per layout, named by the record's other fields.
     Assert.Equal<string list>([ "nOf#int#rec_"; "nOf#int#rec_a_int"; "nOf#int#rec_a_int_b_int"; "main" ], report.Functions)
     // Each reads `n` from where its layout puts it, rather than looking the field up at run time.

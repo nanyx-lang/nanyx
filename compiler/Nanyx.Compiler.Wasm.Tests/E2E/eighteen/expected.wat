@@ -687,6 +687,8 @@
   (export "main" (func $script/main:main))
 
   (func $script/main:main$lambda1 (param $__env i32) (param $s i32) (result i32) (local $__owned_0 i32) (local $__owned_1 i32)
+    local.get $__env
+    call $__nanyx_drop_rec_0_word
     i32.const 272
     local.get $s
     local.tee $__owned_1
@@ -704,6 +706,8 @@
   (func $__dbg_show_string (param $__dbg_value i32) (result i32)
     local.get $__dbg_value
     call $__nanyx_string_quote
+    local.get $__dbg_value
+    call $__nanyx_drop_string
   )
 
   (func $__nanyx_drop_string (param $p i32)

@@ -1,10 +1,12 @@
 module TranspilerWasmTests.Features.Memory.MatchBorrowing
 
 open Xunit
+open Transpiler.Wasm.Backend
 open TranspilerWasmTestHelpers
 
 // A function borrows a parameter it matches on when nothing bound from it is taken over, save by a call that borrows
-// it in turn, and no arm could reuse its block, as Lean 4 infers it (#1468).
+// it in turn, and no arm could reuse its block, as Lean 4 infers it (#1468): in a release build. A development build
+// infers nothing, and a function owns each parameter (see `CoreIrCounting.inferOwnership`).
 
 let private sumList =
     """
@@ -31,13 +33,18 @@ let private counting (text: string) =
 
 [<Fact>]
 let ``Match borrowing - a fold over a list it only reads counts nothing`` () =
-    let wat = transpileWatNotInlined (sumList.ReplaceLineEndings "\n")
+    let wat = transpileWatWith { WasmOptions.Default with Inline = false; Release = true } (sumList.ReplaceLineEndings "\n")
     Assert.Equal(0, counting (functionText "sumList" wat))
 
 [<Fact>]
 let ``Match borrowing - an evaluator over a tree it only reads counts nothing`` () =
-    let wat = transpileWatNotInlined (eval.ReplaceLineEndings "\n")
+    let wat = transpileWatWith { WasmOptions.Default with Inline = false; Release = true } (eval.ReplaceLineEndings "\n")
     Assert.Equal(0, counting (functionText "eval" wat))
+
+[<Fact>]
+let ``Match borrowing - a development build's fold owns the list it reads`` () =
+    let wat = transpileWatNotInlined (sumList.ReplaceLineEndings "\n")
+    Assert.NotEqual(0, counting (functionText "sumList" wat))
 
 [<Fact>]
 let ``Match borrowing - a function that returns a part of what it matches owns it`` () =
