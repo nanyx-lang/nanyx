@@ -370,6 +370,13 @@ other versions of a function of its name it holds. On a 10,000-line copy of exam
 edit of a file nothing imports, these passes take about 117 ms rather than 305, and emitting the functions about 33 ms
 rather than 41.
 
+What a pass reads of the whole program is kept the same way where it is joined from what each function says alone.
+Which functions closures are over (`CoreIrClosureEntries.targets`, read by three passes), which are state machines
+(`CoreIrSplitPoints.stateMachines`, read by four), and what inlining reads of every function before it starts, the
+functions each calls and makes closures over, were each a walk of every function of the program for each pass that
+asked. Each function's part is kept with the function, so a compile walks the functions an edit changed and joins
+the rest.
+
 The chain holds only while every pass keeps to it: one pass that makes a new object of a function it was given before
 has every pass after it make that function again, on every build, and nothing fails. It broke twice that way. Taking
 the unit payloads off tags (`CoreIrUnitPayloads`), which runs first, made every function anew, and splitting tag returns

@@ -15,19 +15,32 @@ open Transpiler.Wasm.CoreIrRewrite
 /// The name of the owning entry of the function `name`, when it is a copy.
 let owningName (name: string) = Nanyx.MadeFunctions.owned name
 
+/// The closures each function makes, in the order a walk of it finds them, kept with the function (see
+/// `FunctionMemo`): the function each is over, one a `MakeClosure` or a static closure names, and the closure's type.
+/// Every pass that asks which functions closures are over reads these, and walks only the functions an edit changed.
+let private closures =
+    FunctionMemo.Memo(fun (func: Function) ->
+        let found = ResizeArray<string * IrType>()
+        func.Body
+        |> iterExprs (fun e ->
+            match e.Kind with
+            | MakeClosure(name, _, _) -> found.Add((name, e.Type))
+            | _ -> ()
+            for atom in directAtoms e do
+                match atom with
+                | AStaticClosure(name, _, ty) -> found.Add((name, ty))
+                | _ -> ())
+        found.ToArray())
+
+/// The closures `func` makes (see `closures`).
+let closuresIn (func: Function) : (string * IrType) array = closures.Of func
+
 /// The functions some closure in `functions` is over: those a `MakeClosure` or a static closure names.
 let targets (functions: Function list) : Set<string> =
     let found = HashSet<string>()
     for func in functions do
-        func.Body
-        |> iterExprs (fun e ->
-            match e.Kind with
-            | MakeClosure(name, _, _) -> found.Add name |> ignore
-            | _ -> ()
-            for atom in directAtoms e do
-                match atom with
-                | AStaticClosure(name, _, _) -> found.Add name |> ignore
-                | _ -> ())
+        for (name, _) in closuresIn func do
+            found.Add name |> ignore
     Set.ofSeq found
 
 /// How many context members a call of a function value of type `ty` passes after its arguments (see `IrFunction`).
@@ -42,15 +55,8 @@ let memberCounts (functions: Function list) : Map<string, int> =
     // In the order a walk finds them, a later count of a function's taking the place of an earlier one.
     let mutable counts = Map.empty
     for func in functions do
-        func.Body
-        |> iterExprs (fun e ->
-            match e.Kind with
-            | MakeClosure(name, _, _) -> counts <- counts |> Map.add name (memberCount e.Type)
-            | _ -> ()
-            for atom in directAtoms e do
-                match atom with
-                | AStaticClosure(name, _, ty) -> counts <- counts |> Map.add name (memberCount ty)
-                | _ -> ())
+        for (name, ty) in closuresIn func do
+            counts <- counts |> Map.add name (memberCount ty)
     counts
 
 /// Whether every closure over `func` captures nothing, and so is static data (see `closureOver`): its environment holds
