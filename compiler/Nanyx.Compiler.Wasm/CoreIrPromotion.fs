@@ -25,6 +25,26 @@ let private storing (name: string) =
 let private promoted (name: string) (args: Atom list) =
     if storing name then List.tryLast args |> Option.map atomType |> Option.filter CoreIrRegions.canHoldMutable else None
 
+/// The types one function promotes, in the order it does, kept with the function (see `FunctionMemo`): a build after
+/// an edit reads the functions the edit changed alone.
+let private promotedKept =
+    FunctionMemo.Memo(fun (func: Function) ->
+        let types = ResizeArray<IrType>()
+        // The expressions inside one, the last in tail position, so that a chain as long as a function takes no stack
+        // to walk (as `CoreIrDrop.collect` walks them).
+        let rec expr (e: Expr) =
+            match e.Kind with
+            | CallRuntime(name, args, _) -> promoted name args |> Option.iter types.Add
+            | _ -> ()
+            match Expr.children e with
+            | [] -> ()
+            | children ->
+                for child in List.take (children.Length - 1) children do
+                    expr child
+                expr (List.last children)
+        expr func.Body
+        types.ToArray())
+
 /// The types `functions` promote, with the types inside them that can hold a mutable object, each once, in the order
 /// they are first met.
 let collect (functions: Function list) : IrType list =
@@ -40,20 +60,9 @@ let collect (functions: Function list) : IrType list =
             | IrList element
             | IrArray element -> add element
             | _ -> ()
-    // The expressions inside one, the last in tail position, so that a chain as long as a function takes no stack to
-    // walk (as `CoreIrDrop.collect` walks them).
-    let rec expr (e: Expr) =
-        match e.Kind with
-        | CallRuntime(name, args, _) -> promoted name args |> Option.iter add
-        | _ -> ()
-        match Expr.children e with
-        | [] -> ()
-        | children ->
-            for child in List.take (children.Length - 1) children do
-                expr child
-            expr (List.last children)
     for func in functions do
-        expr func.Body
+        for ty in promotedKept.Of func do
+            add ty
     List.ofSeq types
 
 /// The code that promotes the value `load` leaves on the stack, of type `ty`, onto the region in `$t`.

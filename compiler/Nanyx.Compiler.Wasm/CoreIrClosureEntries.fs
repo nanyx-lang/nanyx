@@ -96,24 +96,33 @@ let owningEntries (functions: Function list) : Map<string, string> =
 let signatureOf (func: Function) =
     func.Params |> List.map (_.Type >> CoreIrLayout.valueType), CoreIrLayout.valueType func.Result
 
-/// The types of the calls in `functions`, counted, through a closure that call its owning entry, as `signatureOf` gives
-/// them. Only a function of one of these types can have its owning entry called through a closure.
-let owningCallTypes (functions: Function list) =
-    functions
-    |> List.collect (fun func ->
+/// The types of one function's calls through a closure that call its owning entry, kept with the function (see
+/// `FunctionMemo`).
+let private owningCalls =
+    FunctionMemo.Memo(fun (func: Function) ->
         func.Body
         |> chooseExprs (fun e ->
             match e.Kind with
             | CallClosure(closure, args, Owning) -> Some ((closure.Type :: List.map atomType args) |> List.map CoreIrLayout.valueType, CoreIrLayout.valueType e.Type)
-            | _ -> None))
-    |> Set.ofList
+            | _ -> None)
+        |> List.distinct)
+
+/// The functions one function calls by name, kept with the function.
+let private calledByName =
+    FunctionMemo.Memo(fun (func: Function) ->
+        func.Body |> chooseExprs (fun e -> match e.Kind with Call(name, _) -> Some name | _ -> None) |> List.distinct)
+
+/// The types of the calls in `functions`, counted, through a closure that call its owning entry, as `signatureOf` gives
+/// them. Only a function of one of these types can have its owning entry called through a closure.
+let owningCallTypes (functions: Function list) =
+    functions |> List.collect owningCalls.Of |> Set.ofList
 
 /// `functions`, counted, without the owning entries nothing in them or in `others` calls: neither a call by name nor a
 /// call through a closure of the entry's type that calls the owning entry. `owning` are the names of the owning entries.
 let withoutUncalled (owning: Set<string>) (others: Function list) (functions: Function list) : Function list =
     let named =
         functions @ others
-        |> List.collect (fun func -> func.Body |> chooseExprs (fun e -> match e.Kind with Call(name, _) when owning.Contains name -> Some name | _ -> None))
+        |> List.collect (fun func -> calledByName.Of func |> List.filter owning.Contains)
         |> Set.ofList
     let throughClosures = owningCallTypes (functions @ others)
     functions

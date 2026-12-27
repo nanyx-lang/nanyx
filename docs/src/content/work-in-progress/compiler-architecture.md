@@ -1042,6 +1042,17 @@ inlining's graph of calls. Those two questions were 11 ms each time they were as
 lines. Each function's part of the answer is now kept with it. The passes of an edit went from 0.16 s to about 0.09 s:
 splitting tag returns from 0.03 s to 0.01 s, inlining from 0.05 s to 0.03 s, and three passes that were 0.01 s each
 no longer show. A whole edit is 0.86 s, where it was 1.06 s before step 4.3.3 was begun.
+
+The same was then done for what the text is made from, a first part of step 4.3.5: the module's tags, strings and
+static data, the types it has a drop or a promote function for, the owning entries something calls, and whether
+anything calls a handler's intrinsic were each a walk of every function, 37 ms of an edit together. Each
+function's part is kept with it, and generation went from 0.42 s to 0.37 s. What is left of the text after it is
+the cost of the text being one: joining it and pruning it 36 ms, writing each function's from the cache 21 ms,
+placing data addresses 13 ms, and reading it again to assemble it 50 ms. Those are the link's, step 4.4 and stage
+5: text kept by unit with numbers put in at the link, which no walk kept by function gets nearer.
+
+The times of an edit move with the machine from one sitting to the next, by a tenth of a second and more, so each
+figure here is against main measured in the same sitting, not against the figure before it.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import

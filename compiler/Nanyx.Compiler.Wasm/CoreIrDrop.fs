@@ -104,24 +104,17 @@ type Drops =
       Environments: IrType list list
       ListConcats: IrType list }
 
-/// The drops of a module made of `functions`, each in the order the functions first use it.
-let collect (functions: Function list) : Drops =
+/// What one function drops, in the order it first uses each: the types on the heap of its parameters, its result and
+/// its expressions, what its closures capture, and the elements of the lists on the heap it joins with `++`.
+let private dropsIn (func: Function) : Drops =
     let types = ResizeArray<IrType>()
-    let seen = HashSet<IrType>()
     let environments = ResizeArray<IrType list>()
     let listConcats = ResizeArray<IrType>()
 
     // The same type is asked of at most places as the same object, which is told without reading the type through.
     let asked = HashSet<IrType>(HashIdentity.Reference)
-    let rec add (ty: IrType) =
-        if asked.Add ty && isHeapType ty && seen.Add ty then
-            types.Add ty
-            match IrType.unfold ty with
-            | IrList element
-            | IrArray element -> add element
-            | IrRecord fields -> fields |> List.iter (snd >> add)
-            | IrTags tags -> tags |> List.iter (snd >> Option.iter add)
-            | _ -> ()
+    let add (ty: IrType) =
+        if asked.Add ty && isHeapType ty then types.Add ty
 
     let variable (v: Var) = add v.Type
 
@@ -156,10 +149,41 @@ let collect (functions: Function list) : Drops =
                 expr child
             expr (List.last children)
 
+    func.Params |> List.iter variable
+    add func.Result
+    expr func.Body
+    { Types = List.ofSeq types
+      Environments = List.ofSeq environments
+      ListConcats = List.ofSeq listConcats }
+
+/// `dropsIn` each function, kept with the function (see `FunctionMemo`): a build after an edit reads the types of the
+/// functions the edit changed alone.
+let private dropsKept = FunctionMemo.Memo dropsIn
+
+/// The drops of a module made of `functions`, each in the order the functions first use it.
+let collect (functions: Function list) : Drops =
+    let types = ResizeArray<IrType>()
+    let seen = HashSet<IrType>()
+    let environments = ResizeArray<IrType list>()
+    let listConcats = ResizeArray<IrType>()
+    let asked = HashSet<IrType>(HashIdentity.Reference)
+    // A type with the types of its fields, each once.
+    let rec add (ty: IrType) =
+        if asked.Add ty && isHeapType ty && seen.Add ty then
+            types.Add ty
+            match IrType.unfold ty with
+            | IrList element
+            | IrArray element -> add element
+            | IrRecord fields -> fields |> List.iter (snd >> add)
+            | IrTags tags -> tags |> List.iter (snd >> Option.iter add)
+            | _ -> ()
     for func in functions do
-        func.Params |> List.iter variable
-        add func.Result
-        expr func.Body
+        let drops = dropsKept.Of func
+        drops.Types |> List.iter add
+        for captured in drops.Environments do
+            if not (environments.Contains captured) then environments.Add captured
+        for element in drops.ListConcats do
+            if not (listConcats.Contains element) then listConcats.Add element
     { Types = List.ofSeq types
       Environments = List.ofSeq environments
       ListConcats = List.ofSeq listConcats }

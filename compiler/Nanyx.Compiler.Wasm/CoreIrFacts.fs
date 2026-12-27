@@ -46,8 +46,8 @@ type ModuleFacts =
       /// order the functions' IR first names them.
       StaticTags: (string * Atom) list }
 
-/// The facts of a module made of `functions`.
-let collect (functions: Function list) : ModuleFacts =
+/// The facts of `functions` read through, each in the order they first name it.
+let private collectIn (functions: Function list) : ModuleFacts =
     let tags = HashSet<string>()
     let strings = ResizeArray<string>()
     let staticClosures = ResizeArray<string * int>()
@@ -220,3 +220,28 @@ let collect (functions: Function list) : ModuleFacts =
       ArrayData = arrayData |> Seq.distinct |> List.ofSeq
       StaticArrays = staticArrays |> Seq.distinct |> List.ofSeq
       StaticTags = staticTags |> Seq.distinct |> List.ofSeq }
+
+/// The facts of each function alone, kept with the function (see `FunctionMemo`): a build after an edit reads through
+/// the functions the edit changed alone.
+let private factsOf = FunctionMemo.Memo(fun (func: Function) -> collectIn [ func ])
+
+/// The facts of a module made of `functions`: each function's, joined in the functions' order.
+let collect (functions: Function list) : ModuleFacts =
+    let facts: ModuleFacts list = functions |> List.map factsOf.Of
+    // Each once, where it is first named.
+    let joined (part: ModuleFacts -> 'item list) : 'item list = facts |> Seq.collect part |> Seq.distinct |> List.ofSeq
+    { Tags = facts |> Seq.collect _.Tags |> Seq.distinct |> Seq.sort |> List.ofSeq
+      Strings = joined _.Strings
+      StaticClosures = joined _.StaticClosures
+      Imports = joined _.Imports
+      UsesDbgHelpers = facts |> List.exists _.UsesDbgHelpers
+      UsesShownValues = facts |> List.exists _.UsesShownValues
+      UsesEnteredFunctions = facts |> List.exists _.UsesEnteredFunctions
+      UsesHostState = facts |> List.exists _.UsesHostState
+      UsesFloatText = facts |> List.exists _.UsesFloatText
+      UsesPowersOfFive = facts |> List.exists _.UsesPowersOfFive
+      UsesProbes = facts |> List.exists _.UsesProbes
+      CoveragePoints = facts |> List.fold (fun most fact -> max most fact.CoveragePoints) 0
+      ArrayData = joined _.ArrayData
+      StaticArrays = joined _.StaticArrays
+      StaticTags = joined _.StaticTags }
