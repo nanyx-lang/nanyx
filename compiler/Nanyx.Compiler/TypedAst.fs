@@ -805,6 +805,28 @@ type RootNames =
       /// by the definition's name. A module's own definitions are exported from its WebAssembly as it writes them,
       /// which is what whatever loads the module calls them by.
       Written: Map<string, string> }
+
+/// A source module of a program, as the program's root holds it for the backend, which compiles a program a module at
+/// a time (see Step 4.3, in The compiler's architecture).
+[<CustomEquality; NoComparison>]
+type ProgramSource =
+    { /// The module, by `ModuleOrigins.originKey`.
+      Key: string
+      /// The module's check, by a number: the same for as long as the process keeps the check, and another once the
+      /// module is checked again.
+      Check: int64
+      /// The modules it merged, by their keys, in the order it merged them.
+      Imports: string list
+      /// The names the program holds the module's definitions under.
+      Definitions: Set<string> }
+
+    override this.Equals(other) =
+        match other with
+        | :? ProgramSource as other -> this.Key = other.Key && this.Check = other.Check
+        | _ -> false
+
+    override this.GetHashCode() = hash this.Key
+
 /// `ExprTypes` holds the resolved type of every expression inference typed, and of every `_` written in a type that
 /// it read, by node; `CalleeTypes` the type of
 /// the function at each call or pipe, by the call's node; `SymbolTypes` the type of each declaration the module
@@ -951,4 +973,7 @@ type TypedModule =
       WrittenNames: Map<string, string>
       /// What gives the module's own definitions their names where it is the root of a program (see `RootNames`). None
       /// where they have them already, or the module is no program's root.
-      Root: RootNames option }
+      Root: RootNames option
+      /// The modules the program was gathered from, each after those it imports, where the module is a program's root:
+      /// not the root itself, whose definitions are those of `Module` that are none of theirs.
+      Sources: ProgramSource list }

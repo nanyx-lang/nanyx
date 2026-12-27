@@ -24,6 +24,33 @@ module internal ProgramGathering =
         for imported in imports do visit imported
         List.ofSeq reached
 
+    /// What the backend is told of each module, kept with the module's check: asked again of a check that is kept, it
+    /// is the same.
+    let private keptSources = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, ProgramSource>()
+
+    /// The number of the last check a `ProgramSource` was made for.
+    let private lastCheck = ref 0L
+
+    /// The modules reached through `imports`, in the order `modules` gives them, each as the backend is told of it
+    /// (see `ProgramSource`).
+    let sources (checkedAt: string -> CheckedModule option) (key: string) (imports: string list) : ProgramSource list =
+        let visited = System.Collections.Generic.HashSet<string>([ key ])
+        let reached = ResizeArray<ProgramSource>()
+        let rec visit (imported: string) =
+            if visited.Add imported then
+                match checkedAt imported with
+                | Some checkedModule ->
+                    for further in checkedModule.Imports do visit further
+                    reached.Add(
+                        keptSources.GetValue(checkedModule, fun _ ->
+                            { Key = imported
+                              Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
+                              Imports = checkedModule.Imports
+                              Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule) }))
+                | None -> ()
+        for imported in imports do visit imported
+        List.ofSeq reached
+
     /// The modules reached through `imports`, as `modules` gives them, but each before the modules it imports: the
     /// order a program's tests and its component's exports are in, the root's own first.
     let modulesFromTheRoot (checkedAt: string -> CheckedModule option) (key: string) (imports: string list) : CheckedModule list =
