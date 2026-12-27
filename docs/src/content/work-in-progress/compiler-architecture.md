@@ -909,8 +909,46 @@ version: an adapter's result can hold a tag its type doesn't name, which the sec
 Nothing ran slower or compiled slower for it.
 
 Each step is compared with what it replaces over the suite before that is deleted, and each has its budget, as
-[Guards](#guards) has it. The first of the two spikes' findings stays true whichever unit is kept: lifting gives
-the nodes it makes the ids they had, so that a unit whose text did not change is the unit it was.
+[Guards](#guards) has it.
+
+### Step 4.3, in steps
+
+Where an edit's time goes now, measured on 27 December 2026 with steps 4.1 and 4.2 in: `nanyx test --watch` on a
+program of 10,000 lines, one function's body edited in a file two others import, 1.1 s from the save to the tests'
+result. A sampling profile over eight such edits gives each part:
+
+| Part of an edit | Time | What it is doing |
+|---|---|---|
+| Checking | 0.11 s | Finding each of 110 files' kept check, and checking one |
+| Preparing the program to lower | 0.18 s | The types of every node gathered into one table, lambdas lifted, contexts laid out, for the whole program |
+| Lowering | 0.17 s | Asking of each of 2,000 definitions whether what its lowering read is as it was; lowering a few |
+| The passes | 0.18 s | Each pass walking every function to find those an edit touched: what inlining read, which functions can wait, which a closure is over |
+| Writing functions' text | 0.05 s | Asking of each function whether what its text asked the module is as it was |
+| Joining, reading and assembling the text | 0.12 s | The whole program's, [the link's](#linking) to replace in step 4.4 |
+| Compiling for the machine and running 7 tests | 0.10 s | |
+| Outside the compiler's steps | 0.19 s | The watching command's own work between runs, not yet looked at |
+
+So the passes are a sixth of an edit, and nearly all of generation is the cost of asking, of every definition and
+every function of the program, whether it is as it was. A unit answers that once for all it holds. Step 4.3 is
+taken in the order of what each part costs:
+
+| Step | What is done | Done when |
+|---|---|---|
+| 4.3.1 Units, and what touches one | The backend is told which source modules were checked again in this build. A unit is touched when its module was, or a module it imports, however far. Nothing is skipped yet. | Over the suite's builds that follow another, and over edits to the program of 10,000 lines, every definition of an untouched unit lowers to what it did and comes through every pass as the function it was. Where one doesn't, what it read from outside its unit's imports is found and named here. |
+| 4.3.2 Preparing by unit | The types of a module's nodes, its lifted lambdas and what it inlines are the unit's, kept with it, and no table of the whole program is made. | Preparing an untouched unit does nothing. A budget: the units touched. |
+| 4.3.3 Lowering by unit | An untouched unit's functions are taken whole, with the specialisations it asked for. `Lowered` is a question of the engine's whose key is the unit. | `LowerCache` and `LowerReads` are gone. A budget: the units touched. |
+| 4.3.4 The passes by unit | The passes run over a touched unit's functions against the summaries of the rest, and an untouched unit whose summaries read are as they were is taken whole. | `InlineCache` and `FunctionMemo` are gone. A budget: the units touched, and the units whose summaries they changed. |
+| 4.3.5 Text by unit | A unit's functions' text is kept with it, with names where the link gives numbers. | `EmitCache` is gone. |
+
+A unit is touched by more than it need be to start with: an edit to a body in a module many import touches each
+of them, though their checks stand ([Built so far](#built-so-far)), because lowering reads more of another module
+than checking does, the body of a generic function it specialises and of a function it inlines. Step 4.3.1 finds
+out what, and the steps after it narrow what touches a unit to that, a module's `Shown` and those bodies, where
+the measurements say it pays.
+
+The first spike's finding, that lifting gives the nodes it makes new ids at every build, is met another way than
+it was to be: lifting becomes the unit's own in step 4.3.2, so an untouched unit's lambdas are not lifted again,
+and no ids need remembering.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
