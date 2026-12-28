@@ -269,10 +269,11 @@ type private Inliner(reads: InlineCache.Reads, f: Function) =
                 // A function of another unit is no more inlined than one in a cycle.
                 let cyclic = reads.IsCyclic name || reads.IsApart name
                 if not cyclic && name <> f.Name then reads.Prepare name
-                match reads.Callee name with
+                // A function that is not inlined is not read: an edit to its body then leaves what calls it as it was
+                // (see `InlineCache`).
+                match (if cyclic then None else reads.Callee name) with
                 | Some callee when
-                    not cyclic
-                    && callee.Name <> f.Name
+                    callee.Name <> f.Name
                     && callee.Params.Length = args.Length
                     && typed callee args
                     && callee.Result = call.Type

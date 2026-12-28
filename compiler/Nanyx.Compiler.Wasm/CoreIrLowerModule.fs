@@ -74,6 +74,8 @@ let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Fu
         rereads input
         |> Map.add definitionsRead.Name definitionsRead.Reread
         |> Map.add "NamedVariables" (fun name -> box (moduleLowering.NamedVariables(unbox<string> name)))
+        |> Map.add "DefinitionShape" (fun name -> match moduleLowering.ShapeOf(unbox<string> name) with Some shape -> box shape | None -> null)
+        |> Map.add "PrintedVariables" (fun name -> box (moduleLowering.PrintedVariables(unbox<string> name)))
         |> Map.add "TypeId" (fun read -> let ty, view = unbox<Ty * string> read in box (input.TypeIds.Of(ty, view)))
     // The code the cache's replays read anew, paired once for all of them (see `LowerReads.Pairings`).
     let pairings = Pairings()
