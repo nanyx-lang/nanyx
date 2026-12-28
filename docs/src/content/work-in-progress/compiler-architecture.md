@@ -1181,10 +1181,31 @@ definition being lowered, a specialisation counted with the definition it is of.
   is, and the link keeps one. The rest are the program's own unit, lowered at every build as the start function
   is today.
 
-So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. What is not settled: the members
-of a context nothing reads are found over the whole program, so which lifted lambdas are traps is the program's
-and not a unit's; and an answer is fingerprinted by writing it out ([The engine](#the-engine)), which for a unit's
-functions is the cost the engine's review left open.
+So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. What is not settled, each with
+what is proposed for it:
+
+- **The most specialisations a definition has.** It is counted over the program, in the order calls are met, and a
+  call past it goes through the boxed one. Units lowered apart have no such order. Proposed: a development build
+  counts within a unit, so a definition may have more specialisations than today and no unit fewer; a release
+  build counts as it does.
+- **A unit's fingerprint.** An answer is fingerprinted by writing it out ([The engine](#the-engine)), which for a
+  unit's functions is the cost the engine's review left open. Proposed: `Lowered` is fingerprinted from what it
+  read. An edit that lowers to the functions there were then runs the passes over its unit again, and no further.
+- **A specialisation's name.** It is made unlike the others by a count, in the order they are asked for
+  ([rule 6](#the-rules)). It becomes a function of what it is a specialisation of, at what, so that two units that
+  ask for one name it alike.
+- **The members of a context nothing reads.** They are found over the whole program, so which lifted lambdas are
+  traps is the program's and not a unit's. Proposed: one answer of the program's that every unit reads, as the
+  layout of its contexts is.
+- **Numbers given in order.** The numbers `Type` values stand for, and the order functions are written in, follow
+  the order lowering runs in. They are the link's ([Linking](#linking)); until there is one, a pass over the whole
+  program gives them, after the units.
+- **Where a unit's own data comes from.** The backend is given one program, merged. Step 4.3.3.3 first cuts it by
+  unit, to show a unit's tables are what the program's were, and then has each module's own handed over, which is
+  where preparing an untouched unit comes to nothing.
+
+Not in the way yet: a module's check is known by a number of the process's, which a store on disk can't hold
+([stage 3](#the-order-of-work)).
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
