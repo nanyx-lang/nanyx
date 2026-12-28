@@ -1163,9 +1163,28 @@ It is taken in steps that each change nothing a build makes, compared with what 
 | 4.3.3.3 `Prepared` | A unit's tables are made from its check and what its imports show, not cut from the program's. | Over the suite, they are the tables step 4.3.3.1 cut. Preparing an untouched unit does nothing: step 4.3.2's row is met. |
 | 4.3.3.4 `Lowered` | The three are questions of the engine's, and a unit's functions are its answer. | `LowerCache`, `LowerReads`, `KeptFacts`, `InlinedTypes.gathered` and lifting's kept definitions are gone. A budget: an edit to a body lowers one unit. |
 
-What is not settled, and is met in step 4.3.3.1: a lambda's wrapper and a context's unread member are made for
-the program by what any unit does, so they may be no unit's; and an answer is fingerprinted by writing it out
-([The engine](#the-engine)), which for a unit's functions is the cost the engine's review left open.
+Step 4.3.3.1 was measured before any table was cut: lowering the program of 10,000 lines from nothing, each read
+was counted by whose unit its key is, a node's being the unit of the definition it is in, against the unit of the
+definition being lowered, a specialisation counted with the definition it is of.
+
+- **Every read by a node is the unit's own.** 126,000 reads of the types of nodes, of calls' callees, instances
+  and associated types, of the contexts names are members of, and none of another unit's node. So those tables cut
+  by unit with nothing left over, and a unit's are made from its check.
+- **What crosses units is read by name,** 88,000 reads of 1,300 of the program's 2,000 definitions: a
+  definition's type (29,000 reads), its shape (17,500), the context members it takes (15,600), whether a lifted
+  function or a wrapper has its name (9,100), the associated contexts its signature names (6,800), whether a call
+  finds its contexts' members (5,700), whether it is foreign (2,900), and what it prints (800). That is what
+  `Shown` for lowering holds, and all of it but the last is a definition's signature and not its body.
+- **No unit's:** the start function; the definitions a test build's root makes to run the tests; the names the
+  compiler calls ([Where the steps stand](#where-the-steps-stand)); and a wrapper, which is made where a function
+  is first used as a value, by whichever unit does. A wrapper is the unit's that asks for it, as a specialisation
+  is, and the link keeps one. The rest are the program's own unit, lowered at every build as the start function
+  is today.
+
+So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. What is not settled: the members
+of a context nothing reads are found over the whole program, so which lifted lambdas are traps is the program's
+and not a unit's; and an answer is fingerprinted by writing it out ([The engine](#the-engine)), which for a unit's
+functions is the cost the engine's review left open.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
