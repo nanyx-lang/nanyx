@@ -254,8 +254,9 @@ Memory is laid out from address 0 up as below (`CodeGenModule.memoryLayout`). Th
 the coverage block, the arrays and the float scratch are there only in a module that uses them.
 
 A function's code doesn't name the address of a string literal, an array literal's items, an array of constants, a static closure or the host's block: the
-emitter writes a token that names the data (`DataAddresses.token`), and once the module's text is assembled,
-`DataAddresses.resolve` puts each one's address from the layout in its place (`CodeGenModule.addressIn`). The module is
+emitter writes a token that names the data (`DataAddresses.token`), and once the module's layout is known,
+`DataAddresses.resolve` puts each one's address from the layout in its place (`CodeGenModule.addressIn`), a function's
+text at a time ([Compilation](./compilation)). The module is
 the same, but a function's own text doesn't change when data before its own moves, as it does when a literal elsewhere
 in the program is edited, which is what a cache of each function's text needs.
 
@@ -533,7 +534,7 @@ into it ([Inlining](./inlining)), which adds three
 nodes to the IR: `dup x1, ...; e`, `drop x1, ...; e`, and `e then drop x1, ...` (drop once `e` is done).
 `CoreIrDrop.fs` generates the dup and drop function of each type. A program, a module with a start function, keeps only
 those something calls, from its code, the runtime, the function table or another drop function, with the `retain`,
-`release` and `free` they call (`WatUnreferenced.prune`): hello world has no dup function and no `retain`. A library
+`release` and `free` they call (`WatUnreferenced.pruneWith`): hello world has no dup function and no `retain`. A library
 keeps them all, since what embeds it may give up the values its functions return.
 
 - **Every variable owns its reference,** except a parameter its function borrows, a name a pattern binds that the

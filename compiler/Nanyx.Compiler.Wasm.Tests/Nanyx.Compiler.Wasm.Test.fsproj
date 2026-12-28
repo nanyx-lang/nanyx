@@ -297,6 +297,7 @@
     <Compile Include="Features\Memory\UnchangedUseCostTests.fs" />
     <Compile Include="Features\Memory\OutOfMemoryTests.fs" />
     <Compile Include="Features\Binary\KeptAssemblyTests.fs" />
+    <Compile Include="Features\Binary\ModulePiecesTests.fs" />
     <Compile Include="Features\Binary\WasmBinaryTests.fs" />
     <Compile Include="Features\Names\MadeFunctionNameTests.fs" />
     <Compile Include="Features\Names\RunNameTests.fs" />

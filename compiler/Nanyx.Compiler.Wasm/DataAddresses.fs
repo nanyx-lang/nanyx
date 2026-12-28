@@ -40,20 +40,46 @@ let token (address: DataAddress) : string =
                 named.Count - 1))
     $"{mark}{number}{mark}"
 
-/// `text` with each token (see `token`) replaced by the address `addressOf` gives the data it names.
-let resolve (addressOf: DataAddress -> int) (text: string) : string =
+/// `text` with each token (see `token`) replaced by the address `addressOf` gives the data it names, with the data its
+/// tokens name, in order, and the address each was given.
+let private resolving (addressOf: DataAddress -> int) (text: string) : DataAddress array * int array * string =
     let first = text.IndexOf mark
     if first < 0 then
-        text
+        [||], [||], text
     else
         let resolved = StringBuilder(text.Length)
+        let data = ResizeArray<DataAddress>()
+        let addresses = ResizeArray<int>()
         let mutable start = 0
         let mutable at = first
         while at >= 0 do
             let closing = text.IndexOf(mark, at + 1)
             let number = Int32.Parse(text.AsSpan(at + 1, closing - at - 1))
             let address = lock named (fun () -> named[number])
-            resolved.Append(text, start, at - start).Append(addressOf address) |> ignore
+            let placed = addressOf address
+            data.Add address
+            addresses.Add placed
+            resolved.Append(text, start, at - start).Append(placed) |> ignore
             start <- closing + 1
             at <- text.IndexOf(mark, start)
-        resolved.Append(text, start, text.Length - start).ToString()
+        data.ToArray(), addresses.ToArray(), resolved.Append(text, start, text.Length - start).ToString()
+
+/// `text` with each token (see `token`) replaced by the address `addressOf` gives the data it names.
+let resolve (addressOf: DataAddress -> int) (text: string) : string =
+    let _, _, resolved = resolving addressOf text
+    resolved
+
+/// What `resolve` made of each text, kept with the text, with the data it names and the addresses they had.
+let private resolvedBefore = System.Runtime.CompilerServices.ConditionalWeakTable<string, DataAddress array * int array * string>()
+
+/// `resolve addressOf text`, for a text that may be the object it was at the build before, as an unchanged function's
+/// is (see `EmitCache`): where each piece of data it names is at the address it was, the text made then is given, the
+/// same object, and nothing is written.
+let resolveKept (addressOf: DataAddress -> int) (text: string) : string =
+    match resolvedBefore.TryGetValue text with
+    | true, (data, addresses, resolved) when Array.forall2 (fun named address -> addressOf named = address) data addresses -> resolved
+    | _ ->
+        let made = resolving addressOf text
+        resolvedBefore.AddOrUpdate(text, made)
+        let _, _, resolved = made
+        resolved

@@ -184,7 +184,7 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
             renderFunction exportedAs context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
-    let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map render |> String.concat "\n\n")
+    let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map render)
     let renderedCachedGlobals = cachedValues |> List.collect CoreIrCachedValues.globals |> String.concat "\n"
     let renderedStartFunction, startDirective, startEntries = renderStart options context emission facts machines cachedValues startFunction
     let renderedTasks = renderTasks options context emission machines
@@ -256,8 +256,12 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
           LibraryFiles = libraryFiles
           NameMarkers = nameMarkers }
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
-    let joined = step "joining the text and pruning it" (fun () -> assemble text)
-    step "placing data addresses" (fun () -> DataAddresses.resolve (addressIn layout) joined), report
+    let pruned = step "pruning the text" (fun () -> assemble text)
+    let placed: ModulePieces.Module =
+        step "placing data addresses" (fun () ->
+            { Rest = DataAddresses.resolve (addressIn layout) pruned.Rest
+              Functions = pruned.Functions |> List.map (DataAddresses.resolveKept (addressIn layout)) })
+    step "joining the text" (fun () -> ModulePieces.join placed), report
 
 /// Keeps each function's lowering, what inlining makes of it and its emitted text from one compile to the next in this
 /// process (see `LowerCache`, `InlineCache` and `EmitCache`), and what the last build of each program gave (see
