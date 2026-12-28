@@ -1181,21 +1181,21 @@ definition being lowered, a specialisation counted with the definition it is of.
   is, and the link keeps one. The rest are the program's own unit, lowered at every build as the start function
   is today.
 
-So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. What is not settled, each with
-what is proposed for it:
+So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. Six things the design left open
+were settled on 28 December 2026:
 
 - **The most specialisations a definition has.** It is counted over the program, in the order calls are met, and a
-  call past it goes through the boxed one. Units lowered apart have no such order. Proposed: a development build
+  call past it goes through the boxed one. Units lowered apart have no such order. A development build
   counts within a unit, so a definition may have more specialisations than today and no unit fewer; a release
   build counts as it does.
 - **A unit's fingerprint.** An answer is fingerprinted by writing it out ([The engine](#the-engine)), which for a
-  unit's functions is the cost the engine's review left open. Proposed: `Lowered` is fingerprinted from what it
+  unit's functions is the cost the engine's review left open. `Lowered` is fingerprinted from what it
   read. An edit that lowers to the functions there were then runs the passes over its unit again, and no further.
 - **A specialisation's name.** It is made unlike the others by a count, in the order they are asked for
   ([rule 6](#the-rules)). It becomes a function of what it is a specialisation of, at what, so that two units that
   ask for one name it alike.
 - **The members of a context nothing reads.** They are found over the whole program, so which lifted lambdas are
-  traps is the program's and not a unit's. Proposed: one answer of the program's that every unit reads, as the
+  traps is the program's and not a unit's. It is one answer of the program's that every unit reads, as the
   layout of its contexts is.
 - **Numbers given in order.** The numbers `Type` values stand for, and the order functions are written in, follow
   the order lowering runs in. They are the link's ([Linking](#linking)); until there is one, a pass over the whole
