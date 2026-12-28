@@ -12,10 +12,46 @@ open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
+/// What a definition is to a function that names it: a function, with the names of its parameters, or a value.
+type internal DefinitionShape =
+    | FunctionOf of parameters: string list
+    | ValueDefinition
+
 /// What lowering each function of a module reads of the module as a whole: built once for the module and passed to the
 /// lowering of each function and specialisation, rather than built again for each (#3747).
 type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expression>) =
     let namedVariables = System.Collections.Generic.Dictionary<string, Map<string, int list>>()
+    let shapes = System.Collections.Generic.Dictionary<string, DefinitionShape option>()
+    let printedVariables = System.Collections.Generic.Dictionary<string, Set<int>>()
+
+    /// `read ()`, with nothing it reads written down: what is worked out of another definition is written down by its
+    /// answer, which is all the lowering that asked reads of it, and not by the definition, whose body an edit changes
+    /// while the answer stays (see Narrow reads, in The compiler's architecture).
+    let unwritten (read: unit -> 'T) : 'T = Recording.During(null, read)
+
+    let rec printed (visiting: Set<string>) (name: string) : Set<int> =
+        match printedVariables.TryGetValue name with
+        | true, found -> found
+        | _ when visiting.Contains name || not (definitions.ContainsKey name) -> Set.empty
+        | _ ->
+            let visiting = visiting.Add name
+            let variablesOf (expr: Expression) =
+                input.ExprTypes |> Table.tryFind expr.Id |> Option.map (freeVars >> Set.ofList) |> Option.defaultValue Set.empty
+            let found =
+                SyntaxTree.expressionsWithin definitions.[name]
+                |> List.map (fun expr ->
+                    match expr.Kind with
+                    | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown || callee = Intrinsics.shown -> variablesOf value
+                    | AssertSyntax.Checked(_, _, compared, values) ->
+                        let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
+                        sides @ List.map snd values |> List.map variablesOf |> Set.unionMany
+                    | ClosureSyntax.Closure(target, _) -> printed visiting target
+                    | FunctionCall(callee, _, args) when not (printed visiting callee).IsEmpty ->
+                        SyntaxTree.flattenCallArgs args |> List.map variablesOf |> Set.unionMany
+                    | _ -> Set.empty)
+                |> Set.unionMany
+            printedVariables[name] <- found
+            found
 
     /// The member type of each context member key that one member type alone is declared for, across the module's contexts
     /// (see `declaredMemberTypes`).
@@ -35,29 +71,60 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
                     | _ -> Ty.children ty |> List.collect named
                 let memberTys =
                     input.ContextParameters |> Table.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
-                let expressions = SyntaxTree.expressionsWithin definitions.[name]
-                let passedOn =
-                    expressions
-                    |> List.collect (fun expr -> input.AssociatedArguments |> Table.tryFind expr.Id |> Option.map Map.values |> Option.map List.ofSeq |> Option.defaultValue [])
                 let found =
-                    expressions
-                    |> List.choose (fun expr -> input.ExprTypes |> Table.tryFind expr.Id)
-                    |> List.append passedOn
-                    |> List.append memberTys
-                    |> List.collect named
-                    |> List.distinct
-                    |> List.groupBy fst
-                    |> List.map (fun (varName, ids) -> varName, List.map snd ids)
-                    |> Map.ofList
+                    unwritten (fun () ->
+                        let expressions = SyntaxTree.expressionsWithin definitions.[name]
+                        let passedOn =
+                            expressions
+                            |> List.collect (fun expr -> input.AssociatedArguments |> Table.tryFind expr.Id |> Option.map Map.values |> Option.map List.ofSeq |> Option.defaultValue [])
+                        expressions
+                        |> List.choose (fun expr -> input.ExprTypes |> Table.tryFind expr.Id)
+                        |> List.append passedOn
+                        |> List.append memberTys
+                        |> List.collect named
+                        |> List.distinct
+                        |> List.groupBy fst
+                        |> List.map (fun (varName, ids) -> varName, List.map snd ids)
+                        |> Map.ofList)
                 namedVariables[name] <- found
                 found
         // Written down by its answer, which lowering reads, whichever function's lowering worked it out (see `LowerReads`).
         Recording.Note("NamedVariables", box name, box found)
         found
 
+    /// What the definition `name` is to a function that names it, if the module has it: a function, with its
+    /// parameters' names, or a value. Written down by that, and not by the definition: an edit to its body leaves it,
+    /// and the functions that call it, as they were.
+    member _.ShapeOf(name: string) : DefinitionShape option =
+        let found =
+            match shapes.TryGetValue name with
+            | true, found -> found
+            | _ ->
+                let found =
+                    unwritten (fun () ->
+                        definitions.TryFind name
+                        |> Option.map (fun definition ->
+                            match definition.Kind with
+                            | Lambda(parameters, _, _) -> FunctionOf(parameters |> List.map fst)
+                            | _ -> ValueDefinition))
+                shapes[name] <- found
+                found
+        Recording.Note("DefinitionShape", box name, (match found with Some shape -> box shape | None -> null))
+        found
+
+    /// The type variables of the values the definition `name` prints, with `dbg`, `assert` or a host's `shown`, of those
+    /// the lambdas it makes print, and of those it gives a definition that prints. A value is printed by its type's
+    /// printer, and types that share an IR type print differently, `int` and `Instant`, so the types these stand for are
+    /// part of the definition's key, as those a `Type` value stands for are (see `SpecKey.Described`). Written down by
+    /// its answer, as `NamedVariables` is: it reads the definition's body, and those of what it calls, and few print.
+    member _.PrintedVariables(name: string) : Set<int> =
+        let found = unwritten (fun () -> printed Set.empty name)
+        Recording.Note("PrintedVariables", box name, box found)
+        found
+
 /// The callees of one function's calls, asking for the specialisations they need through `request`. Each member that
 /// reads types takes `subst`, the function's type arguments as they are where it is called (see `FunctionLowering`).
-type internal Callees(input: LowerInput, definitions: Table<string, Expression>, moduleLowering: ModuleLowering, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
+type internal Callees(input: LowerInput, moduleLowering: ModuleLowering, request: SpecKey -> Map<int, Ty> -> Lowering -> string) =
     let toIrType = toIrTypeIn input.ContextLayouts
 
     /// The members of the contexts in `contexts`, in the order a function value takes them.
@@ -70,7 +137,7 @@ type internal Callees(input: LowerInput, definitions: Table<string, Expression>,
         let ofType = input.DefinitionTypes |> Table.tryFind name |> Option.map (FunctionContexts.variablesIn >> Map.keys >> List.ofSeq) |> Option.defaultValue []
         let ofAssociated =
             match input.AssociatedContextVariables |> Table.tryFind name with
-            | Some (_ :: _ as names) when definitions.ContainsKey name ->
+            | Some (_ :: _ as names) when (moduleLowering.ShapeOf name).IsSome ->
                 let named = moduleLowering.NamedVariables name
                 names |> List.collect (fun varName -> named |> Map.tryFind varName |> Option.defaultValue [])
             | _ -> []
@@ -113,43 +180,13 @@ type internal Callees(input: LowerInput, definitions: Table<string, Expression>,
         | None -> Map.empty
 
 
-    /// The type variables of the values the definition `name` prints, with `dbg`, `assert` or a host's `shown`, of those
-    /// the lambdas it makes print, and of those it gives a definition that prints. A value is printed by its type's
-    /// printer, and types that share an IR type print differently, `int` and `Instant`, so the types these stand for are
-    /// part of the definition's key, as those a `Type` value stands for are (see `SpecKey.Described`).
-    let printedVariables =
-        let cache = System.Collections.Generic.Dictionary<string, Set<int>>()
-        let rec printed (visiting: Set<string>) (name: string) =
-            match cache.TryGetValue name with
-            | true, found -> found
-            | _ when visiting.Contains name || not (definitions.ContainsKey name) -> Set.empty
-            | _ ->
-                let visiting = visiting.Add name
-                let variablesOf (expr: Expression) =
-                    input.ExprTypes |> Table.tryFind expr.Id |> Option.map (freeVars >> Set.ofList) |> Option.defaultValue Set.empty
-                let found =
-                    SyntaxTree.expressionsWithin definitions.[name]
-                    |> List.map (fun expr ->
-                        match expr.Kind with
-                        | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown || callee = Intrinsics.shown -> variablesOf value
-                        | AssertSyntax.Checked(_, _, compared, values) ->
-                            let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
-                            sides @ List.map snd values |> List.map variablesOf |> Set.unionMany
-                        | ClosureSyntax.Closure(target, _) -> printed visiting target
-                        | FunctionCall(callee, _, args) when not (printed visiting callee).IsEmpty ->
-                            SyntaxTree.flattenCallArgs args |> List.map variablesOf |> Set.unionMany
-                        | _ -> Set.empty)
-                    |> Set.unionMany
-                cache[name] <- found
-                found
-        printed Set.empty
 
     /// `bindings`, the type variables of `name` where `call` calls it, with each associated type of a context it requires
     /// as the call has it (see `LowerInput.AssociatedArguments`): its type need not write them, as `elem` in
     /// `[Iter(c)] c -> int`, though its body has values of them.
     let withAssociatedArguments (subst: Map<int, Ty>) (call: NodeId option) (name: string) (bindings: Map<int, Ty>) =
         match call |> Option.bind (fun call -> input.AssociatedArguments |> Table.tryFind call) with
-        | Some named when definitions.ContainsKey name ->
+        | Some named when (moduleLowering.ShapeOf name).IsSome ->
             let variables = moduleLowering.NamedVariables name
             named
             |> Map.fold (fun acc varName ty ->
@@ -192,7 +229,7 @@ type internal Callees(input: LowerInput, definitions: Table<string, Expression>,
                 if contextArguments |> List.forall ((=) (IrFunction(IrUnit, IrUnit, [], false))) then typeArguments
                 else typeArguments @ contextArguments
             let described =
-                let variables = Set.union (SpecKey.describedVariables scheme) (printedVariables name)
+                let variables = Set.union (SpecKey.describedVariables scheme) (moduleLowering.PrintedVariables name)
                 typeVars |> List.filter variables.Contains |> List.map (fun id -> bindings |> Map.tryFind id |> Option.defaultValue (TyPrimitive "unit"))
             if typeArguments.IsEmpty && knownMembers.IsEmpty then own ()
             else request { Definition = name; TypeArguments = typeArguments; Known = knownMembers; Described = described } bindings AsDefined

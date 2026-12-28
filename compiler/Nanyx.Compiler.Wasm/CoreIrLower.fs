@@ -133,18 +133,23 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
         | Some (LiftedLambda _), Some ty when CoreIrLowerLocals.isGeneric ty -> Some ty
         | _ -> None
 
+    // What another definition is to this function is read by its shape, not by the definition (see
+    // `ModuleLowering.ShapeOf`).
+    let isDefined (name: string) = (moduleLowering.ShapeOf name).IsSome
+
     let isFunction (name: string) =
-        match definitions.[name].Kind with
-        | Lambda _ -> true
-        | _ -> false
+        match moduleLowering.ShapeOf name with
+        | Some (CoreIrLowerCallee.FunctionOf _) -> true
+        | Some CoreIrLowerCallee.ValueDefinition -> false
+        | None -> raise (System.Collections.Generic.KeyNotFoundException $"Definitions has no '{name}'")
 
     let parameterNames (name: string) =
-        match definitions.TryFind name |> Option.map _.Kind with
-        | Some (Lambda(parameters, _, _)) -> parameters |> List.map fst
+        match moduleLowering.ShapeOf name with
+        | Some (CoreIrLowerCallee.FunctionOf parameters) -> parameters
         | _ -> []
 
     // Which function each call calls, at the function's type arguments as they are where it is asked.
-    let callees = CoreIrLowerCallee.Callees(input, definitions, moduleLowering, request)
+    let callees = CoreIrLowerCallee.Callees(input, moduleLowering, request)
     let membersOf = callees.MembersOf
     let contextVariables = callees.ContextVariables
     let variableMembers = callees.VariableMembers
@@ -154,7 +159,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
         callees.Knowing subst call name instanceTy knownMembers
 
     // A definition the backend calls unasked, as a map's `toList`, is called by the name the program knows it by.
-    let callee (name: string) (instanceTy: Ty) = calleeKnowing None (StandardLibrary.known definitions.ContainsKey name) instanceTy []
+    let callee (name: string) (instanceTy: Ty) = calleeKnowing None (StandardLibrary.known isDefined name) instanceTy []
 
     /// A scope with nothing in it, as at the top of the start function.
     let emptyScope =
@@ -240,7 +245,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             let ty = tyOf expr
             this.Atoms scope [ payload ] (fun atoms -> k (Expr.make (MakeTag(name, atoms.Head)) ty))
         | BinaryOp(op, _, left, right) -> CoreIrLowerOperators.binaryOp this.OperatorTools scope expr op left right k
-        | FunctionCall(name, _, [ operand ]) when name = NotSyntax.builtIn && not (scope.Vars.ContainsKey name) && not (definitions.ContainsKey name) ->
+        | FunctionCall(name, _, [ operand ]) when name = NotSyntax.builtIn && not (scope.Vars.ContainsKey name) && not (isDefined name) ->
             this.Atoms scope [ operand ] (fun atoms -> k (Expr.make (Prim(Not, atoms)) IrBool))
         | FunctionCall(name, _, [ operand ]) when name = NegateSyntax.builtIn ->
             // `-x` on a built-in number (on any other type it calls a `negate`). An integer is `0 - x`, and a float
@@ -304,7 +309,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             // One the type checker added (the last arm of a match that does not handle every case) has no type.
             let ty = if input.ExprTypes.ContainsKey expr.Id then tyOf expr else IrError
             k (Expr.make (Crash([ message ], true)) ty)
-        | FunctionCall(name, nameSpan, args) when (name = DbgSyntax.builtIn || name = DbgSyntax.shown) && not (scope.Vars.ContainsKey name) && not (definitions.ContainsKey name) ->
+        | FunctionCall(name, nameSpan, args) when (name = DbgSyntax.builtIn || name = DbgSyntax.shown) && not (scope.Vars.ContainsKey name) && not (isDefined name) ->
             // Prints the value's text, which the printer of its type writes, and leaves the value; a shown value's by its type where the printer can't (see `ShownValues`).
             // The one argument, which may be a tuple, as the type checker has it.
             let value =
@@ -465,7 +470,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             match CoreIrLowerLocals.localAt this.LocalTools scope scope.Vars.[name] (input.CalleeTypes.TryFind expr.Id) with
             | { Type = IrFunction _ } as var -> this.CallValue scope expr.Id var args ty k
             | var -> cannot $"a call to '{name}', a value of type '{IrType.show var.Type}'"
-        | FunctionCall(name, _, args) when definitions.ContainsKey name && not (isFunction name) && not (SyntaxTree.flattenCallArgs args).IsEmpty ->
+        | FunctionCall(name, _, args) when isDefined name && not (isFunction name) && not (SyntaxTree.flattenCallArgs args).IsEmpty ->
             // A call through a function value a top-level value holds. The value is evaluated once, into a local, which
             // the call reads twice: as the environment, and for the table slot.
             let ty = tyOf expr
@@ -495,7 +500,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             this.AtomsAt scope items elementTys (fun atoms -> CoreIrLowerMembers.coerceAll this.MemberTools scope atoms elementTys (fun atoms -> k (Expr.make (MakeList atoms) ty)))
         | RecordExpr fields -> this.Record scope (recordExprFields fields |> sortFields) (tyOf expr) k
         | MemberAccess(Kind (IdentifierExpr qualifier), fieldName, _) when
-            not (scope.Vars.ContainsKey qualifier) && definitions.ContainsKey $"{qualifier}.{fieldName}" ->
+            not (scope.Vars.ContainsKey qualifier) && isDefined $"{qualifier}.{fieldName}" ->
             // A value of another module, named through it.
             this.Complex scope { expr with Kind = IdentifierExpr $"{qualifier}.{fieldName}" } k
         // A record description's `build` (see `CoreIrLowerBuild`).
@@ -577,7 +582,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
             let key, _ = (memberNamed input.MemberContexts scope expr.Id name).Value
             let key = CoreIrLowerMembers.memberKeyAt scope key (input.ExprTypes.TryFind expr.Id |> Option.map (substitute subst >> toIrType))
             this.MemberValue expr key (Some scope.Members.[key]) k
-        | None when definitions.ContainsKey name && not (isFunction name) ->
+        | None when isDefined name && not (isFunction name) ->
             // A top-level value is compiled to a function of no parameters: evaluate it. One of a type generic in
             // contexts named where one that carries more is expected is made at its own type, and adapted (see
             // `CoreIrLowerMembers.coerce`).
@@ -592,7 +597,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
                 bindTemp (Expr.make (Call(callee name input.ExprTypes.[expr.Id], [])) own) (fun atom ->
                     CoreIrLowerMembers.coerce this.MemberTools scope atom ty (fun atom -> k (Expr.make (Atom atom) ty)))
             | _ -> k (Expr.make (Call(callee name input.ExprTypes.[expr.Id], [])) ty)
-        | None when definitions.ContainsKey name -> cannot $"the function '{name}' used as a value"
+        | None when isDefined name -> cannot $"the function '{name}' used as a value"
         | None -> cannot $"a reference to '{name}'"
 
     /// The top-level function `target` wraps, `wrapped`, passed as a value at `expr`, through a wrapper for each type it
@@ -617,7 +622,7 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
 
     /// A call, at `expr`, to the top-level function `name`, with the context members it requires after its arguments.
     member private this.CallDefinition (scope: Scope) (expr: Expression) (name: string) (args: Expression list) (k: Expr -> Expr) : Expr =
-        if not (definitions.ContainsKey name) then cannot $"a call to '{name}'"
+        if not (isDefined name) then cannot $"a call to '{name}'"
         if not (isFunction name) then cannot $"a call to the value '{name}'"
         let instanceTy =
             match input.CalleeTypes.TryFind expr.Id with

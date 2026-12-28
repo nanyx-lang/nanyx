@@ -325,6 +325,11 @@ the new (`LowerReads.replayed`). The pairing is shared by every function a compi
 each definition read anew is compared and walked side by side once, however many functions read it. Code that moved,
 below an edit that added a line, is lowered again, since its places changed; and a read by an id that nothing paired
 must find a node the build has, or the function is lowered again.
+What lowering reads of another definition is written down by the answer and not by the definition, where the answer
+is less than it: whether a name is a definition's, and a function's or a value's, with its parameters' names
+(`ModuleLowering.ShapeOf`), the type variables it names, and those of the values it prints. An edit to a body then
+leaves the functions that call it as they were. Inlining, likewise, reads a callee only where it may inline it
+(`InlineCache`), not one in a cycle or of another module.
 Lowering also asks for the functions it calls and numbers the types its `Type` values stand for, and those are written
 down in order. The next compile asks for the same functions again, in order, reads the rest again, and uses the
 function if every answer is the same. What every lowering reads of the module as a whole, its contexts' layouts and

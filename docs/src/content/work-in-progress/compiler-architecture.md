@@ -1088,10 +1088,18 @@ suite's fixtures alone, without the comparison [The order of work](#the-order-of
 with every kept value worked out again beside it, and the joined facts and drops worked out the old way over all
 the functions, 2.3 million values over the suite and edits to the program of 10,000 lines, none differed.
 
-The count of what an edit makes found a read that is too wide, as [Narrow reads](#narrow-reads) has them: lowering
-a call reads the callee's definition, body and all, to ask whether it is a function, so an edit to a body lowers
-each function that calls it again, and every pass goes over those as new. `EditWorkTests.fs` holds that as it is,
-two functions for an edit to one, until the read is of the definition's shape alone.
+The count of what an edit makes found two reads that were too wide, as [Narrow reads](#narrow-reads) has them, and
+both are narrowed. Lowering a call read the callee's definition, body and all, to ask whether it is a function and
+what it prints, so an edit to a body lowered each function that calls it again: it reads the definition's shape now,
+a function with its parameters' names or a value, and what it prints by the answer
+(`ModuleLowering.ShapeOf`, `PrintedVariables`). Inlining read the function a call names before asking whether it
+could be inlined at all, so a caller of another module, which never inlines it, was gone over again: it reads only
+what it may inline. `EditWorkTests.fs` holds the result: an edit to one body makes the passes go over that function,
+and over a caller only where the caller inlines it. Every hit of the two caches was compared with the work done
+afresh, over the suite with both caches on for every build and over edits to the program of 10,000 lines: 90,000
+hits. None differed on the edits. On the suite, where tests build other programs at once, six lowerings in 65,000
+differed in one run and none in the next, and as many differed without the change, in the same host functions; it
+is not yet known whether that is the comparison or the cache.
 
 The times of an edit move with the machine from one sitting to the next, by a tenth of a second and more, so each
 figure here is against main measured in the same sitting, not against the figure before it.
