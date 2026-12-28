@@ -251,7 +251,12 @@ Before it asks the server, a plain run looks for the program its last run kept (
 [Commands that build nothing](../standard-tools/command-line#commands-that-build-nothing) is its user's side). A `KeptRun` is made as
 the command starts, in the server or in the command's own process, and until it is disposed it is told of every file
 `SharedFiles.readText` reads for the command, on its own thread or one it started, with a hash of the text read
-(`SharedFiles.recording`): the script, the files it imports, manifests, lockfiles and the sources of packages. `RunProgram` gives it the assembled program at the same point it gives
+(`SharedFiles.recording`): the script, the files it imports, manifests, lockfiles and the sources of packages. A build
+of a package reads each of those files once (`SharedFiles.readingOnce`): a check kept from the build before stands
+while every file it read reads as it did, so each kept check asked for its own file and those of everything it
+imports, and a package of a hundred files opened them two thousand times for one build. A later read in the build is
+given the text the first read, of which the `KeptRun` is still told; a test build and the compile of the root its
+tests run from are one build for this. `RunProgram` gives it the assembled program at the same point it gives
 the hand-off one, if the build's diagnostics are empty, and it writes `<cache>/.runs/<hash of the key>.run`: the key, the
 manifests above where the run started, each package directory with a hash of the names of its source files, manifests
 and lockfile (`KeptRoots`, the directories `--watch` watches; none for a script that is no package's file), each file

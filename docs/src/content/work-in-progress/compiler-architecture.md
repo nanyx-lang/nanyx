@@ -1121,7 +1121,16 @@ listed are thirty of a millisecond or two each. The edit is 0.66 s:
 | Reading manifests, and the watching command's own work | 0.07 s | Not looked at yet |
 | Steps of a millisecond or two, and the time between steps | 0.15 s | Most go with the parts above |
 
-Nothing here is had by keeping one more thing with a function. Each part that is left is the whole program gone
+One part of checking was had without waiting: of its 0.10 s, and of the 0.05 s no phase covered, most was the
+package's files read again and again. A kept check stands while each file it read reads as it did, and each check
+asked the file system, so one build of the 93 files of this program opened them 1,346 times, and the compile of the
+root the tests run from another 617 times. A build reads each file once now
+([The command line](../deep-dives/command-line#the-compile-server)): checking an edit went from 0.13 s to 0.07 s, and
+the edit from 0.67 s to 0.63 s. The root's compile, 60 to 100 ms of every edit for a module of one definition, is
+the next of them: it looks up the check of every module it imports again, merges their scopes, and gathers the
+program.
+
+Nothing else here is had by keeping one more thing with a function. Each part that is left is the whole program gone
 through to find the little that changed, and goes only when what did not change is not gone through at all. In
 the order of what each is worth for the work it takes: the unit as an answer in lowering, which the passes then
 follow; the link; more than one output module. Together they are about a quarter of a second, which leaves an
