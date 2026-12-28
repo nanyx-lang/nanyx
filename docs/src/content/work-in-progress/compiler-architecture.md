@@ -1103,6 +1103,109 @@ is not yet known whether that is the comparison or the cache.
 
 The times of an edit move with the machine from one sitting to the next, by a tenth of a second and more, so each
 figure here is against main measured in the same sitting, not against the figure before it.
+
+### What is left of an edit
+
+With the narrow reads in, every step of an edit was timed to a tenth of a millisecond, the same program and the
+same edit, the median of each step over fourteen edits. No step hides a larger one: the steps too short to be
+listed are thirty of a millisecond or two each. The edit is 0.66 s:
+
+| Part of an edit | Time | What would take it away |
+|---|---|---|
+| Checking: finding each file's kept check, checking one, writing its check out | 0.10 s | A check that is a definition's ([stage 6](#the-order-of-work)), and the parked steps of 2.5; 0.02 s of it is writing the checked module out, which a watching command needn't wait for |
+| Lowering | 0.06 to 0.08 s | The unit as an answer, below |
+| Preparing, the passes, the module's tables, each function's text, support functions | 0.11 s | The unit as an answer, a pass at a time after lowering |
+| Pruning, joining, reading, assembling and writing the binary | 0.08 s | The link ([step 4.4](#stage-4-as-it-is-taken)): the binary written from the units' bytes |
+| Compiling the module for the machine, with Winch | 0.05 s | More than one output module ([Linking](#linking)), so that only the one an edit reached is compiled |
+| Running the tests an edit reaches | 0.02 s | |
+| Reading manifests, and the watching command's own work | 0.07 s | Not looked at yet |
+| Steps of a millisecond or two, and the time between steps | 0.15 s | Most go with the parts above |
+
+Nothing here is had by keeping one more thing with a function. Each part that is left is the whole program gone
+through to find the little that changed, and goes only when what did not change is not gone through at all. In
+the order of what each is worth for the work it takes: the unit as an answer in lowering, which the passes then
+follow; the link; more than one output module. Together they are about a quarter of a second, which leaves an
+edit near 0.4 s, and the 0.2 s this page set out for then waits on checking.
+
+### The unit as an answer, in steps
+
+Step 4.3.3's row has an untouched unit's functions taken whole. What stood in the way
+([Step 4.3, in steps](#step-43-in-steps)) is that lowering reads tables made from the whole program, so nothing
+short of reading them again shows that what a unit read is as it was. What lowering a function reads is of three
+kinds, and each needs its own answer:
+
+- **Its own unit's.** The definition, the types of its nodes, the instances its calls found, the lambdas lifted
+  out of it. These are worked out from the unit's check and nothing else, or can be made so.
+- **Another definition's, by name.** Whether it is a function, its parameters' names, its type, the contexts it
+  requires, the type variables it names and prints, whether it has a wrapper: a line or two for each definition,
+  which an edit to its body leaves as it was. For a generic definition and a small one that is shown, the body
+  too, since the unit that uses it lowers it.
+- **The program's.** The layout of its contexts, the ambient members, the build's options.
+
+So the questions, each the engine's ([rule 1](#the-rules)):
+
+| Question | Key | Reads | Answer |
+|---|---|---|---|
+| `Shown` for lowering | A unit | The unit's check | For each definition another unit may name: the second kind above, as one value with one fingerprint |
+| `Prepared` | A unit | The unit's check, `Shown` of each unit it imports, the program's | The tables lowering reads, for this unit's definitions and nodes only |
+| `Lowered` | A unit | `Prepared` of the unit; `Shown` of the units its functions name; `Prepared` of the unit a generic definition it specialises is from | The unit's functions, with the specialisations it asked for |
+
+A unit whose check stands, whose imports show what they showed, in a program laid out as it was, is then lowered
+by finding three answers to stand, and none of its functions is looked at. An edit to a body changes the unit's
+own `Prepared` and `Lowered` and no `Shown`, unless the body is a generic's or a shown one.
+
+It is taken in steps that each change nothing a build makes, compared with what is there before the next:
+
+| Step | What is done | Done when |
+|---|---|---|
+| 4.3.3.1 Tables by unit | Each table lowering reads is held as one table for each unit, behind the reads it has today. The whole-program tables are still made, and cut. | Over the suite, every read finds in its unit's table what the whole table gave it. Which tables can't be cut so, because an entry is no one unit's, are named here. |
+| 4.3.3.2 `Shown` for lowering | What each unit shows the others is worked out from the unit's check alone, and the reads of another definition go to it. | Over the suite, each such read has the answer the whole-program table gave. An edit to a body changes no unit's. |
+| 4.3.3.3 `Prepared` | A unit's tables are made from its check and what its imports show, not cut from the program's. | Over the suite, they are the tables step 4.3.3.1 cut. Preparing an untouched unit does nothing: step 4.3.2's row is met. |
+| 4.3.3.4 `Lowered` | The three are questions of the engine's, and a unit's functions are its answer. | `LowerCache`, `LowerReads`, `KeptFacts`, `InlinedTypes.gathered` and lifting's kept definitions are gone. A budget: an edit to a body lowers one unit. |
+
+Step 4.3.3.1 was measured before any table was cut: lowering the program of 10,000 lines from nothing, each read
+was counted by whose unit its key is, a node's being the unit of the definition it is in, against the unit of the
+definition being lowered, a specialisation counted with the definition it is of.
+
+- **Every read by a node is the unit's own.** 126,000 reads of the types of nodes, of calls' callees, instances
+  and associated types, of the contexts names are members of, and none of another unit's node. So those tables cut
+  by unit with nothing left over, and a unit's are made from its check.
+- **What crosses units is read by name,** 88,000 reads of 1,300 of the program's 2,000 definitions: a
+  definition's type (29,000 reads), its shape (17,500), the context members it takes (15,600), whether a lifted
+  function or a wrapper has its name (9,100), the associated contexts its signature names (6,800), whether a call
+  finds its contexts' members (5,700), whether it is foreign (2,900), and what it prints (800). That is what
+  `Shown` for lowering holds, and all of it but the last is a definition's signature and not its body.
+- **No unit's:** the start function; the definitions a test build's root makes to run the tests; the names the
+  compiler calls ([Where the steps stand](#where-the-steps-stand)); and a wrapper, which is made where a function
+  is first used as a value, by whichever unit does. A wrapper is the unit's that asks for it, as a specialisation
+  is, and the link keeps one. The rest are the program's own unit, lowered at every build as the start function
+  is today.
+
+So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. Six things the design left open
+were settled on 28 December 2026:
+
+- **The most specialisations a definition has.** It is counted over the program, in the order calls are met, and a
+  call past it goes through the boxed one. Units lowered apart have no such order. A development build
+  counts within a unit, so a definition may have more specialisations than today and no unit fewer; a release
+  build counts as it does.
+- **A unit's fingerprint.** An answer is fingerprinted by writing it out ([The engine](#the-engine)), which for a
+  unit's functions is the cost the engine's review left open. `Lowered` is fingerprinted from what it
+  read. An edit that lowers to the functions there were then runs the passes over its unit again, and no further.
+- **A specialisation's name.** It is made unlike the others by a count, in the order they are asked for
+  ([rule 6](#the-rules)). It becomes a function of what it is a specialisation of, at what, so that two units that
+  ask for one name it alike.
+- **The members of a context nothing reads.** They are found over the whole program, so which lifted lambdas are
+  traps is the program's and not a unit's. It is one answer of the program's that every unit reads, as the
+  layout of its contexts is.
+- **Numbers given in order.** The numbers `Type` values stand for, and the order functions are written in, follow
+  the order lowering runs in. They are the link's ([Linking](#linking)); until there is one, a pass over the whole
+  program gives them, after the units.
+- **Where a unit's own data comes from.** The backend is given one program, merged. Step 4.3.3.3 first cuts it by
+  unit, to show a unit's tables are what the program's were, and then has each module's own handed over, which is
+  where preparing an untouched unit comes to nothing.
+
+Not in the way yet: a module's check is known by a number of the process's, which a store on disk can't hold
+([stage 3](#the-order-of-work)).
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
