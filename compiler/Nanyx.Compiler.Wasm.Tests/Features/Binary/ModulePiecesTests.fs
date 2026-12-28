@@ -66,4 +66,4 @@ let ``Module pieces - a drop function only a function kept apart refers to is no
     Assert.Equal(rest [ "a" ], WatUnreferenced.pruneWith (WatUnreferenced.referencesIn caller) (rest [ "a"; "b" ]))
     // The same text with the caller in it is pruned the same.
     let whole (drops: string list) = (rest drops).Replace(ModulePieces.functionsField, caller)
-    Assert.Equal(whole [ "a" ], WatUnreferenced.prune (whole [ "a"; "b" ]))
+    Assert.Equal(whole [ "a" ], WatUnreferenced.pruneWith Seq.empty (whole [ "a"; "b" ]))

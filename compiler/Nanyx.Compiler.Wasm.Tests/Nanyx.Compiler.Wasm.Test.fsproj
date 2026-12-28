@@ -31,6 +31,7 @@
     <Compile Include="Features\Core\EmitCacheTests.fs" />
     <Compile Include="Features\Core\LastBuildTests.fs" />
     <Compile Include="Features\Core\InlineCacheTests.fs" />
+    <Compile Include="Features\Core\EditWorkTests.fs" />
     <Compile Include="Features\Core\KeptFactsTests.fs" />
     <Compile Include="Features\Core\KeptLiftingTests.fs" />
     <Compile Include="Features\Core\LowerCacheTests.fs" />
