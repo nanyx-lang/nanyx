@@ -10,6 +10,15 @@ module internal Transpiler.Wasm.FunctionMemo
 open System.Runtime.CompilerServices
 open Transpiler.Wasm.CoreIr
 
+/// How many times this thread has made something of a function that it hadn't kept, for the tests: what a build after
+/// an edit makes is what the edit cost the passes that keep by function (see `Features/Core/EditWorkTests.fs`).
+[<Sealed; AbstractClass>]
+type Work private () =
+    [<System.ThreadStatic; DefaultValue>]
+    static val mutable private made: int
+    static member Made = Work.made
+    static member internal Count() = Work.made <- Work.made + 1
+
 /// What `make` makes of each function, kept with it (see `FunctionMemo`).
 [<Sealed>]
 type Memo<'out when 'out: not struct>(make: Function -> 'out) =
@@ -20,6 +29,7 @@ type Memo<'out when 'out: not struct>(make: Function -> 'out) =
         match made.TryGetValue func with
         | true, out -> out
         | false, _ ->
+            Work.Count()
             let out = make func
             made.AddOrUpdate(func, out)
             out
@@ -36,6 +46,7 @@ type MemoFor<'context, 'out when 'context: not struct and 'out: not struct>(make
         match made.TryGetValue func with
         | true, (seen, out) when obj.ReferenceEquals(seen, context) -> out
         | _ ->
+            Work.Count()
             let out = make context func
             made.AddOrUpdate(func, (context, out))
             out
@@ -52,6 +63,7 @@ type MemoWhen<'facts, 'out when 'facts: equality and 'out: not struct>() =
         match made.TryGetValue func with
         | true, (seen, out) when seen = facts -> out
         | _ ->
+            Work.Count()
             let out = make ()
             made.AddOrUpdate(func, (facts, out))
             out

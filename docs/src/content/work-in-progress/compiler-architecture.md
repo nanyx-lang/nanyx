@@ -694,6 +694,11 @@ release, with the goals at the top of this page as lines to be under.
 
 Budgets and the rules' tests are ordinary tests: they fail the suite. The timing never does.
 
+Of the three, the budgets cover what is built on the engine, and the timing job is not built. What the backend keeps
+outside the engine ([Step 4.3, in steps](#step-43-in-steps)) has a budget of its own kind meanwhile: the passes
+count each time they make something of a function they hadn't kept (`FunctionMemo.Work`), and
+`Features/Core/EditWorkTests.fs` holds what a build after an edit may make, to the number.
+
 These guard the first half of [the principle](#the-principle), how fast a development build compiles. Nothing yet
 guards the second, how fast a release build's program runs: that wants programs that are run and timed for each
 release, beside the compile times, and is not built.
@@ -709,6 +714,7 @@ release, beside the compile times, and is not built.
 | Node and symbol ids from process-wide counters | Names, and places within a definition |
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
+| What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, each pass's `FunctionMemo.Memo` of what it reads of a function, `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
 | `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
 | `TestChanges`, `WatchedTests`: which tests an edit reaches, for a watching command, in memory | `Reach` and `Outcome` |
@@ -1058,6 +1064,34 @@ changed: 0.11 s of an edit became 0.04 s. It is still text, written and read, an
 the text is what the backend gives: writing the binary from the functions, with numbers put in at the link, is
 step 4.4's and stage 5's still. Over the suite, 4,200 modules written both ways were the same text, and read the
 same.
+
+**Where step 4.3 stands, 28 December 2026.** None of steps 4.3.2 to 4.3.5 is done by its row: the passes' caches
+are not gone, an untouched unit is not skipped whole, and no unit is an answer of the engine's. What is done is the
+part of each that could be had by keeping, with each definition or function, what was worked out of it alone, and
+[rule 1](#the-rules) is further off for it: [What it replaces](#what-it-replaces) lists what was added, all of it
+to go when a unit is an answer. An edit to one file of the program of 10,000 lines, on main, sixteen edits:
+
+| Part of an edit | 27 December | 28 December |
+|---|---|---|
+| Checking | 0.12 s | 0.11 s |
+| Preparing the program to lower | 0.14 s | 0.04 s |
+| Lowering | 0.13 s | 0.07 s |
+| The passes | 0.13 s | 0.08 s |
+| The module's tables, functions' text and support functions | 0.09 s | 0.04 s |
+| Joining, reading and assembling the text | 0.14 s | 0.07 s |
+| Compiling for the machine and running 7 tests | 0.10 s | 0.08 s |
+| Steps too short to be listed, and the time between them | 0.14 s | 0.2 s |
+| The whole edit | 1.0 s | 0.7 s |
+
+The two pull requests that kept the passes' and the text's whole-program reads by function were merged on the
+suite's fixtures alone, without the comparison [The order of work](#the-order-of-work) asks for. It was run after:
+with every kept value worked out again beside it, and the joined facts and drops worked out the old way over all
+the functions, 2.3 million values over the suite and edits to the program of 10,000 lines, none differed.
+
+The count of what an edit makes found a read that is too wide, as [Narrow reads](#narrow-reads) has them: lowering
+a call reads the callee's definition, body and all, to ask whether it is a function, so an edit to a body lowers
+each function that calls it again, and every pass goes over those as new. `EditWorkTests.fs` holds that as it is,
+two functions for an edit to one, until the read is of the definition's shape alone.
 
 The times of an edit move with the machine from one sitting to the next, by a tenth of a second and more, so each
 figure here is against main measured in the same sitting, not against the figure before it.

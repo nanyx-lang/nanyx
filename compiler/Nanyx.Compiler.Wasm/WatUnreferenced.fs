@@ -140,6 +140,3 @@ let pruneWith (referred: string seq) (wat: string) : string =
                         kept.Append(wat, from, upTo - from) |> ignore
                         from <- stop
                 kept.Append(wat, from, wat.Length - from).ToString()
-
-/// `wat`, a whole module with its functions in it, without the functions that may be left out that nothing kept refers to.
-let prune (wat: string) : string = pruneWith Seq.empty wat
