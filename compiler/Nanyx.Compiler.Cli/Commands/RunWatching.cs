@@ -62,11 +62,16 @@ internal static partial class CliCommands
             CancellationTokenSource? run = null;
             Task<int>? running = null;
             var cause = "started";
+            // The files seen to change since a run last found its package (see `PackageModule.findIn`), which a run
+            // then finds by looking at them alone; null while they aren't all known, as before the first run.
+            List<string>? changedSince = null;
             try
             {
                 for (var number = 1; ; number++)
                 {
                     shell.Error.WriteLine($"[watch] Run {number}: {cause} (Ctrl+C to stop)");
+                    var changes = changedSince is null ? null : new PackageModulesModule.ChangedFiles(Microsoft.FSharp.Collections.ListModule.OfSeq(changedSince));
+                    using var changedOnly = changes is null ? null : PackageModulesModule.changedOnly(changes);
                     // The process's own input is the watch's, which a run would compete for.
                     var io = own ? ProgramIo.WithoutInput : shell.Io;
                     var timer = Stopwatch.StartNew();
@@ -125,6 +130,10 @@ internal static partial class CliCommands
                     }
 
                     cause = $"{shell.DisplayPath(changed)} changed";
+                    // Finding the roots found the package afresh, where this run was told of no changes; one that was
+                    // told of them has them once it has found a package by them.
+                    var unseen = changes is { Seen: false } ? changedSince! : [];
+                    changedSince = watcher.TakeChanged() is { } heard ? [.. unseen, .. heard] : null;
                 }
             }
             finally

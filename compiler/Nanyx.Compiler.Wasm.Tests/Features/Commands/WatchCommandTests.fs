@@ -95,6 +95,26 @@ let ``nanyx test --watch runs the tests again on each change`` () =
     Assert.Contains("0 passed, 1 failed\n", outcome.StandardOutput)
     Assert.Contains("[watch] Run 2: tested.nyx changed", outcome.StandardError)
 
+[<Fact>]
+let ``nanyx test --watch of a package sees a file added, and a module renamed, while it watches`` () =
+    // A run after the first finds its package by the files that changed (see `Package.findIn`): one that is new, or
+    // declares another module than it did, is a package found afresh.
+    use directory = new TempDirectory()
+    directory.Write
+        "app.nyxp"
+        $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"], tests = ["tests/**/*.nyx"]), {consoleHostEntry})"""
+    directory.Write "src/main.nyx" "module main\n\n@entry\ndef main = {\n  println(\"hello\")\n}\n"
+    directory.Write "tests/checks.nyx" "module checks\n\n@test\ndef `adds up` = {\n  assert(1 + 1 == 2)\n}\n"
+    let outcome =
+        watching
+            directory.Path
+            [ "test" ]
+            [ Ended, (fun () -> directory.Write "tests/more.nyx" "module more\n\n@test\ndef `takes away` = {\n  assert(2 - 1 == 1)\n}\n")
+              Ended, (fun () -> directory.Write "tests/more.nyx" "module extra\n\n@test\ndef `takes away again` = {\n  assert(3 - 1 == 2)\n}\n") ]
+    Assert.Equal(0, outcome.ExitCode)
+    Assert.Contains("PASS checks.`adds up`", outcome.StandardOutput)
+    Assert.Contains("PASS more.`takes away`", outcome.StandardOutput)
+    Assert.Contains("PASS extra.`takes away again`", outcome.StandardOutput)
 /// A program that reads a line of its standard input, then a file: as it is, and changed to write the line otherwise and
 /// read another file.
 let private reading (greeting: string) (file: string) =

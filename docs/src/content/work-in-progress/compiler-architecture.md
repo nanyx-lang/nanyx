@@ -1277,7 +1277,7 @@ a tag, a record's layout, until step 3 below. It is the fingerprint of what a un
 | Step | What is done | Done when |
 |---|---|---|
 | 1. The compiler writes both modules. **Done**, for the runner and the test runner | Given the functions that are hot, the assembler writes the hot module and the rest (`HotModule.split`, `WasmBinary.assembleSplit`), and the runner and the test runner instantiate the two. Nothing chooses a hot function yet but a test. | Each program the suite runs, built with one of its source modules hot, prints and exits as it does built whole: [rule 10](#the-rules)'s guard, for this split. Checked on 29 December 2026 by assembling every module the suite assembles split, three ways (see below). |
-| 2. A watching command uses it. **Its first part done** | The modules edited in the session are hot. An edit that leaves what they show as it was writes, compiles and links the hot module alone. Done on 29 December 2026 for the assembler and the test runner: a test build finds the files being edited by which functions are written differently, and keeps the rest's binary and its compiled module from edit to edit ([A module split in two](../deep-dives/compilation#a-module-split-in-two)). The edit went from 0.65 s to 0.57 s (medians of 12, by turns). Left: the backend still goes through every function to write the text the assembler splits, 0.3 s of the edit. It is to lower, optimise and write the hot files' functions alone when the checked program differs in those files' bodies only. | The edit to the program of 10,000 lines that these pages measure is 0.25 s or less. A budget: such an edit goes through the hot modules' functions and no other. |
+| 2. A watching command uses it. **Its first part done** | The modules edited in the session are hot. An edit that leaves what they show as it was writes, compiles and links the hot module alone. Done on 29 December 2026 for the assembler and the test runner: a test build finds the files being edited by which functions are written differently, and keeps the rest's binary and its compiled module from edit to edit ([A module split in two](../deep-dives/compilation#a-module-split-in-two)). The edit went from 0.65 s to 0.57 s (medians of 12, by turns), and to 0.39 s with what the profile of it then found ([Step 2, where it stands](#step-2-where-it-stands)). Left: the backend still goes through every function to write the text the assembler splits, 0.21 s of the edit. It is to lower, optimise and write the hot files' functions alone when the checked program differs in those files' bodies only, which needs what a unit shows as an answer first. | The edit to the program of 10,000 lines that these pages measure is 0.25 s or less. A budget: such an edit goes through the hot modules' functions and no other. |
 | 3. New numbers and data in the hot module | A string, a tag, a layout or a top-level value an edit adds is the hot module's own, numbered after the rest's ([Linking](#linking), numbers that only grow). | An edit that adds each of those takes the fast way, and prints what a whole build prints. |
 
 **Step 1's check.** The whole suite was run with every module it assembles split, on a branch that is not merged:
@@ -1289,6 +1289,33 @@ that does not link a hot module, the served programs', the browser host's page i
 profiler; a test that counts what the assembler kept, or compares its bytes; and the test of a function of 8,000
 locals, which fails as often whole. So the split is right for the programs `nanyx run` and `nanyx test` run, which
 are the ones step 2 splits. The served programs' runner is taught to link when `nanyx serve` is to use it.
+
+#### Step 2, where it stands
+
+On 29 December 2026 the edit to the program of 10,000 lines went from 0.65 s to 0.39 s:
+
+| What | Edit after |
+|---|---|
+| Test builds split off the files being edited, and keep the rest's binary and compiled module | 0.57 s |
+| The garbage collector works between a watch's runs: each build allocated 420 MB and was stopped 90 to 145 ms for it, at a step that differed each time, which is why no step's time had shown it | 0.44 s |
+| A test build is assembled from its pieces and not joined; a cached value's text is kept; the split reads headers | 0.39 s |
+
+What an edit is made of now: generating 0.21 s, checking 0.06 s with the tests' root, running 0.04 s, reading
+manifests 0.015 s, and 0.04 s between the phases. Within generating: lowering 65 ms, laying out the module to lower
+31 ms, inlining 25 ms, each function's text 17 ms, reference counting 14 ms, the split 9 ms, and a dozen steps
+under 10 ms. Each of those is a pass that still meets every function, to find that it is the one it was.
+
+**A shorter way to the backend's part was looked for and is not there.** The split makes it tempting to compile
+only part of the program after an edit: the hot files' functions, the functions that call them, and everything
+those call, and to check each function of the rest that was compiled again against the text it had, which would
+show any that had read something of a hot function. It is sound for whatever a function's own text shows. Its size
+was measured on the program, from its text, for each of its 37 source files: the hot file's functions, their direct
+callers and all they call are 6% of the program's text for 7 files, 11 to 23% for 9, and 54 to 78% for the other
+21, since a caller of an edited function is often a function that reaches most of the program. So it would spare
+little for most edits. Leaving the callers out is what makes the part small, and then nothing says a caller still
+stands but what it read of the hot functions, by name: their types, what was inlined of them, who owns their
+parameters, and the rest of what one function's compile reads of another. That is
+[the unit as an answer](#the-unit-as-an-answer-in-steps), and it is what the backend's 0.21 s waits on.
 
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what

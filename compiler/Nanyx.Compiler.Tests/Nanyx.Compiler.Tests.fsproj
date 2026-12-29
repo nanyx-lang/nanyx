@@ -300,6 +300,7 @@
     <Compile Include="Features\Packages\ManifestRereadingTests.fs" />
     <Compile Include="Features\Packages\LinterManifestTests.fs" />
     <Compile Include="Features\Packages\PackageDescriptionTests.fs" />
+    <Compile Include="Features\Packages\PackageFoundAgainTests.fs" />
     <Compile Include="Features\Packages\PackageTests.fs" />
     <Compile Include="Features\Packages\PathDependencyTests.fs" />
     <Compile Include="Features\Packages\SemanticVersioningTests.fs" />
