@@ -1347,7 +1347,7 @@ With all five an edit is its check, the tests' root, and some tens of millisecon
 on the program this page measures, which is step 2's "done when".
 
 **Step 2.1 is done** ([Writing only what changed](../deep-dives/compilation#writing-only-what-changed)). The edit
-this page measures went from 0.42 s to 0.32 s, generating from 0.24 s to 0.17 s: writing the module's text and
+this page measures went from 0.41 s to 0.33 s, generating from 0.25 s to 0.18 s: writing the module's text and
 tables from about 50 ms to 2 ms, and reading it and finding what changed, in the assembler, from 15 ms to under
 1 ms. It was compared with the whole build before it was merged, on a branch that writes the whole module beside
 each one written this way: over the suite, 94 builds that followed another of the same functions on their thread
