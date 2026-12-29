@@ -225,6 +225,14 @@ and `nanyx server start`, a command given `--watch` and `nanyx lsp` each run aga
 has their terminal or pipes, and wait for it (`LongLived.cs`). A process started with the variable set already, either
 way, runs the command itself.
 
+A command given `--watch` also has the garbage collector work between its runs and not during them
+(`CollectedBetweenRuns.cs`). A build after an edit to a program of 10,000 lines allocates some 420 MB, and the
+collector, left to itself, stopped each such build for 90 to 145 ms, at whatever step it had reached. The command is
+idle once a run has ended, waiting for a change: it collects then, and asks that the next run's allocations, up to
+half as much again as this run made and no more than 1 GB, be made with no collection (`GC.TryStartNoGCRegion`). A
+run that allocates more is collected as it goes, as before, and a run that a change stopped is followed at once by
+the next, with no collection between. This took the edit to that program from 0.64 s to 0.50 s. It is done only in
+the command's own process, since the setting is the whole process's.
 The server (`CompileServer.cs`) listens on a Unix domain socket (`ServerSocket`), which .NET opens on Windows too, in
 `$XDG_RUNTIME_DIR/nanyx`, `~/.nanyx/server` or `%LOCALAPPDATA%\nanyx\server`, named by the version and a hash of the
 binary's path. A client sends a `ServerRequest`: the command's arguments, its directory, all its environment variables,
