@@ -1234,6 +1234,53 @@ were settled on 28 December 2026:
 
 Not in the way yet: a module's check is known by a number of the process's, which a store on disk can't hold
 ([stage 3](#the-order-of-work)).
+### What was lately edited, apart: taken first
+
+The unit as an answer was weighed against [the goals](#goals) before it was built, on 29 December 2026, and it does
+not reach them by itself. It stops the backend going through every function, about 0.15 s of an edit, and leaves
+the whole program to be assembled and compiled for the machine after every edit, 0.13 s, with checking and the
+watching command's own work beside it: an edit near 0.4 s, where 0.2 s is asked.
+
+What reaches it is a rule of the link's that [Linking](#linking) already allows, taken before the linker and before
+the unit is an answer: **what was lately edited is an output module of its own.** A watching command compiles the
+source modules edited in its session, the hot ones, into a small WebAssembly module, and leaves the rest of the
+program as the module its last whole build made, compiled for the machine once. The two are linked when they are
+instantiated. The hot module imports the rest's memory, table, globals and the functions it calls. The rest calls a
+hot function through a slot of the shared table, filled in once the hot module is instantiated, since imports make
+no cycle. So the rest is built again when a module first becomes hot, a whole build, and not for an edit after.
+
+Two measurements say it holds, on the program of 10,000 lines:
+
+- **In the compiler**, the 26 functions of the edited module alone went through every pass in 2 to 3.5 ms, and
+  through the module's tables, their text and their support functions in 3 to 5 ms, where the whole program's
+  2,400 take about 150 ms.
+- **Outside it**, the program's text was cut by a script into a hot module of one source module's 19 functions and
+  the rest, as above, and the two run under Wasmtime. They print the 210 lines the whole program prints. The hot
+  module is compiled for the machine in 5 ms where the program takes 120 ms, and instantiating, linking and running
+  the two takes 3.4 ms where the one takes 3.2 ms.
+
+An edit to a hot module is then its check, 0.03 s, some 20 ms of generating, compiling and linking, and the tests
+it reaches, 0.02 s, with what the front of the build does for the whole program as it is today: reading manifests,
+finding each file's kept check, compiling the tests' root and preparing the program to lower, 0.1 s between them.
+That is about 0.2 s, and less as those are no longer done for a build that changes nothing they read.
+
+**When the fast way can't be taken,** the build is the whole build of today, and is right. That is when what the
+hot module shows the rest has changed: a definition's type, a type, the body of a generic definition or of one
+small enough to be shown, which the rest holds a copy of; and when the edit needs a number the rest has not given,
+a tag, a record's layout, until step 3 below. It is the fingerprint of what a unit shows
+([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps)), put to this use first.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 1. The compiler writes both modules | Given the source modules that are hot, the backend writes the hot module and the rest, with the calls between them as above, and the runner instantiates the two. Nothing chooses a hot module yet but a test. | Each program the suite runs, built with one of its source modules hot, prints and exits as it does built whole: [rule 10](#the-rules)'s guard, for this split. |
+| 2. A watching command uses it | The modules edited in the session are hot. An edit that leaves what they show as it was writes, compiles and links the hot module alone. | The edit to the program of 10,000 lines that these pages measure is 0.25 s or less. A budget: such an edit goes through the hot modules' functions and no other. |
+| 3. New numbers and data in the hot module | A string, a tag, a layout or a top-level value an edit adds is the hot module's own, numbered after the rest's ([Linking](#linking), numbers that only grow). | An edit that adds each of those takes the fast way, and prints what a whole build prints. |
+
+What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
+can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what
+makes that build quick, and comes after. And nothing of this is kept on disk: a new process builds the whole
+program.
+
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
