@@ -1317,6 +1317,33 @@ stands but what it read of the hot functions, by name: their types, what was inl
 parameters, and the rest of what one function's compile reads of another. That is
 [the unit as an answer](#the-unit-as-an-answer-in-steps), and it is what the backend's 0.21 s waits on.
 
+#### The backend's part of step 2, in steps
+
+Decided on 29 December 2026: no more is shaved from the passes as they are, and the backend's part is taken as
+[step 4.3](#step-43-in-steps) has it, for the functions an edit changed first. After an edit the backend compiles
+those functions **against the rest of the program as it was last compiled**, which it keeps: their definitions
+lowered, the passes run over them, their text written, and the hot module assembled from it. The questions of the
+engine, one for each unit, which make the whole build quick too, come after and are made of the same pieces: a
+unit lowered alone, a pass that reads a summary where it read a function, text with numbers that stand.
+
+**What holds it up** is one rule. Nothing kept of the rest may depend on a function that changed but through what
+that function shows: its name, its type, and each summary a pass reads of it. A fast step checks that what the
+changed functions show is what they showed, and that what they add to each fact asked of the whole program, the
+tags it numbers, the functions closures are over, the functions that can wait, is what they added before. Where
+either fails the whole build is done, which is always right. So a fast step is never trusted for what it wasn't
+shown to keep: each is compared with the whole build, over the suite's builds that follow another and over edits to
+the program of 10,000 lines, before it is merged, and the comparison is kept as a test where it can be.
+
+| Step | What is done | Done when |
+|---|---|---|
+| 2.1 Text and tables for the functions that changed | The backend keeps what the last build wrote: the tables it numbered tags, record layouts and table slots in, each function's text, and the rest of the module's. A build whose functions have the names they had writes the text of those that are other objects, against the tables as they stand, and the assembler puts those in the hot module it kept. A change to anything the rest of the text is made from, a new number, a string, a helper, a drop function, is the whole build. | An edit to a body in a hot file writes the functions it changed and no other, and assembles the hot module alone. The pieces are those the whole build writes. |
+| 2.2 Names and an order that don't follow the order of lowering | A specialisation is named by what it is of and at, with no count, and a definition's specialisations are in the order of their names ([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps), the third thing settled). | Over the suite, a program lowered with its definitions in the opposite order has the same functions, in the same order. |
+| 2.3 Lowering the definitions that changed | Lowering keeps each function it made with what it asked for, and a build lowers the definitions of the modules checked again, the specialisations of those definitions, and what they newly ask for. What nothing asks for any more is left out, as a whole build leaves it out. | An edit to a body lowers its module's definitions and no other. A budget: the definitions of the modules checked again. |
+| 2.4 What lowering reads, by unit | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
+| 2.5 The passes over the functions that changed | Each pass takes what it reads of a function it is not given from the summary kept of it: its type, its body where it is shown, whether it can wait, whether a closure is over it, and what else the pass reads, which this step names pass by pass. The facts a pass works out for the whole program, as which functions are in a cycle of calls, are kept and changed by what the changed functions add and take away. | The passes go over the functions an edit changed and no other, and give what they give over the whole program. `InlineCache` and the walks `FunctionMemo` spares are not needed for it. |
+
+With all five an edit is its check, the tests' root, and some tens of milliseconds of the backend: 0.25 s or less
+on the program this page measures, which is step 2's "done when".
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what
 makes that build quick, and comes after. And nothing of this is kept on disk: a new process builds the whole
