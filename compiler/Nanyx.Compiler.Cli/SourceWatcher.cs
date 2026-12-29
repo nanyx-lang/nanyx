@@ -20,6 +20,11 @@ internal sealed class SourceWatcher : IDisposable
     /// <summary>The text of each file a change was given for, as it was then, or null for one that was gone.</summary>
     private readonly Dictionary<string, string?> _known = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The files whose text changed in the changes given since <see cref="TakeChanged"/> last took them.</summary>
+    private readonly List<string> _given = [];
+    /// <summary>Whether a watcher has failed to tell of a change, so that what changed isn't known.</summary>
+    private bool _missed;
+
     /// <summary>Whether a change to a file in a watched directory's <c>static</c> directory is one too (see <see cref="IsSource"/>).</summary>
     private readonly bool _staticFiles;
 
@@ -63,7 +68,17 @@ internal sealed class SourceWatcher : IDisposable
                 watcher.Created += Changed;
                 watcher.Deleted += Changed;
                 watcher.Renamed += (sender, renamed) => Changed(sender, renamed);
+                // A watcher that loses changes, as one whose buffer fills does, has told of fewer than there were.
+                watcher.Error += (_, _) =>
+                {
+                    lock (_gate)
+                    {
+                        _missed = true;
+                    }
+                };
                 watcher.EnableRaisingEvents = true;
+                // What changed under it before now went unheard.
+                _missed = _watchers.Count > 0 || _missed;
                 _watchers[directory] = watcher;
             }
         }
@@ -98,6 +113,7 @@ internal sealed class SourceWatcher : IDisposable
                     if (!_known.TryGetValue(file, out var known) || known != text)
                     {
                         _known[file] = text;
+                        _given.Add(file);
                         first ??= file;
                     }
                 }
@@ -108,6 +124,22 @@ internal sealed class SourceWatcher : IDisposable
                     return first;
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// The full path of every file whose text changed in the changes <see cref="NextChange"/> has given since this was
+    /// last asked, and of those it has heard of and not yet given; or null when a watcher lost changes, or a directory
+    /// has come to be watched since, so that the files that changed are not all known.
+    /// </summary>
+    public IReadOnlyList<string>? TakeChanged()
+    {
+        lock (_gate)
+        {
+            var taken = _missed ? null : _given.Concat(_pending).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            _given.Clear();
+            _missed = false;
+            return taken;
         }
     }
 

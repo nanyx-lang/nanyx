@@ -625,8 +625,7 @@ module Package =
 
     /// The package `path` names: a manifest, or a directory in or under the package, with the packages it depends on,
     /// found in `store`. An error says why there is none.
-    let findIn (store: PackageStore) (path: string) : Result<Package, string list> =
-        let full = Path.GetFullPath path
+    let private findAfresh (store: PackageStore) (full: string) (path: string) : Result<Package, string list> =
         if File.Exists full && full.EndsWith(Manifest.extension, StringComparison.OrdinalIgnoreCase) then
             ofManifestFrom store full
         elif Directory.Exists full then
@@ -636,6 +635,56 @@ module Package =
             | Result.Error message -> Result.Error [ message ]
         else
             Result.Error [ $"'{path}' is neither a directory nor a {Manifest.extension} manifest" ]
+
+    /// When the package's manifest and its lockfile were written, and how long each is: none for one that isn't there.
+    /// A lockfile is no source file, so a watching command hears nothing of a change to it.
+    let private written (package: Package) =
+        [ package.Manifest.Path; Lockfile.pathIn package.Manifest.Root ]
+        |> List.map (fun file ->
+            let info = FileInfo file
+            if info.Exists then Some(info.LastWriteTimeUtc, info.Length) else None)
+
+    /// The package `findIn` last found for each path, with the store it was found in, what each file read by then
+    /// declared, and when its manifest and lockfile were written.
+    let private found =
+        System.Collections.Concurrent.ConcurrentDictionary<string, PackageStore * Package * System.Collections.Generic.IReadOnlyDictionary<string, FileDeclaration option> * (DateTime * int64) option list>()
+
+    /// How many times `findIn` gave the package it found before, for the tests.
+    let mutable internal FoundAgain = 0
+
+    /// The package `path` names: a manifest, or a directory in or under the package, with the packages it depends on,
+    /// found in `store`. An error says why there is none.
+    ///
+    /// A package is its manifests and what each of its files declares: its module, whether it exports it, and the defs
+    /// it marks for a host. Finding it reads every manifest and asks the file system of every file, of the package and
+    /// of those it depends on. A command that watches the package's directories knows which files changed since it
+    /// last found it (see `PackageModules.changedOnly`): where those are source files that declare what they did, the
+    /// package is the one found before, the same object, and nothing else is looked at but its manifest's and its
+    /// lockfile's times.
+    let findIn (store: PackageStore) (path: string) : Result<Package, string list> =
+        let full = Path.GetFullPath path
+        let again =
+            match PackageModules.changedFiles (), found.TryGetValue full with
+            | Some changed, (true, (before, package, declared, writtenThen)) when obj.ReferenceEquals(before, store) ->
+                let asBefore (file: string) =
+                    file.EndsWith(".nyx", StringComparison.OrdinalIgnoreCase) && PackageModules.declaresAs declared file
+                if changed.Files |> List.forall asBefore && written package = writtenThen then
+                    changed.Seen <- true
+                    Some package
+                else None
+            | _ -> None
+        match again with
+        | Some package ->
+            System.Threading.Interlocked.Increment &FoundAgain |> ignore
+            Result.Ok package
+        | None ->
+            let result = findAfresh store full path
+            match result with
+            | Result.Ok package ->
+                found.[full] <- (store, package, PackageModules.declarationsNow (), written package)
+                PackageModules.changedFiles () |> Option.iter (fun changed -> changed.Seen <- true)
+            | Result.Error _ -> found.TryRemove full |> ignore
+            result
 
     /// `options`, the severities a manifest sets the linter host's own checks, with the linters `make` makes from
     /// `linters`, in order, each at the severities its entry's `settings` give. A linter that can't be made fails each

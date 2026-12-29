@@ -108,6 +108,42 @@ module PackageModules =
             declaredNames.[filePath] <- (info.LastWriteTimeUtc, info.Length, declared)
             declared
 
+    /// The files a watching command has seen change since it last found its package, in this flow of control (see
+    /// `changedOnly`), and whether a package has been found by them since.
+    type ChangedFiles(files: string list) =
+        member _.Files = files
+        /// Set once a package has been found with these files looked at, so that the command knows it has them.
+        member val Seen = false with get, set
+
+    let private changed = System.Threading.AsyncLocal<ChangedFiles option>()
+
+    /// Says that, in this flow of control and the threads and tasks it starts, until what it gives is disposed, no
+    /// file of a package has changed since the package was last found but `files`: what a command that watches the
+    /// package's directories has seen change. Finding the package again then looks at those files alone (see
+    /// `PackageModule.findIn`), where it looked at every file of the package and of those it depends on.
+    let changedOnly (files: ChangedFiles) : IDisposable =
+        let before = changed.Value
+        changed.Value <- Some files
+        { new IDisposable with
+            member _.Dispose() = changed.Value <- before }
+
+    /// The files that alone have changed, if a watching command says so (see `changedOnly`).
+    let internal changedFiles () : ChangedFiles option = changed.Value
+
+    /// What each file read so far declares, as it is now, for `declaresAs` to compare with later.
+    let internal declarationsNow () : System.Collections.Generic.IReadOnlyDictionary<string, FileDeclaration option> =
+        let now = System.Collections.Generic.Dictionary<string, FileDeclaration option>()
+        for KeyValue(file, (_, _, declared)) in declaredNames do
+            now.[file] <- declared
+        now
+
+    /// Whether the file at `filePath`, as it is on disk, declares what `before` has it declaring: false for a file
+    /// `before` has nothing of, a new one, and for one that is gone.
+    let internal declaresAs (before: System.Collections.Generic.IReadOnlyDictionary<string, FileDeclaration option>) (filePath: string) : bool =
+        match before.TryGetValue filePath with
+        | true, declared -> (try readDeclaration filePath = declared with _ -> false)
+        | false, _ -> false
+
     /// Takes `declared` as what the file at `filePath` declares, if the file reads `text`, as another reading of it found
     /// (the checked library's: see `CheckedLibrary.knowShippedDeclarations`), so that it is not parsed again. A file that
     /// reads otherwise, or that has been read already, is left as it is.
