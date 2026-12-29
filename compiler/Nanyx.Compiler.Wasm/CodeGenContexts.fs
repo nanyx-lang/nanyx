@@ -46,6 +46,20 @@ let layoutKeys (layouts: ContextLayouts) (typeLayouts: Map<string, string list>)
             key :: Option.toList (ContextMemberKey.waiting key)
         | key -> [ key ])
 
+/// The closures each definition's value makes over a wrapper, kept with the value (see `closuresWithin`).
+let private closuresMade = System.Runtime.CompilerServices.ConditionalWeakTable<Expression, (NodeId * string) list>()
+
+/// The closures `value` and everything within it make, each by its node with the function it is over. They are kept
+/// with `value`, as `SyntaxTree.typeDefinitions` keeps what it finds: only the definitions of the modules an edit
+/// reached are walked for them.
+let private closuresWithin (value: Expression) : (NodeId * string) list =
+    closuresMade.GetValue(value, fun value ->
+        SyntaxTree.expressionsWithin value
+        |> List.choose (fun expr ->
+            match expr.Kind with
+            | ClosureSyntax.Closure(target, _) -> Some (expr.Id, target)
+            | _ -> None))
+
 /// `exprTypes` with the type of each function `module'` names as a value (a closure over its wrapper: `wrapped` gives
 /// the function each wrapper calls) requiring the contexts without parameters that the function requires
 /// (`contextTypes`), as the value of a function whose type writes them already does (see
@@ -70,14 +84,11 @@ let carryPlainContexts
             | _ -> None)
     module'
     |> List.collect (function
-        | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> SyntaxTree.expressionsWithin value
+        | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> closuresWithin value
         | _ -> [])
-    |> List.fold (fun (acc: Map<NodeId, Ty>) expr ->
-        match expr.Kind with
-        | ClosureSyntax.Closure(target, _) ->
-            match wrapped |> Map.tryFind target |> Option.map plainContexts, acc |> Map.tryFind expr.Id with
-            | Some (_ :: _ as plain), Some (TyFunc(input, output, own)) -> acc |> Map.add expr.Id (TyFunc(input, output, own @ plain |> List.distinct))
-            | _ -> acc
+    |> List.fold (fun (acc: Map<NodeId, Ty>) (node, target) ->
+        match wrapped |> Map.tryFind target |> Option.map plainContexts, acc |> Map.tryFind node with
+        | Some (_ :: _ as plain), Some (TyFunc(input, output, own)) -> acc |> Map.add node (TyFunc(input, output, own @ plain |> List.distinct))
         | _ -> acc) exprTypes
 
 /// Each type an annotation writes, matched to the type in the same place in the type it annotates: the type
