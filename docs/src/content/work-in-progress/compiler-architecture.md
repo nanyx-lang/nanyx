@@ -1414,6 +1414,20 @@ spends outside its phases, and of the 50 MB or so it allocates there. It is the 
 root's check kept while what its imports show is what it was, and the program's tables changed by the modules
 checked again and not gathered from every module.
 
+**Step 2.5 has its measure.** A profile of the passes after lowering, for each edit to this program: inlining
+26 ms, of which 14 ms reads again what each function's inlining read, to find it the same (`InlineCache`), and
+11 ms puts the functions in order, callees first, and finds the cycles of calls; reference counting 13 ms, of
+which 11 ms is the fixed point over every function that finds which return an address made from their arguments;
+what the program reaches 8 ms; the tests an edit reaches 6 ms; splitting tag returns 5 ms. One of these was a
+walk, what each function names, which is now kept with the function (`CoreIrReach.namesOf`): finding what the
+program reaches is 1 ms. The rest are facts of the whole program, worked out again from every function, and
+shaving them does not pay. Two shavings were tried, a table of each body's temporaries kept with the body and one
+stack for all the walks of the call graph, and neither moved its step by a millisecond, so neither was kept. Those
+facts go when each is kept by the strongly connected components of the call graph, callees first, and worked out
+again only for a component with a function that changed, or one that read a summary that did. That is this step
+as it is written, and a fact worked out afresh for a whole component is the one the whole pass gives, where one
+carried on from the last build's answer could keep facts that only hold each other up.
+
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what
 makes that build quick, and comes after. And nothing of this is kept on disk: a new process builds the whole

@@ -85,10 +85,7 @@ type internal Asked<'T>(key: SpecKey, bindings: Map<int, Ty>, how: Lowering, nam
     /// The definitions lowered as they are defined that what it lowered to names, in order; null until they are asked
     /// for, of a module that lowers only what its start function and exports reach.
     member val Named: Asked<'T> array = null with get, set
-    /// The names what it lowered to names, of the function they were read from: a function lowered again to the object
-    /// it was names what it named.
-    member val Names: string list = [] with get, set
-    member val NamesOf: Function = Unchecked.defaultof<Function> with get, set
+
     /// What the cache of the lowering keeps of it, if it was lowered through the cache (see `LowerCache`).
     member val Cached: LowerCache.Entry option = None with get, set
 
@@ -487,10 +484,7 @@ let private lowering
             entry.Named <-
                 match entry.Result with
                 | Ok (func, _) ->
-                    if not (obj.ReferenceEquals(entry.NamesOf, func)) then
-                        entry.Names <- named func
-                        entry.NamesOf <- func
-                    entry.Names
+                    named func
                     |> List.choose (fun name ->
                         match bySanitized.Value.TryGetValue name with
                         | true, name when isAsDefined name -> Some (definition name)

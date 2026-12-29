@@ -417,7 +417,10 @@ record layouts and the types that wrap a shape from, and the closures it makes o
 (`closuresWithin` in `CodeGenContexts.fs`), whose types are given the contexts their functions require. Both are
 what the expression says and nothing else, so a build walks only the definitions of the modules an edit reached,
 and the root's. On the program of 10,000 lines the program was walked three times a build for them, which was
-16 ms of each edit and 23 MB.
+16 ms of each edit and 23 MB. What each function names, the functions it calls and makes closures over, is kept
+with the function in the same way (`CoreIrReach.namesOf`, a `FunctionMemo`): what a program reaches is found from
+it at every build, and lowering and the tests an edit reaches read it too. Walking every function for it was 7 ms
+of each edit.
 
 Two things the backend read every definition of the program for at each compile are kept with the definition in the
 same way (`KeptFacts.fs`): the names it calls with a function that can wait, which decide the members of a context

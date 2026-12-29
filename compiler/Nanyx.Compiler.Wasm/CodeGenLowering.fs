@@ -375,7 +375,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         // the printers of its dimensions. A build keeps what the last lowered only while these are as they were (see
         // `CoreIrLowerModule.Kept`).
         let program = box (CoreIrLowerInput.settings input, functionWrappers, unreadLambdas, ambientContextMembers, dimensionPrinters)
-        try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModuleKept typed.Sources program input CoreIrReach.namedBy)
+        try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModuleKept typed.Sources program input CoreIrReach.namesOf)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
 
