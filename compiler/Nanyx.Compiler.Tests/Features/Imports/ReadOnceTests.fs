@@ -7,6 +7,7 @@ module Nanyx.Compiler.Tests.Features.ReadOnce
 open System.IO
 open Xunit
 open NyxCompiler
+open Nanyx.Compiler.Tests.TestSupport
 
 /// A file of its own with `text` in it, deleted when what this gives is disposed.
 let private fileOf (text: string) =
@@ -62,3 +63,28 @@ let ``Read once - a file that couldn't be read is tried again`` () =
     File.WriteAllText(path, "there now")
     try Assert.Equal("there now", SharedFiles.readText path)
     finally File.Delete path
+
+/// A package whose main.nyx imports util.nyx, which imports deep.nyx: a check of main read all three.
+let private chain () =
+    new TempPackage(
+        [ "demo.nyxp", $"""(package = (name = "demo", version = "0.1.0"), {consoleHostEntry})"""
+          "src/main.nyx", "module main\n\nimport util\n\n@entry\ndef main = { -> println(\"{held}\") }\n"
+          "src/util.nyx", "module util\n\nimport deep\n\nexport def held = [zero]\n"
+          "src/deep.nyx", "module deep\n\nexport def zero = 0\n" ])
+
+[<Fact>]
+let ``Read once - a build that keeps its checks opens each source file once`` () =
+    use package = chain ()
+    let build () =
+        match Package.findIn (SeededPackages.user ()) package.Root with
+        | Result.Ok found -> Assert.Empty (Package.build found).Diagnostics
+        | Result.Error errors -> failwith (String.concat "\n" errors)
+    build ()
+    // The build after it keeps each file's check, which asks whether every file the check read is as it read it:
+    // main's of all three, util's of two.
+    let opens = System.Collections.Concurrent.ConcurrentDictionary<string, int>()
+    (use _ = SharedFiles.countingOpens (fun path -> if path.EndsWith ".nyx" && path.StartsWith package.Root then opens.AddOrUpdate(path, 1, (fun _ count -> count + 1)) |> ignore)
+     build ())
+    Assert.Equal<(string * int) list>(
+        [ "deep.nyx", 1; "main.nyx", 1; "util.nyx", 1 ],
+        opens |> Seq.map (fun pair -> Path.GetFileName pair.Key, pair.Value) |> Seq.sort |> List.ofSeq)
