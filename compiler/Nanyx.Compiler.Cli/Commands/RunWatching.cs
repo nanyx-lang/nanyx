@@ -58,9 +58,7 @@ internal static partial class CliCommands
             var reloads = new ServedReloads();
             // A program that runs once is answered, each run, from the last run's recording.
             var replays = replaysInputs ? new WatchedReplays() : null;
-            // The collector works between runs, while the command waits for a change: in a process of the command's
-            // own, since the setting is the whole process's, and the tests' process runs much else.
-            var collected = own ? new CollectedBetweenRuns() : null;
+
             CancellationTokenSource? run = null;
             Task<int>? running = null;
             var cause = "started";
@@ -72,7 +70,7 @@ internal static partial class CliCommands
                     // The process's own input is the watch's, which a run would compete for.
                     var io = own ? ProgramIo.WithoutInput : shell.Io;
                     var timer = Stopwatch.StartNew();
-                    collected?.Starting();
+
                     onRun?.Invoke(number, false);
                     var reloaded = running is { IsCompleted: false } && reloads.Serving is not null;
                     if (reloaded)
@@ -111,10 +109,12 @@ internal static partial class CliCommands
                             onRun?.Invoke(number, true);
                         }
 
-                        // A run that ended by itself leaves the command idle. One a change stopped has the next behind it.
-                        if (!changedFirst)
+                        // A run that ended by itself leaves the command idle, and the collector works then: in a process
+                        // of the command's own, since a collection stops the whole process, and the tests' runs much
+                        // else. A run a change stopped has the next behind it.
+                        if (own && !changedFirst)
                         {
-                            collected?.Ended();
+                            CollectedBetweenRuns.Ended();
                         }
                     }
 
@@ -129,7 +129,7 @@ internal static partial class CliCommands
             }
             finally
             {
-                collected?.End();
+
                 run?.Cancel();
                 running?.Wait();
                 run?.Dispose();
