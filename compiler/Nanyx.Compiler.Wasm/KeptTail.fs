@@ -12,10 +12,13 @@
 /// functions' own code: from what each function adds to the module's facts, its tags, strings, static data and
 /// imports, the types it needs support functions for, the closures it makes, whether it can wait, the runtime's
 /// helpers it calls, and from what the tables hold once every function is written. So a function that changed must
-/// show the module what it showed (`showsTheSame`), be written without a table growing, and name the drop functions
-/// its text named. Where any of that fails, or the module is given anything else than it was (`Given`), the build
-/// writes the whole module as it always did, which is right whatever changed. See "The backend's part of step 2, in
-/// steps" in The compiler's architecture.
+/// show the module what it showed (`showsTheSame`) and be written without a table growing. The runtime's helpers and
+/// the drop functions it calls may be others than it called, as an edit that takes a subtraction out of a function
+/// calls one helper fewer: what matters to the rest is which of them the module's functions call between them, so
+/// each is kept with how many functions call it (`Users`), and the rest stands while none gains its first or loses
+/// its last. Where any of that fails, or the module is given anything else than it was (`Given`), the build writes
+/// the whole module as it always did, which is right whatever changed. See "The backend's part of step 2, in steps"
+/// in The compiler's architecture.
 module internal Transpiler.Wasm.KeptTail
 
 open System.Collections.Generic
@@ -40,6 +43,14 @@ type Given =
       Lowered: Function list
       Start: Function option }
 
+/// How many of a module's functions use each of the things the rest of its text is made from by which are used at
+/// all: the runtime's helpers a function calls, the drop and dup functions its text names (see
+/// `WatUnreferenced.referencesIn`), and linear memory.
+type Users =
+    { Helpers: Dictionary<string, int>
+      References: Dictionary<string, int>
+      mutable TouchingMemory: int }
+
 /// What the last build wrote.
 type Kept =
     { Given: Given
@@ -54,6 +65,7 @@ type Kept =
       Numbered: unit -> int list
       /// Each function's text, in order, before its data's addresses are placed.
       Rendered: string list
+      Users: Users
       Layout: MemoryLayout
       Pieces: ModulePieces.Module
       Report: BackendReport }
@@ -127,10 +139,40 @@ let private showsTheSame (before: Function) (after: Function) =
     && libraryFilesOf before = libraryFilesOf after
 
 /// A place for what writing one function notes.
-let private noted () : Emission =
+let noted () : Emission =
     { UsedHelpers = HashSet<string>()
       TouchesMemory = false
       FrameDrops = ResizeArray<int * string>() }
+
+/// No users yet.
+let noUsers () : Users =
+    { Helpers = Dictionary<string, int>()
+      References = Dictionary<string, int>()
+      TouchingMemory = 0 }
+
+/// Counts in `users` a function written as `text`, which noted `emission`.
+let using (users: Users) (emission: Emission) (text: string) =
+    let one (counts: Dictionary<string, int>) (name: string) =
+        counts.[name] <- (match counts.TryGetValue name with | true, count -> count + 1 | false, _ -> 1)
+    emission.UsedHelpers |> Seq.iter (one users.Helpers)
+    WatUnreferenced.referencesIn text |> Array.iter (one users.References)
+    if emission.TouchesMemory then users.TouchingMemory <- users.TouchingMemory + 1
+
+/// Counts in `users` one function that used `before` using `after` instead, and says whether everything used still
+/// has a user and nothing has its first: whether what the module's functions use between them is what it was.
+let private moved (users: Dictionary<string, int>) (before: ISet<string>) (after: ISet<string>) : bool =
+    let mutable same = true
+    for name in after do
+        if not (before.Contains name) then
+            match users.TryGetValue name with
+            | true, count when count > 0 -> users.[name] <- count + 1
+            | _ -> same <- false
+    for name in before do
+        if not (after.Contains name) then
+            match users.TryGetValue name with
+            | true, count when count > 1 -> users.[name] <- count - 1
+            | _ -> same <- false
+    same
 
 /// `items` with the item at each index of `replaced` the one it gives.
 let private replacing (replaced: IReadOnlyDictionary<int, 'T>) (items: 'T list) : 'T list =
@@ -159,7 +201,7 @@ let fast (kept: Kept) (given: Given) (functions: Function list) : Kept option =
             elif changed.Count = 0 then
                 Interlocked.Increment &Fast |> ignore
                 Some { kept with Given = given }
-            elif changed |> Seq.exists (fun (_, before, after) -> given.CachedNames.Contains after.Name || not (showsTheSame before after)) then None
+            elif changed |> Seq.exists (fun (_, before, after) -> not (showsTheSame before after)) then None
             else
                 let numbered = kept.Numbered ()
                 let rendered = List.toArray kept.Rendered
@@ -171,12 +213,14 @@ let fast (kept: Kept) (given: Given) (functions: Function list) : Kept option =
                         // The function's text as it was, from what is kept of it, then as it is.
                         let old = kept.Render was before
                         let text = kept.Render now after
+                        let touching = kept.Users.TouchingMemory + (if now.TouchesMemory then 1 else 0) - (if was.TouchesMemory then 1 else 0)
                         same <-
                             old = rendered.[index]
-                            && was.UsedHelpers.SetEquals now.UsedHelpers
-                            && was.TouchesMemory = now.TouchesMemory
                             && List.ofSeq was.FrameDrops = List.ofSeq now.FrameDrops
-                            && Set.ofArray (WatUnreferenced.referencesIn old) = Set.ofArray (WatUnreferenced.referencesIn text)
+                            && moved kept.Users.Helpers was.UsedHelpers now.UsedHelpers
+                            && moved kept.Users.References (HashSet(WatUnreferenced.referencesIn old)) (HashSet(WatUnreferenced.referencesIn text))
+                            && (touching > 0) = (kept.Users.TouchingMemory > 0)
+                        kept.Users.TouchingMemory <- touching
                         texts.[index] <- text
                 if not same || kept.Numbered () <> numbered then None
                 else

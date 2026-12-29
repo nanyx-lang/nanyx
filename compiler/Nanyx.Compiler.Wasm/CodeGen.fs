@@ -184,7 +184,19 @@ let private writtenWhole
             renderFunction exportedAs context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
-    let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map (renderInto emission))
+    // Each function's text, with what writing it noted counted for the next build (see `KeptTail.Users`).
+    let users = KeptTail.noUsers ()
+    let renderedFunctions =
+        step "writing each function's text" (fun () ->
+            definitionFunctions
+            |> List.map (fun func ->
+                let noted = KeptTail.noted ()
+                let text = renderInto noted func
+                KeptTail.using users noted text
+                usedHelpers.UnionWith noted.UsedHelpers
+                emission.TouchesMemory <- emission.TouchesMemory || noted.TouchesMemory
+                emission.FrameDrops.AddRange noted.FrameDrops
+                text))
     let renderedCachedGlobals = cachedValues |> List.collect CoreIrCachedValues.globals |> String.concat "\n"
     let renderedStartFunction, startDirective, startEntries = renderStart options context emission facts machines cachedValues startFunction
     let renderedTasks = renderTasks options context emission machines
@@ -273,6 +285,7 @@ let private writtenWhole
               libraryFiles.Count
               probes.Value ]
       Rendered = renderedFunctions
+      Users = users
       Layout = layout
       Pieces = placed
       Report = report }

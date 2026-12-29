@@ -1207,17 +1207,21 @@ let private changedAlone (pieces: ModulePieces.Module) : byte array option =
             List.zip before.Functions pieces.Functions
             |> List.filter (fun (was, now) -> not (obj.ReferenceEquals(was, now)))
             |> List.map (fun (was, now) -> readFunction was, readFunction now)
-        // A function's text is the function and then its exports, which are the rest's, and must be as they were. A
-        // text that is more than one function, as a cached value's is, is left to the whole module's reading.
-        let isExport (field: SExpr) = match field with List(Atom "export" :: _) -> true | _ -> false
-        let fields =
-            changed
-            |> List.choose (fun pair ->
-                match pair with
-                | was :: wasExports, now :: exports when List.forall isExport exports && HotModule.sameAll wasExports exports -> Some (was, now)
-                | _ -> None)
-        if fields.Length <> changed.Length then None
+        // A function's text is the function and then its exports, and a cached value's the function that builds it,
+        // its getter and its exports. The exports are the rest's, and must be as they were.
+        let isFunction (field: SExpr) = match field with List(Atom "func" :: _) -> true | _ -> false
+        let paired (was: SExpr list, now: SExpr list) =
+            if was.Length <> now.Length then None
+            else
+                let pairs = List.zip was now
+                if pairs |> List.forall (fun (before, after) -> (isFunction before && isFunction after) || HotModule.same before after) then
+                    Some (pairs |> List.filter (fst >> isFunction))
+                else None
+        let functions = changed |> List.choose paired
+        // A text that reads as another number of fields than it did is left to the whole module's reading.
+        if functions.Length <> changed.Length then None
         else
+            let fields = List.concat functions
             HotModule.withChanged split fields
             |> Option.map (fun split ->
                 let hot = Nanyx.Phases.step "assembling the functions an edit changed" (fun () -> assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot)
