@@ -394,8 +394,8 @@ lowers again only what an edit can reach, and takes every other function as it s
   types than it may be specialised at, a type numbered for a `Type` value, a function that can't be lowered, or
   anything the program as a whole is read for that differs.
 
-On the program of 10,000 lines an edit to a body in a module only its tests import lowers 129 of 2,415 functions
-again, and lowering takes 8 ms rather than 65; an edit to a module most files import still lowers 2,107 again,
+On the program of 10,000 lines an edit to a body in a module only its tests import lowers 131 of 2,415 functions
+again, and lowering takes 8 ms rather than 65; an edit to a module most files import still lowers 2,151 again,
 from the cache. A cached lowering a build took as it stood is kept in the cache as one it used.
 `Features/Core/KeptLoweringTests.fs` holds each build to the module a build with nothing kept makes, and counts
 what an edit lowers again.

@@ -1371,16 +1371,16 @@ one the split of the whole module gave. Three things it showed are for the steps
 `CoreIrLowerModule.Kept`). A build keeps every function its lowering was asked for, with what each asked for in
 turn, and the next lowers again only what an edit can reach: the functions of the modules checked again, of the
 modules that import them, however far, and of the root. Every other function is taken as it stood, with nothing it
-read read again. The edit this page measures lowers 129 of the program's 2,415 functions, and lowering went from
+read read again. The edit this page measures lowers 131 of the program's 2,415 functions, and lowering went from
 about 65 ms to 8 ms, generating from 0.16 s to 0.11 s. It was compared with the whole program lowered from nothing,
 with no cache, function for function, on a branch that lowers both: over the corpus of 68 edits every build was
-lowered this way and every one was the same, and so were the 58 builds of the suite that followed another of the
-same program; 23 more of the suite's followed another program, or one with a definition more or fewer, and were
-lowered whole. What it showed:
+lowered this way and every one was the same, and so were the 67 builds of the suite that followed another of the
+same program; 25 more of the suite's followed another program, or one with a definition more or fewer or with a
+definition past its cap of specialisations, and were lowered whole. What it showed:
 
 - **Its "done when" is met for a module few import, and not for one many do.** An edit to the program's module of
-  money, which most of its files import, still lowers 2,107 of the 2,415 again, from the cache as before, and one
-  to its dates 1,602: a module that imports the one edited may have read something of it, and by module nothing
+  money, which most of its files import, still lowers 2,151 of the 2,415 again, from the cache as before, and one
+  to its dates 1,661: a module that imports the one edited may have read something of it, and by module nothing
   says it didn't. What says so is what each function read of the definitions that changed: their types, whether
   each is a function, the type variables it names and prints. So the second half of this step is that a function
   of a module no build checked again stands where what it read by name is what it was, which is by function and

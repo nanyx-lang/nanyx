@@ -178,7 +178,6 @@ let private lowering
     (finish: Function -> 'T)
     : Lowered<'T> * Kept<'T> option =
     let build = match kept with Some kept -> kept.Build + 1 | None -> 1
-
     // A module with a start function or exports runs only what they reach (see `CoreIrReach.reachedFrom`), so any other
     // definition is lowered once a function lowered names it; one without either keeps every definition.
     let reachesOnly = not (input.TopLevel.IsEmpty && input.Exported.IsEmpty)
