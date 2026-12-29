@@ -235,7 +235,17 @@ collection between. This took the edit to that program from 0.64 s to 0.50 s. It
 process, since a collection stops the whole process. The command first also asked the collector for a region with
 no collection for the next run (`GC.TryStartNoGCRegion`); that kept 230 MB more committed at every edit, without
 end, and was not needed, so it was taken out.
-The server (`CompileServer.cs`) listens on a Unix domain socket (`ServerSocket`), which .NET opens on Windows too, in
+
+A run of a watching command after its first also finds its package without looking at every file. A package is its
+manifests and what each of its files declares, its module, whether it exports it and the defs it marks for a host,
+and finding it read each manifest and asked the file system of each file, of the package and of those it depends
+on: 13 to 16 ms for a package of a hundred files, at every run. The watcher knows which files changed
+(`SourceWatcher.TakeChanged`), and the command says so to the run (`PackageModules.changedOnly`). Where those are
+source files that declare what they did, and the manifest and the lockfile are written when they were,
+`Package.findIn` gives the package it found before, the same object, in under a millisecond. A new file, one that is
+gone, one that declares another module or marks another def, and a manifest are each a package found afresh, as is
+every run after the watcher has lost a change or come to watch another directory
+(`Features/Packages/PackageFoundAgainTests.fs`, and a watch of a package in `WatchCommandTests.fs`).The server (`CompileServer.cs`) listens on a Unix domain socket (`ServerSocket`), which .NET opens on Windows too, in
 `$XDG_RUNTIME_DIR/nanyx`, `~/.nanyx/server` or `%LOCALAPPDATA%\nanyx\server`, named by the version and a hash of the
 binary's path. A client sends a `ServerRequest`: the command's arguments, its directory, all its environment variables,
 the `Screen` of its stdout and stderr, and its console's encoding. The server runs one request at a time, so it can make
