@@ -115,8 +115,9 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
       CachedNames = cachedNames
       ExportTargets = exportTargets }
 
-/// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
-let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+/// `typed` as WebAssembly text compiled with `options`, in the pieces it is written in (see `ModulePieces`), and the
+/// functions it was compiled into.
+let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : ModulePieces.Module * BackendReport =
     let typed = RootProgram.ofModule typed
     InlineCache.startBuild ()
     EmitCache.startBuild ()
@@ -261,7 +262,12 @@ let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) 
         step "placing data addresses" (fun () ->
             { Rest = DataAddresses.resolve (addressIn layout) pruned.Rest
               Functions = pruned.Functions |> List.map (DataAddresses.resolveKept (addressIn layout)) })
-    step "joining the text" (fun () -> ModulePieces.join placed), report
+    placed, report
+
+/// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
+let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
+    let pieces, report = transpiledPieces options typed
+    Nanyx.Phases.step "joining the text" (fun () -> ModulePieces.join pieces), report
 
 /// Keeps each function's lowering, what inlining makes of it and its emitted text from one compile to the next in this
 /// process (see `LowerCache`, `InlineCache` and `EmitCache`), and what the last build of each program gave (see
@@ -294,6 +300,19 @@ let tryTranspileTypedModuleWith (options: WasmOptions) (typed: TypedModule) : Re
     Nanyx.LargeStack.run <| fun () ->
     try
         Ok (transpileTypedModuleWithOptions options typed |> fst)
+    with
+    | BackendFailure diagnostic -> Error diagnostic
+    | CoreIr.InternalError reason -> Error (internalErrorDiagnostic reason None)
+    | ex -> Error (internalErrorDiagnostic ex.Message None)
+
+/// `tryTranspileTypedModuleWith`, giving the text in its pieces and not joined (see `ModulePieces`), for a build that
+/// is assembled from them (see `WasmBinary.assembleEditedPieces`). Nothing is kept here: the build keeps what it makes.
+let internal tryTranspilePiecesWith (options: WasmOptions) (typed: TypedModule) : Result<ModulePieces.Module, Diagnostic> =
+    let typed = RootProgram.ofModule typed
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
+    Nanyx.LargeStack.run <| fun () ->
+    try
+        Ok (transpiledPieces options typed |> fst)
     with
     | BackendFailure diagnostic -> Error diagnostic
     | CoreIr.InternalError reason -> Error (internalErrorDiagnostic reason None)

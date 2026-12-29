@@ -70,23 +70,29 @@ let private ownName (items: SExpr list) =
     | Atom id :: rest when id.StartsWith "$" -> Some id, rest
     | _ -> None, items
 
+/// What a definition's `items` open with, after its name, before its body: its exports, its import, its type use and
+/// its locals. A function's body is long, and only this much of it is gone through to say what it is.
+let private header (items: SExpr list) =
+    items
+    |> List.takeWhile (function
+        | List(Atom("export" | "import" | "type" | "param" | "result" | "local") :: _) -> true
+        | _ -> false)
+
 /// Whether `field` is an import, written either way (see `WasmBinary`).
 let private isImport (field: SExpr) =
     match field with
     | List(Atom "import" :: _) -> true
-    | List(Atom _ :: rest) -> rest |> List.exists (isList "import")
+    | List(Atom _ :: rest) -> header (snd (ownName rest)) |> List.exists (isList "import")
     | _ -> false
 
 /// The type use a function's `items` open with, after its name, its exports and its import: `(type $t)`, `(param ...)`
 /// and `(result ...)`, the parameters without their names.
 let private typeUse (items: SExpr list) =
-    items
-    |> List.filter (fun item -> not (isList "export" item) && not (isList "import" item))
-    |> List.takeWhile (fun item -> isList "type" item || isList "param" item || isList "result" item || isList "local" item)
+    header items
     |> List.choose (fun item ->
         match item with
         | List [ Atom "param"; Atom id; ty ] when id.StartsWith "$" -> Some(List [ Atom "param"; ty ])
-        | List(Atom "local" :: _) -> None
+        | List(Atom("local" | "export" | "import") :: _) -> None
         | item -> Some item)
 
 /// How many parameters the type use `items` has, where `types` gives each named type's.
@@ -143,7 +149,7 @@ let split (isHot: SExpr -> bool) (fields: SExpr list) : Split option =
             // What the module defines, by name: each named type's parameters, each function's type use, imported or
             // not, and each global's type.
             let types = Dictionary<string, int>()
-            let functionTypes = Dictionary<string, SExpr list>()
+            let functionTypes = Dictionary<string, SExpr list>(items.Length)
             let globalTypes = Dictionary<string, SExpr>()
             let tables = ResizeArray<SExpr list>()
             let mutable memory = None

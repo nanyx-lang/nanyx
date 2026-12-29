@@ -40,10 +40,11 @@ let rec assemble (options: WasmOptions) (typed: TypedModule) : Result<byte array
 and private assembleAfresh (options: WasmOptions) (typed: TypedModule) : Result<byte array, Diagnostic> =
     let typed = RootProgram.ofModule typed
     let shown = NyxCompiler.PackageModules.shownFile options.SourceRoot
-    tryTranspileTypedModuleWith (asBuilt options) typed
+    // The text is assembled from its pieces, and a process that keeps its builds never joins them.
+    tryTranspilePiecesWith (asBuilt options) typed
     |> Result.mapError DocTests.originalDiagnostic
-    |> Result.map (fun wat ->
-        WasmBinary.assembleEdited wat
+    |> Result.map (fun pieces ->
+        WasmBinary.assembleEditedPieces pieces
         |> WasmBinary.withTests (
             typed.Tests
             |> List.map (fun test ->

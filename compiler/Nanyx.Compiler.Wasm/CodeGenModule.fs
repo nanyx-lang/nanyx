@@ -240,6 +240,21 @@ let internal resumeType (context: CoreIrEmit.EmitContext) (result: CoreIr.IrType
     context.IndirectCall(TaskLowering.resumeTypeOf valueType)
     TaskLowering.resumeTypeName valueType
 
+/// The text of each cached value, the function that builds it and then its getter, by the text of the first, which is
+/// the object it was at the build before where the function is unchanged (see `EmitCache`), with the getter's.
+let private cachedValueTexts = System.Runtime.CompilerServices.ConditionalWeakTable<string, string * string>()
+
+/// `build`, the text of the function that builds a cached value, then `getter`, its getter's: the text they made
+/// before, the same object, where they are the texts they were, so that what is kept with a function's text (see
+/// `ModulePieces`) is kept for a cached value too.
+let private cachedValueText (build: string) (getter: string) : string =
+    match cachedValueTexts.TryGetValue build with
+    | true, (before, text) when before = getter -> text
+    | _ ->
+        let text = build + "\n\n" + getter
+        cachedValueTexts.AddOrUpdate(build, (getter, text))
+        text
+
 /// The text of a function from the core IR, noting the helpers it calls, whether it touches memory and its frame's drop
 /// entry in `emission`. A cached value's is the function that builds it, then its getter under its own name.
 let internal renderFunction
@@ -260,7 +275,7 @@ let internal renderFunction
     if cachedNames.Contains func.Name then
         let build = note (EmitCache.emitFunction context { func with Name = CoreIrCachedValues.buildName func.Name } None)
         let resumes = if machines.Contains (CoreIrCachedValues.buildName func.Name) then Some (resumeType context func.Result) else None
-        build + "\n\n" + CoreIrCachedValues.getter context.ShownFile func (exportNameOf exportedAs functionContextRequirements specialisations func) resumes
+        cachedValueText build (CoreIrCachedValues.getter context.ShownFile func (exportNameOf exportedAs functionContextRequirements specialisations func) resumes)
     // An owning entry is a copy of a function, never exported as well.
     elif owningEntries.Contains func.Name then note (EmitCache.emitFunction context func None)
     else note (emitFromCoreIr exportedAs functionContextRequirements context specialisations func)
