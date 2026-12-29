@@ -325,7 +325,11 @@ for as long as each is where it was (`DataAddresses.resolveKept`); and the field
 (`WatSyntax.readPieces`). The pieces are joined into the text once, which is what the backend gives, and `assemble`
 finds the pieces a text was joined from by the text itself, where builds are kept, and reads only the rest
 (`Features/Binary/ModulePiecesTests.fs`). For an edit to one file of that program, pruning, placing and reading
-went from 0.11 s to 0.04 s, the joining with them.
+went from 0.11 s to 0.04 s, the joining with them. A test build is never joined in such a process: the backend gives
+its pieces (`CodeGen.tryTranspilePiecesWith`) and the assembler reads them (`WasmBinary.assembleEditedPieces`), which
+spares the 10 ms and the 74 MB that making one text of 18 million characters took at every edit. A cached value's
+text, the function that builds it and then its getter, is kept by the first's text for the same reason
+(`cachedValueText` in `CodeGenModule.fs`): made anew at every build, it was 290 functions read again each time.
 
 ## A module split in two
 
@@ -370,8 +374,9 @@ hot for the edits after. A module few of whose functions the last one had is ano
 hot file. The hot files only grow while the process lives.
 
 On the program of 10,000 lines, an edit to a file edited before assembles in 3 ms where the whole module takes
-40 ms, with 15 ms to find what changed and compare the rest, and compiles for the machine in 2 ms where it takes
-55 ms (`Features/Binary/EditedAssemblyTests.fs`).
+40 ms, with 9 ms to find what changed and compare the rest, and compiles for the machine in 2 ms where it takes
+55 ms (`Features/Binary/EditedAssemblyTests.fs`). Finding what changed reads only what each function opens with,
+its exports, type and locals, and not its body.
 
 A module is assembled whole when no function is hot, when it imports a table or a memory, or when a hot function
 names something of the module that the split does not find. The tests run programs

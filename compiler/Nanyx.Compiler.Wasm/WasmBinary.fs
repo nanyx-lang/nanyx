@@ -1190,16 +1190,14 @@ let private definedIn (field: SExpr) =
 /// which changes those functions alone, finds the rest the one it wrote before, field for field, and gives that
 /// binary again with the hot module beside it: only the hot module is assembled, and only it is compiled for the
 /// machine. An edit that changes anything else of the module changes the rest, which is then assembled again, and is
-/// right as the whole build is. A process that doesn't keep its builds (see `LastBuild`) assembles the module whole.
-let assembleEdited (wat: string) : byte array =
-    if not LastBuild.Enabled then assemble wat
-    else
+/// right as the whole build is. `read` gives the module's fields.
+let private assembleEditedFrom (read: unit -> SExpr list) : byte array =
     Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
     lock edited <| fun () ->
-        let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> fieldsOf wat)
+        let fields = Nanyx.Phases.step "reading the text to assemble" read
         Nanyx.Phases.nextStep "finding the functions an edit changed"
-        let functions = Dictionary<string, SExpr>()
+        let functions = Dictionary<string, SExpr>(edited.Functions.Count)
         match fields with
         | [ List(Atom "module" :: items) ] ->
             for field in items do
@@ -1240,6 +1238,16 @@ let assembleEdited (wat: string) : byte array =
                     edited.Rest <- Some(split.Rest, rest)
                     rest
             withHot (assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot) rest
+
+/// `assemble`, for a process that builds the same program again after each edit to it (see `assembleEditedFrom`). A
+/// process that doesn't keep its builds (see `LastBuild`) assembles the module whole.
+let assembleEdited (wat: string) : byte array =
+    if not LastBuild.Enabled then assemble wat else assembleEditedFrom (fun () -> fieldsOf wat)
+
+/// `assembleEdited` the module `pieces` are the text of (see `ModulePieces`), which a process that keeps its builds
+/// reads by its pieces, and never joins.
+let internal assembleEditedPieces (pieces: ModulePieces.Module) : byte array =
+    if not LastBuild.Enabled then assemble (ModulePieces.join pieces) else assembleEditedFrom (fun () -> readPieces pieces)
 
 /// The name of the custom section a test build lists its tests in (see `withTests`).
 let testTableName = "nanyx.tests"
