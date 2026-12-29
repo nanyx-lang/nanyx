@@ -85,6 +85,12 @@ type internal Asked<'T>(key: SpecKey, bindings: Map<int, Ty>, how: Lowering, nam
     /// The definitions lowered as they are defined that what it lowered to names, in order; null until they are asked
     /// for, of a module that lowers only what its start function and exports reach.
     member val Named: Asked<'T> array = null with get, set
+    /// The names what it lowered to names, of the function they were read from: a function lowered again to the object
+    /// it was names what it named.
+    member val Names: string list = [] with get, set
+    member val NamesOf: Function = Unchecked.defaultof<Function> with get, set
+    /// What the cache of the lowering keeps of it, if it was lowered through the cache (see `LowerCache`).
+    member val Cached: LowerCache.Entry option = None with get, set
 
 /// One function's asking for another: for which, at what and how.
 and [<Sealed; AllowNullLiteral>] internal Ask<'T>(entry: Asked<'T>, bindings: Map<int, Ty>, how: Lowering) =
@@ -171,7 +177,7 @@ let private lowering
     (finish: Function -> 'T)
     : Lowered<'T> * Kept<'T> option =
     let build = match kept with Some kept -> kept.Build + 1 | None -> 1
-    if kept.IsNone then LowerCache.startWhole ()
+
     // A module with a start function or exports runs only what they reach (see `CoreIrReach.reachedFrom`), so any other
     // definition is lowered once a function lowered names it; one without either keeps every definition.
     let reachesOnly = not (input.TopLevel.IsEmpty && input.Exported.IsEmpty)
@@ -248,20 +254,25 @@ let private lowering
     let order = ResizeArray<Asked<'T>>()
     // The function being lowered, which what it asks for is written down with.
     let mutable current: Asked<'T> = null
+    // How many functions were taken as they stood, and how many lowered beside them.
+    let stood, loweredAgain = ref 0, ref 0
 
     let requestSpan (entry: Asked<'T>) = if isNull entry then None else entry.RequestedAt
 
-    // Queues the function `ask` asks for to be gone through, if this build hasn't yet: lowered as `ask` asks for it,
-    // as the first to ask for a function in a whole build has it lowered.
-    let queue (ask: Ask<'T>) =
+    // Queues the function `ask` asks for to be gone through, if this build hasn't yet. It is lowered as `ask` asks for
+    // it, as the first to ask for a function in a whole build has it lowered. Asked for as it was lowered by a
+    // function that stands, `standing`, it stands too, if it is of no definition an edit can reach: everything it was
+    // made from is in reach of the module of the one that asks.
+    let queue (standing: bool) (ask: Ask<'T>) =
         let entry = ask.Entry
         if entry.Queued <> build then
             entry.Queued <- build
-            if kept.IsSome && not ask.Agrees then
-                if entry.Stands = build then raise (Abandoned $"'{entry.Name}', which stands, is first asked for otherwise")
-                entry.Bindings <- ask.Bindings
-                entry.How <- ask.How
-                entry.Shape <- entry.Shape + 1
+            if kept.IsSome then
+                if not ask.Agrees then
+                    entry.Bindings <- ask.Bindings
+                    entry.How <- ask.How
+                    entry.Shape <- entry.Shape + 1
+                elif standing && not (reached entry.Key.Definition) then entry.Stands <- build
             pending.Enqueue entry
 
     // What the function being lowered asks for, written down with it, and queued.
@@ -272,7 +283,7 @@ let private lowering
         if isNull ask then
             ask <- Ask<'T>(entry, bindings, how)
             current.Asks.Add ask
-        queue ask
+        queue false ask
         entry
 
     // A request past the cap goes through the boxed specialisation, which is asked for with no cap. `span` is where the
@@ -340,7 +351,8 @@ let private lowering
         current <- entry
         entry.Asks <- ResizeArray<Ask<'T>>()
         entry.Named <- null
-        System.Threading.Interlocked.Increment &LoweredAgain |> ignore
+        entry.Cached <- None
+        loweredAgain.Value <- loweredAgain.Value + 1
         let lowering = FunctionLowering(input, definitionsRead, moduleLowering, subst, key, request)
         currentSpan.Value <- fun () -> lowering.CurrentSpan
         // The start function and `__describe` read what no table writes down, the module's top-level expressions and
@@ -349,9 +361,12 @@ let private lowering
         let lowered () =
             match cacheKey with
             | Some cacheKey ->
-                match LowerCache.tryReplay cacheKey (replayed pairings rereads) with
-                | Some func -> func
-                | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
+                let cached =
+                    match LowerCache.tryReplay cacheKey (replayed pairings rereads) with
+                    | Some cached -> cached
+                    | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
+                entry.Cached <- Some cached
+                cached.Lowered
             | None -> lowering.Function how key.Definition functionName key.TypeArguments
         let attempt () =
             try
@@ -366,9 +381,10 @@ let private lowering
         // A definition that holds errors deferred to run time may be what cannot be lowered because of them (a value of
         // no known type to interpolate, say): it reports them as soon as it is called instead.
         let messages =
-            match definitions |> Map.tryFind key.Definition with
-            | Some expr when how <> AsStart -> deferredMessages expr
-            | _ -> []
+            lazy
+                (match definitions |> Map.tryFind key.Definition with
+                 | Some expr when how <> AsStart -> deferredMessages expr
+                 | _ -> [])
         let trapped (messages: string list) (deferred: bool) =
             let trap = FunctionLowering(input, definitionsRead, moduleLowering, subst, key, request)
             try
@@ -385,7 +401,7 @@ let private lowering
                 trapped [ $"The compiler found that nothing calls the context member '{key.Definition}', but something did: report it at https://github.com/nanyx-lang/nanyx/issues" ] false
             else
             match attempt () with
-            | Error _ when not messages.IsEmpty -> trapped messages true
+            | Error _ when not messages.Value.IsEmpty -> trapped messages.Value true
             | result -> result
         current <- null
         // What can't be lowered is the whole build's to report.
@@ -398,14 +414,21 @@ let private lowering
     let goThrough (entry: Asked<'T>) =
         order.Add entry
         if entry.Stands = build then
-            System.Threading.Interlocked.Increment &Stood |> ignore
+            stood.Value <- stood.Value + 1
+            entry.Cached |> Option.iter LowerCache.used
             for ask in entry.Asks do
-                queue ask
+                queue true ask
         else lowerOne entry
 
     // Goes through `entry`, then the specialisations and lifted functions it asks for, and those they ask for.
     let goThroughWithRequests (entry: Asked<'T>) =
         if entry.Queued <> build then
+            // A function a build before this lowered as its definition says, at no types, read nothing beyond its
+            // module's reach: it stands, if no edit can reach its definition.
+            if kept.IsSome && entry.Queued <> 0 && not (reached entry.Key.Definition) then
+                match entry.How with
+                | AsDefined when entry.Key.TypeArguments.IsEmpty && entry.Key.Known.IsEmpty && entry.Bindings.IsEmpty -> entry.Stands <- build
+                | _ -> ()
             entry.Queued <- build
             goThrough entry
             while pending.Count > 0 do
@@ -450,23 +473,6 @@ let private lowering
             flag
     let definition (name: string) = unasked name AsDefined
 
-    // What stands of what was kept: each function an edit can't reach that is lowered as its definition says, at no
-    // types, which read nothing beyond its module's reach; and each that one that stands asks for as it is lowered.
-    match kept with
-    | Some _ ->
-        let found = System.Collections.Generic.Stack<Asked<'T>>()
-        let stands (entry: Asked<'T>) =
-            if entry.Stands <> build && not (reached entry.Key.Definition) then
-                entry.Stands <- build
-                found.Push entry
-        for entry in names.Values do
-            match entry.How with
-            | AsDefined when entry.Key.TypeArguments.IsEmpty && entry.Key.Known.IsEmpty && entry.Bindings.IsEmpty -> stands entry
-            | _ -> ()
-        while found.Count > 0 do
-            for ask in found.Pop().Asks do
-                if ask.Agrees then stands ask.Entry
-    | None -> ()
 
     if not input.TopLevel.IsEmpty then
         goThroughWithRequests (unasked startFunctionName AsStart)
@@ -481,7 +487,10 @@ let private lowering
             entry.Named <-
                 match entry.Result with
                 | Ok (func, _) ->
-                    named func
+                    if not (obj.ReferenceEquals(entry.NamesOf, func)) then
+                        entry.Names <- named func
+                        entry.NamesOf <- func
+                    entry.Names
                     |> List.choose (fun name ->
                         match bySanitized.Value.TryGetValue name with
                         | true, name when isAsDefined name -> Some (definition name)
@@ -581,6 +590,8 @@ let private lowering
     let checks = System.Collections.Generic.Dictionary<string, int64>()
     for source in sources do
         checks.[source.Key] <- source.Check
+    System.Threading.Interlocked.Add(&Stood, stood.Value) |> ignore
+    System.Threading.Interlocked.Add(&LoweredAgain, loweredAgain.Value) |> ignore
     result,
     (if keeps then
          Some
