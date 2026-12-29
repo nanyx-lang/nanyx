@@ -330,10 +330,10 @@ went from 0.11 s to 0.04 s, the joining with them.
 ## A module split in two
 
 `WasmBinary.assembleSplit` writes a module as two that are linked when they are instantiated: the **hot module**, the
-functions it is told are hot, and the **rest**. It is for a watching command, which is to compile for the machine
-only the functions of the files being edited
+functions it is told are hot, and the **rest**. It is for a watching command, which compiles for the machine only
+the functions of the files being edited
 ([Compiler architecture](../work-in-progress/compiler-architecture#what-was-lately-edited-apart-taken-first)).
-Nothing but a test chooses a hot function yet.
+A test build made by a process that keeps its builds is split so (`assembleEdited`, below); nothing else is.
 
 `HotModule.split` makes the two from the module's fields as they are read. The rest is the whole module but for the
 bodies of the hot functions. Each has a stub in its place, under its name, with its exports and the marker of its
@@ -354,6 +354,24 @@ it after the rest, with the rest's exports defined in the linker. `SpanTable.rea
 one, and gives a frame's place by the module the frame names (`SpanTable.placeIn`), so a stack through both reads as
 it does for the module whole. The served programs' runner, the linters' and the profiler don't link a hot module
 yet, and are never given one.
+
+**Which functions are hot** is the assembler's to say, for a test build of `nanyx test --watch` or the compile
+server (`WasmBinary.assembleEdited`, which `TestBuild.assemble` calls). It keeps each function of the last module
+by name, and a file that has had a function written differently since the process started is hot, by the marker of
+each function's definition: that is a file being edited, or one that holds an inlined copy of what is. The first
+build of a process has no hot file and is assembled whole. The build after a file's first edit is split, and its
+rest written with a stub for each of the file's functions. A build after that, which changes those functions
+alone, finds the rest it would write the one it wrote before, field for field (`HotModule.sameAll`), and gives that
+binary again with the new hot module beside it, so only the hot module is assembled. The rest carries a stamp,
+16 bytes in a custom section, `nanyx.rest`, made when it is assembled; the test runner keeps the rest it last
+compiled for the machine by its stamp (`WasmTester`'s `keptRest`), and compiles only the hot module. An edit that
+changes anything else of the module changes the rest, which is assembled and compiled again, and makes its file
+hot for the edits after. A module few of whose functions the last one had is another program's, and starts with no
+hot file. The hot files only grow while the process lives.
+
+On the program of 10,000 lines, an edit to a file edited before assembles in 3 ms where the whole module takes
+40 ms, with 15 ms to find what changed and compare the rest, and compiles for the machine in 2 ms where it takes
+55 ms (`Features/Binary/EditedAssemblyTests.fs`).
 
 A module is assembled whole when no function is hot, when it imports a table or a memory, or when a hot function
 names something of the module that the split does not find. The tests run programs
