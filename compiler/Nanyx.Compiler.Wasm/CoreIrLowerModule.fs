@@ -82,6 +82,9 @@ type internal Asked<'T>(key: SpecKey, bindings: Map<int, Ty>, how: Lowering, nam
     /// Whether it is counted among its definition's functions: one asked for is, and a definition lowered as it is
     /// defined is once something asks for it.
     member val Counted = false with get, set
+    /// The definitions lowered as they are defined that what it lowered to names, in order; null until they are asked
+    /// for, of a module that lowers only what its start function and exports reach.
+    member val Named: Asked<'T> array = null with get, set
 
 /// One function's asking for another: for which, at what and how.
 and [<Sealed; AllowNullLiteral>] internal Ask<'T>(entry: Asked<'T>, bindings: Map<int, Ty>, how: Lowering) =
@@ -130,8 +133,10 @@ type internal Kept<'T> =
       Numbered: System.Collections.Generic.HashSet<string>
       Definitions: (string * Expression) list
       DefinitionsByName: Map<string, Expression>
-      /// Whether each definition is lowered as it is defined, in the definitions' order (see `lowersAsDefined`).
-      AsDefined: bool array
+      /// Whether each definition a build has asked it of is lowered as it is defined (see `lowersAsDefined`).
+      AsDefined: System.Collections.Generic.Dictionary<string, bool>
+      /// Each definition's name, by the name it is written by in WebAssembly text.
+      BySanitized: Lazy<System.Collections.Generic.IDictionary<string, string>>
       /// The check of each source module the program was gathered from, by its key (see `ProgramSource`).
       Checks: System.Collections.Generic.Dictionary<string, int64>
       /// What lowering reads of the program as a whole.
@@ -176,7 +181,6 @@ let private lowering
         match kept with
         | None -> fun _ -> true
         | Some kept ->
-            if reachesOnly then raise (Abandoned "a start function or exports")
             if not (sameAnswer kept.Program program) then raise (Abandoned "what lowering reads of the whole program")
             let moduleOf = System.Collections.Generic.Dictionary<string, string>()
             for source in sources do
@@ -335,6 +339,7 @@ let private lowering
                 box (requestWith true span specKey bindings lowering).Name)
         current <- entry
         entry.Asks <- ResizeArray<Ask<'T>>()
+        entry.Named <- null
         System.Threading.Interlocked.Increment &LoweredAgain |> ignore
         let lowering = FunctionLowering(input, definitionsRead, moduleLowering, subst, key, request)
         currentSpan.Value <- fun () -> lowering.CurrentSpan
@@ -422,23 +427,31 @@ let private lowering
             names.[key] <- entry
             entry
 
-    if not input.TopLevel.IsEmpty then
-        goThroughWithRequests (unasked startFunctionName AsStart)
-
     // A generic definition is only lowered at the type arguments it is used at, and a lifted function where a closure
     // over it is made: what it captures is known there. A definition that declares contexts is lowered in its own form
     // only where a call asks for it (a function value, or a caller that does not know the instance), since a caller that
     // knows the instance calls a specialisation on it instead.
     let lowersAsDefined (name: string) =
         not (input.Lifted.ContainsKey name) && not (isGeneric name) && not (input.ContextParameters.ContainsKey name)
+    // Whether each definition it has been asked of is lowered as it is defined: of one an edit can't reach, as it was.
     let asDefined =
         match kept with
-        | None -> input.Definitions |> List.map (fst >> lowersAsDefined) |> Array.ofList
-        | Some kept -> input.Definitions |> List.mapi (fun index (name, _) -> if reached name then lowersAsDefined name else kept.AsDefined.[index]) |> Array.ofList
+        | None -> System.Collections.Generic.Dictionary<string, bool>()
+        | Some kept ->
+            for (name, _) in input.Definitions do
+                if reached name then kept.AsDefined.Remove name |> ignore
+            kept.AsDefined
+    let isAsDefined (name: string) =
+        match asDefined.TryGetValue name with
+        | true, flag -> flag
+        | false, _ ->
+            let flag = lowersAsDefined name
+            asDefined.[name] <- flag
+            flag
     let definition (name: string) = unasked name AsDefined
 
-    // What stands of what was kept: each function an edit can't reach that one that stands asks for as it is lowered,
-    // from the definitions lowered as they are defined.
+    // What stands of what was kept: each function an edit can't reach that is lowered as its definition says, at no
+    // types, which read nothing beyond its module's reach; and each that one that stands asks for as it is lowered.
     match kept with
     | Some _ ->
         let found = System.Collections.Generic.Stack<Asked<'T>>()
@@ -446,36 +459,49 @@ let private lowering
             if entry.Stands <> build && not (reached entry.Key.Definition) then
                 entry.Stands <- build
                 found.Push entry
-        input.Definitions
-        |> List.iteri (fun index (name, _) ->
-            if asDefined.[index] && not (reached name) then
-                match names.TryGetValue(SpecKey.plain name []) with
-                | true, entry -> stands entry
-                | false, _ -> ())
+        for entry in names.Values do
+            match entry.How with
+            | AsDefined when entry.Key.TypeArguments.IsEmpty && entry.Key.Known.IsEmpty && entry.Bindings.IsEmpty -> stands entry
+            | _ -> ()
         while found.Count > 0 do
             for ask in found.Pop().Asks do
                 if ask.Agrees then stands ask.Entry
     | None -> ()
 
+    if not input.TopLevel.IsEmpty then
+        goThroughWithRequests (unasked startFunctionName AsStart)
+
+    let bySanitized =
+        match kept with
+        | Some kept -> kept.BySanitized
+        | None -> lazy (input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict)
+    // The definitions lowered as they are defined that what `entry` lowered to names.
+    let namedBy (entry: Asked<'T>) =
+        if isNull entry.Named then
+            entry.Named <-
+                match entry.Result with
+                | Ok (func, _) ->
+                    named func
+                    |> List.choose (fun name ->
+                        match bySanitized.Value.TryGetValue name with
+                        | true, name when isAsDefined name -> Some (definition name)
+                        | _ -> None)
+                    |> Array.ofList
+                | Error _ -> [||]
+        entry.Named
     // Lowers each definition a function lowered since the last time names, and those they name.
-    let bySanitized = lazy (input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict)
     let mutable scanned = 0
     let lowerNamed () =
         while scanned < order.Count do
-            match order.[scanned].Result with
-            | Ok (func, _) ->
-                for name in named func do
-                    match bySanitized.Value.TryGetValue name with
-                    | true, name when lowersAsDefined name -> goThroughWithRequests (definition name)
-                    | _ -> ()
-            | Error _ -> ()
+            for entry in namedBy order.[scanned] do
+                goThroughWithRequests entry
             scanned <- scanned + 1
     if not reachesOnly then
-        input.Definitions
-        |> List.iteri (fun index (name, _) -> if asDefined.[index] then goThroughWithRequests (definition name))
+        for (name, _) in input.Definitions do
+            if isAsDefined name then goThroughWithRequests (definition name)
     else
         for name in input.Exported do
-            if lowersAsDefined name then goThroughWithRequests (definition name)
+            if isAsDefined name then goThroughWithRequests (definition name)
         lowerNamed ()
 
     // A definition may be generic only because an error left its type open. Unless it was specialised, it is lowered
@@ -551,7 +577,7 @@ let private lowering
             |> Map.ofList
           Failures = failures }
     // A build is kept where the order its functions were lowered in decided nothing but their order.
-    let keeps = not reachesOnly && failures.IsEmpty && not defaulted && input.TypeIds.Count = 0 && not sources.IsEmpty
+    let keeps = failures.IsEmpty && not defaulted && input.TypeIds.Count = 0 && not sources.IsEmpty
     let checks = System.Collections.Generic.Dictionary<string, int64>()
     for source in sources do
         checks.[source.Key] <- source.Check
@@ -566,6 +592,7 @@ let private lowering
                Definitions = input.Definitions
                DefinitionsByName = definitions
                AsDefined = asDefined
+               BySanitized = bySanitized
                Checks = checks
                Program = program
                Build = build }
