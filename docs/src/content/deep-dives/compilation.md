@@ -331,6 +331,45 @@ spares the 10 ms and the 74 MB that making one text of 18 million characters too
 text, the function that builds it and then its getter, is kept by the first's text for the same reason
 (`cachedValueText` in `CodeGenModule.fs`): made anew at every build, it was 290 functions read again each time.
 
+## Writing only what changed
+
+A build after an edit has nearly all the functions the build before had, the same objects, and writing the module
+still went through every one of them: to gather the module's tags and strings, to ask each function's kept text
+its questions again so that the tables were numbered as before, to gather the types that need a drop function, and
+to prune the text and place its data. A process that keeps its builds now keeps what a build wrote as well
+(`KeptTail.fs`): the tables as the build left them, each function's text, the rest of the module's text, and what
+the module was given besides its functions (`Given`: the options, the names definitions are written and exported
+by, the definitions that require contexts, the specialisations, the cached values, the owning entries, the
+functions as they were lowered and the start function). The next build, given the same, with functions of the
+names the last had, writes those that are other objects against the tables as they stand, and takes everything
+else as it was written (`KeptTail.fast`).
+
+That is the module a build from nothing writes only while the rest of the text is what it was, and the rest is made
+from more than the functions' code. So each function that changed must show the module what the one before it
+showed (`showsTheSame`), each thing asked of the one function as the module asks it of all:
+
+- its name, its parameters' types and its result;
+- the tags, strings, static closures, imports and static data it names, in their order (`CoreIrFacts`);
+- the types it needs a drop, promote, equality, ordering or hash function for, and the arrays it converts;
+- the closures it makes, the calls it makes of an owning entry, and whether it calls a handler's intrinsic;
+- whether it waits, and the functions it calls by name, from which the state machines follow
+  (`CoreIrSplitPoints.waitsOf`);
+- the files of the standard library its code is from.
+
+It is then written, and no table may have grown for it: a table slot, a record layout, the type of an indirect
+call. The runtime's helpers and the drop functions it calls may be others than it called, since what the rest is
+made from is which of them the module's functions call between them: each is kept with how many functions call it
+(`Users`), and the rest stands while none gains its first user or loses its last. Where any of this fails the whole
+module is written, as it always was. A release build, whose functions' use of their parameters follows from who
+calls them, a component, and a build with debug probes, which are numbered as they are written, are written whole
+every time.
+
+On the program of 10,000 lines this takes writing the module after an edit from about 50 ms to 2 ms. Of a corpus of
+68 edits to it, 56 were written so. The 12 that were not added a function, or changed a string: an edit that moves
+a test down a line changes the string its name and place are written in, and a top-level value that another
+function's message is made from changed the message. `Features/Core/KeptTailTests.fs` holds a build after an edit to
+writing one function, and each kind of edit, written either way, to the module a build from nothing writes.
+
 ## A module split in two
 
 `WasmBinary.assembleSplit` writes a module as two that are linked when they are instantiated: the **hot module**, the
@@ -340,9 +379,10 @@ the functions of the files being edited
 A test build made by a process that keeps its builds is split so (`assembleEdited`, below); nothing else is.
 
 `HotModule.split` makes the two from the module's fields as they are read. The rest is the whole module but for the
-bodies of the hot functions. Each has a stub in its place, under its name, with its exports and the marker of its
-definition, that passes its arguments on through a table of the rest's, `$__nanyx_hot_table`, with a
-`return_call_indirect`. So whatever in the rest names a hot function, a call, the function table's `elem` or an
+bodies of the hot functions. Each has a stub in its place, under its name and with its exports, that passes its
+arguments on through a table of the rest's, `$__nanyx_hot_table`, with a `return_call_indirect`. A stub has no
+marker of where its function is defined, which the hot module's table of places has: with one, an edit that moved
+the function down a line would change the rest. So whatever in the rest names a hot function, a call, the function table's `elem` or an
 export, names the stub and is written as it was, and the stub, which a tail call leaves, is on no stack. The rest
 exports what the hot functions name of it: its functions, its globals, its tables, its memory, and its start function
 in place of its start directive.
@@ -377,6 +417,15 @@ On the program of 10,000 lines, an edit to a file edited before assembles in 3 m
 40 ms, with 9 ms to find what changed and compare the rest, and compiles for the machine in 2 ms where it takes
 55 ms (`Features/Binary/EditedAssemblyTests.fs`). Finding what changed reads only what each function opens with,
 its exports, type and locals, and not its body.
+
+A test build is given to the assembler in its pieces, and the backend gives a function it didn't write again as the
+text it was, the same object ([Writing only what changed](#writing-only-what-changed)). So where the rest of the
+text is the object it was, the functions that changed are those whose texts are other objects, and nothing else is
+read (`changedAlone`): those texts are read, put in their places in the hot module that was kept
+(`HotModule.withChanged`), and that module is assembled, with the rest's binary as it was. It is done where each
+function that changed is hot, has the exports and the type it had, which its stub in the rest is written from, and
+names nothing of the rest that the hot module doesn't import yet. Anything else is the module read whole, as above.
+Reading the text and finding what changed went from 15 ms to under 1 ms for an edit to a hot file.
 
 A module is assembled whole when no function is hot, when it imports a table or a memory, or when a hot function
 names something of the module that the split does not find. The tests run programs

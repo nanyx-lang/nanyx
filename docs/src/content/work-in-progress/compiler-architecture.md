@@ -715,6 +715,7 @@ release, beside the compile times, and is not built.
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
 | What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, each pass's `FunctionMemo.Memo` of what it reads of a function, `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
+| What the hot module keeps of the last build until units are answers ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `KeptTail`, the tables and text a build wrote; the assembler's `Edited`, the files that are hot, the rest's fields and binary and the hot module's; the runner's `keptRest`; `Package.findIn`'s package found before | The engine and the link: a unit's text is its answer, numbers are the link's, and what is hot is a rule of the link's |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
 | `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
 | `TestChanges`, `WatchedTests`: which tests an edit reaches, for a watching command, in memory | `Reach` and `Outcome` |
@@ -1336,7 +1337,7 @@ the program of 10,000 lines, before it is merged, and the comparison is kept as 
 
 | Step | What is done | Done when |
 |---|---|---|
-| 2.1 Text and tables for the functions that changed | The backend keeps what the last build wrote: the tables it numbered tags, record layouts and table slots in, each function's text, and the rest of the module's. A build whose functions have the names they had writes the text of those that are other objects, against the tables as they stand, and the assembler puts those in the hot module it kept. A change to anything the rest of the text is made from, a new number, a string, a helper, a drop function, is the whole build. | An edit to a body in a hot file writes the functions it changed and no other, and assembles the hot module alone. The pieces are those the whole build writes. |
+| 2.1 Text and tables for the functions that changed. **Done** | The backend keeps what the last build wrote: the tables it numbered tags, record layouts and table slots in, each function's text, and the rest of the module's. A build whose functions have the names they had writes the text of those that are other objects, against the tables as they stand, and the assembler puts those in the hot module it kept. A change to anything the rest of the text is made from, a new number, a string, a helper, a drop function, is the whole build. | An edit to a body in a hot file writes the functions it changed and no other, and assembles the hot module alone. The pieces are those the whole build writes. |
 | 2.2 Names and an order that don't follow the order of lowering | A specialisation is named by what it is of and at, with no count, and a definition's specialisations are in the order of their names ([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps), the third thing settled). | Over the suite, a program lowered with its definitions in the opposite order has the same functions, in the same order. |
 | 2.3 Lowering the definitions that changed | Lowering keeps each function it made with what it asked for, and a build lowers the definitions of the modules checked again, the specialisations of those definitions, and what they newly ask for. What nothing asks for any more is left out, as a whole build leaves it out. | An edit to a body lowers its module's definitions and no other. A budget: the definitions of the modules checked again. |
 | 2.4 What lowering reads, by unit | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
@@ -1344,6 +1345,27 @@ the program of 10,000 lines, before it is merged, and the comparison is kept as 
 
 With all five an edit is its check, the tests' root, and some tens of milliseconds of the backend: 0.25 s or less
 on the program this page measures, which is step 2's "done when".
+
+**Step 2.1 is done** ([Writing only what changed](../deep-dives/compilation#writing-only-what-changed)). The edit
+this page measures went from 0.42 s to 0.32 s, generating from 0.24 s to 0.17 s: writing the module's text and
+tables from about 50 ms to 2 ms, and reading it and finding what changed, in the assembler, from 15 ms to under
+1 ms. It was compared with the whole build before it was merged, on a branch that writes the whole module beside
+each one written this way: over the suite, 94 builds that followed another of the same functions on their thread
+were written so, and over a corpus of 68 edits to the program of 10,000 lines, 56. Every one was the module the
+whole build wrote, text for text, and each of the 48 hot modules assembled from the changed functions alone was the
+one the split of the whole module gave. Three things it showed are for the steps after:
+
+- **A string is the commonest reason for the whole build.** An edit that moves a test down a line changes the
+  string its place is written in, and a module's strings are its data, which the rest holds. So an edit to a test
+  file that adds a line is the whole build today. It is step 3 of
+  [the hot module's own steps](#what-was-lately-edited-apart-taken-first), data that is the hot module's own, and
+  is worth taking before the passes.
+- **A function's text is the function and its exports**, and a cached value's is two functions: the assembler takes
+  both.
+- **What is counted and not compared.** The runtime's helpers and the drop functions a function calls are counted
+  by how many functions call each, so that an edit which takes a subtraction out of a function is still written
+  alone. The module's facts whose order matters, its strings among them, are compared function by function, since
+  an earlier function that stops naming one moves it.
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what
 makes that build quick, and comes after. And nothing of this is kept on disk: a new process builds the whole
