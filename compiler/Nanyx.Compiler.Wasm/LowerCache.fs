@@ -44,13 +44,18 @@ let mutable private build = 0
 /// `EmitCache.Enabled`).
 let mutable Enabled = false
 
-/// Starts a build whose lowering reads `current` of the module as a whole: the cache is emptied if that has changed, and
-/// an entry no build has used since the one before last is dropped.
+/// Starts a build whose lowering reads `current` of the module as a whole: the cache is emptied if that has changed.
 let startBuild (current: obj) =
     if Enabled then
-        let now = Interlocked.Increment &build
         if not (sameAnswer settings current) then entries.Clear()
         settings <- current
+
+/// Starts a build that lowers the whole program: an entry no such build has used since the one before last is dropped.
+/// A build that lowers only what an edit reaches (see `CoreIrLowerModule.Kept`) asks the cache of little, and what it
+/// doesn't ask of is still the program's.
+let startWhole () =
+    if Enabled then
+        let now = Interlocked.Increment &build
         for pair in entries do
             if pair.Value.Used < now - 2 then entries.TryRemove pair.Key |> ignore
 
