@@ -991,6 +991,8 @@ module Package =
     /// each file's full path as its compile starts, in the order the files are compiled, and each module's check as it
     /// starts and ends, so a caller can show where a slow build is and how long each module took.
     let buildReporting (listener: CompileListener) (package: Package) : PackageBuild =
+        // Each file is read once for the build, however many kept checks ask whether it is as they read it.
+        use _ = SharedFiles.readingOnce ()
         let modules = modules package
         // The root of a program made of parts is compiled last, when what it imports is checked.
         let root = modules.EntryRoot |> Option.map _.Path |> Option.toList

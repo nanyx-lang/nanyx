@@ -189,6 +189,7 @@
     <Compile Include="Features\Imports\ParallelCheckTests.fs" />
     <Compile Include="Features\Imports\WorldTests.fs" />
     <Compile Include="Features\Imports\PackageReadWhileSavedTests.fs" />
+    <Compile Include="Features\Imports\ReadOnceTests.fs" />
     <Compile Include="Features\Imports\PartialModuleTests.fs" />
     <Compile Include="Features\Imports\ImportedTypeTests.fs" />
     <Compile Include="Features\Imports\ReachedTypeTests.fs" />

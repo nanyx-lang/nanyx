@@ -460,6 +460,8 @@ internal static partial class CliCommands
     private static TestProgram? BuildTests(Shell shell, string? single, bool json, bool release, bool timings, bool filesInMemory, bool noTraces, Trace? replaying, DebugMode? debug, bool coverage, bool stdlib, LaterLints? lintsLater, out int exitCode)
     {
         exitCode = 0;
+        // The package's build and the compile of the root its tests run from read each file once between them.
+        using var readingOnce = SharedFiles.readingOnce();
 
         string name;
         string? packageRoot;
