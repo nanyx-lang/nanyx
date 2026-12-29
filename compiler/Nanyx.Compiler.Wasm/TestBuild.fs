@@ -43,7 +43,7 @@ and private assembleAfresh (options: WasmOptions) (typed: TypedModule) : Result<
     tryTranspileTypedModuleWith (asBuilt options) typed
     |> Result.mapError DocTests.originalDiagnostic
     |> Result.map (fun wat ->
-        WasmBinary.assemble wat
+        WasmBinary.assembleEdited wat
         |> WasmBinary.withTests (
             typed.Tests
             |> List.map (fun test ->

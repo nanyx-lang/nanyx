@@ -1124,6 +1124,16 @@ let assemble (wat: string) : byte array =
 /// The name of the custom section the rest of a module that was split holds its hot module in (see `assembleSplit`).
 let hotModuleName = "nanyx.hot"
 
+/// `rest`, the binary of the rest of a module split in two, with `hot`, the hot module's, in the custom section
+/// `hotModuleName` after its others.
+let private withHot (hot: byte array) (rest: byte array) : byte array =
+    let out = Bytes(rest)
+    let held = Bytes()
+    name held hotModuleName
+    held.AddRange hot
+    section out 0uy held
+    out.ToArray()
+
 /// The module that the WebAssembly text `wat` writes, split in two (see `HotModule`): the binary format of the rest,
 /// with that of the hot module, the functions `isHot` chooses by their fields, in the custom section `hotModuleName`
 /// after its others, for the runtime to instantiate after it (see `Nanyx.Runtime.HotModules`). A module with no hot
@@ -1135,13 +1145,101 @@ let assembleSplit (isHot: SExpr -> bool) (wat: string) : byte array =
         match HotModule.split isHot fields with
         | None -> assembleFields None keptBodies fields
         | Some split ->
-            let hot = assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot
-            let out = Bytes(assembleFields None keptBodies split.Rest)
-            let held = Bytes()
-            name held hotModuleName
-            held.AddRange hot
-            section out 0uy held
-            out.ToArray()
+            withHot (assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot) (assembleFields None keptBodies split.Rest)
+
+/// The name of the custom section the rest of a module `assembleEdited` split holds its stamp in: 16 bytes, made anew
+/// each time the rest is assembled, so that the rest of two modules with the same stamp is the same module, and the
+/// runtime, which has compiled it for the machine, need not again (see `Nanyx.Runtime.WasmTester`).
+let restStampName = "nanyx.rest"
+
+/// What `assembleEdited` keeps from one build of a program to the next.
+type private Edited() =
+    /// Each named function of the last module, by its name, as the field it was read from.
+    member val Functions = Dictionary<string, SExpr>() with get, set
+    /// The files that have had a function change since the process started, as the functions' markers name them.
+    member val HotFiles = HashSet<string>()
+    /// The fields of the last rest assembled, and its binary, with its stamp.
+    member val Rest: (SExpr list * byte array) option = None with get, set
+
+let private edited = Edited()
+
+/// Forgets what `assembleEdited` has kept, as a new process has nothing, for the tests.
+let internal forgetEdits () =
+    lock edited (fun () ->
+        edited.Functions <- Dictionary()
+        edited.HotFiles.Clear()
+        edited.Rest <- None)
+
+/// How many times `assembleEdited` gave the rest it had assembled before, for the tests.
+let mutable RestsKept = 0
+
+/// The file the function written as `field` was defined in, as its marker names it, if it has one. The marker is first
+/// in the function's body, or in the loop that is its body, for one that calls itself (see `CoreIrEmitSelfCalls.loop`).
+let private definedIn (field: SExpr) =
+    let marked (items: SExpr list) = items |> List.tryPick (function Defined(file, _) -> Some file | _ -> None)
+    match field with
+    | List items ->
+        marked items
+        |> Option.orElseWith (fun () -> items |> List.tryPick (function List(Atom "loop" :: inner) -> marked inner | _ -> None))
+    | _ -> None
+
+/// `assemble`, for a process that builds the same program again after each edit to it, as `nanyx test --watch` does:
+/// the module is split in two (see `HotModule`), its hot functions those defined in a file that has had a function
+/// change since the process started, which is a file being edited, or one that holds a copy of what is. So the build
+/// after a file's first edit writes the rest with a stub for each of the file's functions, and a build after that,
+/// which changes those functions alone, finds the rest the one it wrote before, field for field, and gives that
+/// binary again with the hot module beside it: only the hot module is assembled, and only it is compiled for the
+/// machine. An edit that changes anything else of the module changes the rest, which is then assembled again, and is
+/// right as the whole build is. A process that doesn't keep its builds (see `LastBuild`) assembles the module whole.
+let assembleEdited (wat: string) : byte array =
+    if not LastBuild.Enabled then assemble wat
+    else
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
+    Nanyx.LargeStack.run <| fun () ->
+    lock edited <| fun () ->
+        let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> fieldsOf wat)
+        Nanyx.Phases.nextStep "finding the functions an edit changed"
+        let functions = Dictionary<string, SExpr>()
+        match fields with
+        | [ List(Atom "module" :: items) ] ->
+            for field in items do
+                match field with
+                | List(Atom "func" :: Atom id :: _) when id.StartsWith "$" -> functions.[id] <- field
+                | _ -> ()
+        | _ -> ()
+        // A module few of whose functions the last had is another program's, which has no file edited yet. So is the
+        // first module of the process.
+        let known = functions.Keys |> Seq.filter edited.Functions.ContainsKey |> Seq.length
+        if known * 2 < functions.Count then
+            edited.HotFiles.Clear()
+            edited.Rest <- None
+        else
+            for KeyValue(id, field) in functions do
+                match edited.Functions.TryGetValue id with
+                | true, before when HotModule.same before field -> ()
+                | _ -> definedIn field |> Option.iter (fun file -> edited.HotFiles.Add file |> ignore)
+        edited.Functions <- functions
+        let isHot (field: SExpr) = definedIn field |> Option.exists edited.HotFiles.Contains
+        match (if edited.HotFiles.Count = 0 then None else HotModule.split isHot fields) with
+        | None ->
+            edited.Rest <- None
+            assembleFields None keptBodies fields
+        | Some split ->
+            let rest =
+                match edited.Rest with
+                | Some(before, rest) when HotModule.sameAll before split.Rest ->
+                    System.Threading.Interlocked.Increment &RestsKept |> ignore
+                    rest
+                | _ ->
+                    let out = Bytes(assembleFields None keptBodies split.Rest)
+                    let stamp = Bytes()
+                    name stamp restStampName
+                    stamp.AddRange(Guid.NewGuid().ToByteArray())
+                    section out 0uy stamp
+                    let rest = out.ToArray()
+                    edited.Rest <- Some(split.Rest, rest)
+                    rest
+            withHot (assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot) rest
 
 /// The name of the custom section a test build lists its tests in (see `withTests`).
 let testTableName = "nanyx.tests"

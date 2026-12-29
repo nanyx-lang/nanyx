@@ -39,6 +39,24 @@ type Split =
     { Rest: SExpr list
       Hot: SExpr list }
 
+/// Whether `a` and `b` are written the same: the same object, as a field read from a text kept from the build before
+/// is (see `WatSyntax.readPieces`), or equal, a string's bytes compared as a block.
+let rec same (a: SExpr) (b: SExpr) : bool =
+    obj.ReferenceEquals(a, b)
+    || match a, b with
+       | List a, List b -> sameAll a b
+       | Text a, Text b -> System.MemoryExtensions.SequenceEqual(System.ReadOnlySpan a, System.ReadOnlySpan b)
+       | (List _ | Text _), _
+       | _, (List _ | Text _) -> false
+       | a, b -> a = b
+
+/// Whether the nodes of `a` and of `b` are written the same, each as the one in its place.
+and sameAll (a: SExpr list) (b: SExpr list) : bool =
+    match a, b with
+    | [], [] -> true
+    | first :: a, second :: b -> same first second && sameAll a b
+    | _ -> false
+
 let private isList (keyword: string) (node: SExpr) =
     match node with
     | List(Atom head :: _) -> head = keyword
