@@ -85,7 +85,10 @@ type SpanTable =
           Library: Set<string>
           /// The name each function is written by in the source, by its name in the module's name section, where they
           /// differ: `perimeter` for `shapes_perimeter`, `list.fold` for `list_fold#int`.
-          Written: Map<string, string> }
+          Written: Map<string, string>
+          /// The stretches of code of the module's hot module and their places, as `Starts` and `Places` are the
+          /// module's own, where it was split in two (see `Transpiler.Wasm.HotModule`).
+          Hot: (int array * InlinedFrame list array) option }
 
 module SpanTable =
     /// The name of the custom section that holds the table.
@@ -123,8 +126,16 @@ module SpanTable =
                 else find (contents + size)
         find 8
 
-    /// The table of the module in the binary format `wasm`, if it has one.
-    let read (wasm: byte array) : SpanTable option =
+    /// The name of the custom section the rest of a module split in two holds its hot module in (see
+    /// `Transpiler.Wasm.WasmBinary.hotModuleName`), and the name a frame of a stack gives the hot module.
+    let hotModuleName = "nanyx.hot"
+
+    /// The hot module of the module in the binary format `wasm`, if it was split in two.
+    let hotModule (wasm: byte array) : byte array option =
+        customSection hotModuleName wasm |> Option.map (fun (start, finish) -> wasm.[start .. finish - 1])
+
+    /// The table the module in the binary format `wasm` holds itself, if it has one.
+    let private readOwn (wasm: byte array) : SpanTable option =
         try
             customSection sectionName wasm
             |> Option.map (fun (start, finish) ->
@@ -192,8 +203,29 @@ module SpanTable =
                     | _ -> probe
                 for id in List.ofSeq probes.Keys do
                     probes.[id] <- entryNamed probes.[id]
-                { Starts = entries |> Array.map fst; Places = entries |> Array.map snd; Probes = probes; Definitions = definitions; Library = library; Written = written })
+                { Starts = entries |> Array.map fst; Places = entries |> Array.map snd; Probes = probes; Definitions = definitions; Library = library; Written = written; Hot = None })
         with :? IndexOutOfRangeException -> None
+
+    /// The table of the module in the binary format `wasm`, if it has one. A module split in two has one table of both
+    /// modules': the probes, the definitions and the names of the hot module's beside its own, and the hot module's
+    /// places apart, which `placeIn` reads.
+    let read (wasm: byte array) : SpanTable option =
+        match readOwn wasm, hotModule wasm |> Option.bind readOwn with
+        | own, None -> own
+        | own, Some hot ->
+            let own =
+                own
+                |> Option.defaultValue
+                    { Starts = [||]; Places = [||]; Probes = Collections.Generic.Dictionary(); Definitions = Collections.Generic.Dictionary(); Library = Set.empty; Written = Map.empty; Hot = None }
+            for KeyValue(id, probe) in hot.Probes do
+                own.Probes.[id] <- probe
+            for KeyValue(functionName, place) in hot.Definitions do
+                own.Definitions.[functionName] <- place
+            Some
+                { own with
+                    Library = Set.union own.Library hot.Library
+                    Written = Map.foldBack Map.add hot.Written own.Written
+                    Hot = Some(hot.Starts, hot.Places) }
 
     /// The name the function the module's name section calls `functionName` is written by in the source, if the table
     /// has it: it has none for one whose name is its name in the source, or one the compiler made up.
@@ -252,10 +284,21 @@ module SpanTable =
         | true, found -> Some found
         | _ -> None
 
-    /// The place of the code at `offset` in the module, the place of the stretch it is in: empty when it has none.
-    let placeAt (table: SpanTable) (offset: int) : InlinedFrame list =
-        match Array.BinarySearch(table.Starts, offset) with
-        | found when found >= 0 -> table.Places.[found]
+    /// The place of the code at `offset` among the stretches that start at `starts`, whose places are `places`: the
+    /// place of the stretch it is in, empty when it has none.
+    let private placeAmong (starts: int array) (places: InlinedFrame list array) (offset: int) : InlinedFrame list =
+        match Array.BinarySearch(starts, offset) with
+        | found when found >= 0 -> places.[found]
         // Not the start of a stretch: the complement of the index of the next one.
-        | missing when ~~~missing > 0 -> table.Places.[~~~missing - 1]
+        | missing when ~~~missing > 0 -> places.[~~~missing - 1]
         | _ -> []
+
+    /// The place of the code at `offset` in the module, the place of the stretch it is in: empty when it has none.
+    let placeAt (table: SpanTable) (offset: int) : InlinedFrame list = placeAmong table.Starts table.Places offset
+
+    /// The place of the code at `offset` in the module a frame of a stack names `moduleName`: the hot module of one
+    /// split in two, or the module itself.
+    let placeIn (table: SpanTable) (moduleName: string) (offset: int) : InlinedFrame list =
+        match table.Hot with
+        | Some(starts, places) when moduleName = hotModuleName -> placeAmong starts places offset
+        | _ -> placeAt table offset

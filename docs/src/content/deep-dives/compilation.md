@@ -327,6 +327,38 @@ finds the pieces a text was joined from by the text itself, where builds are kep
 (`Features/Binary/ModulePiecesTests.fs`). For an edit to one file of that program, pruning, placing and reading
 went from 0.11 s to 0.04 s, the joining with them.
 
+## A module split in two
+
+`WasmBinary.assembleSplit` writes a module as two that are linked when they are instantiated: the **hot module**, the
+functions it is told are hot, and the **rest**. It is for a watching command, which is to compile for the machine
+only the functions of the files being edited
+([Compiler architecture](../work-in-progress/compiler-architecture#what-was-lately-edited-apart-taken-first)).
+Nothing but a test chooses a hot function yet.
+
+`HotModule.split` makes the two from the module's fields as they are read. The rest is the whole module but for the
+bodies of the hot functions. Each has a stub in its place, under its name, with its exports and the marker of its
+definition, that passes its arguments on through a table of the rest's, `$__nanyx_hot_table`, with a
+`return_call_indirect`. So whatever in the rest names a hot function, a call, the function table's `elem` or an
+export, names the stub and is written as it was, and the stub, which a tail call leaves, is on no stack. The rest
+exports what the hot functions name of it: its functions, its globals, its tables, its memory, and its start function
+in place of its start directive.
+
+The hot module imports those under `nanyx:rest`, defines the hot functions as they were written, which call each
+other directly, and puts them in the rest's table with an `elem` of its own. It has the start directive, on the
+start function it imports. So instantiating it after the rest links the two and runs the program. Its name section
+names it `nanyx.hot`, and it has its own table of places.
+
+The rest holds the hot module's binary in a custom section, `nanyx.hot`, so a split module is one file, as a whole
+one is. The runner and the test runner (`WasmRunner.linkHot`) compile the section, if it is there, and instantiate
+it after the rest, with the rest's exports defined in the linker. `SpanTable.read` reads both modules' tables as
+one, and gives a frame's place by the module the frame names (`SpanTable.placeIn`), so a stack through both reads as
+it does for the module whole. The served programs' runner, the linters' and the profiler don't link a hot module
+yet, and are never given one.
+
+A module is assembled whole when no function is hot, when it imports a table or a memory, or when a hot function
+names something of the module that the split does not find. The tests run programs
+whole and split, with their own functions hot and with all the others, and compare what they print and how they
+stop, a crash's stack with it (`Features/Binary/HotModuleTests.fs`).
 The tests run programs that print, trap, make a million tail calls, and use closures, records and tags from the binary
 and the text and compare what they do (`Features/Binary/WasmBinaryTests.fs`), assemble every end-to-end test's module
 and validate it, and run the memory-checked examples from both. Every module a test compiles with `transpileWatWith` is
