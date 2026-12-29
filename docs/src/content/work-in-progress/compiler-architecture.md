@@ -1245,9 +1245,13 @@ What reaches it is a rule of the link's that [Linking](#linking) already allows,
 the unit is an answer: **what was lately edited is an output module of its own.** A watching command compiles the
 source modules edited in its session, the hot ones, into a small WebAssembly module, and leaves the rest of the
 program as the module its last whole build made, compiled for the machine once. The two are linked when they are
-instantiated. The hot module imports the rest's memory, table, globals and the functions it calls. The rest calls a
-hot function through a slot of the shared table, filled in once the hot module is instantiated, since imports make
-no cycle. So the rest is built again when a module first becomes hot, a whole build, and not for an edit after.
+instantiated. The hot module imports the rest's memory, tables, globals and the functions it calls. The rest calls a
+hot function through a slot of a table of its own, which the hot module fills as it is instantiated, since imports
+make no cycle: the rest has a stub in place of each hot function, under its name, that passes the call on, so
+nothing else of the rest is written differently
+([A module split in two](../deep-dives/compilation#a-module-split-in-two)). So the rest is made again when a module
+first becomes hot, and not for an edit after; and it is made from the text of the whole build by putting the stubs
+in, which is assembling and compiling for the machine, with none of the backend's passes.
 
 Two measurements say it holds, on the program of 10,000 lines:
 
@@ -1272,9 +1276,19 @@ a tag, a record's layout, until step 3 below. It is the fingerprint of what a un
 
 | Step | What is done | Done when |
 |---|---|---|
-| 1. The compiler writes both modules | Given the source modules that are hot, the backend writes the hot module and the rest, with the calls between them as above, and the runner instantiates the two. Nothing chooses a hot module yet but a test. | Each program the suite runs, built with one of its source modules hot, prints and exits as it does built whole: [rule 10](#the-rules)'s guard, for this split. |
+| 1. The compiler writes both modules. **Done**, for the runner and the test runner | Given the functions that are hot, the assembler writes the hot module and the rest (`HotModule.split`, `WasmBinary.assembleSplit`), and the runner and the test runner instantiate the two. Nothing chooses a hot function yet but a test. | Each program the suite runs, built with one of its source modules hot, prints and exits as it does built whole: [rule 10](#the-rules)'s guard, for this split. Checked on 29 December 2026 by assembling every module the suite assembles split, three ways (see below). |
 | 2. A watching command uses it | The modules edited in the session are hot. An edit that leaves what they show as it was writes, compiles and links the hot module alone. | The edit to the program of 10,000 lines that these pages measure is 0.25 s or less. A budget: such an edit goes through the hot modules' functions and no other. |
 | 3. New numbers and data in the hot module | A string, a tag, a layout or a top-level value an edit adds is the hot module's own, numbered after the rest's ([Linking](#linking), numbers that only grow). | An edit that adds each of those takes the fast way, and prints what a whole build prints. |
+
+**Step 1's check.** The whole suite was run with every module it assembles split, on a branch that is not merged:
+once with each program's own functions hot, once with the standard library's, and once with every other function
+hot whatever it is, the runtime's helpers among them. The last split 3,542 of the 4,118 modules assembled, the
+others being ones with no function to choose or that a split doesn't carry. Of the 4,440 tests in the project that
+runs programs, 4,376, 4,380 and 4,359 passed. Every one that failed is of three kinds, none a program that ran differently: a program run by a runner
+that does not link a hot module, the served programs', the browser host's page in the tests, the linters' and the
+profiler; a test that counts what the assembler kept, or compares its bytes; and the test of a function of 8,000
+locals, which fails as often whole. So the split is right for the programs `nanyx run` and `nanyx test` run, which
+are the ones step 2 splits. The served programs' runner is taught to link when `nanyx serve` is to use it.
 
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what

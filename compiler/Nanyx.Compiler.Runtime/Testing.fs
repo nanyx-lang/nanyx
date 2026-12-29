@@ -159,7 +159,8 @@ module WasmTester =
         | Some _, _ -> ran
 
     /// Runs the test at `index`, `test`, of the build `module'`, compiled for `engine` with the epoch interruption that
-    /// stops it after `timeout`, its places in `table`, with `seed`, on a thread with the stack a program runs with. A
+    /// stops it after `timeout`, with its hot module `hot` if it was split in two (see `WasmRunner.linkHot`), its
+    /// places in `table`, with `seed`, on a thread with the stack a program runs with. A
     /// test marked `@test(#io)` runs in `directory`, which it may read and write, with the environment variables
     /// `variables`; any other reaches no directory and sees none. A build that exports its start function, by `start`,
     /// has it called once it is instantiated, and its calls of what is outside it go through the wrappers `recording`
