@@ -19,6 +19,45 @@ let ``Every expression within one is listed, each before those within it and bef
         [ "{ a -> f(a, [1, a + 2]) }"; "f(a, [1, a + 2])"; "a, [1, a + 2]"; "a"; "[1, a + 2]"; "1"; "a + 2"; "a"; "2" ],
         listed)
 
+/// A module with a type of its own, and a def whose block declares another.
+let private withLocalType =
+    normalized """type Top = (n: int)
+
+def total = { n: int ->
+  type Pair = (int, int)
+  def p: Pair = (n, n + 1)
+  def (a, b) = p
+  a + b
+}
+
+def other = { n: int -> n + 1 }
+"""
+
+let private typeNames (module': Module) =
+    SyntaxTree.typeDefinitions module'
+    |> List.choose (function
+        | TypeDef(name, _, _, _) -> Some name
+        | _ -> None)
+
+[<Fact>]
+let ``A module's type definitions are its own, then those the blocks of its definitions declare`` () =
+    match Compiler.parse withLocalType with
+    | Ok module' -> Assert.Equal<string list>([ "Top"; "Pair" ], typeNames module')
+    | Error errors -> failwith $"%A{errors}"
+
+[<Fact>]
+let ``The type definitions a definition declares are found once for it, and again for a definition that is another`` () =
+    // They are kept with the definition's value (see `SyntaxTree.typeDefinitions`): a build that has the definitions the
+    // build before had, the same objects, walks none of them, and is given what the walk found.
+    let declared (module': Module) = SyntaxTree.typeDefinitions module' |> List.last
+    match Compiler.parse withLocalType, Compiler.parse withLocalType with
+    | Ok module', Ok again ->
+        Assert.Same(declared module', declared module')
+        // The same text parsed again is other definitions.
+        Assert.NotSame(declared module', declared again)
+        Assert.Equal<string list>([ "Top"; "Pair" ], typeNames again)
+    | other -> failwith $"%A{other}"
+
 [<Fact>]
 let ``An expression nested a hundred thousand deep is listed without running out of stack`` () =
     // Each level is the left operand of the next, as a chain of operators parses (#1460).
