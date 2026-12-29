@@ -58,6 +58,18 @@ module SharedFiles =
             { new System.IDisposable with
                 member _.Dispose() = readOnce.Value <- None }
 
+    /// What is told of each file opened in this flow of control, if its opens are counted (see `countingOpens`).
+    let private opened = System.Threading.AsyncLocal<(string -> unit) option>()
+
+    /// Has `told` told of each file `readText` opens from now on, in this flow of control and the threads and tasks it
+    /// starts, until what it gives is disposed: not of a read given from one before (see `readingOnce`). For the tests,
+    /// which hold a build to opening each file once.
+    let internal countingOpens (told: string -> unit) : System.IDisposable =
+        let before = opened.Value
+        opened.Value <- Some told
+        { new System.IDisposable with
+            member _.Dispose() = opened.Value <- before }
+
     /// The text of `path`, as `File.ReadAllText` reads it (UTF-8 unless a byte order mark says otherwise), letting
     /// another process write or delete it meanwhile; or of the file a build made up at `path` (see `generate`); or
     /// what the build under way read of it before (see `readingOnce`).
@@ -83,7 +95,7 @@ module SharedFiles =
             text
         | None ->
         try
-
+            opened.Value |> Option.iter (fun told -> told path)
             use stream = openRead path
             use reader = new StreamReader(stream, Encoding.UTF8, true)
             let text = reader.ReadToEnd()

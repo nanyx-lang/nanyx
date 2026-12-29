@@ -1112,7 +1112,7 @@ listed are thirty of a millisecond or two each. The edit is 0.66 s:
 
 | Part of an edit | Time | What would take it away |
 |---|---|---|
-| Checking: finding each file's kept check, checking one, writing its check out | 0.10 s | A check that is a definition's ([stage 6](#the-order-of-work)), and the parked steps of 2.5; 0.02 s of it is writing the checked module out, which a watching command needn't wait for |
+| Checking: finding each file's kept check, checking one, writing its check out | 0.10 s, and 0.07 s since a build reads each file once (below) | A check that is a definition's ([stage 6](#the-order-of-work)), and the parked steps of 2.5; 0.02 s of it is writing the checked module out, which a watching command needn't wait for |
 | Lowering | 0.06 to 0.08 s | The unit as an answer, below |
 | Preparing, the passes, the module's tables, each function's text, support functions | 0.11 s | The unit as an answer, a pass at a time after lowering |
 | Pruning, joining, reading, assembling and writing the binary | 0.08 s | The link ([step 4.4](#stage-4-as-it-is-taken)): the binary written from the units' bytes |
@@ -1126,9 +1126,17 @@ package's files read again and again. A kept check stands while each file it rea
 asked the file system, so one build of the 93 files of this program opened them 1,346 times, and the compile of the
 root the tests run from another 617 times. A build reads each file once now
 ([The command line](../deep-dives/command-line#the-compile-server)): checking an edit went from 0.13 s to 0.07 s, and
-the edit from 0.67 s to 0.63 s. The root's compile, 60 to 100 ms of every edit for a module of one definition, is
-the next of them: it looks up the check of every module it imports again, merges their scopes, and gathers the
-program.
+the edit from 0.67 s to 0.63 s. `ReadOnceTests.fs` counts the opens of a build that keeps its checks: one for each
+file.
+
+The root's compile was 60 to 100 ms of every edit, for a module of one definition, and is about 40 ms with the
+files read once: 2 ms finding the checks of the sixty modules it imports, 7 ms merging their scopes, 5 ms inferring
+its one definition, 20 ms gathering the program and writing it out, and 5 ms compiling it. Of the gathering, 8 ms
+was finding what the root reaches, by walking the body of each definition it reached for the names in it. What a
+definition reaches is its module's to say, so it is kept with the module's check, as its program's items are
+(`ModuleLinking.ownProgramReaches`), and gathering went from 22 ms to 14 ms. Over the two suites, 980,000
+definitions' reach taken from their modules was each what the walk gave. The rest of the root's compile is the
+program gathered into one, which goes when the backend takes each unit's own.
 
 Nothing else here is had by keeping one more thing with a function. Each part that is left is the whole program gone
 through to find the little that changed, and goes only when what did not change is not gone through at all. In
@@ -1189,6 +1197,17 @@ definition being lowered, a specialisation counted with the definition it is of.
   is first used as a value, by whichever unit does. A wrapper is the unit's that asks for it, as a specialisation
   is, and the link keeps one. The rest are the program's own unit, lowered at every build as the start function
   is today.
+
+**A unit skipped half way was built, and does not pay** (28 December 2026, not merged). Without the questions, a
+function was let stand unread where its unit's check, what each unit its unit imports shows, and what the program
+shows that is no unit's were each as they were: what a unit shows was cut from the program's tables at each build,
+and each of the three held as the object it was while it showed the same. After an edit to one file, 2,053 of 2,375
+functions stood so, and read again only what they ask for and their own definitions. Lowering went from about 60 ms
+to about 42 ms, and cutting and comparing what 114 units show cost 10 ms or more of that back. What is left of
+lowering is not reading again: 16 ms is the functions an edit reached and what the rest ask for, and 25 ms is going
+through every function at all, to name it, find it by its key, and build the tables of what was lowered. So no step
+short of step 4.3.3.4 is worth having for itself. Steps 4.3.3.2 and 4.3.3.3 are built with it, and compared as the
+table has them, but merged together: an untouched unit's functions are then not gone through.
 
 So the tables need not be cut as a step of their own, and step 4.3.3.2 is next. Six things the design left open
 were settled on 28 December 2026:

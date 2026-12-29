@@ -1039,13 +1039,25 @@ module Compiler =
                 // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
                 let measured = if not asImport && (ProgramGathering.holdsMeasured checkedAt programModules || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters gatheredTypes) else []
 
+                // What each gathered definition reaches is its module's to say, kept with the module's check.
+                let reaches =
+                    let homes = System.Collections.Generic.Dictionary<Expression, CheckedModule>(HashIdentity.Reference)
+                    for reached in programModules do
+                        for item in ModuleLinking.ownProgramItems reached do
+                            match item with
+                            | Kind (Def (ValueDef(_, _, _, value))) -> homes[value] <- reached
+                            | _ -> ()
+                    fun (value: Expression) ->
+                        match homes.TryGetValue value with
+                        | true, home -> Some (ModuleLinking.ownProgramReaches home value)
+                        | false, _ -> None
                 let inlined =
                     gathered
                     |> List.filter (function
                         | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
                         | _ -> true)
                     |> ModuleLinking.distinctDefinitions
-                    |> ModuleLinking.reachedItems instances backendOwn (gatheredComponentExports |> List.map _.Definition) measured
+                    |> ModuleLinking.reachedItems instances reaches backendOwn (gatheredComponentExports |> List.map _.Definition) measured
                 // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
                 // alias), each meaning the definition the environment settled on (an explicit import's over
                 // the prelude's), less the names the module declares at the top level itself.

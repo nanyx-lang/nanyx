@@ -256,7 +256,9 @@ of a package reads each of those files once (`SharedFiles.readingOnce`): a check
 while every file it read reads as it did, so each kept check asked for its own file and those of everything it
 imports, and a package of a hundred files opened them two thousand times for one build. A later read in the build is
 given the text the first read, of which the `KeptRun` is still told; a test build and the compile of the root its
-tests run from are one build for this. `RunProgram` gives it the assembled program at the same point it gives
+tests run from are one build for this. That root is compiled again at each build, since a module it imports was
+checked again, and finds what the program reaches: what each definition reaches by name is kept with its module's
+check (`ModuleLinking.ownProgramReaches`), so only the definitions of the modules checked again are walked for it. `RunProgram` gives it the assembled program at the same point it gives
 the hand-off one, if the build's diagnostics are empty, and it writes `<cache>/.runs/<hash of the key>.run`: the key, the
 manifests above where the run started, each package directory with a hash of the names of its source files, manifests
 and lockfile (`KeptRoots`, the directories `--watch` watches; none for a script that is no package's file), each file

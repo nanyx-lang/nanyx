@@ -290,7 +290,9 @@ module internal ModuleLinking =
     /// `MeasuredText.printerFunctions`), a dimension's attached `toString` among them. A member access `x.m` keeps
     /// nothing by `m`: it reads a field, and a read of a definition attached to `x`'s type is written as a call of that
     /// definition before this, as `xs.length` is `list.length(xs)` (#3634).
-    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
+    /// `reaches` gives what the value of an inlined definition reaches by name, for one whose module keeps it (see
+    /// `ownProgramReaches`): what it names, and the definitions the instances built for its calls are made of.
+    let internal reachedItems (instances: Map<NodeId, ContextInstance option list>) (reaches: Expression -> string list option) (own: Module) (exported: string list) (printers: string list) (inlined: TopLevelItem list) : TopLevelItem list =
         let bodies =
             inlined
             |> List.choose (function
@@ -352,7 +354,11 @@ module internal ModuleLinking =
             for name in roots do refer name
             while pending.Count > 0 do
                 let value = pending.Dequeue()
-                for name in SyntaxTree.referencedNames value @ synthesizedMembersIn instances value do refer name
+                let names =
+                    match reaches value with
+                    | Some names -> names
+                    | None -> SyntaxTree.referencedNames value @ synthesizedMembersIn instances value
+                for name in names do refer name
             reached
         // Each is reached by the name it is inlined under, and by the name its own module writes it by.
         let printing =
@@ -653,6 +659,25 @@ module internal ModuleLinking =
         keptProgramInstances.GetValue(checkedModule, fun _ ->
             let renames = programRenames checkedModule
             checkedModule.OwnInstances |> renameInstances (fun name -> renames |> Map.tryFind name |> Option.defaultValue name))
+
+    let private keptProgramReaches =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<Expression, string list>>()
+
+    /// What `value`, the value of one of a module's own definitions as a program holds it (see `ownProgramItems`),
+    /// reaches by name: the names it refers to, and the definitions the instances the checker built for its calls are
+    /// made of (see `reachedItems`). Both are the module's alone to say, so each is worked out once for the module, when
+    /// a program first reaches the definition: a program's root finds what it reaches at every build, and walked the
+    /// body of every definition it reached to do it.
+    let internal ownProgramReaches (checkedModule: CheckedModule) (value: Expression) : string list =
+        let kept =
+            keptProgramReaches.GetValue(checkedModule, fun _ ->
+                System.Collections.Concurrent.ConcurrentDictionary<Expression, string list>(HashIdentity.Reference))
+        match kept.TryGetValue value with
+        | true, names -> names
+        | false, _ ->
+            let names = SyntaxTree.referencedNames value @ synthesizedMembersIn (ownProgramInstances checkedModule) value
+            kept[value] <- names
+            names
 
     /// What names the own definitions of `checkedModule` where it is the root of a program: each under its name, as
     /// those of the modules it reaches are (see `ownProgramItems`). `rootProgram` then gives the module with them so:
