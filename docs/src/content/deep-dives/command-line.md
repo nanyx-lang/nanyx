@@ -368,6 +368,38 @@ lowered afresh. On examples/thaw under
 before the ids were paired, and lowering takes about 22 ms rather than 27; most of what is left is the module as a
 whole, its lambdas lifted and its contexts laid out, and replaying the reads.
 
+A build's lowering is kept whole as well (`CoreIrLowerModule.Kept`): every function it was asked for, with what
+each asked for in turn, the names taken, and how many functions each definition has. The next build of the program
+lowers again only what an edit can reach, and takes every other function as it stood, without replaying it:
+
+- **What an edit can reach** is the definitions of the modules checked again, of the modules that import one of
+  them, however far, and of the root, which every build makes anew. The program's root tells the backend the
+  modules it was gathered from, each with its check by a number (`ProgramSource`). A function of one of these is
+  lowered through the cache above.
+- **What stands** is a function of any other definition that was lowered as its definition says, at no types: its
+  definition and nodes are its module's, what it read of other definitions is of modules its module imports, and
+  what it read of the program as a whole, its settings, the functions with a wrapper, the context members nothing
+  reads, the members of the ambient contexts and the printers of its dimensions, is compared once a build. A
+  function made for a type, as a generic definition's at its type arguments or one that converts a value, stands
+  where a function that stands is the first to ask for it and asks for it as it was lowered, since everything it
+  was made from is then in reach of that function's module. One a function lowered again asks for first is
+  lowered again too, through the cache.
+- **The order is the whole build's.** The functions are gone through as a whole build lowers them: the start
+  function and what it asks for, then each definition a function names, or every definition where the module has
+  no start function. A function that stands passes on what it asked for, and the definitions it named, as its
+  lowering would have. So the functions come out in the order a whole build gives them, and each is lowered at
+  the types, and in the way, the first to ask for it asks. What no function asks for any more is left out.
+- **The whole program is lowered** where that order decides more than the order, or where what was kept can't
+  say: a definition added or taken away, a name made unlike another by a number, a definition asked for at more
+  types than it may be specialised at, a type numbered for a `Type` value, a function that can't be lowered, or
+  anything the program as a whole is read for that differs.
+
+On the program of 10,000 lines an edit to a body in a module only its tests import lowers 129 of 2,415 functions
+again, and lowering takes 8 ms rather than 65; an edit to a module most files import still lowers 2,107 again,
+from the cache. A cached lowering a build took as it stood is kept in the cache as one it used.
+`Features/Core/KeptLoweringTests.fs` holds each build to the module a build with nothing kept makes, and counts
+what an edit lowers again.
+
 Lambda lifting, which runs before lowering, keeps each definition as it lifted it, with the definition
 (`LambdaLifting.lift`): the definition lifted, the functions lifted out of it, the wrappers it asked for, and what
 lifting it read of the rest of the program, such as how many parameters a function it names has, whether a function

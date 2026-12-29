@@ -116,15 +116,16 @@ and [<Sealed; AllowNullLiteral>] internal Ask<'T>(entry: Asked<'T>, bindings: Ma
 /// that was not checked again, none of whose imports was either, read nothing that has changed: the definition and its
 /// nodes are its module's, what it read of other definitions is of modules its module imports, and what it read of the
 /// program as a whole is compared (`Program`). So it stands, and nothing it read is read again. A function made for a
-/// type, or of a generic definition at a type, stands when one that stands asked for it as it is lowered (see
-/// `Ask.Agrees`), since everything it is made from is then in reach of that one's module. The rest, the functions of the
-/// modules checked again and of those that import them, and what only they ask for, are lowered as a whole build lowers
-/// them: from the cache where what they read is as it was (see `LowerCache`), and afresh otherwise.
+/// type, or of a generic definition at a type, stands when one that stands is the first to ask for it, and asks for it
+/// as it is lowered (see `Ask.Agrees`), since everything it is made from is then in reach of that one's module. The
+/// rest, the functions of the modules checked again and of those that import them, and what they are the first to ask
+/// for, are lowered as a whole build lowers them: from the cache where what they read is as it was (see `LowerCache`),
+/// and afresh otherwise.
 ///
 /// The functions are gone through in the order a whole build lowers them, so that they come out in the order it
 /// gives them, and each is lowered as the first to ask for it in that order asks. Where the order decides more than
 /// that, the build is not lowered this way: a name made unlike another by a number, a definition with as many
-/// specialisations as it may have, a type numbered for a `Type` value, a function that stands first asked for otherwise.
+/// specialisations as it may have, a type numbered for a `Type` value.
 type internal Kept<'T> =
     { Names: System.Collections.Generic.Dictionary<SpecKey, Asked<'T>>
       /// The names taken: each definition's, and each made for a specialisation.
