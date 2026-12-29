@@ -133,6 +133,7 @@
     <Compile Include="CodeGenModule.fs" />
     <Compile Include="CodeGen.fs" />
     <Compile Include="WatSyntax.fs" />
+    <Compile Include="HotModule.fs" />
     <Compile Include="WasmBinary.fs" />
     <Compile Include="TestBuild.fs" />
     <Compile Include="LintBuild.fs" />

@@ -890,33 +890,35 @@ let private writeBody (assembler: Assembler) (func: Function) : Body =
       Parameters = assembler.Types.[func.Type].Parameters.Length
       Reads = reads }
 
-/// The bodies of the functions of the last module `assemble` assembled, while builds are kept (see `LastBuild`), each by
-/// the field it was read from.
-let mutable private keptBodies = Dictionary<SExpr, Body>(HashIdentity.Reference)
+/// The bodies of the functions of the last module assembled, while builds are kept (see `LastBuild`), each by the field
+/// it was read from.
+type private KeptBodies() =
+    member val Bodies = Dictionary<SExpr, Body>(HashIdentity.Reference) with get, set
+
+/// The bodies of the last module `assemble` assembled, or the last rest `assembleSplit` did.
+let private keptBodies = KeptBodies()
+
+/// The bodies of the last hot module `assembleSplit` assembled.
+let private keptHotBodies = KeptBodies()
 
 /// How many bodies `assemble` gave from those it kept, for the tests.
 let mutable BodiesKept = 0
 
-/// The binary format of the module that the WebAssembly text `wat` writes. A process that keeps its builds (see
-/// `LastBuild`) is given the body of a function written as the module before wrote it, where its code reads of this
-/// module what it read of that one: the same indexes for the names it uses and the types it writes out (see `Body`).
-/// It runs on a large stack (see `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if chain of 2,000
-/// branches is 2,000 `if`s, each in the `else` of the one before: more than a 1 MB stack holds.
-let assemble (wat: string) : byte array =
-    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
-    LastBuild.assembled wat <| fun () ->
-    Nanyx.LargeStack.run <| fun () ->
-        let assembler =
-            Nanyx.Phases.step "reading the text to assemble" (fun () ->
-                // A text the backend joined from its pieces is read by them, where builds are kept (see `ModulePieces`).
-                let assembler =
-                    Assembler(
-                        match ModulePieces.tryOf wat with
-                        | Some pieces when LastBuild.Enabled -> readPieces pieces
-                        | _ -> if LastBuild.Enabled then readKeeping wat else read wat)
-                assembler.Read()
-                assembler)
-        let earlier = keptBodies
+/// The fields the WebAssembly text `wat` reads as. A text the backend joined from its pieces is read by them, where
+/// builds are kept (see `ModulePieces`).
+let private fieldsOf (wat: string) : SExpr list =
+    match ModulePieces.tryOf wat with
+    | Some pieces when LastBuild.Enabled -> readPieces pieces
+    | _ -> if LastBuild.Enabled then readKeeping wat else read wat
+
+/// The binary format of the module whose fields are `fields`, named `moduleName` in its name section if it is given
+/// one. A process that keeps its builds (see `LastBuild`) is given the body of a function written as the module before
+/// in `keptBodies` wrote it, where its code reads of this module what it read of that one: the same indexes for the
+/// names it uses and the types it writes out (see `Body`).
+let private assembleFields (moduleName: string option) (keptBodies: KeptBodies) (fields: SExpr list) : byte array =
+        let assembler = Assembler(fields)
+        assembler.Read()
+        let earlier = keptBodies.Bodies
         let kept = Dictionary<SExpr, Body>(HashIdentity.Reference)
         // The functions' code first: a `call_indirect` or a block may add a type.
         let code = Bytes()
@@ -948,7 +950,7 @@ let assemble (wat: string) : byte array =
                 places.Add((out.Count + offset, frames))
             probes.AddRange body.Probes
             out.AddRange body.Bytes)
-        if LastBuild.Enabled then keptBodies <- kept
+        if LastBuild.Enabled then keptBodies.Bodies <- kept
         Nanyx.Phases.nextStep "writing the binary's sections"
         let globals = Bytes()
         vector globals assembler.Globals (fun out global' ->
@@ -1027,9 +1029,18 @@ let assemble (wat: string) : byte array =
         if assembler.Functions.Count > 0 then section out 10uy code
         if assembler.Data.Count > 0 then section out 11uy dataSegments
         // The name section: the functions' names, so that a backtrace names them.
-        if assembler.FunctionNamesByIndex.Count > 0 then
+        if assembler.FunctionNamesByIndex.Count > 0 || moduleName.IsSome then
             let names = Bytes()
             name names "name"
+            // The module's name comes first, where it has one.
+            match moduleName with
+            | Some moduleName ->
+                let named = Bytes()
+                name named moduleName
+                names.Add 0x00uy
+                unsigned names (uint64 named.Count)
+                names.AddRange named
+            | None -> ()
             let functionNames = Bytes()
             vector functionNames assembler.FunctionNamesByIndex (fun out (KeyValue(index, functionName)) ->
                 unsigned out (uint64 index)
@@ -1099,6 +1110,38 @@ let assemble (wat: string) : byte array =
                 unsigned out (uint64 written))
             section out 0uy table
         out.ToArray()
+
+/// The binary format of the module that the WebAssembly text `wat` writes (see `assembleFields`). It runs on a large
+/// stack (see `Nanyx.LargeStack`), as writing a folded instruction recurses once per level it nests, and an else-if
+/// chain of 2,000 branches is 2,000 `if`s, each in the `else` of the one before: more than a 1 MB stack holds.
+let assemble (wat: string) : byte array =
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
+    LastBuild.assembled wat <| fun () ->
+    Nanyx.LargeStack.run <| fun () ->
+        let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> fieldsOf wat)
+        assembleFields None keptBodies fields
+
+/// The name of the custom section the rest of a module that was split holds its hot module in (see `assembleSplit`).
+let hotModuleName = "nanyx.hot"
+
+/// The module that the WebAssembly text `wat` writes, split in two (see `HotModule`): the binary format of the rest,
+/// with that of the hot module, the functions `isHot` chooses by their fields, in the custom section `hotModuleName`
+/// after its others, for the runtime to instantiate after it (see `Nanyx.Runtime.HotModules`). A module with no hot
+/// function, or one a split doesn't carry, is assembled whole.
+let assembleSplit (isHot: SExpr -> bool) (wat: string) : byte array =
+    Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
+    Nanyx.LargeStack.run <| fun () ->
+        let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> fieldsOf wat)
+        match HotModule.split isHot fields with
+        | None -> assembleFields None keptBodies fields
+        | Some split ->
+            let hot = assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot
+            let out = Bytes(assembleFields None keptBodies split.Rest)
+            let held = Bytes()
+            name held hotModuleName
+            held.AddRange hot
+            section out 0uy held
+            out.ToArray()
 
 /// The name of the custom section a test build lists its tests in (see `withTests`).
 let testTableName = "nanyx.tests"

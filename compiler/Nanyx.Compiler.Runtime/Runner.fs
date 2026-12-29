@@ -204,7 +204,7 @@ module WasmRunner =
             // The trampoline a recorded run's calls go through has no places of the program's.
             |> Seq.filter (fun frame -> frame.ModuleName <> Recording.RecordedImports.trampolineModuleName)
             |> Seq.collect (fun frame ->
-                let place = table |> Option.map (fun table -> SpanTable.placeAt table (int frame.ModuleOffset)) |> Option.defaultValue []
+                let place = table |> Option.map (fun table -> SpanTable.placeIn table frame.ModuleName (int frame.ModuleOffset)) |> Option.defaultValue []
                 match place with
                 | [] -> SpanTable.shownName table frame.FunctionName |> Option.map (fun name -> { Name = name; Place = None; Column = 0 }) |> Option.toList
                 | inlined ->
@@ -268,6 +268,30 @@ module WasmRunner =
     let stackText (stack: Frame list) =
         stack |> List.map (fun frame -> $"\n  {frame}") |> String.concat ""
 
+    /// The hot module of `program`, compiled for `engine`, if it was split in two (see `SpanTable.hotModule`), or why
+    /// it can't be.
+    let internal compileHot (engine: Engine) (program: Program) : Result<Module option, RunError> =
+        match program with
+        | Text _ -> Ok None
+        | Binary bytes ->
+            match SpanTable.hotModule bytes with
+            | None -> Ok None
+            | Some hot ->
+                try Ok (Some (Module.FromBytes(engine, SpanTable.hotModuleName, hot)))
+                with :? WasmtimeException as ex -> Error (InvalidModule ex.Message)
+
+    /// The name the hot module of a module split in two imports the rest under (see `Transpiler.Wasm.HotModule`).
+    let private restName = "nanyx:rest"
+
+    /// Links `hot`, the hot module of the module `rest` is an instance of, to it, if it has one: instantiates it with
+    /// what the rest exports, which puts its functions in the rest's table and runs the start function the module had.
+    let internal linkHot (linker: Linker) (store: Store) (rest: Instance) (hot: Module option) =
+        match hot with
+        | Some hot ->
+            linker.DefineInstance(store, restName, rest)
+            linker.Instantiate(store, hot) |> ignore
+        | None -> ()
+
     /// `program` compiled for `engine`, or why it can't be.
     let internal compile (engine: Engine) (program: Program) : Result<Module, RunError> =
         try
@@ -311,10 +335,12 @@ module WasmRunner =
             makeEngine (fun config ->
                 let config = if profiled.IsSome then GuestProfiler.Configure config else config
                 if stoppable then config.WithEpochInterruption true else config)
-        match compile engine program with
-        | Error err -> Error err, None
-        | Ok module' ->
+        match compile engine program, compileHot engine program with
+        | Error err, _
+        | _, Error err -> Error err, None
+        | Ok module', Ok hot ->
             use module' = module'
+            use _ = match hot with Some hot -> hot :> IDisposable | None -> null
             use linker = new Linker(engine)
             use store = new Store(engine)
             use pool = new ConnectionPool(PoolLimits.Standard)
@@ -346,6 +372,7 @@ module WasmRunner =
                     let instance = linker.Instantiate(store, module')
                     instantiated <- Some instance
                     session |> Option.iter (RecordedImports.connect engine store module' instance connections (fun linker -> MemoryCacheImport.define linker cache))
+                    linkHot linker store instance hot
                     // A program with no top-level code has no start function to export.
                     match start |> Option.map instance.GetAction with
                     | Some null

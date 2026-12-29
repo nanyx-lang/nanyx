@@ -88,7 +88,7 @@ module WasmTester =
     let private keptEngine = lazy (ProgramStack.engine (fun config -> config.WithEpochInterruption true))
 
     /// Each test build compiled for `keptEngine`, kept while the build is.
-    let private keptModules = System.Runtime.CompilerServices.ConditionalWeakTable<byte array, Module>()
+    let private keptModules = System.Runtime.CompilerServices.ConditionalWeakTable<byte array, Module * Module option>()
 
     /// The names a build that records coverage points exports its coverage block's address, its size and the last point
     /// that ran under, as the backend's `CoverageMarks.Exports` names them.
@@ -165,7 +165,7 @@ module WasmTester =
     /// has it called once it is instantiated, and its calls of what is outside it go through the wrappers `recording`
     /// asks for, defined before then, as `nanyx run --record` and `--replay` define them. A test run under the debugger has its
     /// probes answered by `listener`, and is never stopped for running long, since the debugger stops it.
-    let private runOne (engine: Engine) (module': Module) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (index: int) (test: ListedTest) =
+    let private runOne (engine: Engine) (module': Module) (hot: Module option) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (index: int) (test: ListedTest) =
         ProgramStack.run <| fun () ->
             let output = StringBuilder()
             let hits = ResizeArray<DbgHit>()
@@ -224,6 +224,7 @@ module WasmTester =
                         try
                             instance <- linker.Instantiate(store, module')
                             session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
+                            WasmRunner.linkHot linker store instance hot
                             match start |> Option.map instance.GetAction with
                             | Some null
                             | None -> ()
@@ -268,16 +269,19 @@ module WasmTester =
         let engine = if kept then keptEngine.Value else made
         let compiled =
             match keptModules.TryGetValue wasm with
-            | true, module' when kept -> Ok module'
+            | true, modules when kept -> Ok modules
             | _ ->
-                Nanyx.Phases.step "compiling the WebAssembly for this machine" (fun () -> WasmRunner.compile engine (Binary wasm))
-                |> Result.map (fun module' ->
-                    if kept then keptModules.AddOrUpdate(wasm, module')
-                    module')
+                Nanyx.Phases.step "compiling the WebAssembly for this machine" (fun () ->
+                    WasmRunner.compile engine (Binary wasm)
+                    |> Result.bind (fun module' -> WasmRunner.compileHot engine (Binary wasm) |> Result.map (fun hot -> module', hot)))
+                |> Result.map (fun modules ->
+                    if kept then keptModules.AddOrUpdate(wasm, modules)
+                    modules)
         match compiled with
         | Error error -> Error error
-        | Ok module' ->
+        | Ok(module', hot) ->
             use _ = if kept then null else module'
+            use _ = match hot with Some hot when not kept -> hot :> IDisposable | _ -> null
             let table = Nanyx.Phases.step "reading the build's tables" (fun () -> SpanTable.read wasm)
             let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
             // A test is interrupted at the next epoch, as one that runs too long is.
@@ -287,7 +291,7 @@ module WasmTester =
             for index, test in listed do
                 if not stop.IsCancellationRequested then
                     starting ()
-                    let run = Nanyx.Phases.step "running each test" (fun () -> runOne engine module' table directory variables seed timeout start recording listener index test)
+                    let run = Nanyx.Phases.step "running each test" (fun () -> runOne engine module' hot table directory variables seed timeout start recording listener index test)
                     if not stop.IsCancellationRequested then
                         report run
                         runs.Add run
