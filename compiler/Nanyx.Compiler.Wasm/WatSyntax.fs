@@ -293,21 +293,23 @@ let readKeeping (text: string) : SExpr list =
 /// What each function's text reads as, kept with the text (see `readPieces`).
 let private readBefore = System.Runtime.CompilerServices.ConditionalWeakTable<string, SExpr list>()
 
+/// The fields the text of one of a module's functions reads as: as it read before, the same objects, for a text read
+/// before.
+let internal readFunction (text: string) : SExpr list =
+    match readBefore.TryGetValue text with
+    | true, fields ->
+        System.Threading.Interlocked.Add(&FieldsKept, fields.Length) |> ignore
+        fields
+    | false, _ ->
+        let fields = read text
+        readBefore.AddOrUpdate(text, fields)
+        fields
+
 /// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with each function that is the text it
 /// was at the build before, the same object, as the fields it read as then, also the same objects, and the rest read
 /// as `readKeeping` reads it.
 let internal readPieces (pieces: ModulePieces.Module) : SExpr list =
-    let functions () =
-        pieces.Functions
-        |> List.collect (fun text ->
-            match readBefore.TryGetValue text with
-            | true, fields ->
-                System.Threading.Interlocked.Add(&FieldsKept, fields.Length) |> ignore
-                fields
-            | false, _ ->
-                let fields = read text
-                readBefore.AddOrUpdate(text, fields)
-                fields)
+    let functions () = pieces.Functions |> List.collect readFunction
     match readKeeping pieces.Rest with
     | [ List fields ] ->
         [ List(fields |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> functions () | field -> [ field ])) ]
