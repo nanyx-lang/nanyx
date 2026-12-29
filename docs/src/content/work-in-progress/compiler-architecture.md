@@ -1340,7 +1340,7 @@ the program of 10,000 lines, before it is merged, and the comparison is kept as 
 | 2.1 Text and tables for the functions that changed. **Done** | The backend keeps what the last build wrote: the tables it numbered tags, record layouts and table slots in, each function's text, and the rest of the module's. A build whose functions have the names they had writes the text of those that are other objects, against the tables as they stand, and the assembler puts those in the hot module it kept. A change to anything the rest of the text is made from, a new number, a string, a helper, a drop function, is the whole build. | An edit to a body in a hot file writes the functions it changed and no other, and assembles the hot module alone. The pieces are those the whole build writes. |
 | 2.2 Names and an order that don't follow the order of lowering. **Put off** | A specialisation is named by what it is of and at, with no count, and a definition's specialisations are in the order of their names ([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps), the third thing settled). Step 2.3 doesn't need it: it goes through the functions in the whole build's order, and lowers the whole program where the order would decide a name. It is needed once units are lowered apart. | Over the suite, a program lowered with its definitions in the opposite order has the same functions, in the same order. |
 | 2.3 Lowering the definitions that changed. **Done by module; by what was read is left** | Lowering keeps each function it made with what it asked for, and a build lowers the definitions of the modules checked again, the specialisations of those definitions, and what they newly ask for. What nothing asks for any more is left out, as a whole build leaves it out. | An edit to a body lowers its module's definitions and no other. A budget: the definitions of the modules checked again. |
-| 2.4 What lowering reads, by unit | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
+| 2.4 What lowering reads, by unit. **Begun** | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
 | 2.5 The passes over the functions that changed | Each pass takes what it reads of a function it is not given from the summary kept of it: its type, its body where it is shown, whether it can wait, whether a closure is over it, and what else the pass reads, which this step names pass by pass. The facts a pass works out for the whole program, as which functions are in a cycle of calls, are kept and changed by what the changed functions add and take away. | The passes go over the functions an edit changed and no other, and give what they give over the whole program. `InlineCache` and the walks `FunctionMemo` spares are not needed for it. |
 
 With all five an edit is its check, the tests' root, and some tens of milliseconds of the backend: 0.25 s or less
@@ -1397,6 +1397,22 @@ definition past its cap of specialisations, and were lowered whole. What it show
   where one does, and the median of 40 edits is 0.31 s, where it was 0.32 s before this step. Each step after
   this one allocates less, and a build well under that amount is collected only between runs, as
   [step 2 found](#step-2-where-it-stands).
+
+**Step 2.4 is begun.** A profile of laying out the module to lower, 31 ms of an edit, showed that over half of it
+was two walks of every expression of the program: one for the type definitions its blocks declare, made twice a
+build, for the record layouts and for the types that wrap a shape, and one for the closures over functions'
+wrappers. Both are kept with each definition's value now
+([The compile server](../deep-dives/command-line#the-compile-server)), so a build walks the definitions of the
+modules an edit reached and no other, and laying out is 10 ms and allocates 8 MB where it allocated 32 MB. With
+steps 2.1 and 2.3 the edit this page measures is 0.28 s at the median of 40, generating 0.095 s, and a build
+allocates 194 MB: a collection fell in 8 of 38 builds, where it had fallen in half.
+
+What is left of laying out is the tables themselves, each made anew from the whole program at every build, none of
+which is more than a millisecond or two. The larger part of preparing the program is not the backend's. The
+tests' root is checked again, and the program gathered for it, at every edit: that is most of the 37 ms an edit
+spends outside its phases, and of the 50 MB or so it allocates there. It is the next piece of this step: the
+root's check kept while what its imports show is what it was, and the program's tables changed by the modules
+checked again and not gathered from every module.
 
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what

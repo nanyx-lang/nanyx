@@ -411,6 +411,14 @@ are lifted again and walked. This is kept in any process, not only a server's, s
 and goes when the module's check does. The wrapper of a top-level function is made once for its name and number of
 parameters.
 
+Two things found by walking every expression of the program are kept with each definition's value, the object, in
+any process: the type definitions its blocks declare (`SyntaxTree.typeDefinitions`), which the backend reads the
+record layouts and the types that wrap a shape from, and the closures it makes over functions' wrappers
+(`closuresWithin` in `CodeGenContexts.fs`), whose types are given the contexts their functions require. Both are
+what the expression says and nothing else, so a build walks only the definitions of the modules an edit reached,
+and the root's. On the program of 10,000 lines the program was walked three times a build for them, which was
+16 ms of each edit and 23 MB.
+
 Two things the backend read every definition of the program for at each compile are kept with the definition in the
 same way (`KeptFacts.fs`): the names it calls with a function that can wait, which decide the members of a context
 that get a version that waits (`membersCalledWaiting`), and the names it reads and the context members it loads,
