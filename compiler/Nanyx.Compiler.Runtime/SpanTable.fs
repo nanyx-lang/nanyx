@@ -134,6 +134,13 @@ module SpanTable =
     let hotModule (wasm: byte array) : byte array option =
         customSection hotModuleName wasm |> Option.map (fun (start, finish) -> wasm.[start .. finish - 1])
 
+    /// The stamp of the rest of the module in the binary format `wasm`, if it was split in two by a process that builds
+    /// it again after each edit (see `Transpiler.Wasm.WasmBinary.restStampName`): two modules with the same stamp have
+    /// the same rest.
+    let restStamp (wasm: byte array) : Guid option =
+        customSection "nanyx.rest" wasm
+        |> Option.bind (fun (start, finish) -> if finish - start = 16 then Some(Guid(ReadOnlySpan(wasm, start, 16))) else None)
+
     /// The table the module in the binary format `wasm` holds itself, if it has one.
     let private readOwn (wasm: byte array) : SpanTable option =
         try

@@ -90,6 +90,10 @@ module WasmTester =
     /// Each test build compiled for `keptEngine`, kept while the build is.
     let private keptModules = System.Runtime.CompilerServices.ConditionalWeakTable<byte array, Module * Module option>()
 
+    /// The rest of the last test build that was split in two, compiled for `keptEngine`, by its stamp (see
+    /// `SpanTable.restStamp`): a build after an edit to a file edited before has the same rest, and a new hot module.
+    let mutable private keptRest: (Guid * Module) option = None
+
     /// The names a build that records coverage points exports its coverage block's address, its size and the last point
     /// that ran under, as the backend's `CoverageMarks.Exports` names them.
     module CoverageExports =
@@ -273,8 +277,16 @@ module WasmTester =
             | true, modules when kept -> Ok modules
             | _ ->
                 Nanyx.Phases.step "compiling the WebAssembly for this machine" (fun () ->
-                    WasmRunner.compile engine (Binary wasm)
-                    |> Result.bind (fun module' -> WasmRunner.compileHot engine (Binary wasm) |> Result.map (fun hot -> module', hot)))
+                    let stamp = if kept then SpanTable.restStamp wasm else None
+                    let rest =
+                        match stamp, keptRest with
+                        | Some stamp, Some(compiled, module') when compiled = stamp -> Ok module'
+                        | _ ->
+                            WasmRunner.compile engine (Binary wasm)
+                            |> Result.map (fun module' ->
+                                stamp |> Option.iter (fun stamp -> keptRest <- Some(stamp, module'))
+                                module')
+                    rest |> Result.bind (fun module' -> WasmRunner.compileHot engine (Binary wasm) |> Result.map (fun hot -> module', hot)))
                 |> Result.map (fun modules ->
                     if kept then keptModules.AddOrUpdate(wasm, modules)
                     modules)
