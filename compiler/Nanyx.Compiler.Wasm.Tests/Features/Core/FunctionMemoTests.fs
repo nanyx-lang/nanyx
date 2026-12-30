@@ -80,10 +80,11 @@ def main = {{ -> println(describe(3)) }}
         transpileWatWith options (program "n + 1") |> ignore
         transpileWatWith options (program "n + 1") |> ignore
         Assert.Equal(afresh, transpileWatWith options (program "n + 100"))
-        // And again, the functions the edit didn't touch, counted and emitted, found by the functions themselves.
-        let hits = EmitCache.Hits
+        // And again, the functions the edit didn't touch being the objects they were: none is written again, and the
+        // module is the one written before (see `KeptTail`).
+        let fast, written = KeptTail.Fast, KeptTail.Written
         Assert.Equal(afresh, transpileWatWith options (program "n + 100"))
-        Assert.True(EmitCache.Hits > hits, "No emit came from the cache")
+        Assert.Equal((fast + 1, written), (KeptTail.Fast, KeptTail.Written))
     finally
         LowerCache.Enabled <- false
         InlineCache.Enabled <- false

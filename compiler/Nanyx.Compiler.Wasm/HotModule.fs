@@ -37,7 +37,11 @@ module private Exported =
 /// A module in two: the fields of the rest and of the hot module, each a whole `(module ...)`.
 type Split =
     { Rest: SExpr list
-      Hot: SExpr list }
+      Hot: SExpr list
+      /// Where each hot function is among the hot module's fields, by its name.
+      HotAt: IReadOnlyDictionary<string, int>
+      /// The functions and the globals of the rest that the hot module imports, by name.
+      Imported: HashSet<string> }
 
 /// Whether `a` and `b` are written the same: the same object, as a field read from a text kept from the build before
 /// is (see `WatSyntax.readPieces`), or equal, a string's bytes compared as a block.
@@ -94,6 +98,11 @@ let private typeUse (items: SExpr list) =
         | List [ Atom "param"; Atom id; ty ] when id.StartsWith "$" -> Some(List [ Atom "param"; ty ])
         | List(Atom("local" | "export" | "import") :: _) -> None
         | item -> Some item)
+
+/// What a function's `items`, after its name, show the rest of a module split in two: its exports and its type, which
+/// its stub is written from (see `split`).
+let private shown (items: SExpr list) =
+    items |> List.takeWhile (fun item -> isList "export" item || isList "type" item || isList "param" item || isList "result" item)
 
 /// How many parameters the type use `items` has, where `types` gives each named type's.
 let private parameterCount (types: Dictionary<string, int>) (items: SExpr list) =
@@ -188,18 +197,17 @@ let split (isHot: SExpr -> bool) (fields: SExpr list) : Split option =
             if not known then None
             else
                 let slots = hot |> List.choose nameOf |> List.indexed |> List.map (fun (slot, id) -> id, slot) |> dict
-                // The stub of a hot function: its name, its exports and its type, the marker of its definition, and the
-                // call of the function, with the arguments it was given, through its slot of the table.
+                // The stub of a hot function: its name, its exports and its type, and the call of the function, with
+                // the arguments it was given, through its slot of the table. It has no marker of where the function is
+                // defined, which the hot module's table of places has: an edit that moves the function down a line
+                // would otherwise change the rest.
                 let stub (field: SExpr) =
                     match field with
                     | List(Atom "func" :: Atom id :: rest) ->
-                        let header = rest |> List.takeWhile (fun item -> isList "export" item || isList "type" item || isList "param" item || isList "result" item)
-                        let defined = rest |> List.filter (function Defined _ -> true | _ -> false) |> List.truncate 1
                         let parameters = parameterCount types functionTypes.[id] |> Option.defaultValue 0
                         List(
                             [ Atom "func"; Atom id ]
-                            @ header
-                            @ defined
+                            @ shown rest
                             @ [ for index in 0 .. parameters - 1 do
                                     Atom "local.get"
                                     Atom(string index)
@@ -257,7 +265,44 @@ let split (isHot: SExpr -> bool) (fields: SExpr list) : Split option =
                       | Some start -> List [ Atom "start"; Atom start ]
                       | None -> ()
                       yield! items |> List.filter (function Library _ | Named _ -> true | _ -> false) ]
+                let hotAt = Dictionary<string, int>()
+                hotModule
+                |> List.iteri (fun index field ->
+                    match field with
+                    | List(Atom "func" :: Atom id :: _) -> hotAt.[id] <- index
+                    | _ -> ())
                 Some
                     { Rest = [ List(Atom "module" :: rest) ]
-                      Hot = [ List(Atom "module" :: hotModule) ] }
+                      Hot = [ List(Atom "module" :: hotModule) ]
+                      HotAt = hotAt
+                      Imported = HashSet<string>(functions @ globals) }
+    | _ -> None
+
+/// `split` with each hot function of `changed` written as the second field of its pair, where it was written as the
+/// first: the hot module with those functions in their places, and the rest as it was. None when the rest would not be
+/// as it was: a function that is not hot, one whose exports or type are not what they were, which its stub in the rest
+/// is written from, or one that names a function or a global of the rest that the hot module does not import, which
+/// the rest would have to export.
+let withChanged (split: Split) (changed: (SExpr * SExpr) list) : Split option =
+    match split.Hot with
+    | [ List(Atom "module" :: items) ] ->
+        let fields = Array.ofList items
+        let placed =
+            changed
+            |> List.forall (fun (before, after) ->
+                match before, after with
+                | List(Atom "func" :: Atom was :: wasItems), List(Atom "func" :: Atom id :: afterItems) when was = id ->
+                    match split.HotAt.TryGetValue id with
+                    | true, at when sameAll (shown wasItems) (shown afterItems) ->
+                        let functions = HashSet<string>()
+                        let globals = HashSet<string>()
+                        namedIn functions globals afterItems
+                        let imported (name: string) = split.Imported.Contains name || split.HotAt.ContainsKey name
+                        if Seq.forall imported functions && Seq.forall split.Imported.Contains globals then
+                            fields.[at] <- List(Atom "func" :: Atom id :: (afterItems |> List.filter (isList "export" >> not)))
+                            true
+                        else false
+                    | _ -> false
+                | _ -> false)
+        if placed then Some { split with Hot = [ List(Atom "module" :: List.ofArray fields) ] } else None
     | _ -> None

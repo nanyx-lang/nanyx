@@ -1160,6 +1160,10 @@ type private Edited() =
     member val HotFiles = HashSet<string>()
     /// The fields of the last rest assembled, and its binary, with its stamp.
     member val Rest: (SExpr list * byte array) option = None with get, set
+    /// The last module assembled as it was split in two, if it was.
+    member val Split: HotModule.Split option = None with get, set
+    /// The pieces of the last module assembled, if it was given in pieces (see `assembleEditedPieces`).
+    member val Pieces: ModulePieces.Module option = None with get, set
 
 let private edited = Edited()
 
@@ -1168,10 +1172,16 @@ let internal forgetEdits () =
     lock edited (fun () ->
         edited.Functions <- Dictionary()
         edited.HotFiles.Clear()
-        edited.Rest <- None)
+        edited.Rest <- None
+        edited.Split <- None
+        edited.Pieces <- None)
 
 /// How many times `assembleEdited` gave the rest it had assembled before, for the tests.
 let mutable RestsKept = 0
+
+/// How many times `assembleEditedPieces` assembled the hot module from the functions that changed alone, without
+/// reading the rest of the module, for the tests.
+let mutable ChangedAlone = 0
 
 /// The file the function written as `field` was defined in, as its marker names it, if it has one. The marker is first
 /// in the function's body, or in the loop that is its body, for one that calls itself (see `CoreIrEmitSelfCalls.loop`).
@@ -1183,6 +1193,49 @@ let private definedIn (field: SExpr) =
         |> Option.orElseWith (fun () -> items |> List.tryPick (function List(Atom "loop" :: inner) -> marked inner | _ -> None))
     | _ -> None
 
+/// The module `pieces` are the text of, assembled from the functions that are other texts than those of the module
+/// assembled before, which was split in two: the hot module with those functions in their places, and the rest as it
+/// was assembled, which is not read. That is the module `assembleEditedFrom` would assemble, where every function that
+/// changed is hot, shows the rest what it showed, and names nothing of the rest the hot module does not import (see
+/// `HotModule.withChanged`); none otherwise, or where the rest of the text is another than it was. The backend gives
+/// the text of a function it didn't write again as the object it was (see `KeptTail`), so the functions that changed
+/// are found without reading any.
+let private changedAlone (pieces: ModulePieces.Module) : byte array option =
+    match edited.Pieces, edited.Split, edited.Rest with
+    | Some before, Some split, Some(_, rest) when obj.ReferenceEquals(before.Rest, pieces.Rest) && before.Functions.Length = pieces.Functions.Length ->
+        let changed =
+            List.zip before.Functions pieces.Functions
+            |> List.filter (fun (was, now) -> not (obj.ReferenceEquals(was, now)))
+            |> List.map (fun (was, now) -> readFunction was, readFunction now)
+        // A function's text is the function and then its exports, and a cached value's the function that builds it,
+        // its getter and its exports. The exports are the rest's, and must be as they were.
+        let isFunction (field: SExpr) = match field with List(Atom "func" :: _) -> true | _ -> false
+        let paired (was: SExpr list, now: SExpr list) =
+            if was.Length <> now.Length then None
+            else
+                let pairs = List.zip was now
+                if pairs |> List.forall (fun (before, after) -> (isFunction before && isFunction after) || HotModule.same before after) then
+                    Some (pairs |> List.filter (fst >> isFunction))
+                else None
+        let functions = changed |> List.choose paired
+        // A text that reads as another number of fields than it did is left to the whole module's reading.
+        if functions.Length <> changed.Length then None
+        else
+            let fields = List.concat functions
+            HotModule.withChanged split fields
+            |> Option.map (fun split ->
+                let hot = Nanyx.Phases.step "assembling the functions an edit changed" (fun () -> assembleFields (Some HotModule.moduleName) keptHotBodies split.Hot)
+                for _, now in fields do
+                    match now with
+                    | List(Atom "func" :: Atom id :: _) -> edited.Functions.[id] <- now
+                    | _ -> ()
+                edited.Split <- Some split
+                edited.Pieces <- Some pieces
+                System.Threading.Interlocked.Increment &RestsKept |> ignore
+                System.Threading.Interlocked.Increment &ChangedAlone |> ignore
+                withHot hot rest)
+    | _ -> None
+
 /// `assemble`, for a process that builds the same program again after each edit to it, as `nanyx test --watch` does:
 /// the module is split in two (see `HotModule`), its hot functions those defined in a file that has had a function
 /// change since the process started, which is a file being edited, or one that holds a copy of what is. So the build
@@ -1190,11 +1243,16 @@ let private definedIn (field: SExpr) =
 /// which changes those functions alone, finds the rest the one it wrote before, field for field, and gives that
 /// binary again with the hot module beside it: only the hot module is assembled, and only it is compiled for the
 /// machine. An edit that changes anything else of the module changes the rest, which is then assembled again, and is
-/// right as the whole build is. `read` gives the module's fields.
-let private assembleEditedFrom (read: unit -> SExpr list) : byte array =
+/// right as the whole build is. `read` gives the module's fields, and `pieces` the pieces of its text, if it is given
+/// in them: a module whose functions that changed can be assembled alone is (see `changedAlone`).
+let private assembleEditedFrom (pieces: ModulePieces.Module option) (read: unit -> SExpr list) : byte array =
     Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
     Nanyx.LargeStack.run <| fun () ->
     lock edited <| fun () ->
+      match pieces |> Option.bind changedAlone with
+      | Some assembled -> assembled
+      | None ->
+        edited.Pieces <- pieces
         let fields = Nanyx.Phases.step "reading the text to assemble" read
         Nanyx.Phases.nextStep "finding the functions an edit changed"
         let functions = Dictionary<string, SExpr>(edited.Functions.Count)
@@ -1211,6 +1269,7 @@ let private assembleEditedFrom (read: unit -> SExpr list) : byte array =
         if known * 2 < functions.Count then
             edited.HotFiles.Clear()
             edited.Rest <- None
+            edited.Split <- None
         else
             for KeyValue(id, field) in functions do
                 match edited.Functions.TryGetValue id with
@@ -1221,8 +1280,10 @@ let private assembleEditedFrom (read: unit -> SExpr list) : byte array =
         match (if edited.HotFiles.Count = 0 then None else HotModule.split isHot fields) with
         | None ->
             edited.Rest <- None
+            edited.Split <- None
             assembleFields None keptBodies fields
         | Some split ->
+            edited.Split <- Some split
             let rest =
                 match edited.Rest with
                 | Some(before, rest) when HotModule.sameAll before split.Rest ->
@@ -1242,12 +1303,12 @@ let private assembleEditedFrom (read: unit -> SExpr list) : byte array =
 /// `assemble`, for a process that builds the same program again after each edit to it (see `assembleEditedFrom`). A
 /// process that doesn't keep its builds (see `LastBuild`) assembles the module whole.
 let assembleEdited (wat: string) : byte array =
-    if not LastBuild.Enabled then assemble wat else assembleEditedFrom (fun () -> fieldsOf wat)
+    if not LastBuild.Enabled then assemble wat else assembleEditedFrom None (fun () -> fieldsOf wat)
 
 /// `assembleEdited` the module `pieces` are the text of (see `ModulePieces`), which a process that keeps its builds
 /// reads by its pieces, and never joins.
 let internal assembleEditedPieces (pieces: ModulePieces.Module) : byte array =
-    if not LastBuild.Enabled then assemble (ModulePieces.join pieces) else assembleEditedFrom (fun () -> readPieces pieces)
+    if not LastBuild.Enabled then assemble (ModulePieces.join pieces) else assembleEditedFrom (Some pieces) (fun () -> readPieces pieces)
 
 /// The name of the custom section a test build lists its tests in (see `withTests`).
 let testTableName = "nanyx.tests"

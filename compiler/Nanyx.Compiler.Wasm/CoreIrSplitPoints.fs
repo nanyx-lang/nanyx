@@ -136,6 +136,11 @@ let private asyncWaits =
             | CallRuntime(name, _, _) -> asyncIntrinsics.Contains name
             | _ -> isSplit Set.empty expr))
 
+/// What `stateMachines` and `checkFunctionValues` read of one function, kept with it: whether it calls a function
+/// value that can wait, with the functions it calls by name, and the same for what waits on `Async`. Functions that
+/// are read alike leave both as they were (see `KeptTail`).
+let waitsOf (func: Function) : (bool * HashSet<string>) * (bool * HashSet<string>) = splits.Of func, asyncWaits.Of func
+
 /// Checks that no function among `functions` made into a function value, by a closure over it or one that captures
 /// nothing, has a type that can't wait while it reaches what requires `Async`: a call of a function value that waits,
 /// or one of `asyncIntrinsics`. A caller knows whether a function value can stop only by its type, so one that can stop

@@ -115,23 +115,25 @@ let private prepared (options: WasmOptions) (typed: TypedModule) : Prepared =
       CachedNames = cachedNames
       ExportTargets = exportTargets }
 
-/// `typed` as WebAssembly text compiled with `options`, in the pieces it is written in (see `ModulePieces`), and the
-/// functions it was compiled into.
-let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : ModulePieces.Module * BackendReport =
-    let typed = RootProgram.ofModule typed
-    InlineCache.startBuild ()
-    EmitCache.startBuild ()
+/// The module's text written whole from its functions, once they are through the passes, in the pieces it is written
+/// in (see `ModulePieces`), with what the next build of a process that keeps its builds is given of it (see
+/// `KeptTail`).
+let private writtenWhole
+    (options: WasmOptions)
+    (typed: TypedModule)
+    (prepared: Prepared)
+    (given: KeptTail.Given)
+    (definitionFunctions: CoreIr.Function list)
+    (startFunction: CoreIr.Function option)
+    (ownership: CoreIrCounting.Ownership)
+    : KeptTail.Kept =
     // Each stage is a step of its own in `--timings` (see `Nanyx.Phases.step`).
     let step = Nanyx.Phases.step
-    let prepared = prepared options typed
-    let functionContextRequirements = prepared.Lowered.ContextRequirements
-    let lowered = prepared.Lowered.Lowered
-    // Which tests this build's changes reach, for a test build that is built again and again (see `TestChanges`).
-    step "finding the tests a change reaches" (fun () ->
-        TestChanges.note options typed (fun name -> lowered.Roots |> Map.tryFind name |> Option.map fst) prepared.DefinitionFunctions prepared.StartFunction)
-    let cachedNames = prepared.CachedNames
+    let functionContextRequirements = given.ContextRequirements
+    let specialisations = given.Specialisations
+    let cachedNames = given.CachedNames
+    let owningEntries = given.OwningEntries
     let exportTargets = prepared.ExportTargets
-
     let functionTable: FunctionTable =
         { Values = System.Collections.Generic.Dictionary<string, ContextFn>()
           NextSlot = 0
@@ -146,8 +148,6 @@ let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : Modul
           FrameDrops = ResizeArray<int * string>() }
     let usedHelpers = emission.UsedHelpers
 
-    let definitionFunctions, startFunction, owningEntries, ownership =
-        optimised options cachedNames (exportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
     let all = definitionFunctions @ Option.toList startFunction
     // Those inlined away too, whose names the places of their code have, and those made since (see `CoreIrTailCons`).
     let nameMarkers = nameMarkers options typed (prepared.DefinitionFunctions @ (definitionFunctions |> List.filter (fun func -> Nanyx.MadeFunctions.isFilling func.Name)))
@@ -170,7 +170,6 @@ let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : Modul
     let context =
         emitContext options tagIdMap layout functionTable recordTable withOwningEntry signatures libraryFiles probes ownership machines
 
-    let specialisations = lowered.Specialisations |> Map.values |> Seq.concat |> Seq.map (fun (func, _) -> func.Name) |> Set.ofSeq
     let cachedValues = definitionFunctions |> List.filter (fun func -> cachedNames.Contains func.Name)
 
     // Where each definition is written, by name, which a broken invariant met emitting a function lowered from it is
@@ -180,12 +179,24 @@ let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : Modul
         |> List.choose (fun (name, _, expr) -> if Parser.Program.SourceSpan.isNone expr.Span then None else Some(name, expr.Span))
         |> Map.ofList
     let exportedAs = exportedAsOf typed
-    let render (func: CoreIr.Function) =
+    let renderInto (emission: Emission) (func: CoreIr.Function) =
         try
             renderFunction exportedAs context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
-    let renderedFunctions = step "writing each function's text" (fun () -> definitionFunctions |> List.map render)
+    // Each function's text, with what writing it noted counted for the next build (see `KeptTail.Users`).
+    let users = KeptTail.noUsers ()
+    let renderedFunctions =
+        step "writing each function's text" (fun () ->
+            definitionFunctions
+            |> List.map (fun func ->
+                let noted = KeptTail.noted ()
+                let text = renderInto noted func
+                KeptTail.using users noted text
+                usedHelpers.UnionWith noted.UsedHelpers
+                emission.TouchesMemory <- emission.TouchesMemory || noted.TouchesMemory
+                emission.FrameDrops.AddRange noted.FrameDrops
+                text))
     let renderedCachedGlobals = cachedValues |> List.collect CoreIrCachedValues.globals |> String.concat "\n"
     let renderedStartFunction, startDirective, startEntries = renderStart options context emission facts machines cachedValues startFunction
     let renderedTasks = renderTasks options context emission machines
@@ -262,8 +273,62 @@ let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : Modul
         step "placing data addresses" (fun () ->
             { Rest = DataAddresses.resolve (addressIn layout) pruned.Rest
               Functions = pruned.Functions |> List.map (DataAddresses.resolveKept (addressIn layout)) })
-    placed, report
-
+    { Given = given
+      Functions = definitionFunctions
+      Render = renderInto
+      Numbered =
+        fun () ->
+            [ functionTable.NextSlot
+              functionTable.Values.Count
+              functionTable.IndirectSignatures.Count
+              recordTable.LayoutIds.Count
+              libraryFiles.Count
+              probes.Value ]
+      Rendered = renderedFunctions
+      Users = users
+      Layout = layout
+      Pieces = placed
+      Report = report }
+/// `typed` as WebAssembly text compiled with `options`, in the pieces it is written in (see `ModulePieces`), and the
+/// functions it was compiled into.
+let private transpiledPieces (options: WasmOptions) (typed: TypedModule) : ModulePieces.Module * BackendReport =
+    let typed = RootProgram.ofModule typed
+    InlineCache.startBuild ()
+    EmitCache.startBuild ()
+    // Each stage is a step of its own in `--timings` (see `Nanyx.Phases.step`).
+    let step = Nanyx.Phases.step
+    let prepared = prepared options typed
+    let lowered = prepared.Lowered.Lowered
+    // Which tests this build's changes reach, for a test build that is built again and again (see `TestChanges`).
+    step "finding the tests a change reaches" (fun () ->
+        TestChanges.note options typed (fun name -> lowered.Roots |> Map.tryFind name |> Option.map fst) prepared.DefinitionFunctions prepared.StartFunction)
+    let definitionFunctions, startFunction, owningEntries, ownership =
+        optimised options prepared.CachedNames (prepared.ExportTargets |> Map.values |> List.ofSeq) prepared.DefinitionFunctions prepared.StartFunction
+    let given: KeptTail.Given =
+        { Options = options
+          Written = (match typed.Root with Some root -> root.Written | None -> Map.empty)
+          WrittenNames = typed.WrittenNames
+          ContextRequirements = prepared.Lowered.ContextRequirements
+          Specialisations = lowered.Specialisations |> Map.values |> Seq.concat |> Seq.map (fun (func, _) -> func.Name) |> Set.ofSeq
+          CachedNames = prepared.CachedNames
+          OwningEntries = owningEntries
+          Lowered = prepared.DefinitionFunctions
+          Start = startFunction }
+    // A process that keeps its builds writes only the functions an edit changed, where the rest of the module is what
+    // the build before wrote (see `KeptTail`). A release build, whose functions' use of their parameters follows from
+    // who calls them, a component and a build with probes, which are numbered as they are written, are written whole.
+    let keeps = EmitCache.Enabled && not options.Release && not options.Probes && options.Component.IsNone && options.ComponentExports.IsEmpty
+    let fast =
+        if keeps then
+            KeptTail.take ()
+            |> Option.bind (fun kept -> step "writing the functions an edit changed" (fun () -> KeptTail.fast kept given definitionFunctions))
+        else None
+    let written =
+        match fast with
+        | Some written -> written
+        | None -> writtenWhole options typed prepared given definitionFunctions startFunction ownership
+    if keeps then KeptTail.keep written
+    written.Pieces, written.Report
 /// `typed` as WebAssembly text compiled with `options`, and the functions it was compiled into.
 let transpileTypedModuleWithOptions (options: WasmOptions) (typed: TypedModule) : string * BackendReport =
     let pieces, report = transpiledPieces options typed

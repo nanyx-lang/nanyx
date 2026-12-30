@@ -108,3 +108,48 @@ def main = { println(greet("ada")) }
         Assert.False otherSplit
         Assert.Equal(None, otherStamp)
     | other -> Assert.Fail $"%A{other}"
+
+/// As `assembledInTurn`, with each build given to the assembler in its pieces, as a test build is (see
+/// `WasmBinary.assembleEditedPieces`), by a backend that writes only the functions that changed (see `KeptTail`):
+/// for each, whether it was split, and whether the hot module was assembled from the functions that changed alone.
+let private piecesInTurn (sources: string list) =
+    use directory = new TempDirectory()
+    let file = Path.Combine(directory.Path, "main.nyx")
+    let options = { WasmOptions.Default with Places = true; SourceRoot = Some directory.Path }
+    WasmBinary.forgetEdits ()
+    KeptTail.forget ()
+    CodeGen.cacheBetweenBuilds ()
+    try
+        sources
+        |> List.map (fun source ->
+            File.WriteAllText(file, source)
+            let typed =
+                match NyxCompiler.Compiler.compileFile file with
+                | { Typed = Some typed; Diagnostics = [] } -> typed
+                | result -> failwith $"%A{result.Diagnostics}"
+            let pieces = CodeGen.tryTranspilePiecesWith options typed |> Result.defaultWith (fun error -> failwith $"%A{error}")
+            let alone = WasmBinary.ChangedAlone
+            let wasm = WasmBinary.assembleEditedPieces pieces
+            // A copy of the text, as the binary of a text assembled before, the same object, is kept.
+            Assert.Equal(run (WasmBinary.assemble (String((ModulePieces.join pieces).ToCharArray()))), run wasm)
+            (Nanyx.Runtime.SpanTable.hotModule wasm).IsSome, WasmBinary.ChangedAlone - alone)
+    finally
+        LowerCache.Enabled <- false
+        InlineCache.Enabled <- false
+        EmitCache.Enabled <- false
+        LastBuild.Enabled <- false
+        WasmBinary.forgetEdits ()
+        KeptTail.forget ()
+
+[<Fact>]
+let ``Edited assembly - a build given in pieces assembles the functions that changed alone, once their file is hot`` () =
+    match piecesInTurn [ program 2 1; program 3 1; program 4 1; program 4 5; program 4 5 ] with
+    | [ first; second; third; fourth; fifth ] ->
+        Assert.Equal((false, 0), first)
+        // The first edit makes the file hot: the module is read whole, and its rest written.
+        Assert.Equal((true, 0), second)
+        // After that the functions that changed are assembled alone, and the rest is not read.
+        Assert.Equal((true, 1), third)
+        Assert.Equal((true, 1), fourth)
+        Assert.Equal((true, 1), fifth)
+    | other -> Assert.Fail $"%A{other}"
