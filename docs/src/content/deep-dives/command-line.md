@@ -413,6 +413,15 @@ are lifted again and walked. This is kept in any process, not only a server's, s
 and goes when the module's check does. The wrapper of a top-level function is made once for its name and number of
 parameters.
 
+The root a test build runs from is no file of the package's, and it is checked in two parts
+(`Compiler.typecheckKeptRoot`). Its own check, its imports' scopes merged and its one definition inferred, is made
+and kept as a package file's is, and stands while what the modules it imports show does: an edit to a body in any
+of them leaves it. Its program is then gathered onto it from the checks the build has now, by the end of the
+module's check, which is a function of those checks (`programsOf`): what a module's backend is given of the modules
+it reaches reads their checks, where everything before it reads what they show. The root is given the build's table
+of the package's modules (`PackageBuild.Modules`), and whether a module holds a measured value, which decides
+whether the program keeps `dbg`'s printers of them, is kept with the module's check.
+
 Two things found by walking every expression of the program are kept with each definition's value, the object, in
 any process: the type definitions its blocks declare (`SyntaxTree.typeDefinitions`), which the backend reads the
 record layouts and the types that wrap a shape from, and the closures it makes over functions' wrappers

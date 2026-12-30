@@ -70,3 +70,35 @@ let ``A second test build gives the test root it made when another compile has s
         "module main\n\nimport nanyx/collections.mutable\nimport nanyx/collections\nimport nanyx.cli/console\n\n@entry\ndef main = {\n  println(memory { MArray.length(MArray.init(3, { i -> i })) })\n}\n"
     Assert.Empty((compileWithConsoleCore other).Diagnostics)
     Assert.Same(first, root ())
+
+[<Fact>]
+let ``A test build's root is checked again when what it imports shows something else, and not for an edit to a body`` () =
+    // The root is checked in two parts (see `Compiler.typecheckKeptRoot`): its own check, which reads what the modules
+    // it imports show, is kept, and its program is gathered onto it at each build. Its own definition is then the
+    // object it was, where a root checked again has another.
+    let checks (body: string) (tests: string) =
+        $"module checks\n\nexport def twice: int -> int = {{ n -> {body} }}\n\n@test\ndef `doubles` = {{\n  assert(twice(2) == 4)\n}}\n{tests}"
+    let files =
+        [ "app.nyxp", $"""(package = (name = "app", version = "0.1.0", sources = ["src/**/*.nyx"]), {consoleHostEntry})"""
+          "src/checks.nyx", checks "n * 2" "" ]
+    use package = new TempPackage(files)
+    let store = SeededPackages.user ()
+    let root () =
+        let found = Package.findIn store package.Root |> Result.defaultWith (String.concat "\n" >> failwith)
+        let build = Package.testBuild store false found |> Result.defaultWith failwith
+        let root = (Package.testResult build).Value
+        Assert.Empty(build.Diagnostics @ root.Diagnostics |> List.map (fun d -> d.Code + " " + d.Message))
+        root.Typed.Value
+    let own (typed: TypedModule) = List.last typed.Module
+    let first = root ()
+    System.IO.File.WriteAllText(package.Path "src/checks.nyx", checks "2 * n" "")
+    let afterBody = root ()
+    // The program is the edited one's, and the root's own check the one it had.
+    Assert.NotSame(first, afterBody)
+    Assert.NotEqual<Parser.Program.TopLevelItem list>(first.Module, afterBody.Module)
+    Assert.Same(own first, own afterBody)
+    // A test more is another root, which counts through the tests of each module.
+    System.IO.File.WriteAllText(package.Path "src/checks.nyx", checks "2 * n" "\n@test\ndef `doubles again` = {\n  assert(twice(3) == 6)\n}\n")
+    let afterTest = root ()
+    Assert.NotSame(own afterBody, own afterTest)
+    Assert.Equal<string list>([ "doubles"; "doubles again" ], afterTest.Tests |> List.map _.Name)
