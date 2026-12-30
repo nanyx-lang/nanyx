@@ -476,8 +476,13 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
     // recursively.
     and prepare (name: string) =
         if current.ContainsKey name && not (inlined.Contains name) then
-            for callee in calleesFirst (fun callee -> current.ContainsKey callee && not (inlined.Contains callee)) callEdges [ name ] do
-                inlineInto callee
+            let wanted (callee: string) = current.ContainsKey callee && not (inlined.Contains callee)
+            match callEdges.TryGetValue name with
+            // Most are asked for once all they call are inlined into: nothing is to be put in order.
+            | true, callees when not (List.exists wanted callees) -> inlineInto name
+            | _ ->
+                for callee in calleesFirst wanted callEdges [ name ] do
+                    inlineInto callee
     preparing.Value <- prepare
 
     match start with

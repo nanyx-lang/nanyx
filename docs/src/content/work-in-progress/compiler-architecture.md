@@ -1424,8 +1424,12 @@ which 11 ms is the fixed point over every function that finds which return an ad
 what the program reaches 8 ms; the tests an edit reaches 6 ms; splitting tag returns 5 ms. One of these was a
 walk, what each function names, which is now kept with the function (`CoreIrReach.namesOf`): finding what the
 program reaches is 1 ms. The rest are facts of the whole program, worked out again from every function, and
-shaving them does not pay. Two shavings were tried, a table of each body's temporaries kept with the body and one
-stack for all the walks of the call graph, and neither moved its step by a millisecond, so neither was kept. Those
+shaving them pays little. Two shavings were tried, a table of each body's temporaries kept with the body and one
+stack for all the walks of the call graph, and neither moved its step by a millisecond, so neither was kept. One
+did pay: the inliner read what each function calls, and which are in a cycle, called once or shown, from tables
+in the names' order, where names that begin alike, a package's and a module's, are slow to tell apart, and it put
+a function's callees in order though all were inlined into already. Reading those by the names' hashes, and
+asking first whether anything is left to order, takes inlining from about 24 ms to 18 ms. Those
 facts go when each is kept by the strongly connected components of the call graph, callees first, and worked out
 again only for a component with a function that changed, or one that read a summary that did. That is this step
 as it is written, and a fact worked out afresh for a whole component is the one the whole pass gives, where one
