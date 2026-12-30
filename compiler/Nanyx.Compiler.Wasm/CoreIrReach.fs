@@ -12,7 +12,7 @@ open Transpiler.Wasm.CoreIrRewrite
 
 /// The functions `func` names: those it calls, those it makes a closure over, and the printers its probes write locals
 /// with.
-let namedBy (func: Function) : string list =
+let private namedBy (func: Function) : string list =
     let names = ResizeArray<string>()
     let pending = Stack<Expr>()
     pending.Push func.Body
@@ -30,6 +30,12 @@ let namedBy (func: Function) : string list =
         for child in Expr.children e do
             pending.Push child
     List.ofSeq names
+
+let private namesKept = FunctionMemo.Memo namedBy
+
+/// The functions `func` names (see `namedBy`), kept with `func` (see `FunctionMemo`): what a program reaches is asked
+/// of every function it has at each build, and a build after an edit has nearly all the functions it had.
+let namesOf (func: Function) : string list = namesKept.Of func
 
 /// `e` without the bindings of the variables `unread`.
 let rec private withoutBindings (unread: Set<int>) (e: Expr) : Expr =
@@ -81,11 +87,11 @@ let reachedFrom (start: Function option) (exported: string list) (functions: Fun
     | _ ->
         let byName = functions |> List.map (fun func -> func.Name, func) |> dict
         let reached = HashSet<string>()
-        let pending = Stack<string>((start |> Option.map namedBy |> Option.defaultValue []) @ exported)
+        let pending = Stack<string>((start |> Option.map namesOf |> Option.defaultValue []) @ exported)
         while pending.Count > 0 do
             let name = pending.Pop()
             if reached.Add name then
                 match byName.TryGetValue name with
-                | true, func -> namedBy func |> List.iter pending.Push
+                | true, func -> namesOf func |> List.iter pending.Push
                 | _ -> ()
         functions |> List.filter (fun func -> reached.Contains func.Name)

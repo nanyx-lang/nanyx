@@ -714,7 +714,7 @@ release, beside the compile times, and is not built.
 | Node and symbol ids from process-wide counters | Names, and places within a definition |
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
-| What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, each pass's `FunctionMemo.Memo` of what it reads of a function, `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
+| What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, the type definitions and the closures found in a definition's value (`SyntaxTree.typeDefinitions`, `closuresWithin`), each pass's `FunctionMemo.Memo` of what it reads of a function, the functions it names among them (`CoreIrReach.namesOf`), `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
 | What the hot module keeps of the last build until units are answers ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `CoreIrLowerModule.Kept`, the functions a build's lowering was asked for; `KeptTail`, the tables and text a build wrote; the assembler's `Edited`, the files that are hot, the rest's fields and binary and the hot module's; the runner's `keptRest`; `Package.findIn`'s package found before | The engine and the link: a unit's text is its answer, numbers are the link's, and what is hot is a rule of the link's |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
 | `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
@@ -1139,6 +1139,9 @@ definition reaches is its module's to say, so it is kept with the module's check
 definitions' reach taken from their modules was each what the walk gave. The rest of the root's compile is the
 program gathered into one, which goes when the backend takes each unit's own.
 
+This table is the edit as it was on 28 December 2026. What it is since, and what each part is made of, is in
+[Step 2, where it stands](#step-2-where-it-stands) and the steps after it.
+
 Nothing else here is had by keeping one more thing with a function. Each part that is left is the whole program gone
 through to find the little that changed, and goes only when what did not change is not gone through at all. In
 the order of what each is worth for the work it takes: the unit as an answer in lowering, which the passes then
@@ -1340,7 +1343,7 @@ the program of 10,000 lines, before it is merged, and the comparison is kept as 
 | 2.1 Text and tables for the functions that changed. **Done** | The backend keeps what the last build wrote: the tables it numbered tags, record layouts and table slots in, each function's text, and the rest of the module's. A build whose functions have the names they had writes the text of those that are other objects, against the tables as they stand, and the assembler puts those in the hot module it kept. A change to anything the rest of the text is made from, a new number, a string, a helper, a drop function, is the whole build. | An edit to a body in a hot file writes the functions it changed and no other, and assembles the hot module alone. The pieces are those the whole build writes. |
 | 2.2 Names and an order that don't follow the order of lowering. **Put off** | A specialisation is named by what it is of and at, with no count, and a definition's specialisations are in the order of their names ([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps), the third thing settled). Step 2.3 doesn't need it: it goes through the functions in the whole build's order, and lowers the whole program where the order would decide a name. It is needed once units are lowered apart. | Over the suite, a program lowered with its definitions in the opposite order has the same functions, in the same order. |
 | 2.3 Lowering the definitions that changed. **Done by module; by what was read is left** | Lowering keeps each function it made with what it asked for, and a build lowers the definitions of the modules checked again, the specialisations of those definitions, and what they newly ask for. What nothing asks for any more is left out, as a whole build leaves it out. | An edit to a body lowers its module's definitions and no other. A budget: the definitions of the modules checked again. |
-| 2.4 What lowering reads, by unit | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
+| 2.4 What lowering reads, by unit. **Begun** | The tables lowering reads are kept and those of the modules checked again made anew (steps 4.3.3.1 to 4.3.3.3), so the program is not prepared again. | Preparing after an edit reads the definitions of the modules checked again and no other. |
 | 2.5 The passes over the functions that changed | Each pass takes what it reads of a function it is not given from the summary kept of it: its type, its body where it is shown, whether it can wait, whether a closure is over it, and what else the pass reads, which this step names pass by pass. The facts a pass works out for the whole program, as which functions are in a cycle of calls, are kept and changed by what the changed functions add and take away. | The passes go over the functions an edit changed and no other, and give what they give over the whole program. `InlineCache` and the walks `FunctionMemo` spares are not needed for it. |
 
 With all five an edit is its check, the tests' root, and some tens of milliseconds of the backend: 0.25 s or less
@@ -1397,6 +1400,36 @@ definition past its cap of specialisations, and were lowered whole. What it show
   where one does, and the median of 40 edits is 0.31 s, where it was 0.32 s before this step. Each step after
   this one allocates less, and a build well under that amount is collected only between runs, as
   [step 2 found](#step-2-where-it-stands).
+
+**Step 2.4 is begun.** A profile of laying out the module to lower, 31 ms of an edit, showed that over half of it
+was two walks of every expression of the program: one for the type definitions its blocks declare, made twice a
+build, for the record layouts and for the types that wrap a shape, and one for the closures over functions'
+wrappers. Both are kept with each definition's value now
+([The compile server](../deep-dives/command-line#the-compile-server)), so a build walks the definitions of the
+modules an edit reached and no other, and laying out is 10 ms and allocates 8 MB where it allocated 32 MB. With
+steps 2.1 and 2.3 the edit this page measures is 0.28 s at the median of 40, generating 0.095 s, and a build
+allocates 194 MB: a collection fell in 8 of 38 builds, where it had fallen in half.
+
+What is left of laying out is the tables themselves, each made anew from the whole program at every build, none of
+which is more than a millisecond or two. The larger part of preparing the program is not the backend's. The
+tests' root is checked again, and the program gathered for it, at every edit: that is most of the 37 ms an edit
+spends outside its phases, and of the 50 MB or so it allocates there. It is the next piece of this step: the
+root's check kept while what its imports show is what it was, and the program's tables changed by the modules
+checked again and not gathered from every module.
+
+**Step 2.5 has its measure.** A profile of the passes after lowering, for each edit to this program: inlining
+26 ms, of which 14 ms reads again what each function's inlining read, to find it the same (`InlineCache`), and
+11 ms puts the functions in order, callees first, and finds the cycles of calls; reference counting 13 ms, of
+which 11 ms is the fixed point over every function that finds which return an address made from their arguments;
+what the program reaches 8 ms; the tests an edit reaches 6 ms; splitting tag returns 5 ms. One of these was a
+walk, what each function names, which is now kept with the function (`CoreIrReach.namesOf`): finding what the
+program reaches is 1 ms. The rest are facts of the whole program, worked out again from every function, and
+shaving them does not pay. Two shavings were tried, a table of each body's temporaries kept with the body and one
+stack for all the walks of the call graph, and neither moved its step by a millisecond, so neither was kept. Those
+facts go when each is kept by the strongly connected components of the call graph, callees first, and worked out
+again only for a component with a function that changed, or one that read a summary that did. That is this step
+as it is written, and a fact worked out afresh for a whole component is the one the whole pass gives, where one
+carried on from the last build's answer could keep facts that only hold each other up.
 
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what
@@ -1785,6 +1818,15 @@ the store.
   imports and its diagnostics the same each time. On that program an edit to the body of a function 62 of 77 files
   reach checks in 0.2 s where it took 1.3 s, and the run after it takes 2.5 s where it took 4.1 s. This is the first
   part of step 2.5.3, done where the old cache is; the engine is given it in the second.
+- **What was lately edited, apart** ([its steps](#what-was-lately-edited-apart-taken-first)): a test build made by
+  a process that keeps its builds is two modules linked when they are instantiated, the functions of the files being
+  edited and the rest (`HotModule.split`, `WasmBinary.assembleEdited`), and the rest's binary and compiled module
+  are kept across edits (`keptRest`). The backend keeps what the last build wrote and lowered
+  ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `KeptTail` writes only the
+  functions an edit changed, against the tables as they stand, and `CoreIrLowerModule.Kept` lowers again only what
+  an edit can reach by imports. Each falls back to the whole build where it can't show the rest stands, and each
+  was compared with the whole build over the suite and a corpus of edits before it was merged. None of it is the
+  engine's yet, nor on disk.
 
 # Open questions
 

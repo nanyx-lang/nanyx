@@ -2,7 +2,7 @@
 /// again and again, as `nanyx test --watch` does, to run only those.
 ///
 /// A test runs the function its def was lowered to and the functions that one names, and so on (see
-/// `CoreIrReach.namedBy`): a function is called or made a closure over only by naming it. The passes after lowering
+/// `CoreIrReach.namesOf`): a function is called or made a closure over only by naming it. The passes after lowering
 /// keep what each function does, so a test whose functions are all as the build before lowered them does what it did
 /// then. Each build is numbered, and each test is given the number of the last build that changed a function it
 /// reaches, its stamp: a test whose stamp is the one it last ran with has nothing new to say.
@@ -35,7 +35,7 @@ let mutable private build = 0L
 let private stamps = ConditionalWeakTable<TypedModule, WasmOptions * int64 list>()
 
 /// The names a function names, each once, kept with the function.
-let private named = FunctionMemo.Memo(fun func -> CoreIrReach.namedBy func |> List.distinct |> Array.ofList)
+let private named = FunctionMemo.Memo(fun func -> CoreIrReach.namesOf func |> List.distinct |> Array.ofList)
 
 /// The names `next` leads to from `from`, those of `from` among them.
 let private reached (next: string -> seq<string>) (from: seq<string>) : HashSet<string> =

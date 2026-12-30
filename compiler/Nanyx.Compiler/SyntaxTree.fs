@@ -258,17 +258,16 @@ module SyntaxTree =
             | _ -> None)
         |> Set.ofList
 
-    /// The type definitions of `module'`: its top-level ones, then those declared in the blocks of its definitions.
-    let typeDefinitions (module': Module) : Definition list =
-        let topLevel =
-            module'
-            |> List.choose (function
-                | Kind (Def (TypeDef _ as definition)) -> Some definition
-                | _ -> None)
-        let local =
-            module'
-            |> List.collect ofItem
-            |> List.collect expressionsWithin
+    /// The type definitions each expression a top-level item holds declares in its blocks, kept with the expression
+    /// (see `typeDefinitionsWithin`).
+    let private declaredWithin = System.Runtime.CompilerServices.ConditionalWeakTable<Expression, Definition list>()
+
+    /// The type definitions declared in the blocks of `value` and of everything within it. They are few, and finding
+    /// them walks every expression, so they are kept with `value`: a module no build checks again gives a program the
+    /// same definitions, the same objects, at each build, and only those of the modules an edit reached are walked.
+    let private typeDefinitionsWithin (value: Expression) : Definition list =
+        declaredWithin.GetValue(value, fun value ->
+            expressionsWithin value
             |> List.collect (fun expr ->
                 match expr.Kind with
                 | Block statements ->
@@ -277,7 +276,16 @@ module SyntaxTree =
                         match statement.Kind with
                         | TypeDefStatement(name, modifiers, parameters, body) -> Some (TypeDef(name, modifiers, parameters, body))
                         | _ -> None)
-                | _ -> [])
+                | _ -> []))
+
+    /// The type definitions of `module'`: its top-level ones, then those declared in the blocks of its definitions.
+    let typeDefinitions (module': Module) : Definition list =
+        let topLevel =
+            module'
+            |> List.choose (function
+                | Kind (Def (TypeDef _ as definition)) -> Some definition
+                | _ -> None)
+        let local = module' |> List.collect ofItem |> List.collect typeDefinitionsWithin
         topLevel @ local
 
     /// The value of the block of `statements`: the expression its last statement is, if it is one.
