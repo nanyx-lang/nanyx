@@ -24,8 +24,9 @@ open Transpiler.Wasm.LowerReads
 /// What a function's lowering depends on besides what it reads: the function asked for, at what types, how, and its name.
 type Key = SpecKey * Map<int, Ty> * Lowering * string
 
-type private Entry =
-    { Reads: Read list
+/// A function as it was lowered, kept with what its lowering read.
+type Entry =
+    { mutable Reads: Read list
       Lowered: Function
       /// The last build that used the entry, which `startBuild` keeps it for.
       mutable Used: int }
@@ -54,24 +55,30 @@ let startBuild (current: obj) =
         for pair in entries do
             if pair.Value.Used < now - 2 then entries.TryRemove pair.Key |> ignore
 
-/// The function `key` lowered to, from the cache, if it has it and `replay` reads the reads its lowering made again, in
-/// order, with the same answers: the entry then keeps the reads as they read now (see `LowerReads.replayed`).
-let tryReplay (key: Key) (replay: Read list -> Read list option) : Function option =
+/// Has this build use `entry`, without replaying it: a build that takes a function as it stood (see
+/// `CoreIrLowerModule.Kept`) still has it, and lowers it from here once an edit reaches it.
+let used (entry: Entry) = entry.Used <- Volatile.Read &build
+
+/// What `key` lowered to, from the cache, if it has it and `replay` reads the reads its lowering made again, in order,
+/// with the same answers: the entry then keeps the reads as they read now (see `LowerReads.replayed`).
+let tryReplay (key: Key) (replay: Read list -> Read list option) : Entry option =
     match entries.TryGetValue key with
     | true, entry ->
         match replay entry.Reads with
         | Some reads ->
-            entries[key] <- { entry with Reads = reads; Used = Volatile.Read &build }
+            entry.Reads <- reads
+            used entry
             Interlocked.Increment &Hits |> ignore
-            Some entry.Lowered
+            Some entry
         | None ->
             Interlocked.Increment &Misses |> ignore
             None
     | _ -> None
 
 /// `lower ()`, with the reads it makes written down and kept in the cache with the function it gives.
-let recording (key: Key) (lower: unit -> Function) : Function =
+let recording (key: Key) (lower: unit -> Function) : Entry =
     let reads = Reads()
     let lowered = Recording.During(reads, lower)
-    entries[key] <- { Reads = reads.ToList(); Lowered = lowered; Used = Volatile.Read &build }
-    lowered
+    let entry = { Reads = reads.ToList(); Lowered = lowered; Used = Volatile.Read &build }
+    entries[key] <- entry
+    entry

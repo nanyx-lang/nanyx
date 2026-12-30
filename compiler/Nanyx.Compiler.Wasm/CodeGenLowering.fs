@@ -237,6 +237,13 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             functionWrappers |> Map.tryFind ambient.Definition |> Option.map (fun wrapper -> ContextMemberKey.plain ambient.Context ambient.Member, wrapper))
         |> Map.ofList
 
+    // The lifted lambdas of the context members nothing reads, which are lowered as traps.
+    let unreadLambdas = liftedOrigins |> Map.filter (fun _ origin -> unreadMembers.Contains origin.Lambda.Id) |> Map.keys |> Set.ofSeq
+    let dimensionPrinters =
+        MeasuredText.attachedPrinters typed.Types
+        |> List.filter (fun (_, printer) -> defs |> List.exists (fun (name, _, _) -> name = printer))
+        |> Map.ofList
+
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
     // need. Each is emitted once, after the passes that optimise it (see `CodeGen.transpileTypedModuleWithOptions`): the
     // emitter fails only on a bug in the compiler, which that emit reports at the definition, so a function isn't
@@ -341,9 +348,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                   yield! functionWrappers |> Map.toList |> List.map (fun (wrapped, wrapper) -> wrapper, CoreIrLowerInput.FunctionWrapper wrapped) ]
                 |> Map.ofList
                 |> Table.ofMap "Lifted"
-              UnreadMembers =
-                liftedOrigins |> Map.filter (fun _ origin -> unreadMembers.Contains origin.Lambda.Id) |> Map.keys |> Set.ofSeq
-                |> TableSet.ofSet "UnreadMembers"
+              UnreadMembers = unreadLambdas |> TableSet.ofSet "UnreadMembers"
               TopLevel = topLevelExprs
               Exported = options.ComponentExports |> List.map (fun (_, func) -> exportedDefinition typed func.Export)
               NamedTypes =
@@ -360,15 +365,17 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 if defs |> List.exists (fun (name, _, _) -> name = MeasuredText.intFunction) then
                     Some (typed.Units |> Map.toList |> List.map (fun (_, unit) -> { unit with Symbol = None }))
                 else None
-              DimensionPrinters =
-                MeasuredText.attachedPrinters typed.Types
-                |> List.filter (fun (_, printer) -> defs |> List.exists (fun (name, _, _) -> name = printer))
-                |> Map.ofList
-                |> Table.ofMap "DimensionPrinters"
+              DimensionPrinters = dimensionPrinters |> Table.ofMap "DimensionPrinters"
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions" }
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
-        try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModule input CoreIrReach.namedBy ignore)
+        // What lowering reads that is made from the whole program, and so can change for a function of a module no
+        // build checked again: its settings, the functions with a wrapper, which lifting makes where anything in the
+        // program uses one as a value, the context members nothing in it reads, the members of its ambient contexts, and
+        // the printers of its dimensions. A build keeps what the last lowered only while these are as they were (see
+        // `CoreIrLowerModule.Kept`).
+        let program = box (CoreIrLowerInput.settings input, functionWrappers, unreadLambdas, ambientContextMembers, dimensionPrinters)
+        try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModuleKept typed.Sources program input CoreIrReach.namedBy)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
         finally CoreIr.Places.Current <- None
 
