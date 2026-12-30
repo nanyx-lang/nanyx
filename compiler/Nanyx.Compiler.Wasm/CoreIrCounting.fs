@@ -688,6 +688,9 @@ let mutable private keptAddresses: KeptAddresses = null
 /// How many functions' address results the builds of this process worked out, for the tests.
 let mutable internal AddressResultsWorkedOut = 0
 
+/// Forgets what was kept, as a new process has nothing, for the tests.
+let internal forgetAddressResults () = System.Threading.Volatile.Write(&keptAddresses, null)
+
 /// `inferAddressResults functions`, from what the build before found where it had these functions, the same objects
 /// but for some. A function's result is made from its body and the results of the functions it calls, so the results
 /// are worked out again for the functions that are other objects, with those in a cycle of calls with one, from

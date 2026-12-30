@@ -433,6 +433,15 @@ with the function in the same way (`CoreIrReach.namesOf`, a `FunctionMemo`): wha
 it at every build, and lowering and the tests an edit reaches read it too. Walking every function for it was 7 ms
 of each edit.
 
+One fact of the whole program is kept from a build to the next in any process: which functions give back an
+address made from their arguments, which reference counting reads to keep a string alive while an address in it is
+in use. It is a fixed point over every function, each one's result made from its body and the results of the
+functions it calls. A build of the functions the last build had, the same objects but for some, works it out
+again, from nothing, for those and for the functions in a cycle of calls with one, and then, where a result came
+out other than it was, for every function that calls one of them, however far (`CoreIrCounting.addressResultsFrom`).
+A result carried on from the last build's would not do in a cycle, whose functions can keep saying of each other
+what none of them says any more. `Features/Core/KeptAddressResultsTests.fs` counts what an edit works out.
+
 Two things the backend read every definition of the program for at each compile are kept with the definition in the
 same way (`KeptFacts.fs`): the names it calls with a function that can wait, which decide the members of a context
 that get a version that waits (`membersCalledWaiting`), and the names it reads and the context members it loads,
