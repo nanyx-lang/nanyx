@@ -714,7 +714,7 @@ release, beside the compile times, and is not built.
 | Node and symbol ids from process-wide counters | Names, and places within a definition |
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
-| What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, each pass's `FunctionMemo.Memo` of what it reads of a function, `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
+| What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, the type definitions and the closures found in a definition's value (`SyntaxTree.typeDefinitions`, `closuresWithin`), each pass's `FunctionMemo.Memo` of what it reads of a function, the functions it names among them (`CoreIrReach.namesOf`), `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
 | What the hot module keeps of the last build until units are answers ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `CoreIrLowerModule.Kept`, the functions a build's lowering was asked for; `KeptTail`, the tables and text a build wrote; the assembler's `Edited`, the files that are hot, the rest's fields and binary and the hot module's; the runner's `keptRest`; `Package.findIn`'s package found before | The engine and the link: a unit's text is its answer, numbers are the link's, and what is hot is a rule of the link's |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
 | `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
@@ -1138,6 +1138,9 @@ definition reaches is its module's to say, so it is kept with the module's check
 (`ModuleLinking.ownProgramReaches`), and gathering went from 22 ms to 14 ms. Over the two suites, 980,000
 definitions' reach taken from their modules was each what the walk gave. The rest of the root's compile is the
 program gathered into one, which goes when the backend takes each unit's own.
+
+This table is the edit as it was on 28 December 2026. What it is since, and what each part is made of, is in
+[Step 2, where it stands](#step-2-where-it-stands) and the steps after it.
 
 Nothing else here is had by keeping one more thing with a function. Each part that is left is the whole program gone
 through to find the little that changed, and goes only when what did not change is not gone through at all. In
@@ -1815,6 +1818,15 @@ the store.
   imports and its diagnostics the same each time. On that program an edit to the body of a function 62 of 77 files
   reach checks in 0.2 s where it took 1.3 s, and the run after it takes 2.5 s where it took 4.1 s. This is the first
   part of step 2.5.3, done where the old cache is; the engine is given it in the second.
+- **What was lately edited, apart** ([its steps](#what-was-lately-edited-apart-taken-first)): a test build made by
+  a process that keeps its builds is two modules linked when they are instantiated, the functions of the files being
+  edited and the rest (`HotModule.split`, `WasmBinary.assembleEdited`), and the rest's binary and compiled module
+  are kept across edits (`keptRest`). The backend keeps what the last build wrote and lowered
+  ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `KeptTail` writes only the
+  functions an edit changed, against the tables as they stand, and `CoreIrLowerModule.Kept` lowers again only what
+  an edit can reach by imports. Each falls back to the whole build where it can't show the rest stands, and each
+  was compared with the whole build over the suite and a corpus of edits before it was merged. None of it is the
+  engine's yet, nor on disk.
 
 # Open questions
 
