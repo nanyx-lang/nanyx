@@ -715,7 +715,7 @@ release, beside the compile times, and is not built.
 | `checked-library.bin`, `CheckedPackages` | The shipped store, and the store |
 | `checkedSourceFiles`, `KeptCompiles`, `LowerCache`, `InlineCache`, `EmitCache`, `FunctionMemo`, `LastBuild`, the assembler's kept fields and bodies | The engine |
 | What step 4.3 keeps by definition and by function until its units are answers ([Step 4.3, in steps](#step-43-in-steps)): `InlinedTypes.gathered`, `LambdaLifting`'s `liftedBefore` and `wrapperItems`, `KeptFacts`, the type definitions and the closures found in a definition's value (`SyntaxTree.typeDefinitions`, `closuresWithin`), each pass's `FunctionMemo.Memo` of what it reads of a function, the functions it names among them (`CoreIrReach.namesOf`), `ModulePieces`, and what is kept with a function's text (`WatUnreferenced.referencesIn`, `DataAddresses.resolveKept`, `WatSyntax.readPieces`) | The engine: each is an answer of a unit's, or of the link's |
-| What the hot module keeps of the last build until units are answers ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `CoreIrLowerModule.Kept`, the functions a build's lowering was asked for; `KeptTail`, the tables and text a build wrote; the assembler's `Edited`, the files that are hot, the rest's fields and binary and the hot module's; the runner's `keptRest`; `Package.findIn`'s package found before | The engine and the link: a unit's text is its answer, numbers are the link's, and what is hot is a rule of the link's |
+| What the hot module keeps of the last build until units are answers ([The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps)): `CoreIrLowerModule.Kept`, the functions a build's lowering was asked for; `KeptTail`, the tables and text a build wrote; `CoreIrCounting`'s address results of the last build's functions; the kept check of a build's root and `programsOf`; the assembler's `Edited`, the files that are hot, the rest's fields and binary and the hot module's; the runner's `keptRest`; `Package.findIn`'s package found before | The engine and the link: a unit's text is its answer, numbers are the link's, and what is hot is a rule of the link's |
 | `KeptRun`: what a command made, kept with the text of every file its build read | [The short way](#the-short-way): a command's answer, kept with the inputs it reached |
 | `CoreIrTagReturns`: a second version of a function that gives a tag, where a caller takes it apart | One form for each function, in its `Summary` ([Giving back a tag](#giving-back-a-tag)) |
 | `TestChanges`, `WatchedTests`: which tests an edit reaches, for a watching command, in memory | `Reach` and `Outcome` |
@@ -1430,7 +1430,7 @@ the root compiled whole, table for table, over the suite and the corpus of edits
 |---|---|---|
 | R1 What a module says of itself, kept with it. **Done** | The package's table of modules is the build's, not found again; whether a module holds a measured value is kept with its check. | An edit reads no file's declaration twice, and looks through the node types of the modules checked again and no other. |
 | R2 The root checked in two parts. **Done** | The root is checked as a module that imports is, its scope merged and its definitions inferred, and that check is kept while what its imports show stands, as any module's is. The program is then gathered onto it: what is done for a program's root alone is a part of its own, given the check and the modules reached. | An edit to a body merges no scope and infers nothing for the root. |
-| R3 The program's tables, changed and not gathered | Each table gathered from every module is kept with the modules it was gathered from, and a build takes out what the modules checked again gave it and puts in what they give now: no node and no name is two modules'. | Gathering after an edit reads the modules checked again and no other. |
+| R3 The program's tables, changed and not gathered. **Put off** | Each table gathered from every module is kept with the modules it was gathered from, and a build takes out what the modules checked again gave it and puts in what they give now: no node and no name is two modules'. | Gathering after an edit reads the modules checked again and no other. |
 
 **R1 and R2 are done** ([The compile server](../deep-dives/command-line#the-compile-server),
 `Compiler.typecheckKeptRoot`). The end of a module's check, everything that reads another module's check and not
@@ -1441,6 +1441,11 @@ was the same, and so were 150 roots of the suite. Six of the suite's differed, e
 that has an error: no check of such a module is kept, so each compile of the root checks it again, and two compiles
 of the root whole differ from each other in the same way. The root's compile went from 42 ms of an edit to about
 25 ms, and what is left of it is R3's.
+
+**R3 is put off.** With R1 and R2 in, a profile has what is left of the root's 24 ms thin: the gathering's own
+time 3.5 ms, finding the root's kept check and reading the files it stands on 3.5 ms, the types of what it inlines
+2 ms, what it reaches 1.5 ms, and the rest a millisecond or less each. Changing the tables for the gathering would
+spare about 5 ms, less than the passes' facts below, which are taken first.
 
 With all three the root is some 10 ms of an edit and allocates little. They are done where the root's compile is
 today, in `Library.fs` and `Package.testResult`, and go with it when the backend takes each unit's own
@@ -1462,6 +1467,14 @@ facts go when each is kept by the strongly connected components of the call grap
 again only for a component with a function that changed, or one that read a summary that did. That is this step
 as it is written, and a fact worked out afresh for a whole component is the one the whole pass gives, where one
 carried on from the last build's answer could keep facts that only hold each other up.
+
+**The first of those facts is kept**: which functions give back an address made from their arguments, the fixed
+point reference counting ran over every function (`CoreIrCounting.addressResultsFrom`). A build that has the
+functions the build before had works the results out again, from nothing, for the functions that are other
+objects and those in a cycle of calls with one; where one comes out other than it was, for every function that
+calls it, however far; and takes the rest as they were. Reference counting went from 13 ms of an edit to 4 to
+5 ms. It was compared with the whole fixed point on a branch that runs both: the same for all 69 builds of the
+corpus of edits, nearly all of which worked out one function's, and for the 4,407 builds of the backend's tests.
 
 What this leaves as it was: the whole build, which is every first build and every build after an edit the fast way
 can't take, is still 0.6 s for this program and still goes through every function. The unit as an answer is what

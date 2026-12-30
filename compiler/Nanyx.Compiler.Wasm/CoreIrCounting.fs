@@ -169,25 +169,33 @@ let private addressFlow (addressResults: AddressResults) (fromParams: bool) (fun
         | _ -> ()
     ofValue, ofAtom
 
-/// Which functions return an address in a string made from their arguments (see `AddressResults`).
-let internal inferAddressResults (functions: Function list) : AddressResults =
-    let mutable found: AddressResults = Map.empty
+/// The parameters `f`'s result comes from, by index, given those of the functions it calls, `found` (see
+/// `AddressResults`).
+let private addressResultOf (found: AddressResults) (f: Function) : int list =
+    let ofValue, _ = addressFlow found true f
+    let parameters = f.Params |> List.mapi (fun index parameter -> parameter.Id, index) |> Map.ofList
+    results f.Body
+    |> List.collect ofValue
+    |> List.choose (fun var -> parameters |> Map.tryFind var.Id)
+    |> List.distinct
+    |> List.sort
+
+/// `found` with the results of `functions` worked out from it, again and again until none is another: the least that
+/// holds of them, given what `found` has of every other function.
+let private settled (found: AddressResults) (functions: Function seq) : AddressResults =
+    let mutable found = found
     let mutable changed = true
     while changed do
         changed <- false
         for f in functions do
-            let ofValue, _ = addressFlow found true f
-            let parameters = f.Params |> List.mapi (fun index parameter -> parameter.Id, index) |> Map.ofList
-            let indices =
-                results f.Body
-                |> List.collect ofValue
-                |> List.choose (fun var -> parameters |> Map.tryFind var.Id)
-                |> List.distinct
-                |> List.sort
+            let indices = addressResultOf found f
             if not indices.IsEmpty && found |> Map.tryFind f.Name <> Some indices then
                 found <- found |> Map.add f.Name indices
                 changed <- true
     found
+
+/// Which functions return an address in a string made from their arguments (see `AddressResults`).
+let internal inferAddressResults (functions: Function list) : AddressResults = settled Map.empty functions
 
 /// The calls `e` makes in tail position, by the rules of `docs/src/content/deep-dives/tail-calls.md`.
 let rec private tailCalls (e: Expr) : (string * Atom list) list =
@@ -667,11 +675,107 @@ let private namesRead =
 /// functions it calls use their parameters, which of those give an address in a string, and their owning entries.
 let private countedFor = FunctionMemo.MemoWhen<(Use list option * int list option * string option) list, Function>()
 
+/// The functions a build counted, with their address results (see `addressResultsKept`).
+[<AllowNullLiteral>]
+type private KeptAddresses(functions: Function array, found: AddressResults) =
+    member _.Functions = functions
+    member _.Found = found
+
+/// What the last build's functions were, with their address results, for the next build to take: none once a build has
+/// taken it, until that build keeps its own.
+let mutable private keptAddresses: KeptAddresses = null
+
+/// How many functions' address results the builds of this process worked out, for the tests.
+let mutable internal AddressResultsWorkedOut = 0
+
+/// Forgets what was kept, as a new process has nothing, for the tests.
+let internal forgetAddressResults () = System.Threading.Volatile.Write(&keptAddresses, null)
+
+/// `inferAddressResults functions`, from what the build before found where it had these functions, the same objects
+/// but for some. A function's result is made from its body and the results of the functions it calls, so the results
+/// are worked out again for the functions that are other objects, with those in a cycle of calls with one, from
+/// nothing: a result carried on from the last build's could keep what only the functions of a cycle say of each
+/// other. Where one of those comes out other than it was, so are the results of every function that calls it,
+/// however far. Every other function's stands, since nothing it is made from has changed.
+let private addressResultsFrom (kept: KeptAddresses) (functions: Function array) : AddressResults option =
+    let before = kept.Functions
+    if before.Length <> functions.Length then None
+    else
+        let changed = ResizeArray<string>()
+        let mutable named = true
+        for index in 0 .. functions.Length - 1 do
+            if not (obj.ReferenceEquals(before.[index], functions.[index])) then
+                if before.[index].Name <> functions.[index].Name then named <- false
+                changed.Add functions.[index].Name
+        if not named then None
+        elif changed.Count = 0 then Some kept.Found
+        else
+            let calls = Dictionary<string, string list>()
+            for f in functions do
+                calls.[f.Name] <- List.tail (namesRead.Of f)
+            if calls.Count <> functions.Length then None
+            else
+                let callers = Dictionary<string, ResizeArray<string>>()
+                for KeyValue(name, called) in calls do
+                    for callee in called do
+                        if calls.ContainsKey callee then
+                            match callers.TryGetValue callee with
+                            | true, found -> found.Add name
+                            | false, _ ->
+                                let found = ResizeArray<string>()
+                                found.Add name
+                                callers.[callee] <- found
+                // Every function `from` lead to through `next`, themselves among them.
+                let reach (next: string -> string seq) (from: string seq) =
+                    let reached = HashSet<string>()
+                    let pending = Stack<string>()
+                    for name in from do
+                        if reached.Add name then pending.Push name
+                    while pending.Count > 0 do
+                        for further in next (pending.Pop()) do
+                            if calls.ContainsKey further && reached.Add further then pending.Push further
+                    reached
+                let calledBy (name: string) : string seq = calls.[name]
+                let callersOf (name: string) : string seq =
+                    match callers.TryGetValue name with
+                    | true, found -> found
+                    | false, _ -> Seq.empty
+                // The functions that changed, with those in a cycle of calls with one.
+                let again = HashSet<string>()
+                for name in changed do
+                    let callsIt = reach callersOf [ name ]
+                    for other in reach calledBy [ name ] do
+                        if callsIt.Contains other then again.Add other |> ignore
+                let workedOut (names: HashSet<string>) =
+                    System.Threading.Interlocked.Add(&AddressResultsWorkedOut, names.Count) |> ignore
+                    let without = names |> Seq.fold (fun (found: AddressResults) name -> found.Remove name) kept.Found
+                    settled without (functions |> Seq.filter (fun f -> names.Contains f.Name))
+                let found = workedOut again
+                let other = again |> Seq.filter (fun name -> found.TryFind name <> kept.Found.TryFind name) |> List.ofSeq
+                if other.IsEmpty then Some found
+                else
+                    let further = reach callersOf other
+                    further.UnionWith again
+                    Some (workedOut further)
+
+/// `inferAddressResults functions`, kept for the next build of the program (see `addressResultsFrom`).
+let private addressResultsKept (functions: Function list) : AddressResults =
+    let now = Array.ofList functions
+    let found =
+        match System.Threading.Interlocked.Exchange(&keptAddresses, null) with
+        | null -> None
+        | kept -> addressResultsFrom kept now
+        |> Option.defaultWith (fun () ->
+            System.Threading.Interlocked.Add(&AddressResultsWorkedOut, now.Length) |> ignore
+            inferAddressResults functions)
+    System.Threading.Volatile.Write(&keptAddresses, KeptAddresses(now, found))
+    found
+
 /// `functions` with reference counting inserted, by the parameters `ownership` says each owns. A function is counted
 /// from what it is and the facts of its own and of the functions it calls, so one whose facts are as they were when it
 /// was last counted is given back as it was counted then.
 let internal insert (ownership: Ownership) (functions: Function list) : Function list =
-    let addressResults = inferAddressResults functions
+    let addressResults = addressResultsKept functions
     let owningEntries = CoreIrClosureEntries.owningEntries functions
     functions
     |> List.map (fun func ->
