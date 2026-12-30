@@ -1428,9 +1428,19 @@ the root compiled whole, table for table, over the suite and the corpus of edits
 
 | Step | What is done | Done when |
 |---|---|---|
-| R1 What a module says of itself, kept with it | The package's table of modules is the build's, not found again; whether a module holds a measured value is kept with its check. | An edit reads no file's declaration twice, and looks through the node types of the modules checked again and no other. |
-| R2 The root checked in two parts | The root is checked as a module that imports is, its scope merged and its definitions inferred, and that check is kept while what its imports show stands, as any module's is. The program is then gathered onto it: what is done for a program's root alone is a part of its own, given the check and the modules reached. | An edit to a body merges no scope and infers nothing for the root. |
+| R1 What a module says of itself, kept with it. **Done** | The package's table of modules is the build's, not found again; whether a module holds a measured value is kept with its check. | An edit reads no file's declaration twice, and looks through the node types of the modules checked again and no other. |
+| R2 The root checked in two parts. **Done** | The root is checked as a module that imports is, its scope merged and its definitions inferred, and that check is kept while what its imports show stands, as any module's is. The program is then gathered onto it: what is done for a program's root alone is a part of its own, given the check and the modules reached. | An edit to a body merges no scope and infers nothing for the root. |
 | R3 The program's tables, changed and not gathered | Each table gathered from every module is kept with the modules it was gathered from, and a build takes out what the modules checked again gave it and puts in what they give now: no node and no name is two modules'. | Gathering after an edit reads the modules checked again and no other. |
+
+**R1 and R2 are done** ([The compile server](../deep-dives/command-line#the-compile-server),
+`Compiler.typecheckKeptRoot`). The end of a module's check, everything that reads another module's check and not
+what it shows, is one function of the modules a build has, and a root is checked without it and then given it. The
+root's own check is kept as a package file's is. It was compared with the root compiled whole, table for table, on
+a branch that compiles both: over the corpus of 68 edits the root's own check stood every time and every program
+was the same, and so were 150 roots of the suite. Six of the suite's differed, each in a package with a module
+that has an error: no check of such a module is kept, so each compile of the root checks it again, and two compiles
+of the root whole differ from each other in the same way. The root's compile went from 42 ms of an edit to about
+25 ms, and what is left of it is R3's.
 
 With all three the root is some 10 ms of an edit and allocates little. They are done where the root's compile is
 today, in `Library.fs` and `Package.testResult`, and go with it when the backend takes each unit's own

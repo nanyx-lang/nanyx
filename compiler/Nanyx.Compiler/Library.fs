@@ -130,6 +130,7 @@ module Compiler =
     /// The way to gather a program onto the check of its root, for a root checked `ForKeptRoot`, kept with that
     /// check: given the checks of the modules the build has now, by `originKey`, the root as `ForProgram` checks it.
     /// What it gathers reads each module's check, where the root's own check reads only what its imports show.
+
     let private programsOf =
         System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, (string -> CheckedModule option) -> Result<CheckedModule, CompilationPhase * Diagnostic list>>()
 
@@ -1527,10 +1528,11 @@ module Compiler =
         | Ok own ->
             match programsOf.TryGetValue own with
             | true, gathered ->
-                gathered (fun imported ->
-                    match checkedModules.TryGetChecked imported with
-                    | true, Ok checkedModule -> Some checkedModule
-                    | _ -> None)
+                Nanyx.Phases.time Nanyx.Phases.Checking <| fun () ->
+                    gathered (fun imported ->
+                        match checkedModules.TryGetChecked imported with
+                        | true, Ok checkedModule -> Some checkedModule
+                        | _ -> None)
             // A check kept of the file as something other than a root.
             | false, _ -> typecheckModule checkedModules origin source Set.empty
         | Error _ as failed -> failed
