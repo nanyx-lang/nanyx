@@ -55,6 +55,10 @@ and LinterPackage =
 /// for the whole build, though a file imported by another is compiled as part of both.
 type PackageBuild =
     { Package: Package
+      /// The package's modules as the build found them (see `Package.modules`), which reads what each of its files
+      /// declares: what is compiled after the build against the same modules, as the root of its tests is, is given
+      /// these, and reads no file's declaration again.
+      Modules: PackageModules
       Results: (string * CompileResult) list
       /// The check of every module the build has, those of its own files and of every module they reach: a build
       /// after it that has the very same has a program whose every definition is as it was (see `Package.testResult`).
@@ -1062,6 +1066,7 @@ module Package =
         let deferred (result: CompileResult) =
             not (result.Diagnostics |> List.exists Diagnostics.isError) || (not result.TypeChecked && result.ErrorsDeferred)
         { Package = package
+          Modules = modules
           Results = results
           Checks = checks
           // A file's errors are reported once, though each file that imports it reports them too.
@@ -1186,7 +1191,7 @@ module Package =
             let compiled () =
                 // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
                 // build's modules are the same, so the modules it checked are reused rather than checked again.
-                let result = Compiler.compileSourceIn (modules build.Package) Linters.none path source
+                let result = Compiler.compileSourceIn build.Modules Linters.none path source
                 let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
                 // A test's output writes a measured value in the units its module sees, its own and those it imports, and
                 // the root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.
@@ -1255,7 +1260,7 @@ module Package =
         | None, (_ :: _ as names) ->
             let path = Path.Combine(build.Package.Manifest.Root, "__component.nyx")
             // It is a file of the package, so its imports name the package's modules.
-            let packageModules = modules build.Package
+            let packageModules = build.Modules
             let packageModules = { packageModules with Files = packageModules.Files @ [ path ] }
             Some (Compiler.compileSourceIn packageModules Linters.none path (libraryRootSource names))
         | _ -> None

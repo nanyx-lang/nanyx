@@ -1417,6 +1417,24 @@ spends outside its phases, and of the 50 MB or so it allocates there. It is the 
 root's check kept while what its imports show is what it was, and the program's tables changed by the modules
 checked again and not gathered from every module.
 
+**The tests' root, in steps.** A profile of 29 December 2026 has the root's compile at 42 ms of each edit, and no
+part of it large: finding the package's modules again from its files 6 ms, though the build had just found them;
+looking through every node's type in every module for a measured value 4 to 5 ms; merging the scopes of the
+modules the root imports 4 ms; inferring its one definition 4 ms; finding the kept check of each module it reaches
+again, in a compilation of its own, 2 to 4 ms; finding what it reaches 3 ms; and gathering the program's tables,
+its names and its sources, and compiling it, the rest. The root's own check reads only what the modules it imports
+show, and the program gathered for it reads each module's check. So it is taken in three steps, each compared with
+the root compiled whole, table for table, over the suite and the corpus of edits before it is merged:
+
+| Step | What is done | Done when |
+|---|---|---|
+| R1 What a module says of itself, kept with it | The package's table of modules is the build's, not found again; whether a module holds a measured value is kept with its check. | An edit reads no file's declaration twice, and looks through the node types of the modules checked again and no other. |
+| R2 The root checked in two parts | The root is checked as a module that imports is, its scope merged and its definitions inferred, and that check is kept while what its imports show stands, as any module's is. The program is then gathered onto it: what is done for a program's root alone is a part of its own, given the check and the modules reached. | An edit to a body merges no scope and infers nothing for the root. |
+| R3 The program's tables, changed and not gathered | Each table gathered from every module is kept with the modules it was gathered from, and a build takes out what the modules checked again gave it and puts in what they give now: no node and no name is two modules'. | Gathering after an edit reads the modules checked again and no other. |
+
+With all three the root is some 10 ms of an edit and allocates little. They are done where the root's compile is
+today, in `Library.fs` and `Package.testResult`, and go with it when the backend takes each unit's own
+([The unit as an answer, in steps](#the-unit-as-an-answer-in-steps)).
 **Step 2.5 has its measure.** A profile of the passes after lowering, for each edit to this program: inlining
 26 ms, of which 14 ms reads again what each function's inlining read, to find it the same (`InlineCache`), and
 11 ms puts the functions in order, callees first, and finds the cycles of calls; reference counting 13 ms, of

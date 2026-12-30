@@ -66,6 +66,15 @@ module internal ProgramGathering =
         for imported in imports do visit imported
         List.ofSeq reached
 
+    /// Whether each module holds a measured value, kept with its check (see `holdsMeasuredValue`).
+    let private measured = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, obj>()
+
+    /// Whether `checkedModule` holds a measured value (see `MeasuredText.holdMeasured`), which is found by looking
+    /// through the type of each of its nodes: kept with its check, so that a program gathered again after an edit
+    /// looks through the modules checked again and no other.
+    let private holdsMeasuredValue (checkedModule: CheckedModule) : bool =
+        unbox (measured.GetValue(checkedModule, fun checkedModule -> box (MeasuredText.holdMeasured checkedModule.Subst checkedModule.RawExprTypes.Values)))
+
     /// Whether a module of `reached` that holds a measured value (see `MeasuredText.holdMeasured`) has tests, its own
     /// or those of a module it reaches: a test's `assert` may write such a value with `dbg`'s printers, which a
     /// program that runs the tests then keeps.
@@ -75,7 +84,7 @@ module internal ProgramGathering =
            |> List.exists (fun checkedModule ->
                (not checkedModule.OwnTests.IsEmpty
                 || modules checkedAt "" checkedModule.Imports |> List.exists (fun further -> not further.OwnTests.IsEmpty))
-               && MeasuredText.holdMeasured checkedModule.Subst checkedModule.RawExprTypes.Values)
+               && holdsMeasuredValue checkedModule)
 
     /// How many programs were gathered, where `countingPrograms` asks for it.
     let private programs = System.Threading.AsyncLocal<int ref option>()
