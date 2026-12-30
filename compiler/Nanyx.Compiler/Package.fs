@@ -1191,7 +1191,7 @@ module Package =
             let compiled () =
                 // It is compiled as a file of the package, its `TestRoot`, so its imports name the package's modules. The
                 // build's modules are the same, so the modules it checked are reused rather than checked again.
-                let result = Compiler.compileSourceIn build.Modules Linters.none path source
+                let result = Compiler.compileRootIn build.Modules Linters.none path source
                 let inOrder (tests: Test list) = counted |> List.collect (fun (name, _) -> tests |> List.filter (fun test -> test.Module = name))
                 // A test's output writes a measured value in the units its module sees, its own and those it imports, and
                 // the root, which imports only the modules with tests, sees none of the package's (#3840): it has theirs too.

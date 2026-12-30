@@ -123,6 +123,15 @@ module Compiler =
         /// As a file of a package a build compiles: the root of a program if it has an entry point, or is the root
         /// the build makes up, and as for an import if not.
         | ForPackageFile
+        /// As the root a build makes up, in two parts: as for an import, which is kept while what it imports shows
+        /// what it did, with the way to gather its program onto it kept beside it (see `programsOf`).
+        | ForKeptRoot
+
+    /// The way to gather a program onto the check of its root, for a root checked `ForKeptRoot`, kept with that
+    /// check: given the checks of the modules the build has now, by `originKey`, the root as `ForProgram` checks it.
+    /// What it gathers reads each module's check, where the root's own check reads only what its imports show.
+    let private programsOf =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, (string -> CheckedModule option) -> Result<CheckedModule, CompilationPhase * Diagnostic list>>()
 
     /// What a check stood on (see `CheckedSourceFile.StoodOn`).
     type private Standing =
@@ -987,13 +996,13 @@ module Compiler =
                     match checkedModules.TryGetChecked imported with
                     | true, Ok checkedModule -> Some checkedModule
                     | _ -> None
-                let reachedModules = ProgramGathering.modules checkedAt key merged.MergedInOrder
                 // A program is its root's: a module checked for an import gathers none, and holds what is its own. Nor
                 // does a file of a package that is the root of no program: one with no entry point, that isn't the
                 // root the build makes up.
                 let asImport =
                     match checkedFor with
                     | ForImport -> true
+                    | ForKeptRoot -> true
                     | ForProgram -> false
                     | ForPackageFile ->
                         let isBuildRoot =
@@ -1002,247 +1011,261 @@ module Compiler =
                                 PackageModules.isEntryRoot package path || package.TestRoot |> Option.exists (PackageModules.samePath path)
                             | _ -> false
                         entries.IsEmpty && script.IsNone && not isBuildRoot
-                let programModules = if asImport then [] else reachedModules
-                let gathered = if asImport then [] else ProgramGathering.items programModules
-                let gatheredInstances = ProgramGathering.byNode ModuleLinking.ownProgramInstances programModules
-                let gatheredTypes = ProgramGathering.byName ModuleLinking.ownProgramTypes programModules
-                // Its tests and what its component exports are the root's own first, then each module's before those of
-                // the modules it imports.
-                let fromTheRoot = if asImport then [] else ProgramGathering.modulesFromTheRoot checkedAt key merged.MergedInOrder
-                let gatheredComponentExports = fromTheRoot |> List.collect ModuleLinking.ownProgramComponentExports
-                let libraryNames (name: string) = reachedModules |> List.exists (fun reached -> (ModuleLinking.ownProgramNames reached).Contains name)
-                let ownRenames =
-                    match origin with
-                    | StandardLibraryModule _ -> Map.empty
-                    | SourceFile _
-                    | InMemory -> ModuleLinking.ownRenames moduleName state.TypeDefs.ContainsKey libraryNames own
-                let backendOwn = ModuleLinking.renameOwn state ownRenames own
-                // In a module of the standard library, its own definitions win over imported ones of the same name, a
-                // script's values that run in its entry point among them; anywhere else, only those attached to a type,
-                // which keep their names (see `ModuleLinking.ownRenames`).
-                let ownNames =
-                    let written =
-                        exported
-                        |> Set.union (own |> List.choose (function Kind (Def (ValueDef(false, name, _, _))) -> Some name | _ -> None) |> Set.ofList)
-                    match origin with
-                    | StandardLibraryModule _ -> written |> Set.union state.ScriptEntryValues
-                    | SourceFile _
-                    | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
-                // An instance the checker built names its definitions as the module writes them: an imported one by the
-                // name it is inlined under.
-                let inlinedName (name: string) = state.ImportedNamesAsWritten |> Map.tryFind name |> Option.defaultValue name
-                let asInlined (instances: Map<NodeId, ContextInstance option list>) =
-                    if state.ImportedNamesAsWritten.IsEmpty then instances else ModuleLinking.renameInstances inlinedName instances
-                let instances = asInlined state.ContextInstances |> ImportMerging.addEntries gatheredInstances
-                // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
-                // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
-                // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
-                let measured = if not asImport && (ProgramGathering.holdsMeasured checkedAt programModules || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters gatheredTypes) else []
+                // The module as it is checked: what is its own, and with `asProgram` the program gathered onto it from the
+                // modules `checkedAt` gives, which is all of this that reads another module's check and not what it shows.
+                let written (asProgram: bool) (checkedAt: string -> CheckedModule option) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+                    let asImport = not asProgram
+                    let reachedModules = ProgramGathering.modules checkedAt key merged.MergedInOrder
+                    let programModules = if asImport then [] else reachedModules
+                    let gathered = if asImport then [] else ProgramGathering.items programModules
+                    let gatheredInstances = ProgramGathering.byNode ModuleLinking.ownProgramInstances programModules
+                    let gatheredTypes = ProgramGathering.byName ModuleLinking.ownProgramTypes programModules
+                    // Its tests and what its component exports are the root's own first, then each module's before those of
+                    // the modules it imports.
+                    let fromTheRoot = if asImport then [] else ProgramGathering.modulesFromTheRoot checkedAt key merged.MergedInOrder
+                    let gatheredComponentExports = fromTheRoot |> List.collect ModuleLinking.ownProgramComponentExports
+                    let libraryNames (name: string) = reachedModules |> List.exists (fun reached -> (ModuleLinking.ownProgramNames reached).Contains name)
+                    let ownRenames =
+                        match origin with
+                        | StandardLibraryModule _ -> Map.empty
+                        | SourceFile _
+                        | InMemory -> ModuleLinking.ownRenames moduleName state.TypeDefs.ContainsKey libraryNames own
+                    let backendOwn = ModuleLinking.renameOwn state ownRenames own
+                    // In a module of the standard library, its own definitions win over imported ones of the same name, a
+                    // script's values that run in its entry point among them; anywhere else, only those attached to a type,
+                    // which keep their names (see `ModuleLinking.ownRenames`).
+                    let ownNames =
+                        let written =
+                            exported
+                            |> Set.union (own |> List.choose (function Kind (Def (ValueDef(false, name, _, _))) -> Some name | _ -> None) |> Set.ofList)
+                        match origin with
+                        | StandardLibraryModule _ -> written |> Set.union state.ScriptEntryValues
+                        | SourceFile _
+                        | InMemory -> written |> Set.filter (ModuleLinking.isAttachedName state.TypeDefs.ContainsKey)
+                    // An instance the checker built names its definitions as the module writes them: an imported one by the
+                    // name it is inlined under.
+                    let inlinedName (name: string) = state.ImportedNamesAsWritten |> Map.tryFind name |> Option.defaultValue name
+                    let asInlined (instances: Map<NodeId, ContextInstance option list>) =
+                        if state.ImportedNamesAsWritten.IsEmpty then instances else ModuleLinking.renameInstances inlinedName instances
+                    let instances = asInlined state.ContextInstances |> ImportMerging.addEntries gatheredInstances
+                    // A program with measured values keeps the prelude's functions `dbg` writes one with, and the `toString`
+                    // attached to each dimension, which it writes a value of that dimension with. A module checked for an import
+                    // keeps none, so that what a program inlines from it is as it was (see `MeasuredText.holdMeasured`).
+                    let measured = if not asImport && (ProgramGathering.holdsMeasured checkedAt programModules || MeasuredText.holdMeasured subst state.ExprTypes.Values) then MeasuredText.printerFunctions @ List.map snd (MeasuredText.attachedPrinters gatheredTypes) else []
 
-                // What each gathered definition reaches is its module's to say, kept with the module's check.
-                let reaches =
-                    let homes = System.Collections.Generic.Dictionary<Expression, CheckedModule>(HashIdentity.Reference)
-                    for reached in programModules do
-                        for item in ModuleLinking.ownProgramItems reached do
-                            match item with
-                            | Kind (Def (ValueDef(_, _, _, value))) -> homes[value] <- reached
-                            | _ -> ()
-                    fun (value: Expression) ->
-                        match homes.TryGetValue value with
-                        | true, home -> Some (ModuleLinking.ownProgramReaches home value)
-                        | false, _ -> None
-                let inlined =
-                    gathered
-                    |> List.filter (function
-                        | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
-                        | _ -> true)
-                    |> ModuleLinking.distinctDefinitions
-                    |> ModuleLinking.reachedItems instances reaches backendOwn (gatheredComponentExports |> List.map _.Definition) measured
-                // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
-                // alias), each meaning the definition the environment settled on (an explicit import's over
-                // the prelude's), less the names the module declares at the top level itself.
-                let declaredHere = ownTopLevel |> List.map (fun symbol -> symbol.Name) |> Set.ofList
-                let imported =
-                    env.Names
-                    |> Map.toList
-                    |> List.choose (fun (name, scheme) ->
-                        match scheme.Symbol with
-                        | Some id when state.Symbols.ContainsKey id && not (declaredHere.Contains name) -> Some (name, id, scheme.Type)
-                        | _ -> None)
-                // Only the undotted ones are in scope as names: a dotted one is reached through its prefix.
-                let scopes =
-                    imported
-                    |> List.filter (fun (name, _, _) -> not (name.Contains '.'))
-                    |> List.fold (fun acc (_, id, _) -> acc |> Map.add id (Scope.wholeModule (checkedModules.FileName origin))) state.Scopes
-                // A def a `module name =` block does not export can only be named inside the block.
-                let keptToItsBlock (symbol: Symbol) =
-                    not symbol.IsExported
-                    && state.ModuleBlocks |> List.exists (fun (_, block) -> SourceSpan.contains block symbol.Declaration)
-                let moduleNames =
-                    ownTopLevel
-                    |> List.filter (keptToItsBlock >> not)
-                    |> List.fold (fun acc symbol -> acc |> Map.add symbol.Name symbol.Id) (imported |> List.map (fun (name, id, _) -> name, id) |> Map.ofList)
-                // What the module says of its own nodes, which a program that reaches it gathers.
-                let ownInstances = asInlined (ContextInstances.settledVariableInstances state subst)
-                let ownUseContexts = ContextInstances.settledUseContexts state subst
-                let ownAssociatedArguments = state.AssociatedArguments |> Map.map (fun _ named -> named |> Map.map (fun _ ty -> Unifier.apply subst ty))
-                // What the compiler's own import of the host first brought in is written under the alias it gave it.
-                let gatheredWrittenNames =
-                    let hostModules = merged.HostModules |> Seq.choose checkedAt |> List.ofSeq
-                    programModules
-                    |> List.fold (fun names reached ->
-                        let alias = if hostModules |> List.exists (fun host -> obj.ReferenceEquals(host, reached)) then Some Hosts.importAlias else None
-                        ModuleLinking.ownProgramWrittenNames alias reached |> Map.fold (fun names inlined written -> names |> Map.add inlined written) names) Map.empty
-                let ownComponentExports: ComponentExport list =
-                    let calledThroughProvide = provided |> List.map _.Name |> Set.ofList
-                    components.Exports
-                    |> List.map (fun (name, _) ->
-                        { Module = moduleName
-                          Name = name
-                          Definition =
-                            if calledThroughProvide.Contains name then Hosts.providedExportName name
-                            else ownRenames |> Map.tryFind name |> Option.defaultValue name
-                          Waits =
-                            calledThroughProvide.Contains name
-                            && ownTopLevel
-                               |> List.tryFind (fun symbol -> symbol.Name = name)
-                               |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
-                               |> Option.exists ComponentInterface.requiresAsync })
-                let ownTests: Test list =
-                    components.Tests
-                    |> List.collect (fun test ->
-                        let run row =
+                    // What each gathered definition reaches is its module's to say, kept with the module's check.
+                    let reaches =
+                        let homes = System.Collections.Generic.Dictionary<Expression, CheckedModule>(HashIdentity.Reference)
+                        for reached in programModules do
+                            for item in ModuleLinking.ownProgramItems reached do
+                                match item with
+                                | Kind (Def (ValueDef(_, _, _, value))) -> homes[value] <- reached
+                                | _ -> ()
+                        fun (value: Expression) ->
+                            match homes.TryGetValue value with
+                            | true, home -> Some (ModuleLinking.ownProgramReaches home value)
+                            | false, _ -> None
+                    let inlined =
+                        gathered
+                        |> List.filter (function
+                            | Kind (Def (ValueDef(_, name, _, _))) -> not (ownNames.Contains name)
+                            | _ -> true)
+                        |> ModuleLinking.distinctDefinitions
+                        |> ModuleLinking.reachedItems instances reaches backendOwn (gatheredComponentExports |> List.map _.Definition) measured
+                    // The names the imports and the prelude bring in, as written (`foo`, or `m.foo` under an
+                    // alias), each meaning the definition the environment settled on (an explicit import's over
+                    // the prelude's), less the names the module declares at the top level itself.
+                    let declaredHere = ownTopLevel |> List.map (fun symbol -> symbol.Name) |> Set.ofList
+                    let imported =
+                        env.Names
+                        |> Map.toList
+                        |> List.choose (fun (name, scheme) ->
+                            match scheme.Symbol with
+                            | Some id when state.Symbols.ContainsKey id && not (declaredHere.Contains name) -> Some (name, id, scheme.Type)
+                            | _ -> None)
+                    // Only the undotted ones are in scope as names: a dotted one is reached through its prefix.
+                    let scopes =
+                        imported
+                        |> List.filter (fun (name, _, _) -> not (name.Contains '.'))
+                        |> List.fold (fun acc (_, id, _) -> acc |> Map.add id (Scope.wholeModule (checkedModules.FileName origin))) state.Scopes
+                    // A def a `module name =` block does not export can only be named inside the block.
+                    let keptToItsBlock (symbol: Symbol) =
+                        not symbol.IsExported
+                        && state.ModuleBlocks |> List.exists (fun (_, block) -> SourceSpan.contains block symbol.Declaration)
+                    let moduleNames =
+                        ownTopLevel
+                        |> List.filter (keptToItsBlock >> not)
+                        |> List.fold (fun acc symbol -> acc |> Map.add symbol.Name symbol.Id) (imported |> List.map (fun (name, id, _) -> name, id) |> Map.ofList)
+                    // What the module says of its own nodes, which a program that reaches it gathers.
+                    let ownInstances = asInlined (ContextInstances.settledVariableInstances state subst)
+                    let ownUseContexts = ContextInstances.settledUseContexts state subst
+                    let ownAssociatedArguments = state.AssociatedArguments |> Map.map (fun _ named -> named |> Map.map (fun _ ty -> Unifier.apply subst ty))
+                    // What the compiler's own import of the host first brought in is written under the alias it gave it.
+                    let gatheredWrittenNames =
+                        let hostModules = merged.HostModules |> Seq.choose checkedAt |> List.ofSeq
+                        programModules
+                        |> List.fold (fun names reached ->
+                            let alias = if hostModules |> List.exists (fun host -> obj.ReferenceEquals(host, reached)) then Some Hosts.importAlias else None
+                            ModuleLinking.ownProgramWrittenNames alias reached |> Map.fold (fun names inlined written -> names |> Map.add inlined written) names) Map.empty
+                    let ownComponentExports: ComponentExport list =
+                        let calledThroughProvide = provided |> List.map _.Name |> Set.ofList
+                        components.Exports
+                        |> List.map (fun (name, _) ->
                             { Module = moduleName
-                              Name = test.Name
-                              Definition = ownRenames |> Map.tryFind test.Name |> Option.defaultValue test.Name
-                              Span = test.Span
-                              Io = test.Io
-                              Crashes = test.Crashes
-                              Row = row }
-                        match test.Cases with
-                        | None -> [ run None ]
-                        | Some cases ->
-                            cases.Rows |> List.mapi (fun index row -> run (Some { Number = index + 1; Values = TestCases.valuesOf (normalizeSource source) row })))
-                Ok { Typed =
-                        { Module = inlined @ backendOwn
-                          // The types of the imported definitions inlined for the backend, then the module's own, by the
-                          // names the backend knows them by.
-                          Types =
-                            resolvedTypes
-                            |> Map.fold
-                                (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
-                                gatheredTypes
-                          TypeDefs = withDocs origin docComments resolvedTypeDefs
-                          Items = lazy resolvedItems
-                          // Filled in for the root module only, by `compileChecked`.
-                          ExprTypes = Map.empty
-                          CalleeTypes = Map.empty
-                          SymbolTypes = Map.empty
-                          Symbols = state.Symbols
-                          AnnotatedSymbols = state.AnnotatedSymbols
-                          References = state.References
-                          ImportReferences = state.ImportReferences
-                          Scopes = scopes
-                          ModuleNames = moduleNames
-                          ImportedTypes = imported |> List.map (fun (_, id, ty) -> id, ty) |> Map.ofList
-                          ParameterDefaults = state.ParameterDefaults
-                          DefaultHints = state.DefaultHints
-                          NamedLiterals = state.NamedLiterals
-                          MissingFields = state.MissingFields
-                          ContextInstances = gatheredInstances |> ImportMerging.addEntries ownInstances
-                          ContextProviders = state.ContextProviders
-                          UseContexts = ProgramGathering.byNode _.OwnUseContexts programModules |> ImportMerging.addEntries ownUseContexts
-                          AssociatedArguments = ProgramGathering.byNode _.OwnAssociatedArguments programModules |> ImportMerging.addEntries ownAssociatedArguments
-                          // Resolved for the root module only, by `compileChecked`.
-                          InferredContextTypes = state.InferredContextTypes
-                          ContextTypes = contextTypes
-                          LocalContexts = state.LocalContextRequirements
-                          ImportedContextTypes = merged.ImportedContextTypes
-                          DeclaredContexts =
-                            RequiredContexts.declared subst contextTypes ownTopLevel
-                            |> List.fold (fun acc (name, contexts) -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) contexts) (ProgramGathering.byName ModuleLinking.ownProgramContexts programModules)
-                          AmbientContexts = Contexts.ambientContexts state |> Set.toList
-                          AmbientMembers = ambientMembers state merged.CarriedAmbientMembers
-                          Parts = components.Parts |> List.map snd
-                          ComponentExports = ownComponentExports @ gatheredComponentExports |> List.distinctBy (fun export -> export.Module, export.Name)
-                          Tests = ownTests @ (fromTheRoot |> List.collect ModuleLinking.ownProgramTests) |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
-                          ImportedFiles = merged.ImportedFiles
-                          // Filled in for the root module only, by `compileChecked`.
-                          InlinedExprTypes = lazy Map.empty
-                          InlinedCalleeTypes = lazy Map.empty
-                          InlinedTypeDefs = lazy Map.empty
-                          ScriptEntryValues = state.ScriptEntryValues
-                          Units = state.Units
-                          Declared = state.Declared
-                          Docs =
-                            lazy
-                                (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
-                                 DocTables.ofModule files desugared state.Declared state.Symbols)
-                          ParameterNames = lazy (ParameterNames.ofModule desugared state.Symbols)
-                          WrittenNames =
-                            own
-                            |> List.fold (fun acc item ->
-                                match item.Kind with
-                                | Def (ValueDef(_, name, _, _)) ->
-                                    let backend = ownRenames |> Map.tryFind name |> Option.defaultValue name
-                                    let written = ModuleLinking.nameAsWritten (FileImports.declaredName moduleBlocks desugared) name
-                                    if backend = written then acc else acc |> Map.add backend written
-                                | _ -> acc) gatheredWrittenNames
-                          Root = None
-                          Sources = if asImport then [] else ProgramGathering.sources checkedAt key merged.MergedInOrder }
-                     Errors = moduleErrors
-                     Undeferred = undeferred
-                     ImportedErrors = merged.DeferredImportErrors |> List.distinctBy Diagnostics.inItsModule
-                     Warnings = moduleWarnings
-                     Own = own
-                     Inlined = inlined
-                     OwnRenames = ownRenames
-                     Names = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin (FileImports.declaredName moduleBlocks desugared) ast
-                     Name = FileImports.declaredName moduleBlocks desugared
-                     Imports = merged.MergedInOrder
-                     InLibrary = (match origin with StandardLibraryModule _ -> true | SourceFile _ | InMemory -> false)
-                     OwnInstances = ownInstances
-                     OwnTests = ownTests
-                     OwnComponentExports = ownComponentExports
-                     OwnUseContexts = ownUseContexts
-                     OwnAssociatedArguments = ownAssociatedArguments
-                     Syntax = ast
-                     Fragments = List.ofSeq fragments
-                     IsProgram = not asImport
-                     DocComments = docComments
-                     Lowered = lowered
-                     Subst = subst
-                     RawExprTypes = state.ExprTypes
-                     RedundantTypeNames = state.RedundantTypeNames
-                     Collected = state.Collected |> Map.keys |> Set.ofSeq
-                     RawCalleeTypes = state.CalleeTypes
-                     RawSymbolTypes = state.SymbolTypes
-                     // Only declarations the module made itself are in `DeclarationSymbols`.
-                     Exports =
-                        state.DeclarationSymbols
-                        |> Map.values
-                        |> Seq.map (fun id -> state.Symbols.[id])
-                        |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue && symbol.IsExported)
-                        |> Seq.map (fun symbol -> symbol.Name, symbol)
-                        |> Map.ofSeq
-                        |> withParts (fun name -> ownTopLevel |> List.tryFind (fun symbol -> symbol.Name = name))
-                     ContextRequirements = state.ContextRequirements |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextRequirements.TryFind
-                     ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextSignatures.TryFind
-                     CheckedRests = state.CheckedRests
-                     ParameterTypes = state.ParameterTypes
-                     ParameterDefaults = state.ParameterDefaults
-                     KeepsDimension = state.KeepsDimension
-                     AmbientContexts =
-                        Contexts.ambientContexts state
-                        |> Set.union state.CarriedAmbientContexts
-                        |> Seq.choose (fun name -> state.TypeDefs |> Map.tryFind name |> Option.map (fun info -> name, info))
-                        |> Map.ofSeq
-                     ReExports = merged.ReExports @ blockModuleReExports
-                     BlockReExports = (blockReExports |> List.collect snd) @ components.Parts
-                     KeywordKinds =
-                        merged.ReExports @ blockModuleReExports
-                        |> List.fold (fun kinds reExported -> Attributes.withKeywordKinds reExported.Module.KeywordKinds kinds) Map.empty
-                        |> Attributes.withKeywordKinds ownKeywordKinds }
+                              Name = name
+                              Definition =
+                                if calledThroughProvide.Contains name then Hosts.providedExportName name
+                                else ownRenames |> Map.tryFind name |> Option.defaultValue name
+                              Waits =
+                                calledThroughProvide.Contains name
+                                && ownTopLevel
+                                   |> List.tryFind (fun symbol -> symbol.Name = name)
+                                   |> Option.bind (fun symbol -> contextTypes |> Map.tryFind symbol.Id)
+                                   |> Option.exists ComponentInterface.requiresAsync })
+                    let ownTests: Test list =
+                        components.Tests
+                        |> List.collect (fun test ->
+                            let run row =
+                                { Module = moduleName
+                                  Name = test.Name
+                                  Definition = ownRenames |> Map.tryFind test.Name |> Option.defaultValue test.Name
+                                  Span = test.Span
+                                  Io = test.Io
+                                  Crashes = test.Crashes
+                                  Row = row }
+                            match test.Cases with
+                            | None -> [ run None ]
+                            | Some cases ->
+                                cases.Rows |> List.mapi (fun index row -> run (Some { Number = index + 1; Values = TestCases.valuesOf (normalizeSource source) row })))
+                    Ok { Typed =
+                            { Module = inlined @ backendOwn
+                              // The types of the imported definitions inlined for the backend, then the module's own, by the
+                              // names the backend knows them by.
+                              Types =
+                                resolvedTypes
+                                |> Map.fold
+                                    (fun acc name ty -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) ty)
+                                    gatheredTypes
+                              TypeDefs = withDocs origin docComments resolvedTypeDefs
+                              Items = lazy resolvedItems
+                              // Filled in for the root module only, by `compileChecked`.
+                              ExprTypes = Map.empty
+                              CalleeTypes = Map.empty
+                              SymbolTypes = Map.empty
+                              Symbols = state.Symbols
+                              AnnotatedSymbols = state.AnnotatedSymbols
+                              References = state.References
+                              ImportReferences = state.ImportReferences
+                              Scopes = scopes
+                              ModuleNames = moduleNames
+                              ImportedTypes = imported |> List.map (fun (_, id, ty) -> id, ty) |> Map.ofList
+                              ParameterDefaults = state.ParameterDefaults
+                              DefaultHints = state.DefaultHints
+                              NamedLiterals = state.NamedLiterals
+                              MissingFields = state.MissingFields
+                              ContextInstances = gatheredInstances |> ImportMerging.addEntries ownInstances
+                              ContextProviders = state.ContextProviders
+                              UseContexts = ProgramGathering.byNode _.OwnUseContexts programModules |> ImportMerging.addEntries ownUseContexts
+                              AssociatedArguments = ProgramGathering.byNode _.OwnAssociatedArguments programModules |> ImportMerging.addEntries ownAssociatedArguments
+                              // Resolved for the root module only, by `compileChecked`.
+                              InferredContextTypes = state.InferredContextTypes
+                              ContextTypes = contextTypes
+                              LocalContexts = state.LocalContextRequirements
+                              ImportedContextTypes = merged.ImportedContextTypes
+                              DeclaredContexts =
+                                RequiredContexts.declared subst contextTypes ownTopLevel
+                                |> List.fold (fun acc (name, contexts) -> acc |> Map.add (ownRenames |> Map.tryFind name |> Option.defaultValue name) contexts) (ProgramGathering.byName ModuleLinking.ownProgramContexts programModules)
+                              AmbientContexts = Contexts.ambientContexts state |> Set.toList
+                              AmbientMembers = ambientMembers state merged.CarriedAmbientMembers
+                              Parts = components.Parts |> List.map snd
+                              ComponentExports = ownComponentExports @ gatheredComponentExports |> List.distinctBy (fun export -> export.Module, export.Name)
+                              Tests = ownTests @ (fromTheRoot |> List.collect ModuleLinking.ownProgramTests) |> List.distinctBy (fun test -> test.Module, test.Name, test.Row)
+                              ImportedFiles = merged.ImportedFiles
+                              // Filled in for the root module only, by `compileChecked`.
+                              InlinedExprTypes = lazy Map.empty
+                              InlinedCalleeTypes = lazy Map.empty
+                              InlinedTypeDefs = lazy Map.empty
+                              ScriptEntryValues = state.ScriptEntryValues
+                              Units = state.Units
+                              Declared = state.Declared
+                              Docs =
+                                lazy
+                                    (let files = (checkedModules.FileName origin, docComments.Value) :: [ for file, docs in fragmentDocs -> file, docs.Value ]
+                                     DocTables.ofModule files desugared state.Declared state.Symbols)
+                              ParameterNames = lazy (ParameterNames.ofModule desugared state.Symbols)
+                              WrittenNames =
+                                own
+                                |> List.fold (fun acc item ->
+                                    match item.Kind with
+                                    | Def (ValueDef(_, name, _, _)) ->
+                                        let backend = ownRenames |> Map.tryFind name |> Option.defaultValue name
+                                        let written = ModuleLinking.nameAsWritten (FileImports.declaredName moduleBlocks desugared) name
+                                        if backend = written then acc else acc |> Map.add backend written
+                                    | _ -> acc) gatheredWrittenNames
+                              Root = None
+                              Sources = if asImport then [] else ProgramGathering.sources checkedAt key merged.MergedInOrder }
+                         Errors = moduleErrors
+                         Undeferred = undeferred
+                         ImportedErrors = merged.DeferredImportErrors |> List.distinctBy Diagnostics.inItsModule
+                         Warnings = moduleWarnings
+                         Own = own
+                         Inlined = inlined
+                         OwnRenames = ownRenames
+                         Names = DefinitionNames.ofFile (packageNameOf checkedModules origin) origin (FileImports.declaredName moduleBlocks desugared) ast
+                         Name = FileImports.declaredName moduleBlocks desugared
+                         Imports = merged.MergedInOrder
+                         InLibrary = (match origin with StandardLibraryModule _ -> true | SourceFile _ | InMemory -> false)
+                         OwnInstances = ownInstances
+                         OwnTests = ownTests
+                         OwnComponentExports = ownComponentExports
+                         OwnUseContexts = ownUseContexts
+                         OwnAssociatedArguments = ownAssociatedArguments
+                         Syntax = ast
+                         Fragments = List.ofSeq fragments
+                         IsProgram = not asImport
+                         DocComments = docComments
+                         Lowered = lowered
+                         Subst = subst
+                         RawExprTypes = state.ExprTypes
+                         RedundantTypeNames = state.RedundantTypeNames
+                         Collected = state.Collected |> Map.keys |> Set.ofSeq
+                         RawCalleeTypes = state.CalleeTypes
+                         RawSymbolTypes = state.SymbolTypes
+                         // Only declarations the module made itself are in `DeclarationSymbols`.
+                         Exports =
+                            state.DeclarationSymbols
+                            |> Map.values
+                            |> Seq.map (fun id -> state.Symbols.[id])
+                            |> Seq.filter (fun symbol -> symbol.Kind = TopLevelValue && symbol.IsExported)
+                            |> Seq.map (fun symbol -> symbol.Name, symbol)
+                            |> Map.ofSeq
+                            |> withParts (fun name -> ownTopLevel |> List.tryFind (fun symbol -> symbol.Name = name))
+                         ContextRequirements = state.ContextRequirements |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextRequirements.TryFind
+                         ContextSignatures = state.ContextSignatures |> Map.filter (fun name _ -> exported.Contains name) |> withParts state.ContextSignatures.TryFind
+                         CheckedRests = state.CheckedRests
+                         ParameterTypes = state.ParameterTypes
+                         ParameterDefaults = state.ParameterDefaults
+                         KeepsDimension = state.KeepsDimension
+                         AmbientContexts =
+                            Contexts.ambientContexts state
+                            |> Set.union state.CarriedAmbientContexts
+                            |> Seq.choose (fun name -> state.TypeDefs |> Map.tryFind name |> Option.map (fun info -> name, info))
+                            |> Map.ofSeq
+                         ReExports = merged.ReExports @ blockModuleReExports
+                         BlockReExports = (blockReExports |> List.collect snd) @ components.Parts
+                         KeywordKinds =
+                            merged.ReExports @ blockModuleReExports
+                            |> List.fold (fun kinds reExported -> Attributes.withKeywordKinds reExported.Module.KeywordKinds kinds) Map.empty
+                            |> Attributes.withKeywordKinds ownKeywordKinds }
+                match checkedFor with
+                | ForKeptRoot ->
+                    // Its own check, which stands while what its imports show does, with the way to gather its program onto it.
+                    let own = written false checkedAt
+                    own |> Result.iter (fun checkedModule -> programsOf.AddOrUpdate(checkedModule, written true))
+                    own
+                | ForImport
+                | ForProgram
+                | ForPackageFile -> written (not asImport) checkedAt
 
     /// The module `item` imports into the module `origin` (whose `originKey` is `key`), checked, with where it is from;
     /// or why it cannot be imported. `hostModules` are the build's host package's modules, and `inHostPackage` says
@@ -1492,6 +1515,28 @@ module Compiler =
     /// whole process: a build of another package meanwhile would leave this build two checks of it (#3834). A module kept
     /// so, or as an import, whose reads all read the same is not checked again: a warm build checks only what changed.
     and internal typecheckPackageFile (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        typecheckPackageFileAs ForPackageFile checkedModules origin source
+
+    /// The root a build makes up, whose text is `source` and which `checkedModules` reads as the file at `origin`,
+    /// checked in two parts. Its own check is made and kept as a package file's is (see `typecheckPackageFile`): it
+    /// stands while what the modules it imports show does, so an edit to a body in any of them merges no scope and
+    /// infers nothing for the root. Its program is then gathered onto it from the modules the build has now (see
+    /// `programsOf`), which is the root as `typecheckModule` checks it.
+    and internal typecheckKeptRoot (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
+        match typecheckPackageFileAs ForKeptRoot checkedModules origin source with
+        | Ok own ->
+            match programsOf.TryGetValue own with
+            | true, gathered ->
+                gathered (fun imported ->
+                    match checkedModules.TryGetChecked imported with
+                    | true, Ok checkedModule -> Some checkedModule
+                    | _ -> None)
+            // A check kept of the file as something other than a root.
+            | false, _ -> typecheckModule checkedModules origin source Set.empty
+        | Error _ as failed -> failed
+
+    /// `typecheckPackageFile`, of a file checked for `checkedFor`.
+    and private typecheckPackageFileAs (checkedFor: CheckedFor) (checkedModules: CheckedModules) (origin: ModuleOrigin) (source: string) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         let key = originKey origin
         let current (importKey: string) = typecheckImport checkedModules (SourceFile importKey) (fun () -> checkedModules.ReadFile importKey) (Set.singleton key)
         match keptCheck checkedModules key current with
@@ -1524,7 +1569,7 @@ module Compiler =
                                    result)
                           own.AddImported(offeredKey, offer)
                           yield offer ]
-        let checkedModule = typecheckModuleAs ForPackageFile own origin source Set.empty
+        let checkedModule = typecheckModuleAs checkedFor own origin source Set.empty
         let unused = System.Collections.Generic.HashSet(offered |> List.filter (fun offer -> not offer.IsValueCreated), HashIdentity.Reference)
         let imports = own.Imported |> List.filter (fun (_, imported) -> not (unused.Contains imported))
         for importKey, imported in imports do
@@ -1760,6 +1805,15 @@ module Compiler =
     /// `compileSourceInReporting`, telling nobody, with the package's files read from disk.
     let compileSourceIn (package: PackageModules) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
         compileSourceInReporting CompileListener.none SharedFiles.readText package options filePath source
+
+    /// `compileSourceIn`, of the root a build of `package` makes up, which is no file on disk: its check is kept
+    /// between builds while what it imports shows what it did, and its program gathered at each (see
+    /// `typecheckKeptRoot`).
+    let compileRootIn (package: PackageModules) (options: LinterOptions) (filePath: string) (source: string) : CompileResult =
+        let path = Path.GetFullPath filePath
+        let reading (file: string) = if PackageModules.samePath file path then source else SharedFiles.readText file
+        let origin, checkedModules = SourceFile path, CheckedModules(Some package, None, CompileListener.none, reading)
+        Nanyx.LargeStack.run (fun () -> compileChecked checkedModules options origin source (typecheckKeptRoot checkedModules origin source))
 
     /// `compileFile` with the linters and severities `options` gives.
     let compileFileWith (options: LinterOptions) (filePath: string) : CompileResult =
