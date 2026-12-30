@@ -37,7 +37,7 @@ internal static partial class CliCommands
     /// <param name="stdlib">Run the standard library's tests, the examples in its doc comments fenced ```nanyx test, rather than a package's or a script's. With a path, a checkout of the library's source (stdlib in the repository), its examples are read from the files there, and failures are shown at them; the code they call is the compiler's own either way.</param>
     /// <param name="impacted">Run only the tests a change since their last run with --coverage reaches, as the project's .nanyx/coverage keeps it: those that ran a function whose definition has changed, or that ran in a file where something other than a function's definition has changed, and those it has nothing of, as a new test. A change to the manifest, the lockfile, a dependency or the compiler reaches every test. It records coverage, as --coverage does. Not with --debug.</param>
     /// <param name="watch">Run the tests, and again each time a source file or manifest of the package or script or of a local dependency changes, in this process, until Ctrl+C: a run still going is stopped first, and a line on stderr marks each run off. A run after the first runs only the tests the change reaches, those that didn't pass and those marked @test(#io), unless --all is given.</param>
-    /// <param name="all">With --watch, run every test after each change, not only those the change reaches.</param>
+    /// <param name="all">Run every test, not only those a change reaches: after each change with --watch, and in a run the compile server makes after an edit.</param>
     /// <param name="noServer">Run the command in this process, not in the compile server that keeps the compiler warm between commands.</param>
     /// <param name="fresh">Build the tests afresh, rather than run them from the build the last run kept, which is used while that build said nothing and every file it read reads the same.</param>
     [Consolo("test")]
@@ -75,15 +75,15 @@ internal static partial class CliCommands
             return TestIn(Shell.Process, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, kept: program);
         }
 
-        if (all && !watch)
-        {
-            Shell.Process.Error.WriteLine("error: --all is for --watch, whose runs after the first leave out the tests no change reaches: without --watch, every test runs");
-            return UsageError;
-        }
-
         // What a watch keeps of its tests between its runs: none for one that runs every test each time, or that
-        // chooses its tests from their coverage, or reports to a tool, which is given every test's result.
-        var watched = watch && !all && !coverage && !impacted && format is null or "text" ? new WatchedTests() : null;
+        // chooses its tests from their coverage, or reports to a tool, which is given every test's result. The compile
+        // server keeps the same for the plain runs it is asked for, of each program and set of options (see
+        // `WatchedTests.Served`): a run after an edit there runs the tests the edit reaches.
+        var reaching = !all && !coverage && !impacted && format is null or "text";
+        var watched = !reaching ? null
+            : watch ? new WatchedTests()
+            : Shell.Served is { } serving && !debug && !list ? WatchedTests.Served($"{serving.FullPath(path.FirstOrDefault() ?? ".")}\n{kept}")
+            : null;
         return !watch && !debug && !list && ServerClient.TryRun(noServer, out var served)
             ? served
             : watch
@@ -91,8 +91,8 @@ internal static partial class CliCommands
                 ?? LongLived.RunAgain() ?? RunWatching(ProcessCaching(), path, null, shell => LintingLater(shell, lints => TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, coverage: coverage, stdlib: stdlib, impacted: impacted, lintsLater: lints, watched: watched)))
             : TryDebugMode(Shell.Process, debug, dapPort, dapPortFile, out var mode)
             ? TellingWhyNot(Shell.Process, mode, shell => keeps
-                ? KeepingIn(shell, "test", path, kept, null, keeping => TestIn(keeping, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces))
-                : TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted))
+                ? KeepingIn(shell, "test", path, kept, null, keeping => TestIn(keeping, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, watched: watched))
+                : TestIn(shell, path, filter, seed, timeout, release, timings, format, list, test, module, filesInMemory, showOutput, noTraces, debug: mode, coverage: coverage, stdlib: stdlib, impacted: impacted, watched: watched))
             : UsageError;
     }
 
