@@ -88,7 +88,7 @@ let private isHandler (f: Function) =
     | _ -> false
 
 /// The functions in a cycle of calls (one that calls itself among them), by name: those never inlined.
-let private inCycles (functions: Map<string, Function>) (edges: Map<string, string list>) : Set<string> =
+let private inCycles (functions: Map<string, Function>) (edges: Dictionary<string, string list>) : Set<string> =
     // Tarjan's strongly connected components, without recursion so that a long chain of calls cannot overflow the stack.
     let index = Dictionary<string, int>()
     let low = Dictionary<string, int>()
@@ -96,7 +96,10 @@ let private inCycles (functions: Map<string, Function>) (edges: Map<string, stri
     let stack = Stack<string>()
     let cyclic = HashSet<string>()
     let mutable next = 0
-    let successors name = edges |> Map.tryFind name |> Option.defaultValue [] |> List.filter functions.ContainsKey
+    let successors name =
+        match edges.TryGetValue name with
+        | true, named -> named |> List.filter edges.ContainsKey
+        | false, _ -> []
     for root in functions.Keys do
         if not (index.ContainsKey root) then
             let work = Stack<string * string list>()
@@ -133,19 +136,23 @@ let private inCycles (functions: Map<string, Function>) (edges: Map<string, stri
 
 /// The functions `roots` lead to through `edges` among those `wanted`, in an order in which each comes after those it
 /// leads to, but for edges within a cycle.
-let private calleesFirst (wanted: string -> bool) (edges: Map<string, string list>) (roots: string seq) : string list =
+let private calleesFirst (wanted: string -> bool) (edges: Dictionary<string, string list>) (roots: string seq) : string list =
     let visited = HashSet<string>()
     let order = ResizeArray<string>()
+    let from (name: string) =
+        match edges.TryGetValue name with
+        | true, named -> named
+        | false, _ -> []
     for root in roots do
         if visited.Add root then
             let work = Stack<string * string list>()
-            work.Push((root, edges |> Map.tryFind root |> Option.defaultValue []))
+            work.Push((root, from root))
             while work.Count > 0 do
                 match work.Pop() with
                 | name, successor :: rest ->
                     work.Push((name, rest))
                     if wanted successor && visited.Add successor then
-                        work.Push((successor, edges |> Map.tryFind successor |> Option.defaultValue []))
+                        work.Push((successor, from successor))
                 | name, [] -> order.Add name
     List.ofSeq order
 
@@ -393,13 +400,13 @@ type private Inliner(reads: InlineCache.Reads, f: Function) =
 /// The unit of each of `functions` that is of one, by name: the source module of the definition it was lowered from,
 /// which its name starts with (see `Nanyx.Name`). A specialisation is the unit's that asked for it, which may be any,
 /// and a function the compiler made for no definition is no module's: neither has one.
-let private unitsOf (functions: Function list) : Map<string, string> =
-    functions
-    |> List.choose (fun f ->
+let private unitsOf (functions: Function list) : Dictionary<string, string> =
+    let units = Dictionary<string, string>()
+    for f in functions do
         match Nanyx.Name.tryOfText f.Source with
-        | Some name when f.TypeArguments.IsEmpty -> Some (f.Name, $"{name.Package}/{name.Module}")
-        | _ -> None)
-    |> Map.ofList
+        | Some name when f.TypeArguments.IsEmpty -> units.[f.Name] <- $"{name.Package}/{name.Module}"
+        | _ -> ()
+    units
 
 /// A function inlined into with its temporaries (see `CoreIrSimplify.withTemporaries`), kept with it (see `FunctionMemo`):
 /// a function the inline cache gave back is the same object, and so is this.
@@ -419,9 +426,14 @@ let private withTemporaries =
 /// build's, which is compiled a module at a time.
 let inlineCalls (withinModules: bool) (start: string option) (exported: string list) (kept: Set<string>) (functions: Function list) : Function list =
     let byName = functions |> List.map (fun f -> f.Name, f) |> Map.ofList
-    let edges = byName |> Map.map (fun _ f -> (written.Of f).References)
+    // What each function refers to, and what it calls, by its name: read once and more for every function, so by the
+    // names' hashes, where a table in the names' order compares names that begin alike, a package's and a module's.
+    let edges, callEdges = Dictionary<string, string list>(), Dictionary<string, string list>()
+    for KeyValue(name, f) in byName do
+        let written = written.Of f
+        edges.[name] <- written.References
+        callEdges.[name] <- written.Calls
     let cyclic = inCycles byName edges + kept + Set.ofList (Option.toList start)
-    let callEdges = byName |> Map.map (fun _ f -> (written.Of f).Calls)
     let exportedNames = Set.ofList exported
     let once = calledOnce exportedNames byName
     let placed = HashSet<string>()
@@ -433,12 +445,12 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
     let preparing = ref ignore
     let moduleRead: InlineCache.Module =
         { Functions = current
-          Cyclic = cyclic
-          CalledOnce = once
+          Cyclic = HashSet<string>(cyclic)
+          CalledOnce = HashSet<string>(once)
           Placed = placed
-          Exported = exportedNames
-          Units = (if withinModules then unitsOf functions else Map.empty)
-          Shown = (if withinModules then functions |> List.filter (fun f -> (written.Of f).Shown) |> List.map _.Name |> Set.ofList else Set.empty)
+          Exported = HashSet<string>(exportedNames)
+          Units = (if withinModules then unitsOf functions else Dictionary<string, string>())
+          Shown = HashSet<string>(if withinModules then functions |> List.filter (fun f -> (written.Of f).Shown) |> List.map _.Name else [])
           Prepare = fun name -> preparing.Value name }
     let rec inlineInto (name: string) =
         if inlined.Add name then
@@ -470,7 +482,7 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
 
     match start with
     | None ->
-        for name in calleesFirst byName.ContainsKey edges byName.Keys do
+        for name in calleesFirst edges.ContainsKey edges byName.Keys do
             inlineInto name
     | Some start ->
         let reached = HashSet<string>()

@@ -37,25 +37,25 @@ type Read =
 /// What inlining into the module's functions is given, the same for each function in a build.
 type Module =
     { Functions: Dictionary<string, Function>
-      Cyclic: Set<string>
-      CalledOnce: Set<string>
+      Cyclic: HashSet<string>
+      CalledOnce: HashSet<string>
       Placed: HashSet<string>
-      Exported: Set<string>
+      Exported: HashSet<string>
       /// The unit each function is compiled in, by its name, where functions are inlined only within one: the source
       /// module of the definition it was lowered from (see Stage 4, in The compiler's architecture). A function that is
       /// of no one unit, as a specialisation is, which is the unit's that asked for it, has none, and so has every
       /// function where a build inlines across the whole program.
-      Units: Map<string, string>
+      Units: Dictionary<string, string>
       /// The functions small enough, and calling nothing, that a unit shows their bodies to the units that call them: a
       /// wrapper of one instruction, as `UInt32.rotateLeft` is, which is inlined wherever it is called.
-      Shown: Set<string>
+      Shown: HashSet<string>
       /// Inlines into a function, if it isn't yet.
       Prepare: string -> unit }
 
 /// Whether `callee` is of another unit than `name` (see `Module.Units`).
 let private apart (m: Module) (name: string) (callee: string) =
-    match m.Units |> Map.tryFind name, m.Units |> Map.tryFind callee with
-    | Some one, Some other -> one <> other && not (m.Shown.Contains callee)
+    match m.Units.TryGetValue name, m.Units.TryGetValue callee with
+    | (true, one), (true, other) -> one <> other && not (m.Shown.Contains callee)
     | _ -> false
 
 /// The module as inlining into `name` reads it, with each read written down in `record`, if given.
