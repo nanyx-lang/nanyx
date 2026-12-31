@@ -9,6 +9,15 @@ internal sealed class WatchedTests
 {
     private readonly Dictionary<(string Program, string Test), (long Stamp, bool Passed)> _ran = [];
 
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, WatchedTests> _served = new();
+
+    /// <summary>
+    /// What the compile server keeps of the tests of the plain runs it is asked for under <paramref name="key"/>, a
+    /// path and the options a build is made with: the server keeps its builds as a watch does, so a plain
+    /// <c>nanyx test</c> it runs after an edit runs the tests the edit reaches, as a watch's run does.
+    /// </summary>
+    public static WatchedTests Served(string key) => _served.GetOrAdd(key, _ => new WatchedTests());
+
     /// <summary>Whether <paramref name="test"/> of <paramref name="program"/>, whose stamp is now <paramref name="stamp"/>, has anything new to say.</summary>
     public bool Due(string program, string test, long stamp, bool io) =>
         io || !_ran.TryGetValue((program, test), out var ran) || ran.Stamp != stamp || !ran.Passed;

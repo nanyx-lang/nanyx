@@ -216,6 +216,13 @@ compile server, and run in their own process when it says no: when the server is
 as the tests run it), or when no server listens. Then it starts `nanyx server start` in the background, its standard
 streams redirected so that it holds nothing of the terminal, and the next command finds it.
 
+A `nanyx test` the server runs keeps what a watch keeps of its tests (`WatchedTests.Served`), by the path it was
+given and the options its build is made with: the stamp each test had when it last passed. The server keeps its
+builds, so the backend stamps each test with the last build that changed a function it can reach
+(`TestChanges`), and a run after an edit runs the tests whose stamps are others, those that didn't pass and those
+marked `@test(#io)`, as a watch's run does; `--all` runs them all. On a program of 10,000 lines with 495 tests,
+that is 0.5 s after an edit to a body where running every test made it 2.4 s.
+
 The binary runs with .NET's tiered compilation off (`TieredCompilation` in the CLI's project file): each method is
 compiled once, not quickly first and again once it has run often. A command that compiles one program and ends gains
 little from the second compile, and a cold `nanyx check` of examples/thaw takes about a sixth less time without it. A

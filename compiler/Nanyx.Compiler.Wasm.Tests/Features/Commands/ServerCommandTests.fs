@@ -177,6 +177,29 @@ let ``Server - a run whose connection ends after the server gave it its program 
 // exits only if it is over the limit still.
 
 /// Whether a server that holds `before`, and `after` once it has given memory back, exits, with whether it gave any back.
+[<Fact>]
+let ``Server - a test run after an edit runs the tests the edit reaches, and every test with --all`` () =
+    if not (OperatingSystem.IsWindows()) then
+        use runtime = new TempDirectory()
+        let twice (body: string) = $"export module twice\n\nexport def twice: int -> int = {{ n -> {body} }}\n\n@test\ndef `doubles` = {{\n  assert(twice(2) == 4)\n}}\n"
+        use project =
+            testedPackage ""
+                [ "src/twice.nyx", twice "n * 2"
+                  "src/thrice.nyx", "export module thrice\n\nexport def thrice: int -> int = { n -> n * 3 }\n\n@test\ndef `triples` = {\n  assert(thrice(2) == 6)\n}\n" ]
+        use server = startServer runtime.Path
+        let socketDirectory = Path.Combine(runtime.Path, "nanyx")
+        let tested (arguments: string list) =
+            let served = send socketDirectory (run project.Path ("test" :: arguments))
+            Assert.Equal(0, served.ExitCode)
+            served.Output.ReplaceLineEndings "\n"
+        // The server's first run of the program has nothing kept of its tests.
+        Assert.Contains("Running 2 tests in tested\n", tested [])
+        project.Write "src/twice.nyx" (twice "2 * n")
+        Assert.Contains("Running 1 test in tested, and not 1 other test, which no change reaches\n", tested [])
+        Assert.Contains("Running 2 tests in tested\n", tested [ "--all" ])
+        Assert.Equal(0, (send socketDirectory stop).ExitCode)
+        Assert.True(server.WaitForExit 30000, "The server didn't stop")
+
 let private holdsTooMuch (before: int64) (after: int64) =
     let mutable gaveBack = false
     let exits = CompileServer.HoldsTooMuch((fun () -> if gaveBack then after else before), (fun () -> gaveBack <- true), 1000L, 2000L)

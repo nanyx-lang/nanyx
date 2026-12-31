@@ -332,7 +332,7 @@ project's files as they were.
 | `--seed <number>` | Seeds each test's `Random` with the number. Without it, the seed is chosen at random, and printed when a test fails. |
 | `--timeout <seconds>` | How long a test may run before it is stopped, and fails: 10 seconds by default. |
 | `--watch` | Runs the tests, and again each time a source file or manifest changes, as [`nanyx run --watch`](#nanyx-run) runs a program: in the same process until Ctrl+C, each run marked off on standard error, a run still going stopped first. Its linters run while the tests do, so what they report is written after the tests' results, and a rule set as an error fails the run without stopping its tests; with `--format json` they run first, as they do without `--watch`. It can be given with `--format json` and `--files-in-memory`, but not with `--debug` or `--list`. A run after the first runs only the tests the change reaches ([Watching tests](#watching-tests)). |
-| `--all` | With `--watch`, runs every test after each change, and not only those the change reaches. |
+| `--all` | Runs every test, and not only those a change reaches: after each change with `--watch`, and for a run the [compile server](#the-compile-server) makes ([Watching tests](#watching-tests)). |
 | `--release` | Refuses any error, and compiles the tests as a release build does. |
 | `--no-server` | Runs the tests in their own process rather than the [compile server](#the-compile-server). |
 | `--fresh` | Builds the tests afresh rather than run them from the build the last run kept ([Commands that build nothing](#commands-that-build-nothing)). |
@@ -367,6 +367,12 @@ ends. Three more kinds of test run after every change:
 A test that is left out keeps the trace of its last run. `--all` runs every test each time. So does `--format json`,
 which gives a tool every test's result, and `--coverage`; `--impacted` chooses the tests from what each one ran instead
 ([Coverage](#coverage)), which is narrower, and costs a build that records it.
+
+A plain `nanyx test` does the same where the [compile server](#the-compile-server) runs it, since the server keeps
+its builds as a watch does: its first run of a program runs every test, and a run after an edit runs the tests the
+edit reaches, and says how many it left out. A run in its own process, as with `--no-server`, in CI or with its
+output sent to a file, runs every test, and so does a run with nothing changed since the last
+([Commands that build nothing](#commands-that-build-nothing)).
 
 ## Coverage
 
