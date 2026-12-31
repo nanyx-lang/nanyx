@@ -68,7 +68,7 @@ let globals : string list =
 
 /// The helper that stops once, given the table slot of its resume entry, and that entry. A frame of its own is all it
 /// keeps, which its resume entry frees.
-let yieldHelpers (resumeSlot: int) : string list =
+let yieldHelpers (resumeSlot: string) : string list =
     [ $"  (func ${Names.yieldOnce} (result i32) (local $frame i32)"
       $"    i32.const {headerSize}"
       $"    call ${Helpers.alloc}"
@@ -130,8 +130,8 @@ let dropEntry (name: string) (held: Map<int, (int * Held) list>) : string =
 /// resuming them: a state machine's frame by its drop entry, found by the table slot of its resume entry among
 /// `entries` (each a resume entry's slot and the drop entry's name), and any other, a frame of the runtime's own that
 /// keeps only numbers, such as a yield's, by freeing it.
-let frameDrop (entries: (int * string) list) : string =
-    let byEntry (slot: int, dropEntry: string) =
+let frameDrop (entries: (string * string) list) : string =
+    let byEntry (slot: string, dropEntry: string) =
         lines [ "local.get $slot"; $"i32.const {slot}"; "i32.eq"; "if"; "local.get $frame"; $"call ${dropEntry}"; "return"; "end" ]
     lines
         [ $"  (func ${Names.frameDrop} (param $frame i32) (local $slot i32)"
@@ -185,7 +185,7 @@ let prologue (resume: string) (child: string) (frame: string) (saved: Map<int, (
 /// at: nothing ran between, so what the state keeps is in it already, and only the callee's frame is new. Otherwise that
 /// frame is freed, and the function stops in a new one. So a wait deep in calls allocates a frame only for the
 /// functions that stop somewhere new, not for each one it is in (#2561).
-let stopAfter (frame: string) (resumeSlot: int) (state: int) (kept: (string * string) list) (result: string) : string =
+let stopAfter (frame: string) (resumeSlot: string) (state: int) (kept: (string * string) list) (result: string) : string =
     let resumedHere =
         [ $"local.get ${frame}"
           "if (result i32)"
@@ -239,14 +239,14 @@ let stopAfter (frame: string) (resumeSlot: int) (state: int) (kept: (string * st
 type DirectResume =
     { Callee: string
       Parameters: string list
-      Slot: int }
+      Slot: string }
 
 /// How the call `call` resumes its callee directly (see `resumable`), when it calls one of `machines` by name, given the
 /// types each function takes (`signature`) and the table slot of each resume entry (`slot`).
 let directResume
     (machines: Set<string>)
     (signature: string -> (IrType list * IrType) option)
-    (slot: string -> int -> int)
+    (slot: string -> int -> string)
     (call: Expr)
     : DirectResume option =
     match call.Kind with

@@ -1557,7 +1557,32 @@ root's own check on disk, and a compile server writing for each program it build
 These files are a second way to keep work, which [the rules](#the-rules) allow none of: they are not the engine's
 store, and what they stand on is told by code of their own (`Compiler.fromModuleFile`), as the checks kept in memory
 are (`keptCheck`). They go with those: once `Checked` is asked through the engine (step 2.5), a module's check is
-an answer of the store, and N5 deletes `CheckedModuleFiles`.## Stages 1 and 2, in steps
+an answer of the store, and N5 deletes `CheckedModuleFiles`.
+
+#### N3 as it is taken
+
+The step's words are a function written as bytes with names left in, on many threads, and numbered by the link. The
+emitter writes text, in some 4,000 lines and in the runtime's helpers, which are text themselves, so it is taken in
+parts that each pay alone, and the text stays the form a function is written in until the last:
+
+- **N3.1 The functions written on many threads**, done. What kept them from it was what the module numbers as they
+  are written: a record layout and a table slot went into a function's text as numbers, which followed from the
+  functions before it. A function's text now names both by token, as it names its data, and the numbers are given
+  out afterwards in the order the functions come in
+  ([Compilation](../deep-dives/compilation#writing-the-functions-on-many-threads)). Written both ways and compared
+  over the whole suite first, text for text and table for table. On that program, writing each function's text is
+  about 0.4 s where it was 1.38 s. A process that keeps each function's text still writes on one thread: its first
+  build is the one that would gain, and is left for N3.3.
+- **N3.2 Each function read and assembled on its thread.** The whole module's text is read back and assembled on
+  one thread, 0.3 s. A function's text is read and assembled where it was written, against the module's names,
+  which are known before any function is written; the text is joined only for `--wat`.
+- **N3.3 What is left on one thread**: the support functions, the runtime's helpers, pruning, and the first build of
+  a process that keeps its builds.
+- **N3.4 Bytes with no text between**, which is the step's own words, and what [the link](#linking) needs. It
+  saves the writing and reading of the text on each thread, which by then is no longer what a build waits for, so
+  it comes with N5, not before.
+
+## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
 does. Its first part is done: a definition's name is found from its file, and an imported definition goes to the

@@ -106,9 +106,18 @@ let internal memoryLayout (options: WasmOptions) (facts: CoreIrFacts.ModuleFacts
       MemoryDirective = $"  (memory {initialMemoryPages (heapStartOffset heapBase)})" }
 
 
-/// The address in `layout` of the static data a token names (see `DataAddresses`).
-let internal addressIn (layout: MemoryLayout) (address: DataAddresses.DataAddress) : int =
+/// What a token stands for (see `DataAddresses`): the address in `layout` of the static data it names, or the number
+/// `functionTable` or `recordTable` has for what it names, once every function is written.
+let internal addressIn (layout: MemoryLayout) (functionTable: FunctionTable) (recordTable: RecordTable) (address: DataAddresses.DataAddress) : int =
     match address with
+    | DataAddresses.TableSlot name ->
+        match functionTable.Values.TryGetValue name with
+        | true, (_, slot, _) -> slot
+        | false, _ -> CoreIr.internalError $"no table slot for {name}"
+    | DataAddresses.RecordLayout fields ->
+        match recordTable.LayoutIds.TryGetValue fields with
+        | true, id -> id
+        | false, _ -> CoreIr.internalError "a record layout with no number"
     | DataAddresses.StringLiteral value ->
         match layout.StringOffsets |> Map.tryFind value with
         | Some offset -> offset
@@ -188,25 +197,27 @@ let internal emitContext
         fun name arity ->
             functionValueSlot functionTable withOwningEntry name arity |> ignore
             DataAddresses.token (DataAddresses.StaticClosure name)
-      RecordLayoutId = recordLayoutId recordTable
-      FunctionSlot = functionValueSlot functionTable withOwningEntry
+      RecordLayoutId =
+        fun fields ->
+            recordLayoutId recordTable fields |> ignore
+            DataAddresses.token (DataAddresses.RecordLayout fields)
+      FunctionSlot =
+        fun name arity ->
+            functionValueSlot functionTable withOwningEntry name arity |> ignore
+            DataAddresses.token (DataAddresses.TableSlot name)
       IndirectCall = functionTable.IndirectSignatures.Add >> ignore
       Signature = fun name -> signatures |> Map.tryFind name
       HostState = DataAddresses.token DataAddresses.HostState
       CheckMemory = options.CheckMemory
       ShownFile =
         if options.Places then
-            // Asked of each place of each function, and again of each a cached emit replays, so each file once.
-            let shownFiles = Dictionary<string, string>()
+            // Asked of each place of each function, and again of each a cached emit replays, so each file once. The
+            // functions may be written several at once (see `ParallelEmit`): the files they name are a set, whatever
+            // order they are added in.
+            let shownFiles = System.Collections.Concurrent.ConcurrentDictionary<string, string>()
             Some(fun file ->
-                let shown =
-                    match shownFiles.TryGetValue file with
-                    | true, shown -> shown
-                    | false, _ ->
-                        let shown = PackageModules.shownFile options.SourceRoot file
-                        shownFiles[file] <- shown
-                        shown
-                if CoreIrEmit.isLibraryFile file then libraryFiles.Add shown |> ignore
+                let shown = shownFiles.GetOrAdd(file, fun file -> PackageModules.shownFile options.SourceRoot file)
+                if CoreIrEmit.isLibraryFile file then lock libraryFiles (fun () -> libraryFiles.Add shown |> ignore)
                 shown)
         else None
       TakesOver = fun name index -> CoreIrCounting.parameterUse ownership name index = Owned
@@ -226,7 +237,7 @@ type internal Emission =
       mutable TouchesMemory: bool
       /// The table slot of each state machine's resume entry and the name of its drop entry (see
       /// `WasmOptions.FrameDrops`).
-      FrameDrops: ResizeArray<int * string> }
+      FrameDrops: ResizeArray<string * string> }
 
 /// Notes in `emission` the helpers `emitted` calls and whether it touches memory.
 let private noteHelpers (emission: Emission) (emitted: CoreIrEmit.Emitted) =

@@ -84,7 +84,7 @@ let private frameSize = 16
 let dependencies = [ Helpers.alloc; Helpers.free; Helpers.release; Helpers.newObject ]
 
 /// The drop entries of the runtime's own frames, each by the table slot of its resume entry.
-let frameDrops (handleResumeSlot: int) (handlerResumeSlot: int) : (int * string) list =
+let frameDrops (handleResumeSlot: string) (handlerResumeSlot: string) : (string * string) list =
     [ handleResumeSlot, Names.handleDrop; handlerResumeSlot, Names.handlerDrop ]
 
 /// The helpers' code, given the table slots of the three resume entries and of `Names.continuationDrop`, the indirect
@@ -92,10 +92,10 @@ let frameDrops (handleResumeSlot: int) (handlerResumeSlot: int) : (int * string)
 /// capture gives is, called with its closure and the continuation, and that of a block's function, called with its
 /// closure and its prompt, an `int`.
 let helpers
-    (handleResumeSlot: int)
-    (handlerResumeSlot: int)
-    (captureResumeSlot: int)
-    (continuationDropSlot: int)
+    (handleResumeSlot: string)
+    (handlerResumeSlot: string)
+    (captureResumeSlot: string)
+    (continuationDropSlot: string)
     (oneToOne: string)
     (twoToOne: string)
     (blockType: string)
@@ -111,7 +111,7 @@ let helpers
     let endBlock (block: string) =
         [ $"local.get {block}"; $"i32.load offset={blockFunction}"; $"call ${dropObject}"; $"local.get {block}"; $"call ${free}" ]
     // A frame of the runtime's own, with its resume entry, left for whoever resumes it, and the fields `fields` gives.
-    let stopIn (resumeSlot: int) (fields: (int * string list) list) =
+    let stopIn (resumeSlot: string) (fields: (int * string list) list) =
         [ $"i32.const {frameSize}"
           $"call ${alloc}"
           "local.tee $frame"

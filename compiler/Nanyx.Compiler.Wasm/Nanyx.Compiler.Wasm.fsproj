@@ -132,6 +132,7 @@
     <Compile Include="CodeGenCoreIr.fs" />
     <Compile Include="CodeGenModule.fs" />
     <Compile Include="KeptTail.fs" />
+    <Compile Include="ParallelEmit.fs" />
     <Compile Include="CodeGen.fs" />
     <Compile Include="WatSyntax.fs" />
     <Compile Include="HotModule.fs" />

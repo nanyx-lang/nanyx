@@ -315,6 +315,23 @@ when a function added ahead of its callee moves it one further on; so the module
 gives, byte for byte (`Features/Binary/KeptAssemblyTests.fs`). Only the module before is kept. On a program of 10,000
 lines this takes assembling from about 350 ms to about 120 ms for an edit.
 
+### Writing the functions on many threads
+
+A process that keeps nothing between builds writes a module's functions several at once (`ParallelEmit.render`), on as
+many threads as the machine has processors, where the module has 64 or more. A function's text is made from the
+function, the module's settings and what the module answers the questions its emit asks. Three kinds of question
+number something the first time they are asked: a record layout, a function's slot in the table and the type of an
+indirect call. What they number follows from the order the functions are written in, but no function's text does:
+it names a layout and a slot by token ([Memory management](./memory-management#allocator)) and a type by its name.
+
+So each function is written with a context that numbers nothing and writes down the questions that would have, in
+order. Then, on one thread, those questions are asked of the module in the order the functions come in, which
+numbers everything as writing them one after another does, and the tokens are put in their places with the data's.
+The text is the one the functions have written one after another (`Features/Core/ParallelEmitTests.fs`). A module
+with probes is written on one thread, since a probe's number is the next in the module and is written into the text
+as it is; so is a build in a process that keeps each function's text, which writes the few an edit changed. On the
+program of 10,000 lines, writing its 1,308 functions took 1.38 s and takes about 0.4 s.
+
 That program's text is 18 million characters, nearly all of it its functions, so even finding where each field ends
 went through all of it for every edit, as pruning it and placing its data's addresses had before. The backend keeps
 the text in pieces instead (`ModulePieces.fs`): the text of each of the program's functions, and the rest, with a

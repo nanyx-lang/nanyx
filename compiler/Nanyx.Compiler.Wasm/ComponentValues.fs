@@ -221,7 +221,7 @@ let private fieldsOf (ty: WitType) (ir: IrType) =
 
 /// Writes the code of one function that lifts and lowers values, with the locals it needs and the helpers it calls.
 /// `tagCode` gives the code of a tag, and `recordLayout` the info word of a record of the fields named.
-type Generator(tagCode: string -> int, recordLayout: string list -> int, useHelper: string -> unit) =
+type Generator(tagCode: string -> int, recordLayout: string list -> string, useHelper: string -> unit) =
     let locals = ResizeArray<string * string>()
 
     /// A new local of the core type `core`.

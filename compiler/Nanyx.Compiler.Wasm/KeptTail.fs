@@ -66,7 +66,8 @@ type Kept =
       /// Each function's text, in order, before its data's addresses are placed.
       Rendered: string list
       Users: Users
-      Layout: MemoryLayout
+      /// What each token in a function's text stands for (see `CodeGenModule.addressIn`).
+      Placed: DataAddresses.DataAddress -> int
       Pieces: ModulePieces.Module
       Report: BackendReport }
 
@@ -142,7 +143,7 @@ let private showsTheSame (before: Function) (after: Function) =
 let noted () : Emission =
     { UsedHelpers = HashSet<string>()
       TouchesMemory = false
-      FrameDrops = ResizeArray<int * string>() }
+      FrameDrops = ResizeArray<string * string>() }
 
 /// No users yet.
 let noUsers () : Users =
@@ -226,7 +227,7 @@ let fast (kept: Kept) (given: Given) (functions: Function list) : Kept option =
                 else
                     let placed = Dictionary<int, string>()
                     for KeyValue(index, text) in texts do
-                        placed.[index] <- DataAddresses.resolveKept (addressIn kept.Layout) text
+                        placed.[index] <- DataAddresses.resolveKept kept.Placed text
                     Interlocked.Increment &Fast |> ignore
                     Interlocked.Add(&Written, changed.Count) |> ignore
                     Some

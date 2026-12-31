@@ -145,7 +145,7 @@ let private writtenWhole
     let emission: Emission =
         { UsedHelpers = System.Collections.Generic.HashSet<string>()
           TouchesMemory = false
-          FrameDrops = ResizeArray<int * string>() }
+          FrameDrops = ResizeArray<string * string>() }
     let usedHelpers = emission.UsedHelpers
 
     let all = definitionFunctions @ Option.toList startFunction
@@ -179,19 +179,31 @@ let private writtenWhole
         |> List.choose (fun (name, _, expr) -> if Parser.Program.SourceSpan.isNone expr.Span then None else Some(name, expr.Span))
         |> Map.ofList
     let exportedAs = exportedAsOf typed
-    let renderInto (emission: Emission) (func: CoreIr.Function) =
+    let renderWith (context: CoreIrEmit.EmitContext) (emission: Emission) (func: CoreIr.Function) =
         try
             renderFunction exportedAs context emission cachedNames machines owningEntries functionContextRequirements specialisations func
         with CoreIr.InternalError reason ->
             raise (BackendFailure (internalErrorDiagnostic reason (definitionSpans |> Map.tryFind func.Source)))
+    let renderInto = renderWith context
     // Each function's text, with what writing it noted counted for the next build (see `KeptTail.Users`).
     let users = KeptTail.noUsers ()
     let renderedFunctions =
         step "writing each function's text" (fun () ->
-            definitionFunctions
-            |> List.map (fun func ->
-                let noted = KeptTail.noted ()
-                let text = renderInto noted func
+            // Several at once where they can be, in a process that keeps no function's text between builds: one that
+            // does writes the few an edit changed (see `EmitCache` and `KeptTail`).
+            let apart =
+                if EmitCache.Enabled || options.Probes then None
+                else ParallelEmit.render context renderWith definitionFunctions
+            let texts =
+                match apart with
+                | Some texts -> texts
+                | None ->
+                    definitionFunctions
+                    |> List.map (fun func ->
+                        let noted = KeptTail.noted ()
+                        renderInto noted func, noted)
+            texts
+            |> List.map (fun (text, noted) ->
                 KeptTail.using users noted text
                 usedHelpers.UnionWith noted.UsedHelpers
                 emission.TouchesMemory <- emission.TouchesMemory || noted.TouchesMemory
@@ -269,10 +281,11 @@ let private writtenWhole
           NameMarkers = nameMarkers }
     // Every function's data is laid out by now, so the tokens that stand for its addresses are put in their places.
     let pruned = step "pruning the text" (fun () -> assemble text)
+    let placedAt = addressIn layout functionTable recordTable
     let placed: ModulePieces.Module =
         step "placing data addresses" (fun () ->
-            { Rest = DataAddresses.resolve (addressIn layout) pruned.Rest
-              Functions = pruned.Functions |> List.map (DataAddresses.resolveKept (addressIn layout)) })
+            { Rest = DataAddresses.resolve placedAt pruned.Rest
+              Functions = pruned.Functions |> List.map (DataAddresses.resolveKept placedAt) })
     { Given = given
       Functions = definitionFunctions
       Render = renderInto
@@ -286,7 +299,7 @@ let private writtenWhole
               probes.Value ]
       Rendered = renderedFunctions
       Users = users
-      Layout = layout
+      Placed = placedAt
       Pieces = placed
       Report = report }
 /// `typed` as WebAssembly text compiled with `options`, in the pieces it is written in (see `ModulePieces`), and the
