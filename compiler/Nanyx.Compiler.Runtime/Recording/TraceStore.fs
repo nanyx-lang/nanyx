@@ -55,13 +55,18 @@ module TraceStore =
         for path in unpinned |> List.take (max 0 (unpinned.Length - keep)) do
             File.Delete path
 
-    /// Saves the trace of `header` and `entries` in the store of the project with root `root`, pruning its function's
-    /// traces to the newest `keep` and those pinned, and gives its path.
-    let save (root: string) (header: TraceHeader) (entries: Entry list) : string =
+    /// Makes the store of the project with root `root`, if it has none: its directory, and the `.gitignore` in it.
+    /// Traces of several functions may be saved at once only once it is made.
+    let make (root: string) =
         let store = directoryIn root
         Directory.CreateDirectory store |> ignore
         let gitignore = Path.Combine(store, ".gitignore")
         if not (File.Exists gitignore) then File.WriteAllText(gitignore, "# Traces of this project's functions (nanyx traces), kept out of git.\n*\n")
+
+    /// Saves the trace of `header` and `entries` in the store of the project with root `root`, pruning its function's
+    /// traces to the newest `keep` and those pinned, and gives its path.
+    let save (root: string) (header: TraceHeader) (entries: Entry list) : string =
+        make root
         let directory = functionDirectory root header.Function
         Directory.CreateDirectory directory |> ignore
         let stamp = header.MadeAt.UtcDateTime.ToString("yyyyMMdd'T'HHmmssfff", Globalization.CultureInfo.InvariantCulture)

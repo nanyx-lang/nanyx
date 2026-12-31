@@ -301,6 +301,11 @@ internal static partial class CliCommands
         channel?.WriteFunctions(shownFunctions);
 
         var recording = replaying is not null ? TestRecording.NewReplayedFrom(replaying.Entries) : traced ? TestRecording.Recorded : TestRecording.Unrecorded;
+        if (recording.IsRecorded)
+        {
+            TraceStore.make(tracesIn);
+        }
+
         // A watch's run that no change reaches a test of has no test to run, and no module to compile for one.
         var runs = stamps.Count > 0 && selected.Count == 0
             ? FSharpResult<FSharpList<TestRun>, RunError>.NewOk(FSharpList<TestRun>.Empty)
@@ -314,20 +319,24 @@ internal static partial class CliCommands
             options.ExportStart ? FSharpOption<string>.Some(Backend.CheckedExports.start) : FSharpOption<string>.None,
             recording,
             shell.Stop,
+            // A test's trace is saved as soon as it ends, by the thread that ran it, and so before it is reported:
+            // each function's traces are in a directory of their own, in a store made before any test runs.
             FuncConvert.FromAction<TestRun>(run =>
             {
-                // A replay's values go to the channel, for an editor to show where they are, or else under its line.
-                foreach (var hit in channel is null ? [] : run.Dbg)
-                {
-                    channel!.Write(hit);
-                }
-
                 if (FSharpOption<FSharpList<Entry>>.get_IsSome(run.Calls))
                 {
                     // A row's traces are kept apart from its test's other rows', so that each row keeps as many.
                     var traced = FSharpOption<ListedRow>.get_IsSome(run.Test.Row) ? $"{run.Test.Name} [{run.Test.Row.Value.Number}]" : run.Test.Name;
                     var header = new TraceHeader(new TracedFunction(run.Test.Module, traced), TraceStart.NewTest(Shown(run.Test)), DateTimeOffset.Now, Toolchain.version);
                     TraceStore.save(tracesIn, header, run.Calls.Value);
+                }
+            }),
+            FuncConvert.FromAction<TestRun>(run =>
+            {
+                // A replay's values go to the channel, for an editor to show where they are, or else under its line.
+                foreach (var hit in channel is null ? [] : run.Dbg)
+                {
+                    channel!.Write(hit);
                 }
 
                 if (run.Outcome.IsPassed)
