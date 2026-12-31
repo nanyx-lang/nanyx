@@ -316,7 +316,17 @@ let internal readPieces (pieces: ModulePieces.Module) : SExpr list =
     | other -> other
 
 /// The fewest functions worth reading, or assembling, on threads of their own.
-let internal fewestApart = 64
+let private fewestApart = 64
+
+/// Whether a module's functions are read and assembled several at once where they can be: off only for a test that
+/// compares the two ways.
+let mutable internal Apart = true
+
+/// How many modules had their functions read several at once, for the tests.
+let mutable internal ReadApart = 0
+
+/// Whether a module of `functions` functions has them read, and assembled, several at once.
+let internal apartFor (functions: int) = Apart && functions >= fewestApart && System.Environment.ProcessorCount >= 2
 
 /// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with its functions' texts read
 /// several at once (see step N3, in The compiler's architecture): for a process that keeps nothing of a module's text
@@ -333,5 +343,6 @@ let internal readPiecesApart (pieces: ModulePieces.Module) : SExpr list =
     else
         match (try read pieces.Rest with WatSyntaxError _ -> []) with
         | [ List rest ] ->
+            System.Threading.Interlocked.Increment &ReadApart |> ignore
             [ List(rest |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> List.concat fields | field -> [ field ])) ]
         | _ -> whole ()

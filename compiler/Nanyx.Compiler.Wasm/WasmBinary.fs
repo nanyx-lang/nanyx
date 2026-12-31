@@ -906,6 +906,9 @@ let private writeBodyWith (recording: bool) (assembler: Assembler) (func: Functi
 
 let private writeBody (assembler: Assembler) (func: Function) : Body = writeBodyWith true assembler func
 
+/// How many modules had their functions' bodies written several at once, for the tests.
+let mutable internal AssembledApart = 0
+
 /// The body of each of the functions of `assembler`'s module that could be written apart from the others, written
 /// several at once (see step N3, in The compiler's architecture): for a process that keeps no body between builds, and
 /// a module of enough functions. While they are written nothing is added to the module, so each is the body it has
@@ -913,7 +916,7 @@ let private writeBody (assembler: Assembler) (func: Function) : Body = writeBody
 /// that can't be written, and is written in its turn, where the type is added, or the failure reported.
 let private bodiesApart (assembler: Assembler) : Body option array =
     let functions = assembler.Functions
-    if LastBuild.Enabled || functions.Count < fewestApart || Environment.ProcessorCount < 2 then Array.empty
+    if LastBuild.Enabled || not (apartFor functions.Count) then Array.empty
     else
         let bodies: Body option array = Array.create functions.Count None
         assembler.Settled <- true
@@ -923,6 +926,7 @@ let private bodiesApart (assembler: Assembler) : Body option array =
                 with _ -> ())
         finally
             assembler.Settled <- false
+        System.Threading.Interlocked.Increment &AssembledApart |> ignore
         bodies
 
 /// The bodies of the functions of the last module assembled, while builds are kept (see `LastBuild`), each by the field
@@ -944,7 +948,7 @@ let mutable BodiesKept = 0
 let private fieldsOf (wat: string) : SExpr list =
     match ModulePieces.tryOf wat with
     | Some pieces when LastBuild.Enabled -> readPieces pieces
-    | Some pieces when pieces.Functions.Length >= fewestApart && Environment.ProcessorCount >= 2 -> readPiecesApart pieces
+    | Some pieces when apartFor pieces.Functions.Length -> readPiecesApart pieces
     | _ -> if LastBuild.Enabled then readKeeping wat else read wat
 
 /// The binary format of the module whose fields are `fields`, named `moduleName` in its name section if it is given
@@ -1352,7 +1356,7 @@ let assembleEdited (wat: string) : byte array =
 let internal assembleEditedPieces (pieces: ModulePieces.Module) : byte array =
     if LastBuild.Enabled then assembleEditedFrom (Some pieces) (fun () -> readPieces pieces)
     // A module of enough functions is read by its pieces, several at once, and never joined either.
-    elif pieces.Functions.Length >= fewestApart && Environment.ProcessorCount >= 2 then
+    elif apartFor pieces.Functions.Length then
         Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
         Nanyx.LargeStack.run <| fun () ->
             let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> readPiecesApart pieces)

@@ -43,3 +43,36 @@ let ``A module of few functions is written on one thread`` () =
     let before = ParallelEmit.Modules
     transpileWatNotInlined (program 3) |> ignore
     Assert.Equal(before, ParallelEmit.Modules)
+
+// The functions' text is read and assembled several at once too (`WatSyntax.readPiecesApart`,
+// `WasmBinary.bodiesApart`), to the binary the module has read and assembled on one thread.
+
+/// The binary of `program 120`, compiled with nothing inlined, as a build that joins no text assembles it.
+let private binary () =
+    match NyxCompiler.Compiler.compile (program 120) with
+    | { Typed = Some typed } ->
+        match CodeGen.tryTranspilePiecesWith { Transpiler.Wasm.Backend.WasmOptions.Default with Inline = false } typed with
+        | Ok pieces -> WasmBinary.assembleEditedPieces pieces
+        | Error diagnostic -> failwith diagnostic.Message
+    | result -> failwith $"%A{result.Diagnostics}"
+
+[<Fact>]
+let ``A module of many functions is read and assembled on many threads, to the binary it has on one`` () =
+    let read, assembled = WatSyntax.ReadApart, WasmBinary.AssembledApart
+    let apart = binary ()
+    if System.Environment.ProcessorCount >= 2 then
+        Assert.True(WatSyntax.ReadApart > read, "the functions were read on many threads")
+        Assert.True(WasmBinary.AssembledApart > assembled, "the functions were assembled on many threads")
+    WatSyntax.Apart <- false
+    let alone = try binary () finally WatSyntax.Apart <- true
+    Assert.Equal<byte array>(alone, apart)
+
+[<Fact>]
+let ``A function whose code writes out a type the module has none like is assembled in its turn`` () =
+    // Sixty-four functions with nothing to them, and one whose block has a type of its own.
+    let plain = [ for index in 1 .. 64 -> $"  (func $f{index} (result i32) i32.const {index})" ] |> String.concat "\n"
+    let wat = $"(module\n{plain}\n  (func $typed (param i32 i64) (result i64)\n    local.get 0\n    local.get 1\n    block (param i32 i64) (result i32)\n      drop\n    end\n    i64.extend_i32_s))"
+    let apart = WasmBinary.assemble wat
+    WatSyntax.Apart <- false
+    let alone = try WasmBinary.assemble (System.String(wat.ToCharArray())) finally WatSyntax.Apart <- true
+    Assert.Equal<byte array>(alone, apart)
