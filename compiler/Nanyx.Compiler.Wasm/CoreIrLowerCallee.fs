@@ -23,6 +23,9 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     let namedVariables = System.Collections.Generic.Dictionary<string, Map<string, int list>>()
     let shapes = System.Collections.Generic.Dictionary<string, DefinitionShape option>()
     let printedVariables = System.Collections.Generic.Dictionary<string, Set<int>>()
+    // Held while any of the three is read or added to: functions may be lowered several at once (see
+    // `CoreIrLowerModule`).
+    let kept = obj ()
 
     /// `read ()`, with nothing it reads written down: what is worked out of another definition is written down by its
     /// answer, which is all the lowering that asked reads of it, and not by the definition, whose body an edit changes
@@ -62,6 +65,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// passes on: `fraction` in `{ b, e -> b ** e }`, which `__pow` divides with.
     member _.NamedVariables(name: string) : Map<string, int list> =
         let found =
+          lock kept <| fun () ->
             match namedVariables.TryGetValue name with
             | true, found -> found
             | _ ->
@@ -97,6 +101,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// and the functions that call it, as they were.
     member _.ShapeOf(name: string) : DefinitionShape option =
         let found =
+          lock kept <| fun () ->
             match shapes.TryGetValue name with
             | true, found -> found
             | _ ->
@@ -118,7 +123,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// part of the definition's key, as those a `Type` value stands for are (see `SpecKey.Described`). Written down by
     /// its answer, as `NamedVariables` is: it reads the definition's body, and those of what it calls, and few print.
     member _.PrintedVariables(name: string) : Set<int> =
-        let found = unwritten (fun () -> printed Set.empty name)
+        let found = lock kept (fun () -> unwritten (fun () -> printed Set.empty name))
         Recording.Note("PrintedVariables", box name, box found)
         found
 

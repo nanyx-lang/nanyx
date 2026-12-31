@@ -156,6 +156,27 @@ let mutable LoweredAgain = 0
 /// A build that can't be lowered from what was kept, and why: it is lowered whole.
 exception private Abandoned of string
 
+/// A function lowered ahead of its turn (see `lowering`): at what, how and under what name, what it lowered to, and
+/// each function its lowering asked for, in order, with where it asked and the name it took the function to have.
+type private Ahead =
+    { Bindings: Map<int, Ty>
+      How: Lowering
+      Name: string
+      Function: Function
+      Requests: (SpecKey * Map<int, Ty> * Lowering * SourceSpan option * string) array }
+
+/// Whether a build that keeps nothing lowers its functions ahead of their turn, several at once: off only for a test
+/// that compares the two ways.
+let mutable internal Apart = true
+
+/// How many functions were taken as they were lowered ahead of their turn, and how many lowered ahead were not, for
+/// the tests.
+let mutable internal TakenAhead = 0
+let mutable internal NotTaken = 0
+
+/// The fewest definitions worth starting threads for.
+let private fewestApart = 64
+
 /// Lowers the start function, the definitions that are not generic, and the specialisations and lifted functions they
 /// need, and runs `finish` over each function, which may fail (the backend runs nothing: it emits each function once,
 /// after the passes that optimise it, in `CodeGen`). A generic definition exists only as
@@ -169,6 +190,7 @@ exception private Abandoned of string
 let private lowering
     (kept: Kept<'T> option)
     (sources: ProgramSource list)
+    (seeds: string list)
     (program: obj)
     (input: LowerInput)
     (named: Function -> string list)
@@ -255,6 +277,8 @@ let private lowering
     let stood, loweredAgain = ref 0, ref 0
 
     let requestSpan (entry: Asked<'T>) = if isNull entry then None else entry.RequestedAt
+    // The functions lowered ahead of their turn, by key (see `lowerAhead`, below).
+    let ahead = System.Collections.Concurrent.ConcurrentDictionary<SpecKey, Ahead>()
 
     // Queues the function `ask` asks for to be gone through, if this build hasn't yet. It is lowered as `ask` asks for
     // it, as the first to ask for a function in a whole build has it lowered. Asked for as it was lowered by a
@@ -346,6 +370,9 @@ let private lowering
                 let specKey, bindings, lowering, span = unbox<SpecKey * Map<int, Ty> * Lowering * SourceSpan option> read
                 box (requestWith true span specKey bindings lowering).Name)
         current <- entry
+        // A lowering that stopped part way left the place it was at (see `CoreIr.Places`), which is no place of this
+        // function's: what it makes outside any expression has none, whichever function was lowered before it.
+        CoreIr.Places.Current <- None
         entry.Asks <- ResizeArray<Ask<'T>>()
         entry.Named <- null
         entry.Cached <- None
@@ -355,6 +382,25 @@ let private lowering
         // The start function and `__describe` read what no table writes down, the module's top-level expressions and
         // every type numbered so far, so they are lowered afresh each time.
         let cacheKey = if LowerCache.Enabled && how <> AsStart && how <> Describing then Some(key, subst, how, functionName) else None
+        // What it lowered to ahead of its turn, if it was lowered then as it is lowered now, and each function it
+        // asked for then has the name it took it to have: those are asked for here, in the order it asked, which is
+        // all its lowering does to the build beyond the function it gives.
+        let takenAhead () =
+            match ahead.TryGetValue key with
+            | true, made when how <> AsStart && how <> Describing && made.Name = functionName && made.How = how && made.Bindings = subst ->
+                let mutable same = true
+                for specKey, bindings, lowering, span, name in made.Requests do
+                    if same && (requestWith true span specKey bindings lowering).Name <> name then same <- false
+                if same then
+                    System.Threading.Interlocked.Increment &TakenAhead |> ignore
+                    Some made.Function
+                else
+                    System.Threading.Interlocked.Increment &NotTaken |> ignore
+                    None
+            | true, _ ->
+                System.Threading.Interlocked.Increment &NotTaken |> ignore
+                None
+            | false, _ -> None
         let lowered () =
             match cacheKey with
             | Some cacheKey ->
@@ -364,7 +410,10 @@ let private lowering
                     | None -> LowerCache.recording cacheKey (fun () -> lowering.Function how key.Definition functionName key.TypeArguments)
                 entry.Cached <- Some cached
                 cached.Lowered
-            | None -> lowering.Function how key.Definition functionName key.TypeArguments
+            | None ->
+                match takenAhead () with
+                | Some func -> func
+                | None -> lowering.Function how key.Definition functionName key.TypeArguments
         let attempt () =
             try
                 let func = lowered ()
@@ -470,6 +519,63 @@ let private lowering
             flag
     let definition (name: string) = unasked name AsDefined
 
+    // A build that keeps nothing lowers its functions ahead of their turn, several at once: each definition of
+    // `seeds`, the program's own, that is lowered as it is defined, then whatever those ask for or name, and so on.
+    // Each is lowered as the function that asks for it first here asks, under the name its key gives it, and what it
+    // asks for is written down. Its turn comes as it always did (see `lowerOne`), where it is taken if it was lowered
+    // as its turn has it, and lowered again if not: where another function asked first at other types, where a name
+    // has a number, where a definition has as many specialisations as it may. So the order the functions are lowered
+    // in, and all that follows from it, is what it was. No type is numbered meanwhile (see `TypeIds.Settled`): a
+    // function that needs one is not lowered ahead.
+    let lowerAhead () =
+        let bySanitized = input.Definitions |> List.map (fun (name, _) -> sanitizeIdentifier name, name) |> dict
+        let started = System.Collections.Concurrent.ConcurrentDictionary<SpecKey, bool>()
+        let waiting = new System.Collections.Concurrent.BlockingCollection<SpecKey * Map<int, Ty> * Lowering * string>()
+        // How many functions are waiting or being lowered: none is added once there are none.
+        let left = [| 0 |]
+        let add (key: SpecKey) (bindings: Map<int, Ty>) (how: Lowering) (name: string) =
+            if started.TryAdd(key, true) then
+                System.Threading.Interlocked.Increment &left[0] |> ignore
+                waiting.Add((key, bindings, how, name))
+        let nameOf (key: SpecKey) =
+            if key.TypeArguments.IsEmpty && key.Known.IsEmpty then sanitizeIdentifier key.Definition else specialisationName key
+        let seed (name: string) = if lowersAsDefined name then add (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
+        let lowerOneAhead (key: SpecKey, bindings: Map<int, Ty>, how: Lowering, name: string) =
+            try
+                // As in its turn (see `lowerOne`): the thread's last lowering may have stopped part way.
+                CoreIr.Places.Current <- None
+                let requests = ResizeArray()
+                let currentSpan = ref (fun () -> None)
+                let request (specKey: SpecKey) (asked: Map<int, Ty>) (lowering: Lowering) =
+                    let given = nameOf specKey
+                    requests.Add((specKey, asked, lowering, currentSpan.Value (), given))
+                    add specKey asked lowering given
+                    given
+                let lowering = FunctionLowering(input, definitionsRead, moduleLowering, bindings, key, request)
+                currentSpan.Value <- fun () -> lowering.CurrentSpan
+                let func = lowering.Function how key.Definition name key.TypeArguments
+                ahead.[key] <- { Bindings = bindings; How = how; Name = name; Function = func; Requests = requests.ToArray() }
+                for named in named func do
+                    match bySanitized.TryGetValue named with
+                    | true, definition -> seed definition
+                    | false, _ -> ()
+            // What can't be lowered here is lowered, and reported, in its turn.
+            with _ -> ()
+        for name in seeds do
+            seed name
+        if left[0] > 0 then
+            input.TypeIds.Settled <- true
+            try
+                Nanyx.LargeStack.onThreads System.Environment.ProcessorCount (fun () ->
+                    for item in waiting.GetConsumingEnumerable() do
+                        let _, _, how, _ = item
+                        if how <> AsStart && how <> Describing then lowerOneAhead item
+                        if System.Threading.Interlocked.Decrement &left[0] = 0 then waiting.CompleteAdding())
+            finally
+                input.TypeIds.Settled <- false
+                CoreIr.Places.Current <- None
+    if kept.IsNone && Apart && not LowerCache.Enabled && seeds.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
+        lowerAhead ()
 
     if not input.TopLevel.IsEmpty then
         goThroughWithRequests (unasked startFunctionName AsStart)
@@ -605,7 +711,7 @@ let private lowering
 
 /// Lowers a module (see `lowering`), keeping nothing for a build after it.
 let lowerModule (input: LowerInput) (named: Function -> string list) (finish: Function -> 'T) : Lowered<'T> =
-    fst (lowering None [] null input named finish)
+    fst (lowering None [] [] null input named finish)
 
 /// What the last build lowered, for the next to take: none once a build has taken it, until that build keeps its own.
 let mutable private last: Kept<unit> = Unchecked.defaultof<Kept<unit>>
@@ -618,7 +724,14 @@ let forget () = System.Threading.Volatile.Write(&last, Unchecked.defaultof<Kept<
 /// where it can't. `sources` are the modules the program was gathered from, each with its check, and `program` is what
 /// lowering reads of the program as a whole, which a build's functions stand only while it is as it was.
 let lowerModuleKept (sources: ProgramSource list) (program: obj) (input: LowerInput) (named: Function -> string list) : Lowered<unit> =
-    if not LowerCache.Enabled || sources.IsEmpty then lowerModule input named ignore
+    // The definitions of the program's own modules, which a build that keeps nothing lowers ahead (see `lowering`):
+    // the standard library's are lowered as the program reaches them.
+    let seeds () =
+        sources
+        |> List.filter (fun source -> not (source.Key.StartsWith(StandardLibrary.importPrefix, System.StringComparison.Ordinal)))
+        |> List.collect (fun source -> List.ofSeq source.Definitions)
+    if not LowerCache.Enabled then fst (lowering None [] (seeds ()) null input named ignore)
+    elif sources.IsEmpty then lowerModule input named ignore
     else
         let kept =
             match System.Threading.Interlocked.Exchange(&last, Unchecked.defaultof<Kept<unit>>) with
@@ -626,12 +739,12 @@ let lowerModuleKept (sources: ProgramSource list) (program: obj) (input: LowerIn
             | kept -> Some kept
         let again =
             match kept with
-            | Some _ -> try Some (lowering kept sources program input named ignore) with Abandoned _ -> None
+            | Some _ -> try Some (lowering kept sources [] program input named ignore) with Abandoned _ -> None
             | None -> None
         let lowered, keeps =
             match again with
             | Some lowered -> lowered
             // What an abandoned build numbered is not what a whole build numbers.
-            | None -> lowering None sources program { input with TypeIds = CoreIrTypeIds.TypeIds() } named ignore
+            | None -> lowering None sources [] program { input with TypeIds = CoreIrTypeIds.TypeIds() } named ignore
         keeps |> Option.iter (fun kept -> System.Threading.Volatile.Write(&last, kept))
         lowered
