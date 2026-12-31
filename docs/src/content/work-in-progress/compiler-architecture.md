@@ -1540,7 +1540,12 @@ ran on, while the build goes on to generate.
   used in place of the check it was written from, over the suite.
 
 Done when: a new process after an edit to a body checks the one module, and reads the rest in under half a
-second.## Stages 1 and 2, in steps
+second.
+
+These files are a second way to keep work, which [the rules](#the-rules) allow none of: they are not the engine's
+store, and what they stand on is told by code of their own (`Compiler.fromModuleFile`), as the checks kept in memory
+are (`keptCheck`). They go with those: once `Checked` is asked through the engine (step 2.5), a module's check is
+an answer of the store, and N5 deletes `CheckedModuleFiles`.## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
 does. Its first part is done: a definition's name is found from its file, and an imported definition goes to the
