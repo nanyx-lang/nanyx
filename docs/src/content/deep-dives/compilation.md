@@ -358,6 +358,19 @@ of the module as a whole is read by one thread at a time (`ModuleLowering`), and
 is each thread's own (`CoreIr.Places`). The functions are those lowered one after another
 (`Features/Core/ParallelEmitTests.fs`). On the program of 10,000 lines lowering takes 0.24 s where it took 0.73 s.
 
+### The first build of a process that keeps its builds
+
+A process that keeps its builds, `--watch` and the compile server, has nothing kept for its first build of a
+program, nor for one an edit changed too much of, and takes the same paths then. A function lowered ahead is
+lowered into the cache of the lowering (`LowerCache.recording`), with what it read, the functions it asked for
+among it; its turn finds it there and reads that again, as it does a function kept from another build, so nothing
+of its turn is new. The functions' text is written by `ParallelEmit` whether or not each text is kept
+(`EmitCache`), which is by the function and thread-safe. The assembler writes the bodies several at once with what
+each read of the module, which it keeps a body by, where the module before left it none; and each function's text
+is read on a thread and kept with the text (`WatSyntax.readPieces`). The first build under `nanyx test --watch` of
+the program of 10,000 lines took 6.3 s and takes about 5.2 s; it is slower than a process that keeps nothing, 4.5 s,
+because such a process starts with its code compiled quickly rather than well (see `LongLived`).
+
 That program's text is 18 million characters, nearly all of it its functions, so even finding where each field ends
 went through all of it for every edit, as pruning it and placing its data's addresses had before. The backend keeps
 the text in pieces instead (`ModulePieces.fs`): the text of each of the program's functions, and the rest, with a
