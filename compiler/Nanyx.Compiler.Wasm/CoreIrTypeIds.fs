@@ -13,6 +13,14 @@ open NyxCompiler
 type TypeIds() =
     let ids = System.Collections.Generic.Dictionary<Ty * string, int64>()
     let types = ResizeArray<Ty * string>()
+    let mutable settled = false
+
+    /// Whether no type is numbered for now, while functions are lowered ahead of their turn, several at once (see
+    /// `CoreIrLowerModule`): a type is numbered in its function's turn, and a function that needs one numbered is
+    /// lowered then.
+    member _.Settled
+        with get () = settled
+        and set (value: bool) = settled <- value
 
     /// The number of `ty`, a type with nothing left to settle, seen from the file `view`, which it is given if it has
     /// none yet.
@@ -20,6 +28,7 @@ type TypeIds() =
         let id =
             match ids.TryGetValue((ty, view)) with
             | true, id -> id
+            | _ when settled -> raise (System.InvalidOperationException "a type numbered ahead of its turn")
             | _ ->
                 let id = int64 types.Count
                 ids.[(ty, view)] <- id
