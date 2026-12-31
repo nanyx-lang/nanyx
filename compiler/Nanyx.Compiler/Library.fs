@@ -240,6 +240,15 @@ module Compiler =
                 | _ -> None
         | _ -> None
 
+    /// Has the check `checked` of the module `key`, made from source by `compilation`, written to its file (see
+    /// `CheckedModuleFiles`), with what it stood on, `standing`, and the keys of the modules it imported, `imports`.
+    /// A check whose standing isn't known is not written, nor one that an import's errors may have changed.
+    let private writeModuleFile (compilation: CheckedModules) (key: string) (checked: CheckedModule) (standing: Standing option) (imports: string list) =
+        match compilation.Package, standing with
+        | Some package, Some standing when CheckedModuleFiles.writes.Value && compilation.Writing.IsNone && checked.ImportedErrors.IsEmpty ->
+            CheckedModuleFiles.write package key checked standing.Own standing.Shown imports
+        | _ -> ()
+
     /// `kept`, the kept check of the module `key`, reused by `checkedModules`: reported as reused, with its imports.
     let private reuseKept (checkedModules: CheckedModules) (key: string) (kept: CheckedSourceFile) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
         checkedModules.Listener.ModuleReused key
@@ -1464,6 +1473,36 @@ module Compiler =
         else
             None
 
+    /// The check of the module `key` as its file has it (see `CheckedModuleFiles`), if it stands: its own files, as
+    /// `readOwn` reads them, read as they did, and each module it merged, imported through `own` now, has no errors
+    /// and shows what it showed the check. Every module it imported is imported through `own`, as a check from
+    /// source imports them. None for a build of no package, and where no file is read.
+    and private fromModuleFile (own: CheckedModules) (key: string) (readOwn: string -> string) (visited: Set<string>) : CheckedModule option =
+        match own.Package with
+        | Some package when CheckedModuleFiles.reads.Value && own.Writing.IsNone ->
+            let readsTheSame (path: string, hash: string) =
+                try CheckedModuleFiles.textHash (readOwn path) = hash with _ -> false
+            let imported (importKey: string) =
+                if importKey.StartsWith(StandardLibrary.importPrefix, StringComparison.Ordinal) then
+                    let name = importKey.Substring StandardLibrary.importPrefix.Length
+                    typecheckImport own (StandardLibraryModule name) (fun () -> StandardLibrary.tryLoadSource name |> Option.defaultValue "") visited
+                else
+                    typecheckImport own (SourceFile importKey) (fun () -> own.ReadFile importKey) visited
+            let showsTheSame (importKey: string, fingerprint: string) =
+                match imported importKey with
+                | Ok checked when checked.Errors.IsEmpty && checked.ImportedErrors.IsEmpty -> CheckedModuleFiles.showsOf checked = fingerprint
+                | _ -> false
+            match CheckedModuleFiles.tryRead package key with
+            | Some file when List.forall readsTheSame file.Own && List.forall showsTheSame file.Shown && file.Imports |> List.forall (imported >> Result.isOk) ->
+                match file.Checked.Value with
+                | Ok checked ->
+                    CheckedModuleFiles.read file checked
+                    own.Listener.ModuleReused key
+                    Some checked
+                | Error _ -> None
+            | _ -> None
+        | _ -> None
+
     /// The module of the source file at `path`, as `typecheckSourceFile` finds it when no checked file of a package has
     /// it.
     and private typecheckSourceFileAgain (checkedModules: CheckedModules) (key: string) (path: string) (visited: Set<string>) : Result<CheckedModule, CompilationPhase * Diagnostic list> =
@@ -1494,14 +1533,20 @@ module Compiler =
             let own =
                 if writing then checkedModules
                 else CheckedModules(checkedModules.Package, None, checkedModules.Listener, reading, Writing = checkedModules.Writing)
-            let checkedModule = typecheckModuleAs ForImport own origin (reading path) visited
+            let fromFile = fromModuleFile own key reading (visited.Add key)
+            let checkedModule =
+                match fromFile with
+                | Some checked -> Ok checked
+                | None -> typecheckModuleAs ForImport own origin (reading path) visited
             let imports = own.Imported
             for importKey, imported in imports do
                 checkedModules.AddImported(importKey, imported)
             match checkedModule with
             | _ when writing -> ()
             | Ok checked when checked.Errors.IsEmpty ->
-                checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = List.ofSeq read; Module = checked; Imports = imports; StoodOn = standingOf own path read checked }
+                let standing = standingOf own path read checked
+                checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = List.ofSeq read; Module = checked; Imports = imports; StoodOn = standing }
+                if fromFile.IsNone then writeModuleFile checkedModules key checked standing (imports |> List.map fst)
             | _ -> checkedSourceFiles.TryRemove key |> ignore
             checkedModule
 
@@ -1571,14 +1616,23 @@ module Compiler =
                                    result)
                           own.AddImported(offeredKey, offer)
                           yield offer ]
-        let checkedModule = typecheckModuleAs checkedFor own origin source Set.empty
+        // The root a build makes up has its program gathered onto its check, which no file holds.
+        let fromFile =
+            if checkedFor = ForKeptRoot then None
+            else fromModuleFile own key (fun path -> if path = key then source else reading path) (Set.singleton key)
+        let checkedModule =
+            match fromFile with
+            | Some checked -> Ok checked
+            | None -> typecheckModuleAs checkedFor own origin source Set.empty
         let unused = System.Collections.Generic.HashSet(offered |> List.filter (fun offer -> not offer.IsValueCreated), HashIdentity.Reference)
         let imports = own.Imported |> List.filter (fun (_, imported) -> not (unused.Contains imported))
         for importKey, imported in imports do
             checkedModules.AddImported(importKey, imported)
         match checkedModule with
         | Ok checked when checked.Errors.IsEmpty && readsKnown && checkedModules.Writing.IsNone ->
-            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports; StoodOn = standingOf own key read checked }
+            let standing = standingOf own key read checked
+            checkedSourceFiles.[key] <- { Package = checkedModules.Package; Read = read |> Seq.distinct |> List.ofSeq; Module = checked; Imports = imports; StoodOn = standing }
+            if fromFile.IsNone && checkedFor <> ForKeptRoot then writeModuleFile checkedModules key checked standing (imports |> List.map fst)
         | _ -> ()
         checkedModule
 

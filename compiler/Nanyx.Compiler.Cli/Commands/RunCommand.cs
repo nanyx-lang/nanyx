@@ -120,6 +120,7 @@ internal static partial class CliCommands
     internal static int RunIn(Shell shell, MemoryCheck memoryCheck, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, string[]? allowedDirectories = null, string? profile = null, bool yieldAtEveryWait = false, string? dbgTo = null, bool filesInMemory = false, bool showValues = false, DebugMode? debug = null, RecordMode? record = null, bool noTraces = false, string? step = null)
     {
         using var phases = PhaseReport.Start(shell.Error, timings);
+        using var checks = ModuleChecks.Start(shell);
         if (RunTarget(shell, ref path) is { } noTarget)
         {
             return noTarget;
