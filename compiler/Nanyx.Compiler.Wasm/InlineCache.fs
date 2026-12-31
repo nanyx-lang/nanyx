@@ -121,6 +121,10 @@ let private readsSame (m: Module) (name: string) (reads: Read list) =
             m.Placed.Remove callee |> ignore
     same
 
+/// Whether the module answers `reads`, what inlining into `name` read of another state of it, as it answered then (see
+/// `readsSame`): for what was inlined into ahead of its turn (see `CoreIrInline.inlineCalls`).
+let internal readsAgain (m: Module) (name: string) (reads: Read list) = readsSame m name reads
+
 type private Entry =
     { Lowered: Snapshot
       Reads: Read list
