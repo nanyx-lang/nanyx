@@ -98,14 +98,16 @@ module internal CheckedModuleFiles =
     /// The file the check of the module `key` of `package` is kept in.
     let private fileOf (package: PackageModules) (key: string) = Path.Combine(directoryOf package, hashOf key + ".bin")
 
-    /// The directories this process has made, each made once.
-    let private made = ConcurrentDictionary<string, unit>()
+    /// The directories this process has made, each made once, by one thread at a time: the threads that write the
+    /// files reach a directory together, and two that wrote its `.gitignore` at once would each stop the other.
+    let private made = Collections.Generic.HashSet<string>()
 
     /// Makes `directory`, one of a package's, with a `.gitignore` above it that keeps the checks out of git, and
     /// deletes the directories beside it that other builds of the compiler wrote, and those of other packages beyond
     /// the `packagesKept` written to last.
     let private make (directory: string) =
-        made.GetOrAdd(directory, fun directory ->
+        lock made (fun () ->
+          if made.Add directory then
             let store = Path.GetDirectoryName directory
             Directory.CreateDirectory directory |> ignore
             let gitignore = Path.Combine(store, ".gitignore")
