@@ -75,6 +75,9 @@ let tryReplay (key: Key) (replay: Read list -> Read list option) : Entry option 
             None
     | _ -> None
 
+/// Whether the cache has a lowering of `key`, which may or may not read now as it read then.
+let has (key: Key) = entries.ContainsKey key
+
 /// `lower ()`, with the reads it makes written down and kept in the cache with the function it gives.
 let recording (key: Key) (lower: unit -> Function) : Entry =
     let reads = Reads()

@@ -1580,8 +1580,13 @@ parts that each pay alone, and the text stays the form a function is written in 
   field and byte for byte. It takes 0.05 to 0.15 s: what is left is the collector, which stops every thread when
   it runs. Each is not yet read and assembled on the thread that wrote it, which needs the module's names before
   the functions are written, and saves nothing more until the text itself goes (N3.4).
-- **N3.3 What is left on one thread**: the support functions, the runtime's helpers, pruning, and the first build of
-  a process that keeps its builds.
+- **N3.3 The first build of a process that keeps its builds**, done: `--watch` and the compile server lowered,
+  wrote and assembled their first build of a program on one thread, since each of those keeps what it makes, and
+  that build is the one a person waits for after starting either. It takes the same paths now
+  ([Compilation](../deep-dives/compilation#the-first-build-of-a-process-that-keeps-its-builds)): 6.3 s to about
+  5.2 s under `nanyx test --watch`. The whole suite was run with every program taking them, whatever its size.
+  What is left on one thread in any process: inlining (N4.2), reference counting, the support functions, the
+  runtime's helpers and pruning.
 - **N3.4 Bytes with no text between**, which is the step's own words, and what [the link](#linking) needs. It
   saves the writing and reading of the text on each thread, which by then is no longer what a build waits for, so
   it comes with N5, not before.

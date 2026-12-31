@@ -114,3 +114,32 @@ let ``A program whose functions were lowered ahead of their turn runs as it shou
     Assert.Empty(errors)
     let runs = runTestsOf wasm 0L Nanyx.Runtime.WasmTester.defaultTimeout
     Assert.Equal(Nanyx.Runtime.Passed, (runs |> Map.toList |> List.exactlyOne |> snd).Outcome)
+
+// A process that keeps its builds, as `--watch` and the compile server do, makes its first build of a program with
+// nothing kept of it, and takes the same paths: each function lowered ahead into the cache of the lowering, each
+// text written by its thread into the cache of the texts, each body written with what it read of the module.
+
+[<Fact>]
+let ``The first build of a process that keeps its builds is the build of one that keeps none`` () =
+    let source = generic 100
+    let plain = testBuild source
+    let found = LowerCache.Hits
+    LowerCache.Enabled <- true
+    InlineCache.Enabled <- true
+    EmitCache.Enabled <- true
+    LastBuild.Enabled <- true
+    let kept =
+        try testBuild source
+        finally
+            LowerCache.Enabled <- false
+            InlineCache.Enabled <- false
+            EmitCache.Enabled <- false
+            LastBuild.Enabled <- false
+            KeptTail.forget ()
+            CoreIrLowerModule.forget ()
+            WasmBinary.forgetEdits ()
+            CoreIrCounting.forgetAddressResults ()
+    Assert.Equal<byte array>(plain, kept)
+    // Each function lowered ahead was found in the cache of the lowering in its turn.
+    if System.Environment.ProcessorCount >= 2 then
+        Assert.True(LowerCache.Hits >= found + 100, $"{LowerCache.Hits - found} functions were found as they were lowered ahead")
