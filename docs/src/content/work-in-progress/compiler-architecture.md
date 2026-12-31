@@ -1514,7 +1514,34 @@ first, and the store is the last of them:
 N1 and N2 need nothing of the others. N3 is the link, which the order of work has already; N4 is what step 2 put
 off by keeping one process's objects; N5 needs both. The worth of each is from the table above and is a guess
 until it is measured.
-## Stages 1 and 2, in steps
+
+#### N2 as it is taken
+
+Measured on that program, before any of it is built: the checks of the package's 77 modules, its 39 files and the
+modules its tests are gathered in, written as a cached package's are, are 21 MB, take 1.8 s to write on one thread
+and 0.3 s to read. They are that large because a module's check still holds a copy of what it imports
+([step 2.4](#stages-1-and-2-in-steps)). So the step is worth about 1.9 s of the 2.4 s to a new process, less than
+the 2 s guessed, and costs a build that checks from source the writing, which is done on the threads the checks
+ran on, while the build goes on to generate.
+
+- **A file for each module**, `.nanyx/checked/<hash of its path>-<build>.bin` under the package's root, written
+  when the module is checked from source by a process that keeps nothing, and by a compile server's first build.
+  A build under `--watch`, and a server's builds after its first, write none: what they keep is in memory.
+- **Its ids are its own.** A cached package's file holds its ids in a range chosen by its path, and names the
+  files of the modules it imports, which never change. A module of the user's own changes, so its file names no
+  other: every id in it that is not the standard library's or a cached package's, an imported module's among them,
+  is moved into the module's own range as it is written. A check kept in one process already holds the ids an
+  import had before it was checked again, and nothing reads across them; on disk the same holds by construction,
+  and two files can't hold one id for two things.
+- **What it stands on** is what a kept check stands on (`keptCheck`): its own files' text, by hash, and the
+  fingerprint of what each module it imports shows, which is written without ids or places and so is the same in
+  another process. A module's file holds the fingerprint of what it shows itself, so a module read from disk is not
+  fingerprinted again. It holds the package's modules too, by hash, as a kept check is kept for one package.
+- **Side by side first.** With an environment variable set, every module a build checks is written, read back and
+  used in place of the check it was written from, over the suite.
+
+Done when: a new process after an edit to a body checks the one module, and reads the rest in under half a
+second.## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
 does. Its first part is done: a definition's name is found from its file, and an imported definition goes to the
