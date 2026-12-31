@@ -1611,10 +1611,14 @@ lowered before its turn, and that its turn can tell whether it was lowered as th
   run found a difference, the place a lowering that failed had left on its thread, which the next function's first
   expressions then took; a function's lowering now starts with no place, in its turn too. On that program lowering
   is 0.24 s where it was 0.73 s.
-- **N4.2 The passes**: inlining, 0.5 s, is the next largest thing a build waits for on one thread, with reference
-  counting, the reuse passes and splitting tag returns, 0.4 s between them. Inlining goes callees first, so the
-  functions of one depth of the call graph can be inlined into several at once; the rest are a function at a time
-  but for the facts of the whole program they read, which are worked out first.
+- **N4.2 Inlining ahead of a function's turn**, done, as N4.1 does lowering: a depth of the call graph at a time,
+  each function's reads written down, and taken in its turn where the module answers them as it did
+  ([Compilation](../deep-dives/compilation#inlining-ahead-of-a-functions-turn)). Inlined both ways and compared
+  over the whole suite, twice, with no difference. It pays less than lowering did: 0.49 s to about 0.33 s on that
+  program, where the functions of a depth are few and what is left on one thread, reading each function's reads
+  again and the 4 in 100 that are not taken, is a third of it.
+- **N4.2b The other passes**: reference counting, the reuse passes and splitting tag returns, 0.4 s between them,
+  are a function at a time but for the facts of the whole program they read, which are worked out first.
 - **N4.3 Units, names and summaries**, the step's own words, with N5.
 ## Stages 1 and 2, in steps
 
