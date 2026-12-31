@@ -1517,9 +1517,8 @@ until it is measured.
 
 #### N2 as it is taken
 
-Measured on that program, before any of it is built: the checks of the package's 77 modules, its 39 files and the
-modules its tests are gathered in, written as a cached package's are, are 21 MB, take 1.8 s to write on one thread
-and 0.3 s to read. They are that large because a module's check still holds a copy of what it imports
+Measured on that program, before any of it is built: the checks of the package's 77 files, written as a cached
+package's are, are 21 MB, take 1.8 s to write on one thread and 0.3 s to read. They are that large because a module's check still holds a copy of what it imports
 ([step 2.4](#stages-1-and-2-in-steps)). So the step is worth about 1.9 s of the 2.4 s to a new process, less than
 the 2 s guessed, and costs a build that checks from source the writing, which is done on the threads the checks
 ran on, while the build goes on to generate.
