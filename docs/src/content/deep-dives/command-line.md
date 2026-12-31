@@ -642,6 +642,40 @@ package that depends on another in the cache is checked against the other's chec
 Using `nanyx.json` from the cache, `nanyx check` of the JSON walkthrough's first example takes about 0.9 s against 1.3 s
 (Release): the package's module is read in about 30 ms rather than checked in 0.86 s.
 
+### The checks of a package's own modules
+
+A package's own files change, so there is no one file of its checks. Each module's check has a file of its own, under
+the package's root, `.nanyx/checked/<build>-<package>/<module>.bin` (`CheckedModuleFiles`), which a process that has
+kept nothing reads in place of checking the module. `<build>` is the compiler's build and `<package>` a hash of the
+package's modules (`PackageModules`), as a check kept in memory is kept for one package: a test build's checks are
+apart from a build's. A `.gitignore` in `.nanyx/checked` keeps them out of git, the directories other builds of the
+compiler wrote are deleted when one is made, and so are those of other packages beyond the three written to last.
+
+A file stands on what a check kept in memory stands on (`Compiler.keptCheck`): it holds the hash of the text of each
+of the module's own files, and the fingerprint of what each module the check merged showed it (`ModuleShows`), which
+is written without ids or places and so is the same in another process. A check from source looks for the file first
+(`Compiler.fromModuleFile`): if its own files read as they did, it imports the modules the file names, each read from
+its own file or checked, and if each shows what it showed, the check is read from the file. So a new process after
+an edit to a body checks that module and reads the rest, and after an edit to a type it checks the modules that
+import it too. A file also holds the fingerprint of what its own module shows, as the check it was written from had
+it: a check read from a file has its ids in another order, and a fingerprint worked out from it could differ.
+
+A cached package's file names the files of the modules it imports. A module's file names none, since any of them may
+be written again: as it is written, every id in it that is not the standard library's or a cached package's, an
+imported module's among them, moves into a range of the module's own, chosen by its key, past the cached packages'
+ranges. A check kept in memory already holds the ids an import had before it was checked again, and nothing reads
+across them.
+
+A check is written when it is made from source, on threads of their own, by a command of the compiler's own process
+(`ModuleChecks`, in the command line): every build of a process that builds once, and the first build of one that
+builds again, under `--watch` or as the compile server, which keeps its checks in memory from then on. A check with
+errors is not written, nor the root of a program, which holds the bodies of what it reaches. The language server
+and a command the tests run in their own process read and write none.
+
+On the program of 10,000 lines, whose 77 files' checks are 20 MB, `nanyx test` in a new process takes about 9.7 s
+with no files, 10.0 s writing them and 7.5 s reading them; checking goes from 2.1 s to 0.7 s. After an edit to a
+body it checks the one module.
+
 ## Projects
 
 A project's `.nyxproj` is read by `Project.read` (`Project.fs`), as a manifest is: `DataValue.read` gives its record,

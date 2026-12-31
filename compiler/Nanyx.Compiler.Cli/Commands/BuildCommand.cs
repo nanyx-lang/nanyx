@@ -56,6 +56,7 @@ internal static partial class CliCommands
     internal static int BuildIn(Shell shell, string? outputPath, bool release, string[] path, bool timings = false, string? host = null, bool inlineCalls = true, ProgramFormat format = ProgramFormat.Binary, bool locked = false, bool core = false, bool development = false, bool native = false)
     {
         using var phases = PhaseReport.Start(shell.Error, timings);
+        using var checks = ModuleChecks.Start(shell);
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;

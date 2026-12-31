@@ -240,7 +240,8 @@ internal static class CompileServer
                 ProgramIo.NewRedirected(input, new FramedStream(output), new FramedStream(error), Variables(request.Environment)))
             {
                 HandOff = handOff,
-                Stop = client.Gone
+                Stop = client.Gone,
+                ChecksOnDisk = true
             };
             int exitCode;
             var threw = false;

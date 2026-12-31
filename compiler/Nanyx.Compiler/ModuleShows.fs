@@ -233,3 +233,7 @@ module internal ModuleShows =
     /// not but for where a thing is declared.
     let fingerprint (shown: Shown) : Fingerprint =
         fingerprints.GetValue(shown, fun shown -> box (Fingerprint.ofBytes (System.ReadOnlySpan(bytes shown)))) :?> Fingerprint
+
+    /// Takes `fingerprint` as that of `shown`, what a module read from a file shows, which its file has (see
+    /// `CheckedModuleFiles`): the one the check the file was written from had, which the modules that stood on it hold.
+    let known (shown: Shown) (fingerprint: Fingerprint) = fingerprints.AddOrUpdate(shown, box fingerprint)

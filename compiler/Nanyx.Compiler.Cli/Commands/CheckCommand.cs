@@ -35,6 +35,7 @@ internal static partial class CliCommands
     internal static int CheckIn(Shell shell, string[] path, bool timings = false, string? host = null)
     {
         using var phases = PhaseReport.Start(shell.Error, timings);
+        using var checks = ModuleChecks.Start(shell);
         if (!TrySinglePath(shell, path, out var single))
         {
             return UsageError;

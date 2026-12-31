@@ -216,6 +216,7 @@
     <Compile Include="ModuleOrigins.fs" />
     <Compile Include="ReachedTypes.fs" />
     <Compile Include="ModuleShows.fs" />
+    <Compile Include="CheckedModuleFiles.fs" />
     <Compile Include="ImportMerging.fs" />
     <Compile Include="ProgramGathering.fs" />
     <Compile Include="TestChecks.fs" />
