@@ -21,8 +21,8 @@ open Transpiler.Wasm.FunctionSnapshots
 type private Asked =
     | TagId of string * int
     | StaticClosure of string * int
-    | RecordLayoutId of string list * int
-    | FunctionSlot of string * int * int
+    | RecordLayoutId of string list
+    | FunctionSlot of string * int
     | IndirectCall of (string list * string)
     | Signature of string * (IrType list * IrType) option
     | ShownFile of string * string
@@ -99,8 +99,8 @@ let private recording (context: EmitContext) (asked: ResizeArray<Asked>) : EmitC
     { context with
         TagId = fun name -> let id = context.TagId name in note (TagId(name, id)) id
         StaticClosure = fun name arity -> note (StaticClosure(name, arity)) (context.StaticClosure name arity)
-        RecordLayoutId = fun fields -> let id = context.RecordLayoutId fields in note (RecordLayoutId(fields, id)) id
-        FunctionSlot = fun name arity -> let slot = context.FunctionSlot name arity in note (FunctionSlot(name, arity, slot)) slot
+        RecordLayoutId = fun fields -> note (RecordLayoutId fields) (context.RecordLayoutId fields)
+        FunctionSlot = fun name arity -> note (FunctionSlot(name, arity)) (context.FunctionSlot name arity)
         IndirectCall = fun signature -> context.IndirectCall signature; asked.Add(IndirectCall signature)
         Signature = fun name -> let found = context.Signature name in note (Signature(name, found)) found
         ShownFile = context.ShownFile |> Option.map (fun shown -> fun file -> let name = shown file in note (ShownFile(file, name)) name)
@@ -116,8 +116,9 @@ let private answersSame (context: EmitContext) (func: Function) (asked: Asked li
         match question with
         | TagId(name, id) -> context.TagId name = id
         | StaticClosure(name, arity) -> context.StaticClosure name arity |> ignore; true
-        | RecordLayoutId(fields, id) -> context.RecordLayoutId fields = id
-        | FunctionSlot(name, arity, slot) -> context.FunctionSlot name arity = slot
+        // Named by token in the text, whatever number each has: asked so that it is numbered as the emit would.
+        | RecordLayoutId fields -> context.RecordLayoutId fields |> ignore; true
+        | FunctionSlot(name, arity) -> context.FunctionSlot name arity |> ignore; true
         | IndirectCall signature -> context.IndirectCall signature; true
         | Signature(name, found) -> context.Signature name = found
         | ShownFile(file, name) -> context.ShownFile |> Option.exists (fun shown -> shown file = name)

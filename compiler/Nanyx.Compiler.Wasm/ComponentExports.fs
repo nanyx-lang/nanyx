@@ -29,7 +29,7 @@ type ExportTarget =
 /// How the functions write tags and records, and note the runtime helpers they call.
 type ExportContext =
     { TagCode: string -> int
-      RecordLayout: string list -> int
+      RecordLayout: string list -> string
       UseHelper: string -> unit }
 
 

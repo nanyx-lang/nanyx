@@ -9,7 +9,8 @@ open System.Collections.Concurrent
 open System.Text
 open Transpiler.Wasm.CoreIr
 
-/// A piece of static data a function names by its address.
+/// A piece of static data a function names by its address, or something of the module's a function names by the
+/// number the module gives it once every function is written: a function's slot in the table, or a record layout.
 type DataAddress =
     /// A string literal's bytes.
     | StringLiteral of string
@@ -23,6 +24,11 @@ type DataAddress =
     | StaticTag of (string * Atom)
     /// The block the module sets aside for its host (see `WasmRuntime.hostStateSize`).
     | HostState
+    /// The slot in the function table of the function of this name (see `FunctionTable.functionValueSlot`).
+    | TableSlot of string
+    /// The number of the record layout with these fields, in the order they are stored (see
+    /// `FunctionTable.recordLayoutId`).
+    | RecordLayout of string list
 
 /// What sets a token apart from the text around it: a control character, which no WebAssembly text the emitter writes has.
 let private mark = '\u0001'

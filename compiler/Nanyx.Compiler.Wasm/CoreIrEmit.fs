@@ -39,10 +39,12 @@ type EmitContext =
       /// Where the static closure over the function of this name and arity is in the data segment, as a token, giving
       /// the function a table slot if it has none.
       StaticClosure: string -> int -> string
-      /// The number of the record layout with these fields, in the order they are stored, numbering it if it is new.
-      RecordLayoutId: string list -> int
-      /// The function table slot of the function of this name and arity, giving it one if it has none.
-      FunctionSlot: string -> int -> int
+      /// The number of the record layout with these fields, in the order they are stored, numbering it if it is new,
+      /// as a token (see `DataAddresses`): a function's text doesn't follow from which functions were written before
+      /// it, so functions can be written apart (see `ParallelEmit`).
+      RecordLayoutId: string list -> string
+      /// The function table slot of the function of this name and arity, giving it one if it has none, as a token.
+      FunctionSlot: string -> int -> string
       /// Notes an indirect call of a function of these parameters and this result (WebAssembly value types), so the
       /// module declares a type for it (see `Wat.indirectTypeName`).
       IndirectCall: string list * string -> unit
@@ -118,9 +120,9 @@ type Emitted =
     { Text: string
       Helpers: Set<string>
       UsesMemory: bool
-      /// The table slot of the resume entry and the name of the drop entry of a state machine that has one (see
-      /// `EmitContext.FrameDrops`).
-      FrameDrop: (int * string) option }
+      /// The table slot of the resume entry, as a token, and the name of the drop entry of a state machine that has
+      /// one (see `EmitContext.FrameDrops`).
+      FrameDrop: (string * string) option }
 
 let private join (separator: string) (parts: string seq) =
     parts |> Seq.filter (fun part -> part <> "") |> String.concat separator

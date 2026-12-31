@@ -141,11 +141,11 @@ let private scopeSize = 12
 /// function of one `i32` that gives one, as a task's function and a resume entry are, and that of a function of two,
 /// as the host's wait is, which is called with its closure and the timeout.
 let helpers
-    (waitResumeSlot: int)
-    (scopeExitResumeSlot: int)
-    (hostWaitResumeSlot: int)
-    (scopeWaitAnyResumeSlot: int)
-    (cellDropSlot: int)
+    (waitResumeSlot: string)
+    (scopeExitResumeSlot: string)
+    (hostWaitResumeSlot: string)
+    (scopeWaitAnyResumeSlot: string)
+    (cellDropSlot: string)
     (oneToOne: string)
     (twoToOne: string)
     : string list =
@@ -155,7 +155,7 @@ let helpers
         [ $"i32.const {size}"; $"call ${alloc}"; $"local.set {local}" ]
         @ (List.init (size / 4) (fun index -> [ $"local.get {local}"; "i32.const 0"; $"i32.store offset={index * 4}" ]) |> List.concat)
     // The wait that stops: a frame of its own, with its resume entry and what it waits on, left for whoever resumes it.
-    let stopWith (resumeSlot: int) (waitedOn: string list) =
+    let stopWith (resumeSlot: string) (waitedOn: string list) =
         [ "i32.const 24"
           $"call ${alloc}"
           "local.tee $frame"
