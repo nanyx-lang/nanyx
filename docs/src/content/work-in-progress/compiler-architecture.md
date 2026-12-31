@@ -1481,6 +1481,39 @@ can't take, is still 0.6 s for this program and still goes through every functio
 makes that build quick, and comes after. And nothing of this is kept on disk: a new process builds the whole
 program.
 
+### A build in a process that has kept nothing, in steps
+
+Step 2 is about a process that keeps its builds: `--watch`, and the compile server, which a plain command from a
+terminal runs in. On 30 December 2026 an edit to a body of the program of 10,000 lines is 0.20 to 0.22 s under
+`nanyx test --watch`, and a plain `nanyx test` after one is 0.5 s through the server, which runs the tests the edit
+reaches as a watch does. What is left is the build a process makes when it has kept nothing: the server's first of a
+program, 11.8 s, and every build where no server is used, in CI, from a script, or with `--no-server`. It is the
+same whether the program is new to the machine or one line of it changed, since nothing the compiler makes of the
+user's own code is on disk but a command's last result. From nothing, `nanyx test` on that program is 10.6 s:
+
+| Part | Time | Of which |
+|---|---|---|
+| Generating WebAssembly | 5.3 s | writing each function's text 1.5 s, lowering 1.1 s, inlining 0.8 s, reference counting 0.24 s, reading the text back 0.22 s, and a dozen steps of 0.1 to 0.15 s |
+| Checking | 2.4 s | the package's 39 files, several at once, 1.5 s; inferring types 0.55 s |
+| Running | 2.1 s | the 495 tests, one after another, 1.5 s |
+| Manifests and packages, the library, starting, linting | 0.9 s | |
+
+Generated code on disk is the store ([The store](#the-store)), and what it keeps is a unit's answers, which the
+backend does not have yet: its functions are lowered in one order for the whole program, and what it keeps
+between builds is kept by the objects of one process. So it is taken in steps that each pay alone, the cheapest
+first, and the store is the last of them:
+
+| Step | What is done | Worth, from nothing | Done when |
+|---|---|---|---|
+| N1 Tests on many threads | Each test runs in an instance of its own already. The tests that are not `@test(#io)` run on as many threads as the machine has, and are reported in their order. | about 1.2 s of 2.1 s | A run of every test takes the time of its longest thread, and reports as it did. |
+| N2 The package's own checks on disk | A module's check is written beside the package in the format a cached package's is (`CheckedPackages`), and stands in a new process on what a kept check stands on in one: its own files' text and what its imports show. | about 2 s of 2.4 s, when little changed | A new process after an edit to a body checks one module. |
+| N3 The binary from the functions | The text is not the way to the binary ([step 4.4](#stage-4-as-it-is-taken)): a function is written as bytes with names left in, on many threads, and the link numbers them. | about 1.5 s of 5.3 s | No build writes or reads a module's text but `--wat`. |
+| N4 Units lowered apart | Names and an order that don't follow the order of lowering (step 2.2), a unit's specialisations its own, and the passes' facts as summaries: [the unit as an answer](#the-unit-as-an-answer-in-steps). Units are then lowered and optimised on many threads. | about 1.5 s of 5.3 s | Lowering and the passes use every thread, and give what they give on one. |
+| N5 A unit's answers on disk | The store, with the library's answers shipped in it. A new process reads what stands and compiles the units an edit reaches. | the rest: a new process after an edit is the edited units' work | The server's first build of a program built before is under a second. |
+
+N1 and N2 need nothing of the others. N3 is the link, which the order of work has already; N4 is what step 2 put
+off by keeping one process's objects; N5 needs both. The worth of each is from the table above and is a guess
+until it is measured.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
