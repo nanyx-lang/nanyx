@@ -165,3 +165,11 @@ let inlined (m: Module) (f: Function) (inline': Reads -> Function) : Function =
             let result = inline' (Reads.Recording(m, f.Name, reads))
             entries[f.Name] <- { Lowered = snapshot f; Reads = List.ofSeq reads; Inlined = result; Used = current }
             result
+
+/// Whether the cache holds nothing: a process that keeps its builds has made none of this program yet.
+let internal isEmpty () = entries.IsEmpty
+
+/// Keeps `result`, what inlining into `f` gave when it read `reads`, as `inlined` keeps what it works out: for a
+/// function inlined into ahead of its turn and taken in it (see `CoreIrInline.inlineCalls`).
+let internal keep (f: Function) (reads: Read list) (result: Function) =
+    if Enabled then entries[f.Name] <- { Lowered = snapshot f; Reads = reads; Inlined = result; Used = Volatile.Read &build }

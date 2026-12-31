@@ -477,6 +477,7 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
                 // asks for the same functions to be inlined into first and places the same ones.
                 | true, (lowered, reads, result) when obj.ReferenceEquals(lowered, f) && InlineCache.readsAgain moduleRead name reads ->
                     System.Threading.Interlocked.Increment &TakenAhead |> ignore
+                    InlineCache.keep f reads result
                     result
                 | found, _ ->
                     if found then System.Threading.Interlocked.Increment &NotTaken |> ignore
@@ -574,7 +575,8 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
                 // Those that call it wait for nothing more: they are inlined into in their turn.
                 | None -> ())
             depth <- next.ToArray()
-    if Apart && not InlineCache.Enabled && functions.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
+    // A process that keeps what inlining made takes most functions from what it kept, once it has kept any.
+    if Apart && (not InlineCache.Enabled || InlineCache.isEmpty ()) && functions.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
         inlineAhead ()
 
     match start with
