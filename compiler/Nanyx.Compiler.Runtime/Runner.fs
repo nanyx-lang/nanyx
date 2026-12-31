@@ -145,6 +145,38 @@ module WasmRunner =
                     .WithEnvironmentVariables(variables |> List.map (fun (name, value) -> struct (name, value))))
             ignore
 
+    /// Gives `store` a program with the command-line arguments `arguments` that reaches nothing outside it: no input,
+    /// no environment variable and no directory. What it writes to its standard output and error goes nowhere, unless
+    /// `captureWrites` keeps it.
+    let internal configureApart (arguments: string list) (store: Store) =
+        store.SetWasiConfiguration(WasiConfiguration().WithArgs(arguments))
+
+    /// Defines WASI's `fd_write` in `linker`, over the one `DefineWasi` defined there, to add what the program writes to
+    /// its standard output to `output` and what it writes to its standard error to `error`, in memory: WASI itself
+    /// writes them to files, and a file made, read and deleted costs more than most tests take to run. A write to
+    /// anything else fails as one to a file that isn't open does, which is all a program set up by `configureApart` has.
+    let internal captureWrites (linker: Linker) (output: IO.Stream) (error: IO.Stream) =
+        // `EBADF`, WASI's error for a file descriptor that isn't open.
+        let notOpen = 8
+        linker.AllowShadowing <- true
+        linker.DefineFunction(
+            "wasi_snapshot_preview1",
+            "fd_write",
+            CallerFunc<int, int, int, int, int>(fun caller descriptor vectors count written ->
+                match (match descriptor with 1 -> Some output | 2 -> Some error | _ -> None) with
+                | None -> notOpen
+                | Some stream ->
+                    let memory = caller.GetMemory "memory"
+                    let mutable total = 0
+                    // Each vector is the address of some bytes and how many they are.
+                    for index in 0 .. count - 1 do
+                        let at = int64 (vectors + index * 8)
+                        let length = memory.ReadInt32(at + 4L)
+                        stream.Write(Span.op_Implicit (memory.GetSpan(int64 (uint32 (memory.ReadInt32 at)), length)): ReadOnlySpan<byte>)
+                        total <- total + length
+                    memory.WriteInt32(int64 (uint32 written), total)
+                    0))
+
     /// Whether `ex` is the program ending itself through WASI `proc_exit` with exit code 0.
     let internal exitedCleanly (ex: WasmtimeException) = ex.ExitCode.HasValue && ex.ExitCode.Value = 0
 

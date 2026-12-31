@@ -46,11 +46,48 @@ let ``The runner runs only the tests it is asked to, in the order of their index
     use directory = testedPackage "" [ "src/checks.nyx", "export module checks\n\nexport def answer: int = 42\n\n@test\ndef `one` = {\n  print(\"1\")\n}\n\n@test\ndef `two` = {\n  print(\"2\")\n}\n\n@test\ndef `three` = {\n  print(\"3\")\n}\n" ]
     let wasm, _ = testBuildOf directory
     let reported = ResizeArray<string>()
-    match WasmTester.run wasm directory.Path [] (fun test -> test.Name <> "two") 0L WasmTester.defaultTimeout None Unrecorded System.Threading.CancellationToken.None (fun run -> reported.Add run.Output) with
+    match WasmTester.run wasm directory.Path [] (fun test -> test.Name <> "two") 0L WasmTester.defaultTimeout None Unrecorded System.Threading.CancellationToken.None ignore (fun run -> reported.Add run.Output) with
     | Ok runs ->
         Assert.Equal<int list>([ 0; 2 ], runs |> List.map _.Index)
         Assert.Equal<string list>([ "1"; "3" ], List.ofSeq reported)
     | Error error -> Assert.Fail $"%A{error}"
+
+[<Fact>]
+let ``Tests run at once, each given to what follows it as it ends, and are reported in the order of their indexes`` () =
+    use directory = testedPackage "" [ "src/checks.nyx", "export module checks\n\n@test\ndef `one` = {\n  print(\"1\")\n}\n\n@test\ndef `two` = {\n  print(\"2\")\n}\n\n@test\ndef `three` = {\n  print(\"3\")\n}\n" ]
+    let wasm, _ = testBuildOf directory
+    let reported = ResizeArray<string>()
+    let ended = Collections.Concurrent.ConcurrentQueue<string>()
+    use others = new Threading.CountdownEvent(2)
+    // The first test's end waits for the other two's: run one at a time, they would never come.
+    let waited = ref true
+    let onEnd (run: TestRun) =
+        if run.Test.Name = "one" then waited.Value <- Environment.ProcessorCount < 2 || others.Wait(TimeSpan.FromSeconds 30.0)
+        else others.Signal() |> ignore
+        ended.Enqueue run.Output
+    match WasmTester.run wasm directory.Path [] (fun _ -> true) 0L WasmTester.defaultTimeout None Unrecorded Threading.CancellationToken.None onEnd (fun run -> reported.Add run.Output) with
+    | Ok runs ->
+        Assert.True(waited.Value, "the second and third tests ended while the first waited")
+        Assert.Equal<int list>([ 0; 1; 2 ], runs |> List.map _.Index)
+        Assert.Equal<string list>([ "1"; "2"; "3" ], List.ofSeq reported)
+        Assert.Equal<string list>([ "1"; "2"; "3" ], ended |> Seq.sort |> List.ofSeq)
+    | Error error -> Assert.Fail $"%A{error}"
+
+[<Fact>]
+let ``A test that runs past its time limit doesn't stop the tests that run beside it`` () =
+    // Each of these takes its whole time, so each is running when the others' time is up.
+    let timeout = TimeSpan.FromMilliseconds 200.0
+    let spins = [ for name in [ "first"; "second"; "third" ] -> $"@test\ndef `{name}` = {{\n  assert(spin(0) == 0)\n}}\n" ] |> String.concat "\n"
+    let runs, _ = runsOf timeout ("def spin: int -> int = { n -> spin(n + 1) }\n\n" + spins + "\n@test(#io)\ndef `passes` = {\n  assert(answer == 42)\n}\n")
+    for name in [ "first"; "second"; "third" ] do
+        Assert.Equal(TimedOut timeout, runs.[name].Outcome)
+    Assert.Equal(Passed, runs.["passes"].Outcome)
+
+[<Fact>]
+let ``What a test writes to its standard error is kept with it`` () =
+    let runs, _ = runsOf WasmTester.defaultTimeout "@test\ndef `crashes` = {\n  crash(\"boom\")\n}\n\n@test\ndef `passes` = {\n  assert(answer == 42)\n}\n"
+    Assert.Contains("boom", runs.["crashes"].Errors)
+    Assert.Equal("", runs.["passes"].Errors)
 
 [<Fact>]
 let ``A deferred error in a def of the test's own module keeps the def's frame, at the error`` () =

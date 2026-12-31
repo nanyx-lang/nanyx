@@ -162,111 +162,163 @@ module WasmTester =
             if (defaultArg message written).Contains(text, StringComparison.Ordinal) then Passed else CrashedOtherwise(text, error)
         | Some _, _ -> ran
 
+    /// How often the engine's epoch is advanced while tests run, which is how closely a test's time is measured: a test
+    /// is stopped at the first epoch after its time is up.
+    let private epoch = TimeSpan.FromMilliseconds 20.0
+
+    /// How many epochs a test that may run for `timeout` is given.
+    let private epochsIn (timeout: TimeSpan) : uint64 = uint64 (Math.Ceiling(timeout / epoch)) + 1UL
+
     /// Runs the test at `index`, `test`, of the build `module'`, compiled for `engine` with the epoch interruption that
-    /// stops it after `timeout`, with its hot module `hot` if it was split in two (see `WasmRunner.linkHot`), its
-    /// places in `table`, with `seed`, on a thread with the stack a program runs with. A
+    /// stops it after `timeout`, which is `epochs` of the engine's epochs, with its hot module `hot` if it was split in
+    /// two (see `WasmRunner.linkHot`), its places in `table`, with `seed`, on this thread, which has the stack a
+    /// program runs with (see `ProgramStack`). A
     /// test marked `@test(#io)` runs in `directory`, which it may read and write, with the environment variables
     /// `variables`; any other reaches no directory and sees none. A build that exports its start function, by `start`,
     /// has it called once it is instantiated, and its calls of what is outside it go through the wrappers `recording`
     /// asks for, defined before then, as `nanyx run --record` and `--replay` define them. A test run under the debugger has its
     /// probes answered by `listener`, and is never stopped for running long, since the debugger stops it.
-    let private runOne (engine: Engine) (module': Module) (hot: Module option) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (index: int) (test: ListedTest) =
-        ProgramStack.run <| fun () ->
-            let output = StringBuilder()
-            let hits = ResizeArray<DbgHit>()
-            let input = IO.Path.GetTempFileName()
-            let printed = new IO.MemoryStream()
-            let errors = new IO.MemoryStream()
-            let mutable finish = ignore
-            use recordedCalls = new MemoryStream()
-            use writer = new BinaryWriter(recordedCalls)
-            // Set by a crash that is an error the compiler deferred to run time (see `CrashImport`).
-            let deferred = ref false
-            // What a failed `assert(a == b)` expected and what came back (see `CrashImport`).
-            let compared = ref None
-            let mutable coverage = None
-            // The store holds the files WASI writes the test's standard streams to until it is disposed, and Windows
-            // won't let a file that is open be read or deleted, so they are read and deleted once it is, after the try.
-            let outcome =
-                try
-                    use linker = new Linker(engine)
-                    use store = new Store(engine)
-                    // The test host provides no `Tcp`, so none is made: the trampoline defines the calls all the same.
-                    use pool = new ConnectionPool(PoolLimits.Standard)
-                    use connections = new TcpImport.Connections(pool)
-                    // A traced test's calls of WASI go through wrappers, connected to the real calls once it is
-                    // instantiated, before its start function runs (see `RecordedImports`).
-                    let session =
-                        match recording with
-                        | Recorded ->
-                            RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = ""; ProgramHash = [||] }
-                            Some(RecordedImports.define linker module' (Recording writer) RecordingWatch.none)
-                        // A trace is replayed through code that may have been edited: what it writes isn't checked.
-                        | ReplayedFrom entries -> Some(RecordedImports.define linker module' (Replaying entries) { RecordingWatch.none with WritesUnchecked = true })
-                        | Unrecorded -> None
-                    if session.IsNone then
-                        linker.DefineWasi()
-                        AsyncImport.define linker (AsyncImport.Waits())
-                    define linker index test seed output
-                    Probing.define linker table listener
-                    Probing.defineDbg linker (fun hit ->
-                        lock output (fun () ->
-                            // A function's entry has no text to write.
-                            if hit.Kind <> FunctionEntered then output.Append(string hit).Append('\n') |> ignore
-                            hits.Add hit)
-                        true)
-                    let reported = ref None
-                    CrashImport.defineWith linker reported deferred compared (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
-                    // What a `#io` test's `Console` writes goes to its standard output, which is kept with its output.
-                    let variables, directories = if test.Io then variables, [ directory ] else [], []
-                    finish <- WasmRunner.configureIo (Redirected(input, printed, errors, variables)) [ test.FullName ] directories store
-                    // The store is interrupted at the next epoch, which the timer starts once the test has had its time.
-                    store.SetEpochDeadline 1UL
-                    use _ = if listener.IsSome then null else new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
-                    // Made outside the run, so that what it ran is read however the run ended.
-                    let mutable instance: Instance = null
-                    let ran =
-                        try
-                            instance <- linker.Instantiate(store, module')
-                            session |> Option.iter (RecordedImports.connect engine store module' instance connections ignore)
-                            WasmRunner.linkHot linker store instance hot
-                            match start |> Option.map instance.GetAction with
-                            | Some null
-                            | None -> ()
-                            | Some action -> action.Invoke()
-                            Passed
-                        with
-                        | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Passed
-                        | :? TrapException as trap when trap.Type = TrapCode.Interrupt -> TimedOut timeout
-                        | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Failed(Exited ex.ExitCode.Value)
-                        | :? WasmtimeException as ex -> Failed(failedWithin test (WasmRunner.trapped table reported.Value ex))
-                    coverage <- coverageOf instance
-                    ran
-                finally
-                    finish ()
-                    IO.File.Delete input
-            let written = Encoding.UTF8.GetString(errors.ToArray())
-            let calls =
-                if recording <> Recorded then None
+    let private runOne (engine: Engine) (module': Module) (hot: Module option) (table: SpanTable option) (directory: string) (variables: (string * string) list) (seed: int64) (timeout: TimeSpan) (epochs: uint64) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (index: int) (test: ListedTest) =
+        let output = StringBuilder()
+        let hits = ResizeArray<DbgHit>()
+        // A `#io` test's standard streams are WASI's, which are files; any other has no input, and what it writes is
+        // kept in memory (see `WasmRunner.captureWrites`).
+        let input = if test.Io then IO.Path.GetTempFileName() else null
+        let printed = new IO.MemoryStream()
+        let errors = new IO.MemoryStream()
+        let capture (linker: Linker) = if not test.Io then WasmRunner.captureWrites linker printed errors
+        let mutable finish = ignore
+        use recordedCalls = new MemoryStream()
+        use writer = new BinaryWriter(recordedCalls)
+        // Set by a crash that is an error the compiler deferred to run time (see `CrashImport`).
+        let deferred = ref false
+        // What a failed `assert(a == b)` expected and what came back (see `CrashImport`).
+        let compared = ref None
+        let mutable coverage = None
+        // The store holds the files WASI writes the test's standard streams to until it is disposed, and Windows
+        // won't let a file that is open be read or deleted, so they are read and deleted once it is, after the try.
+        let outcome =
+            try
+                use linker = new Linker(engine)
+                use store = new Store(engine)
+                // The test host provides no `Tcp`, so none is made: the trampoline defines the calls all the same.
+                use pool = new ConnectionPool(PoolLimits.Standard)
+                use connections = new TcpImport.Connections(pool)
+                // A traced test's calls of WASI go through wrappers, connected to the real calls once it is
+                // instantiated, before its start function runs (see `RecordedImports`).
+                let session =
+                    match recording with
+                    | Recorded ->
+                        RecordingFile.writeHeader writer { FormatVersion = RecordingFile.formatVersion; CompilerVersion = ""; ProgramHash = [||] }
+                        Some(RecordedImports.define linker module' (Recording writer) RecordingWatch.none)
+                    // A trace is replayed through code that may have been edited: what it writes isn't checked.
+                    | ReplayedFrom entries -> Some(RecordedImports.define linker module' (Replaying entries) { RecordingWatch.none with WritesUnchecked = true })
+                    | Unrecorded -> None
+                if session.IsNone then
+                    linker.DefineWasi()
+                    capture linker
+                    AsyncImport.define linker (AsyncImport.Waits())
+                define linker index test seed output
+                Probing.define linker table listener
+                Probing.defineDbg linker (fun hit ->
+                    lock output (fun () ->
+                        // A function's entry has no text to write.
+                        if hit.Kind <> FunctionEntered then output.Append(string hit).Append('\n') |> ignore
+                        hits.Add hit)
+                    true)
+                let reported = ref None
+                CrashImport.defineWith linker reported deferred compared (fun message -> listener |> Option.iter (fun listener -> listener.Crashed message))
+                // What a `#io` test's `Console` writes goes to its standard output, which is kept with its output.
+                if test.Io then finish <- WasmRunner.configureIo (Redirected(input, printed, errors, variables)) [ test.FullName ] [ directory ] store
+                else WasmRunner.configureApart [ test.FullName ] store
+                // The store is interrupted once the engine's epoch has advanced that many times (see `runAll`).
+                store.SetEpochDeadline epochs
+                // Made outside the run, so that what it ran is read however the run ended.
+                let mutable instance: Instance = null
+                let ran =
+                    try
+                        instance <- linker.Instantiate(store, module')
+                        session |> Option.iter (RecordedImports.connect engine store module' instance connections capture)
+                        WasmRunner.linkHot linker store instance hot
+                        match start |> Option.map instance.GetAction with
+                        | Some null
+                        | None -> ()
+                        | Some action -> action.Invoke()
+                        Passed
+                    with
+                    | :? WasmtimeException as ex when WasmRunner.exitedCleanly ex -> Passed
+                    | :? TrapException as trap when trap.Type = TrapCode.Interrupt -> TimedOut timeout
+                    | :? WasmtimeException as ex when ex.ExitCode.HasValue -> Failed(Exited ex.ExitCode.Value)
+                    | :? WasmtimeException as ex -> Failed(failedWithin test (WasmRunner.trapped table reported.Value ex))
+                coverage <- coverageOf instance
+                ran
+            finally
+                finish ()
+                if test.Io then IO.File.Delete input
+        let written = Encoding.UTF8.GetString(errors.ToArray())
+        let calls =
+            if recording <> Recorded then None
+            else
+                writer.Flush()
+                match RecordingFile.read (recordedCalls.ToArray()) with
+                | Ok(_, entries) -> Some(entries @ [ Ended(match outcome with Passed -> 0 | Failed(Exited code) -> code | _ -> 1) ])
+                | Error _ -> None
+        { Index = index
+          Test = test
+          Outcome = expected test outcome deferred.Value written
+          Output = lock output (fun () -> output.ToString()) + Encoding.UTF8.GetString(printed.ToArray())
+          Errors = written
+          Dbg = lock output (fun () -> List.ofSeq hits)
+          Calls = calls
+          Compared = (match outcome with Failed(Crashed _) -> compared.Value | _ -> None)
+          Coverage = coverage }
+
+    /// Starts running `tests`, each by `one`, on threads of their own with the stack a program runs with, as many as the
+    /// machine has processors, each taking the next test until none is left or `quit` is cancelled. Gives what waits for
+    /// the test at a place in `tests` and gives its run, what running it raised, or nothing once `quit` is cancelled and
+    /// no thread has it; and what waits for the threads to end.
+    let private runningAhead (quit: CancellationToken) (one: int -> ListedTest -> TestRun) (tests: (int * ListedTest) array) : (int -> Result<TestRun, exn> option) * (unit -> unit) =
+        let ran: Result<TestRun, exn> option array = Array.create tests.Length None
+        let next = [| -1 |]
+        let count = min tests.Length Environment.ProcessorCount
+        // How many of the threads are still running, read and written holding `ran`.
+        let working = [| count |]
+        let work () =
+            let mutable going = true
+            while going do
+                let at = Interlocked.Increment &next[0]
+                if at >= tests.Length || quit.IsCancellationRequested then
+                    going <- false
                 else
-                    writer.Flush()
-                    match RecordingFile.read (recordedCalls.ToArray()) with
-                    | Ok(_, entries) -> Some(entries @ [ Ended(match outcome with Passed -> 0 | Failed(Exited code) -> code | _ -> 1) ])
-                    | Error _ -> None
-            { Index = index
-              Test = test
-              Outcome = expected test outcome deferred.Value written
-              Output = lock output (fun () -> output.ToString()) + Encoding.UTF8.GetString(printed.ToArray())
-              Errors = written
-              Dbg = lock output (fun () -> List.ofSeq hits)
-              Calls = calls
-              Compared = (match outcome with Failed(Crashed _) -> compared.Value | _ -> None)
-              Coverage = coverage }
+                    let index, test = tests[at]
+                    let run = try Ok(one index test) with ex -> Error ex
+                    lock ran (fun () ->
+                        ran[at] <- Some run
+                        Monitor.PulseAll ran)
+            // A thread that ends wakes what waits for a test no thread will run.
+            lock ran (fun () ->
+                working[0] <- working[0] - 1
+                Monitor.PulseAll ran)
+        let threads =
+            [ for _ in 1 .. count ->
+                // The threads aren't timed: the one that waits for them is (see `Nanyx.Phases`).
+                let thread = Thread((fun () -> Nanyx.Phases.untimed (); work ()), ProgramStack.threadStack, IsBackground = true)
+                thread.Start()
+                thread ]
+        let take (at: int) =
+            lock ran (fun () ->
+                while ran[at].IsNone && working[0] > 0 do
+                    Monitor.Wait ran |> ignore
+                ran[at])
+        take, fun () -> threads |> List.iter _.Join()
 
     /// `run`, with each test's probes answered by `listener`, if there is one, and `starting` called before each test.
+    /// Without a listener, the tests that aren't marked `@test(#io)` run several at once (see `runningAhead`), and those
+    /// that are run one at a time, in their turn, since they share a directory; each is still reported in its turn,
+    /// and given to `ended` before then, on the thread that ran it, which may be while others run.
     /// A run still going when `stop` is cancelled is interrupted, and no test after it runs: the run is `Stopped`, and the
     /// test it interrupted isn't reported.
-    let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (stop: CancellationToken) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+    let private runAll (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (listener: IProbeListener option) (stop: CancellationToken) (starting: unit -> unit) (ended: TestRun -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
         Nanyx.Phases.time Nanyx.Phases.Running <| fun () ->
         // A kept engine and module outlive the run; one made for it alone is disposed of with it.
         let kept = keepModules
@@ -297,32 +349,67 @@ module WasmTester =
             use _ = match hot with Some hot when not kept -> hot :> IDisposable | _ -> null
             let table = Nanyx.Phases.step "reading the build's tables" (fun () -> SpanTable.read wasm)
             let recording = if recording = Recorded && not (List.isEmpty (RecordedImports.unsupported module')) then Unrecorded else recording
-            // A test is interrupted at the next epoch, as one that runs too long is.
-            use _ = stop.Register(fun () -> engine.IncrementEpoch())
+            // A test under the debugger is never stopped for running long: its one epoch comes when the run is stopped.
+            let epochs = if listener.IsSome then 1UL else epochsIn timeout
+            // The engine's epoch advances while the tests run, and each is stopped once it has had its epochs.
+            use _ = if listener.IsSome then null else new Timer((fun _ -> engine.IncrementEpoch()), null, epoch, epoch)
+            // Every test running is interrupted, as one that runs too long is: none has more epochs than these left.
+            use _ = stop.Register(fun () -> for _ in 1UL .. epochs do engine.IncrementEpoch())
             let runs = ResizeArray()
             let listed = Nanyx.Phases.step "reading the build's tables" (fun () -> TestTable.read wasm |> List.indexed |> List.filter (snd >> selected))
-            for index, test in listed do
-                if not stop.IsCancellationRequested then
-                    starting ()
-                    let run = Nanyx.Phases.step "running each test" (fun () -> runOne engine module' hot table directory variables seed timeout start recording listener index test)
-                    if not stop.IsCancellationRequested then
-                        report run
-                        runs.Add run
+            let one (index: int) (test: ListedTest) =
+                let run = runOne engine module' hot table directory variables seed timeout epochs start recording listener index test
+                // A test the run's stopping interrupted isn't reported, and isn't given to `ended` either.
+                if not stop.IsCancellationRequested then ended run
+                run
+            let apart = if listener.IsSome then [||] else listed |> List.filter (fun (_, test) -> not test.Io) |> Array.ofList
+            // One test alone runs as the others do, in its turn.
+            let apart = if apart.Length < 2 then [||] else apart
+            let places = Collections.Generic.Dictionary<int, int>()
+            apart |> Array.iteri (fun place (index, _) -> places[index] <- place)
+            use quit = CancellationTokenSource.CreateLinkedTokenSource stop
+            Nanyx.Phases.step "running each test" (fun () ->
+                let take, wait = runningAhead quit.Token one apart
+                try
+                    for index, test in listed do
+                        if not stop.IsCancellationRequested then
+                            starting ()
+                            let run =
+                                match places.TryGetValue index with
+                                | true, place ->
+                                    match take place with
+                                    | Some(Ok run) -> Some run
+                                    | Some(Error ex) ->
+                                        Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(ex).Throw()
+                                        None
+                                    | None -> None
+                                | _ -> Some(ProgramStack.run (fun () -> one index test))
+                            match run with
+                            | Some run when not stop.IsCancellationRequested ->
+                                report run
+                                runs.Add run
+                            | _ -> ()
+                finally
+                    // The engine and the module outlive the threads that run on them.
+                    quit.Cancel()
+                    wait ())
             if stop.IsCancellationRequested then Error Stopped else Ok(List.ofSeq runs)
 
-    /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, one at a time and each in an
+    /// Runs the tests of the test build `wasm` (see `TestTable`) that `selected` chooses, several at once and each in an
     /// instance of its own, with `seed` for their `Random`, stopping each that runs for longer than `timeout`, and gives
     /// each to `report` as it ends; a `#io` test runs in `directory`, the package's or the script's, with the environment
     /// variables `variables`. A build that exports its start function gives its name, `start`, and its tests' calls go
     /// as `recording` says: recorded, for each test's trace, unless the build makes a call a recording can't hold (see
     /// `RecordedImports.unsupported`), when they are made unrecorded; or answered from a trace. Gives the runs, in the
-    /// order of their indexes, or why the build can't be run. Once `stop` is cancelled, the test running is interrupted and
-    /// no other runs, and the run is `Stopped`.
-    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (stop: CancellationToken) (report: TestRun -> unit) : Result<TestRun list, RunError> =
-        runAll wasm directory variables selected seed timeout start recording None stop ignore report
+    /// order of their indexes, or why the build can't be run. Each is given to `ended` first, as soon as it ends, on the
+    /// thread that ran it: for work on a run that needn't wait its turn, as saving its trace needn't, which must be safe
+    /// to do for several tests at once. Once `stop` is cancelled, the tests running are interrupted and no other runs,
+    /// and the run is `Stopped`.
+    let run (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (timeout: TimeSpan) (start: string option) (recording: TestRecording) (stop: CancellationToken) (ended: TestRun -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
+        runAll wasm directory variables selected seed timeout start recording None stop ignore ended report
 
     /// `run`, for a build with debug probes, under the debugger (`nanyx test --debug`): each test's probes are answered by
     /// `listener`, `starting` is called before each test starts, its frames being new, and no test is stopped for running
     /// long. Its calls of what is outside it are made, and not recorded.
     let runListening (wasm: byte array) (directory: string) (variables: (string * string) list) (selected: ListedTest -> bool) (seed: int64) (listener: IProbeListener) (starting: unit -> unit) (report: TestRun -> unit) : Result<TestRun list, RunError> =
-        runAll wasm directory variables selected seed defaultTimeout None Unrecorded (Some listener) CancellationToken.None starting report
+        runAll wasm directory variables selected seed defaultTimeout None Unrecorded (Some listener) CancellationToken.None starting ignore report

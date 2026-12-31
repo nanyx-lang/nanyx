@@ -312,15 +312,26 @@ each block fenced ```` ```nanyx test ```` as checked, or not run until its issue
 # The runner
 
 `WasmTester.run`, in the runtime, runs the tests of a test build. It compiles the module once, with Wasmtime's epoch
-interruption, then runs each test it is asked for, one at a time, in a store and an instance of its own, so a test that
-crashes fails alone and no state leaks from one test to the next. It gives each test's `TestRun`:
+interruption, then runs each test it is asked for in a store and an instance of its own, so a test that crashes fails
+alone and no state leaks from one test to the next. The tests run several at once, on as many threads as the machine
+has processors, each taking the next test (`runningAhead`), and each is still reported in its turn, in the order of
+the tests' indexes. A test marked `@test(#io)` runs in its turn, on the thread that reports, since those tests share a
+directory; so does every test under the debugger. On the program of 10,000 lines, running its 495 tests took 1.5
+seconds one at a time and takes 0.09, or 0.27 with each test's trace kept. It gives each test's `TestRun`:
 
 - its outcome: `Passed`, `Failed` with the `RunError` the instance stopped with, or `TimedOut` once it has run for
-  longer than its time limit, 10 seconds unless it is given another (`WasmTester.defaultTimeout`), after which a timer
-  moves the engine's epoch on and the store is interrupted;
+  longer than its time limit, 10 seconds unless it is given another (`WasmTester.defaultTimeout`): a timer moves the
+  engine's epoch on every 20 milliseconds while tests run, and a store is interrupted once as many epochs have gone
+  by as its time limit holds, which stops that test and none that runs beside it;
 - what it printed through `nanyx:test` and each `dbg` it reached, in the order it wrote them: a test build is compiled
   with `DbgToEmbedder`, so a `dbg` goes to the runtime rather than to standard error;
-- what it wrote to its standard error itself.
+- what it wrote to its standard error itself. A test that isn't marked `@test(#io)` has no input, and what it writes
+  to its standard output and error is kept in memory (`WasmRunner.captureWrites`, which defines WASI's `fd_write` over
+  Wasmtime's own): Wasmtime writes a program's standard streams to files, and making, reading and deleting three for
+  each test took longer than running it.
+
+A caller gives the runner what to do with a test's run as soon as it ends, on the thread that ran it, before it is
+reported: `nanyx test` saves the test's trace there, so the traces of several tests are saved at once.
 
 A test build is compiled with `CrashToRuntime`, so a crash, an `assert` that doesn't hold among them, comes with its
 message, as well as its place and stack (see [Crash stacks](./crash-stacks)). A failed `assert(a == b)` gives the runtime its
