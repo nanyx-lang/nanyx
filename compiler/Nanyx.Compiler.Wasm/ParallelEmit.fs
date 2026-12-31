@@ -35,6 +35,9 @@ exception private NotApart
 /// How many modules were written on many threads, for the tests.
 let mutable Modules = 0
 
+/// Whether functions are written on many threads where they can be: off only for a test that compares the two ways.
+let mutable Apart = true
+
 /// The fewest functions worth starting threads for.
 let private fewest = 64
 
@@ -62,7 +65,7 @@ let private asking (context: EmitContext) (asked: ResizeArray<Asked>) : EmitCont
 /// for too few functions to be worth it, and where one can't be written, which the caller then finds and reports.
 let render (context: EmitContext) (render: EmitContext -> Emission -> Function -> string) (functions: Function list) : (string * Emission) list option =
     let functions = Array.ofList functions
-    if functions.Length < fewest || Environment.ProcessorCount < 2 then None
+    if not Apart || functions.Length < fewest || Environment.ProcessorCount < 2 then None
     else
         let written: (string * Emission) array = Array.zeroCreate functions.Length
         let asked: Asked array array = Array.zeroCreate functions.Length

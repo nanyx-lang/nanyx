@@ -335,7 +335,8 @@ the module questions: a tag's number, a function's table slot, a record layout's
 Some of those number something the first time they're asked. The cache keeps the text with the questions and their
 answers, in order. The next compile asks the module the same questions again, in that order, so they number what the
 emit would have numbered, and it uses the text if every answer is the same. Static data is named by token
-([Memory management](./memory-management#allocator)), so a literal moving elsewhere changes no answer. An entry no
+([Memory management](./memory-management#allocator)), so a literal moving elsewhere changes no answer, and so are a
+table slot and a record layout, which are asked again only to be numbered. An entry no
 compile has used for two compiles is dropped. A function the passes before gave back as the object it was is found
 by that object, with no comparison of its body: one emitted with no export, and one emitted with an export, as each
 test is, by the export's name too.

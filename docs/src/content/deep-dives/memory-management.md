@@ -260,6 +260,12 @@ text at a time ([Compilation](./compilation)). The module is
 the same, but a function's own text doesn't change when data before its own moves, as it does when a literal elsewhere
 in the program is edited, which is what a cache of each function's text needs.
 
+A function's code names two more things by token: a function's slot in the table and a record layout's number
+(`DataAddresses.TableSlot`, `RecordLayout`). The module gives those out the first time a function asks for one, so
+they follow from the order the functions are written in; with a token in their place, no function's text does, and
+`addressIn` puts in the number the tables have once every function is written. That is what lets the functions be
+written several at once ([Compilation](./compilation#writing-the-functions-on-many-threads)).
+
 ```mermaid
 block-beta
   columns 1
