@@ -70,20 +70,15 @@ let render (context: EmitContext) (render: EmitContext -> Emission -> Function -
         let written: (string * Emission) array = Array.zeroCreate functions.Length
         let asked: Asked array array = Array.zeroCreate functions.Length
         let failed = [| 0 |]
-        let next = [| -1 |]
-        // Each thread has the stack an emit needs, and takes the next function until none is left.
-        Nanyx.LargeStack.onThreads (min functions.Length Environment.ProcessorCount) (fun () ->
-            let mutable going = true
-            while going do
-                let index = Interlocked.Increment &next[0]
-                if index >= functions.Length || Volatile.Read &failed[0] <> 0 then going <- false
-                else
-                    try
-                        let questions = ResizeArray<Asked>()
-                        let noted = KeptTail.noted ()
-                        written[index] <- render (asking context questions) noted functions[index], noted
-                        asked[index] <- questions.ToArray()
-                    with _ -> Volatile.Write(&failed[0], 1))
+        // Each thread has the stack an emit needs.
+        Nanyx.LargeStack.forEachIndex functions.Length (fun index ->
+            if Volatile.Read &failed[0] = 0 then
+                try
+                    let questions = ResizeArray<Asked>()
+                    let noted = KeptTail.noted ()
+                    written[index] <- render (asking context questions) noted functions[index], noted
+                    asked[index] <- questions.ToArray()
+                with _ -> Volatile.Write(&failed[0], 1))
         if failed[0] <> 0 then None
         else
             for questions in asked do

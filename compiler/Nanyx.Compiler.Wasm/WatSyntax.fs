@@ -314,3 +314,24 @@ let internal readPieces (pieces: ModulePieces.Module) : SExpr list =
     | [ List fields ] ->
         [ List(fields |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> functions () | field -> [ field ])) ]
     | other -> other
+
+/// The fewest functions worth reading, or assembling, on threads of their own.
+let internal fewestApart = 64
+
+/// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with its functions' texts read
+/// several at once (see step N3, in The compiler's architecture): for a process that keeps nothing of a module's text
+/// between builds. A module that doesn't read is read whole, from its text, which reports where.
+let internal readPiecesApart (pieces: ModulePieces.Module) : SExpr list =
+    let texts = Array.ofList pieces.Functions
+    let fields: SExpr list array = Array.zeroCreate texts.Length
+    let failed = [| 0 |]
+    Nanyx.LargeStack.forEachIndex texts.Length (fun index ->
+        try fields[index] <- read texts[index]
+        with _ -> System.Threading.Volatile.Write(&failed[0], 1))
+    let whole () = read (ModulePieces.join pieces)
+    if failed[0] <> 0 then whole ()
+    else
+        match (try read pieces.Rest with WatSyntaxError _ -> []) with
+        | [ List rest ] ->
+            [ List(rest |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> List.concat fields | field -> [ field ])) ]
+        | _ -> whole ()
