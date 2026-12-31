@@ -1515,6 +1515,11 @@ N1 and N2 need nothing of the others. N3 is the link, which the order of work ha
 off by keeping one process's objects; N5 needs both. The worth of each is from the table above and is a guess
 until it is measured.
 
+N1 is done ([Test builds](../deep-dives/test-builds#the-runner)). Running that program's 495 tests took 1.5 s and takes
+0.27 s, or 0.09 s with no traces kept. Threads alone gave half of the 1.5 s back: most of it was three temporary
+files made, read and deleted for each test's standard streams, which a test that isn't `@test(#io)` no longer has.
+Saving each test's trace is what is left, 0.2 s.
+
 #### N2 as it is taken
 
 Measured on that program, before any of it is built: the checks of the package's 77 files, written as a cached
@@ -1541,6 +1546,13 @@ ran on, while the build goes on to generate.
 
 Done when: a new process after an edit to a body checks the one module, and reads the rest in under half a
 second.
+
+N2 is done ([The command line](../deep-dives/command-line#the-checks-of-a-packages-own-modules)), but for the
+half second: a new process after an edit to a body checks the one module, and checking is 0.7 s where it was 2.1 s,
+of which reading the 76 others is about 0.3 s and the root the build makes up for the tests, which no file holds,
+0.2 s. The check written and read back was used in place of the check it was written from over the whole suite
+first. A build that writes the files takes about 0.3 s longer than one that keeps none. Left for later: the tests'
+root's own check on disk, and a compile server writing for each program it builds, not the first alone.
 
 These files are a second way to keep work, which [the rules](#the-rules) allow none of: they are not the engine's
 store, and what they stand on is told by code of their own (`Compiler.fromModuleFile`), as the checks kept in memory
