@@ -348,6 +348,9 @@ type private Body =
 /// An `import`: its module, its name and what it brings in, as the import section writes the last.
 type private Import = { Module: string; Name: string; Description: byte list }
 
+/// Code written while the module's types are settled wrote out a type the module doesn't have (see `Assembler.TypeOf`).
+exception private TypeNotThere
+
 /// The module's definitions, read from its fields in order and numbered as WebAssembly numbers them: imports first in
 /// each index space.
 type private Assembler(fields: SExpr list) =
@@ -378,15 +381,24 @@ type private Assembler(fields: SExpr list) =
     let mutable importedTables = 0
     // What the code being written reads of the module, when a function's body is being kept (see `Body`).
     let mutable reads: ResizeArray<Read> = null
+    // Whether the module's types are as they are for now, while functions' bodies are written several at once.
+    let mutable settled = false
 
-    /// The index of the type with `parameters` and `results`, adding it if there is none.
+    /// The index of the type with `parameters` and `results`, adding it if there is none. While the types are settled
+    /// (see `Settled`) none is added: code that needs one is written in its turn.
     member _.TypeOf(parameters: byte list, results: byte list) =
         let wanted = { Parameters = parameters; Results = results }
         match Seq.tryFindIndex ((=) wanted) types with
         | Some index -> index
+        | None when settled -> raise TypeNotThere
         | None ->
             types.Add wanted
             types.Count - 1
+
+    /// Whether nothing is added to the module while its functions' bodies are written several at once.
+    member _.Settled
+        with get () = settled
+        and set (value: bool) = settled <- value
 
     /// The type a type use among `items` names, `(type $t)`, or the one its `(param ...)` and `(result ...)` write,
     /// with its parameters' names.
@@ -867,8 +879,9 @@ let private constant (assembler: Assembler) (out: Bytes) (items: SExpr list) =
     CodeWriter(assembler, Dictionary(), out, ResizeArray(), ResizeArray()).Instructions items
     out.Add 0x0Buy
 
-/// The body of `func`, a function of `assembler`'s module, with what its code read of the module.
-let private writeBody (assembler: Assembler) (func: Function) : Body =
+/// The body of `func`, a function of `assembler`'s module, with what its code read of the module if `recording`:
+/// what a process that keeps bodies between builds keeps one by.
+let private writeBodyWith (recording: bool) (assembler: Assembler) (func: Function) : Body =
     let body = Bytes()
     let groups =
         func.LocalTypes
@@ -882,13 +895,39 @@ let private writeBody (assembler: Assembler) (func: Function) : Body =
         out.Add ty)
     let places = ResizeArray()
     let probes = ResizeArray()
-    let reads = assembler.Recording(fun () -> CodeWriter(assembler, func.Locals, body, places, probes).Instructions func.Body)
+    let write () = CodeWriter(assembler, func.Locals, body, places, probes).Instructions func.Body
+    let reads = if recording then assembler.Recording write else (write (); [||])
     body.Add 0x0Buy
     { Bytes = body.ToArray()
       Places = places.ToArray()
       Probes = probes.ToArray()
       Parameters = assembler.Types.[func.Type].Parameters.Length
       Reads = reads }
+
+let private writeBody (assembler: Assembler) (func: Function) : Body = writeBodyWith true assembler func
+
+/// How many modules had their functions' bodies written several at once, for the tests.
+let mutable internal AssembledApart = 0
+
+/// The body of each of the functions of `assembler`'s module that could be written apart from the others, written
+/// several at once (see step N3, in The compiler's architecture): for a process that keeps no body between builds, and
+/// a module of enough functions. While they are written nothing is added to the module, so each is the body it has
+/// written in its turn: a function whose code writes out a type the module doesn't have yet has none here, nor one
+/// that can't be written, and is written in its turn, where the type is added, or the failure reported.
+let private bodiesApart (assembler: Assembler) : Body option array =
+    let functions = assembler.Functions
+    if LastBuild.Enabled || not (apartFor functions.Count) then Array.empty
+    else
+        let bodies: Body option array = Array.create functions.Count None
+        assembler.Settled <- true
+        try
+            Nanyx.LargeStack.forEachIndex functions.Count (fun index ->
+                try bodies[index] <- Some(writeBodyWith false assembler functions[index])
+                with _ -> ())
+        finally
+            assembler.Settled <- false
+        System.Threading.Interlocked.Increment &AssembledApart |> ignore
+        bodies
 
 /// The bodies of the functions of the last module assembled, while builds are kept (see `LastBuild`), each by the field
 /// it was read from.
@@ -909,6 +948,7 @@ let mutable BodiesKept = 0
 let private fieldsOf (wat: string) : SExpr list =
     match ModulePieces.tryOf wat with
     | Some pieces when LastBuild.Enabled -> readPieces pieces
+    | Some pieces when apartFor pieces.Functions.Length -> readPiecesApart pieces
     | _ -> if LastBuild.Enabled then readKeeping wat else read wat
 
 /// The binary format of the module whose fields are `fields`, named `moduleName` in its name section if it is given
@@ -930,7 +970,10 @@ let private assembleFields (moduleName: string option) (keptBodies: KeptBodies) 
         // Each function's name, as the name section gives it, with the file and line of its definition.
         let definitions = ResizeArray<string * string * int>()
         Nanyx.Phases.step "assembling each function" <| fun () ->
+          let apart = bodiesApart assembler
+          let mutable index = -1
           vector code assembler.Functions (fun out func ->
+            index <- index + 1
             match func.Name, func.Body |> List.tryPick (function Defined(file, line) -> Some(file, line) | _ -> None) with
             | Some id, Some(file, line) -> definitions.Add((id.Substring 1, file, line))
             | _ -> ()
@@ -942,7 +985,10 @@ let private assembleFields (moduleName: string option) (keptBodies: KeptBodies) 
                          && assembler.ReadsAsBefore body.Reads ->
                     System.Threading.Interlocked.Increment &BodiesKept |> ignore
                     body
-                | _ -> writeBody assembler func
+                | _ ->
+                    match (if index < apart.Length then apart[index] else None) with
+                    | Some body -> body
+                    | None -> writeBody assembler func
             if LastBuild.Enabled then kept.[func.Source] <- body
             unsigned out (uint64 body.Bytes.Length)
             places.Add((out.Count, []))
@@ -1308,7 +1354,14 @@ let assembleEdited (wat: string) : byte array =
 /// `assembleEdited` the module `pieces` are the text of (see `ModulePieces`), which a process that keeps its builds
 /// reads by its pieces, and never joins.
 let internal assembleEditedPieces (pieces: ModulePieces.Module) : byte array =
-    if not LastBuild.Enabled then assemble (ModulePieces.join pieces) else assembleEditedFrom (Some pieces) (fun () -> readPieces pieces)
+    if LastBuild.Enabled then assembleEditedFrom (Some pieces) (fun () -> readPieces pieces)
+    // A module of enough functions is read by its pieces, several at once, and never joined either.
+    elif apartFor pieces.Functions.Length then
+        Nanyx.Phases.time Nanyx.Phases.Emitting <| fun () ->
+        Nanyx.LargeStack.run <| fun () ->
+            let fields = Nanyx.Phases.step "reading the text to assemble" (fun () -> readPiecesApart pieces)
+            assembleFields None keptBodies fields
+    else assemble (ModulePieces.join pieces)
 
 /// The name of the custom section a test build lists its tests in (see `withTests`).
 let testTableName = "nanyx.tests"

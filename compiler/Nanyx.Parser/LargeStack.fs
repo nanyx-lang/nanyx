@@ -52,3 +52,14 @@ let start (action: unit -> unit) : System.Threading.Thread =
 /// Runs `job` on each of `count` threads with a large stack, and waits for them all. `job` must not raise.
 let onThreads (count: int) (job: unit -> unit) =
     [ for _ in 1 .. count -> start job ] |> List.iter _.Join()
+
+/// Runs `job` on each index below `count`, on as many threads as the machine has processors, and no more than there
+/// are indexes, each with a large stack and taking the next index until none is left, and waits for them all. `job`
+/// must not raise.
+let forEachIndex (count: int) (job: int -> unit) =
+    let next = [| -1 |]
+    onThreads (min count System.Environment.ProcessorCount) (fun () ->
+        let mutable going = true
+        while going do
+            let index = System.Threading.Interlocked.Increment &next[0]
+            if index >= count then going <- false else job index)

@@ -1573,9 +1573,13 @@ parts that each pay alone, and the text stays the form a function is written in 
   over the whole suite first, text for text and table for table. On that program, writing each function's text is
   about 0.4 s where it was 1.38 s. A process that keeps each function's text still writes on one thread: its first
   build is the one that would gain, and is left for N3.3.
-- **N3.2 Each function read and assembled on its thread.** The whole module's text is read back and assembled on
-  one thread, 0.3 s. A function's text is read and assembled where it was written, against the module's names,
-  which are known before any function is written; the text is joined only for `--wat`.
+- **N3.2 Each function read and assembled on many threads**, done. The whole module's text was read back and
+  assembled on one thread, 0.28 s. Each function's text is read on a thread, and its body written on one, once the
+  module's definitions are numbered; a body that adds a type to the module is written in its turn. The text is no
+  longer joined for a test build. Read and assembled both ways and compared over the whole suite first, field for
+  field and byte for byte. It takes 0.05 to 0.15 s: what is left is the collector, which stops every thread when
+  it runs. Each is not yet read and assembled on the thread that wrote it, which needs the module's names before
+  the functions are written, and saves nothing more until the text itself goes (N3.4).
 - **N3.3 What is left on one thread**: the support functions, the runtime's helpers, pruning, and the first build of
   a process that keeps its builds.
 - **N3.4 Bytes with no text between**, which is the step's own words, and what [the link](#linking) needs. It

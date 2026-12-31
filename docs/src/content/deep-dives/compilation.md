@@ -332,6 +332,14 @@ with probes is written on one thread, since a probe's number is the next in the 
 as it is; so is a build in a process that keeps each function's text, which writes the few an edit changed. On the
 program of 10,000 lines, writing its 1,308 functions took 1.38 s and takes about 0.4 s.
 
+The text is read and assembled the same way. Such a process reads a module by its pieces and never joins them: each
+function's text is read on a thread (`WatSyntax.readPiecesApart`), and the rest on one. The assembler then numbers
+the module's definitions, which needs no body, and writes the bodies several at once (`WasmBinary.bodiesApart`).
+While it does, nothing is added to the module: a body whose code writes out a type the module has none like, as a
+block with a type of its own does, is left, and written in its turn afterwards, where the type is added as it is
+when the bodies are written one after another. The binary is the same, byte for byte. On that program reading and
+assembling took 0.28 s and take 0.05 to 0.15 s, depending on whether the collector runs meanwhile.
+
 That program's text is 18 million characters, nearly all of it its functions, so even finding where each field ends
 went through all of it for every edit, as pruning it and placing its data's addresses had before. The backend keeps
 the text in pieces instead (`ModulePieces.fs`): the text of each of the program's functions, and the rest, with a
