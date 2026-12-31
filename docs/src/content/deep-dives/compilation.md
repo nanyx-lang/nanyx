@@ -340,6 +340,24 @@ block with a type of its own does, is left, and written in its turn afterwards, 
 when the bodies are written one after another. The binary is the same, byte for byte. On that program reading and
 assembling took 0.28 s and take 0.05 to 0.15 s, depending on whether the collector runs meanwhile.
 
+### Lowering functions ahead of their turn
+
+Lowering goes through a program's functions in an order, and the order decides things: which of two functions that
+ask for a specialisation at types written alike has it lowered its way, which of two names made alike has a number
+after it, which specialisations of a definition are past the cap, and the numbers of the types `Type` values stand
+for. So the order is kept, and a build that keeps nothing lowers ahead of it (`CoreIrLowerModule.lowering`,
+`lowerAhead`): on as many threads as the machine has processors, the definitions of the program's own modules, then
+whatever those ask for or name, each as whichever function asked first there asked for it, under the name its key
+gives it, with each function it asks for written down. Then the functions are gone through in their order, and a
+function's turn takes what was lowered ahead where it was lowered at the types, in the way and under the name the
+turn has, and each function it asked for is given the name it took it to have (`takenAhead`); those are asked for
+in its turn, in the order it asked, which is all its lowering does to the build beyond the function it gives. Any
+other is lowered in its turn, as before. A function that needs a type numbered is not lowered ahead
+(`TypeIds.Settled`), nor is the start function, which reads every type numbered so far. What every lowering reads
+of the module as a whole is read by one thread at a time (`ModuleLowering`), and the place expressions are made at
+is each thread's own (`CoreIr.Places`). The functions are those lowered one after another
+(`Features/Core/ParallelEmitTests.fs`). On the program of 10,000 lines lowering takes 0.24 s where it took 0.73 s.
+
 That program's text is 18 million characters, nearly all of it its functions, so even finding where each field ends
 went through all of it for every edit, as pruning it and placing its data's addresses had before. The backend keeps
 the text in pieces instead (`ModulePieces.fs`): the text of each of the program's functions, and the rest, with a

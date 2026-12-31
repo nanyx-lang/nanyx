@@ -370,6 +370,9 @@ let private lowering
                 let specKey, bindings, lowering, span = unbox<SpecKey * Map<int, Ty> * Lowering * SourceSpan option> read
                 box (requestWith true span specKey bindings lowering).Name)
         current <- entry
+        // A lowering that stopped part way left the place it was at (see `CoreIr.Places`), which is no place of this
+        // function's: what it makes outside any expression has none, whichever function was lowered before it.
+        CoreIr.Places.Current <- None
         entry.Asks <- ResizeArray<Ask<'T>>()
         entry.Named <- null
         entry.Cached <- None
@@ -539,6 +542,8 @@ let private lowering
         let seed (name: string) = if lowersAsDefined name then add (SpecKey.plain name []) Map.empty AsDefined (sanitizeIdentifier name)
         let lowerOneAhead (key: SpecKey, bindings: Map<int, Ty>, how: Lowering, name: string) =
             try
+                // As in its turn (see `lowerOne`): the thread's last lowering may have stopped part way.
+                CoreIr.Places.Current <- None
                 let requests = ResizeArray()
                 let currentSpan = ref (fun () -> None)
                 let request (specKey: SpecKey) (asked: Map<int, Ty>) (lowering: Lowering) =

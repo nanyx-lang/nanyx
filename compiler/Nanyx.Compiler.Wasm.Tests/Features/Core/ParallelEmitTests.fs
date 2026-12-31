@@ -76,3 +76,41 @@ let ``A function whose code writes out a type the module has none like is assemb
     WatSyntax.Apart <- false
     let alone = try WasmBinary.assemble (System.String(wat.ToCharArray())) finally WatSyntax.Apart <- true
     Assert.Equal<byte array>(alone, apart)
+
+// A program's functions are lowered ahead of their turn, several at once (`CoreIrLowerModule.lowering`), and taken in
+// their turn where they were lowered as it has them: the functions are those lowered one after another.
+
+/// The source of a module of `count` functions that each call a generic function at a type of their own, so that
+/// each asks for a specialisation, and one they all call at one type, which the first to ask has lowered; with a test
+/// that calls them all.
+let private generic (count: int) =
+    let one (index: int) =
+        $"export def use{index} = {{ n: int ->\n  def kept = (only{index} = n)\n  def both = pair(kept, n)\n  twice(n) + both.second\n}}\n"
+    let sum = [ for index in 1 .. count -> $"use{index}({index})" ] |> String.concat " + "
+    "export module checks\n\ndef pair = { a, b -> (first = a, second = b) }\n\ndef twice = { n: int -> n + n }\n\n"
+    + String.concat "\n" [ for index in 1 .. count -> one index ]
+    + $"\n@test\ndef `they add up` = {{\n  assert({sum} == {3 * (count * (count + 1) / 2)})\n}}\n"
+
+/// The test build of a package whose one module is `source`.
+let private testBuild (source: string) =
+    use directory = testedPackage "" [ "src/checks.nyx", source ]
+    fst (testBuildOf directory)
+
+[<Fact>]
+let ``Functions lowered ahead of their turn are the functions lowered in it`` () =
+    let source = generic 100
+    let taken = CoreIrLowerModule.TakenAhead
+    let apart = testBuild source
+    if System.Environment.ProcessorCount >= 2 then
+        Assert.True(CoreIrLowerModule.TakenAhead >= taken + 100, "the module's functions were taken as they were lowered ahead")
+    CoreIrLowerModule.Apart <- false
+    let alone = try testBuild source finally CoreIrLowerModule.Apart <- true
+    Assert.Equal<byte array>(alone, apart)
+
+[<Fact>]
+let ``A program whose functions were lowered ahead of their turn runs as it should`` () =
+    use directory = testedPackage "" [ "src/checks.nyx", generic 100 ]
+    let wasm, errors = testBuildOf directory
+    Assert.Empty(errors)
+    let runs = runTestsOf wasm 0L Nanyx.Runtime.WasmTester.defaultTimeout
+    Assert.Equal(Nanyx.Runtime.Passed, (runs |> Map.toList |> List.exactlyOne |> snd).Outcome)

@@ -1586,6 +1586,31 @@ parts that each pay alone, and the text stays the form a function is written in 
   saves the writing and reading of the text on each thread, which by then is no longer what a build waits for, so
   it comes with N5, not before.
 
+#### N4 as it is taken
+
+The step's words are units lowered apart: names and an order that don't follow the order of lowering, a unit's
+specialisations its own, the passes' facts as summaries. That is still what the store needs (N5). What a build that
+keeps nothing needs first is its cores used, and for that the order need not go: it is enough that a function is
+lowered before its turn, and that its turn can tell whether it was lowered as the turn has it.
+
+- **N4.1 Functions lowered ahead of their turn**, done. Before the build goes through its functions in their order,
+  the program's own definitions are lowered several at once, then whatever those ask for or name, and so on
+  (`CoreIrLowerModule.lowering`). Each is lowered as the function that asked for it first there asked, under the
+  name its key gives it, with what it asks for written down in order. The build then goes through the functions as
+  it always did, and each one's turn takes what was lowered ahead if it was lowered at the types, in the way and
+  under the name the turn has, and if each function it asked for has the name it took it to have; those are asked
+  for then, in its order. Otherwise it is lowered in its turn: where another function asked first at other types, a
+  name has a number after it, or a definition has as many specialisations as it may. So everything the order
+  decides is decided as it was. No type is numbered for a `Type` value ahead of its turn: a function that needs one
+  is lowered in it. Lowered both ways and compared over the whole suite, twice, function for function: the first
+  run found a difference, the place a lowering that failed had left on its thread, which the next function's first
+  expressions then took; a function's lowering now starts with no place, in its turn too. On that program lowering
+  is 0.24 s where it was 0.73 s.
+- **N4.2 The passes**: inlining, 0.5 s, is the next largest thing a build waits for on one thread, with reference
+  counting, the reuse passes and splitting tag returns, 0.4 s between them. Inlining goes callees first, so the
+  functions of one depth of the call graph can be inlined into several at once; the rest are a function at a time
+  but for the facts of the whole program they read, which are worked out first.
+- **N4.3 Units, names and summaries**, the step's own words, with N5.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
