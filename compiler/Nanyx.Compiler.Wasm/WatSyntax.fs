@@ -305,16 +305,6 @@ let internal readFunction (text: string) : SExpr list =
         readBefore.AddOrUpdate(text, fields)
         fields
 
-/// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with each function that is the text it
-/// was at the build before, the same object, as the fields it read as then, also the same objects, and the rest read
-/// as `readKeeping` reads it.
-let internal readPieces (pieces: ModulePieces.Module) : SExpr list =
-    let functions () = pieces.Functions |> List.collect readFunction
-    match readKeeping pieces.Rest with
-    | [ List fields ] ->
-        [ List(fields |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> functions () | field -> [ field ])) ]
-    | other -> other
-
 /// The fewest functions worth reading, or assembling, on threads of their own.
 let private fewestApart = 64
 
@@ -327,6 +317,28 @@ let mutable internal ReadApart = 0
 
 /// Whether a module of `functions` functions has them read, and assembled, several at once.
 let internal apartFor (functions: int) = Apart && functions >= fewestApart && System.Environment.ProcessorCount >= 2
+
+/// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with each function that is the text it
+/// was at the build before, the same object, as the fields it read as then, also the same objects, and the rest read
+/// as `readKeeping` reads it.
+let internal readPieces (pieces: ModulePieces.Module) : SExpr list =
+    let functions () =
+        let texts = Array.ofList pieces.Functions
+        let fields: SExpr list array = Array.zeroCreate texts.Length
+        let failed = [| 0 |]
+        // Several at once where there are enough, each kept with its text as it is read.
+        if apartFor texts.Length then
+            Nanyx.LargeStack.forEachIndex texts.Length (fun index ->
+                try fields[index] <- readFunction texts[index]
+                with _ -> System.Threading.Volatile.Write(&failed[0], 1))
+        // One that doesn't read is read in its turn, which reports it.
+        if apartFor texts.Length && failed[0] = 0 then List.concat fields else pieces.Functions |> List.collect readFunction
+    match readKeeping pieces.Rest with
+    | [ List fields ] ->
+        [ List(fields |> List.collect (function List [ Atom atom ] when atom = ModulePieces.functionsAtom -> functions () | field -> [ field ])) ]
+    | other -> other
+
+
 
 /// What `read` gives for the module `pieces` was joined into (see `ModulePieces`), with its functions' texts read
 /// several at once (see step N3, in The compiler's architecture): for a process that keeps nothing of a module's text

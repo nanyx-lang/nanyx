@@ -379,8 +379,9 @@ type private Assembler(fields: SExpr list) =
     let mutable importedGlobals = 0
     let mutable importedMemories = 0
     let mutable importedTables = 0
-    // What the code being written reads of the module, when a function's body is being kept (see `Body`).
-    let mutable reads: ResizeArray<Read> = null
+    // What the code being written on this thread reads of the module, when a function's body is being kept (see
+    // `Body`): bodies may be written several at once.
+    let reading = new System.Threading.ThreadLocal<ResizeArray<Read>>()
     // Whether the module's types are as they are for now, while functions' bodies are written several at once.
     let mutable settled = false
 
@@ -408,10 +409,12 @@ type private Assembler(fields: SExpr list) =
             match items |> List.tryPick (function List [ Atom "type"; Atom reference ] -> Some reference | _ -> None) with
             | Some reference ->
                 let index = Assembler.Resolve(typeNames, reference, "type")
+                let reads = reading.Value
                 if not (isNull reads) then reads.Add(Name(None, reference, index))
                 index
             | None ->
                 let index = this.TypeOf(List.map snd parameters, results)
+                let reads = reading.Value
                 if not (isNull reads) then reads.Add(TypeOf({ Parameters = List.map snd parameters; Results = results }, index))
                 index
         index, parameters |> List.map fst
@@ -419,17 +422,19 @@ type private Assembler(fields: SExpr list) =
     /// The index the code being written names a definition of `kind` by, as `Resolve` gives it.
     member this.Named(kind: ExternalKind, reference: string, keyword: string) =
         let index = Assembler.Resolve(this.NamesOf kind, reference, keyword)
+        let reads = reading.Value
         if not (isNull reads) then reads.Add(Name(Some kind, reference, index))
         index
 
     /// What `write` gives, with everything the code it writes reads of the module.
     member _.Recording(write: unit -> unit) : Read array =
-        reads <- ResizeArray()
+        let reads = ResizeArray()
+        reading.Value <- reads
         try
             write ()
             reads.ToArray()
         finally
-            reads <- null
+            reading.Value <- null
 
     /// Whether code that read `earlier` of the module it was in reads the same of this one, and so is written the same.
     /// A type it wrote out is added to this module's as writing the code again would add it.
@@ -914,15 +919,16 @@ let mutable internal AssembledApart = 0
 /// a module of enough functions. While they are written nothing is added to the module, so each is the body it has
 /// written in its turn: a function whose code writes out a type the module doesn't have yet has none here, nor one
 /// that can't be written, and is written in its turn, where the type is added, or the failure reported.
-let private bodiesApart (assembler: Assembler) : Body option array =
+let private bodiesApart (assembler: Assembler) (anyKept: bool) : Body option array =
     let functions = assembler.Functions
-    if LastBuild.Enabled || not (apartFor functions.Count) then Array.empty
+    // A process that keeps bodies has most of a module's from the module before, once there is one.
+    if anyKept || not (apartFor functions.Count) then Array.empty
     else
         let bodies: Body option array = Array.create functions.Count None
         assembler.Settled <- true
         try
             Nanyx.LargeStack.forEachIndex functions.Count (fun index ->
-                try bodies[index] <- Some(writeBodyWith false assembler functions[index])
+                try bodies[index] <- Some(writeBodyWith LastBuild.Enabled assembler functions[index])
                 with _ -> ())
         finally
             assembler.Settled <- false
@@ -970,7 +976,7 @@ let private assembleFields (moduleName: string option) (keptBodies: KeptBodies) 
         // Each function's name, as the name section gives it, with the file and line of its definition.
         let definitions = ResizeArray<string * string * int>()
         Nanyx.Phases.step "assembling each function" <| fun () ->
-          let apart = bodiesApart assembler
+          let apart = bodiesApart assembler (LastBuild.Enabled && earlier.Count > 0)
           let mutable index = -1
           vector code assembler.Functions (fun out func ->
             index <- index + 1

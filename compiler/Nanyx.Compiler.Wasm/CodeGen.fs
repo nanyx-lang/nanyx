@@ -189,10 +189,12 @@ let private writtenWhole
     let users = KeptTail.noUsers ()
     let renderedFunctions =
         step "writing each function's text" (fun () ->
-            // Several at once where they can be, in a process that keeps no function's text between builds: one that
-            // does writes the few an edit changed (see `EmitCache` and `KeptTail`).
+            // Several at once where they can be. A process that keeps each function's text between builds writes the
+            // few an edit changed (see `KeptTail`), and comes here for its first build of a program, and for one an
+            // edit changed too much of: each text is then kept as it is written (see `EmitCache`), whichever thread
+            // writes it.
             let apart =
-                if EmitCache.Enabled || options.Probes then None
+                if options.Probes then None
                 else ParallelEmit.render context renderWith definitionFunctions
             let texts =
                 match apart with

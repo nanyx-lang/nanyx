@@ -548,13 +548,24 @@ let private lowering
                 let currentSpan = ref (fun () -> None)
                 let request (specKey: SpecKey) (asked: Map<int, Ty>) (lowering: Lowering) =
                     let given = nameOf specKey
-                    requests.Add((specKey, asked, lowering, currentSpan.Value (), given))
+                    let span = currentSpan.Value ()
+                    requests.Add((specKey, asked, lowering, span, given))
                     add specKey asked lowering given
+                    // Written down as its turn writes it (see `lowerOne`), for a lowering the cache keeps.
+                    Recording.NoteEach("Request", box (specKey, asked, lowering, span), box given)
                     given
                 let lowering = FunctionLowering(input, definitionsRead, moduleLowering, bindings, key, request)
                 currentSpan.Value <- fun () -> lowering.CurrentSpan
-                let func = lowering.Function how key.Definition name key.TypeArguments
-                ahead.[key] <- { Bindings = bindings; How = how; Name = name; Function = func; Requests = requests.ToArray() }
+                let lower () = lowering.Function how key.Definition name key.TypeArguments
+                // A process that keeps its builds takes a function from the cache of the lowering in its turn, where
+                // it reads what it read: so it is lowered into the cache here, with what it read, and its turn reads
+                // that again, the functions it asks for among it. One the cache has is left to its turn.
+                let func =
+                    if not LowerCache.Enabled then lower ()
+                    elif LowerCache.has (key, bindings, how, name) then raise (System.InvalidOperationException "kept already")
+                    else (LowerCache.recording (key, bindings, how, name) lower).Lowered
+                if not LowerCache.Enabled then
+                    ahead.[key] <- { Bindings = bindings; How = how; Name = name; Function = func; Requests = requests.ToArray() }
                 for named in named func do
                     match bySanitized.TryGetValue named with
                     | true, definition -> seed definition
@@ -574,7 +585,7 @@ let private lowering
             finally
                 input.TypeIds.Settled <- false
                 CoreIr.Places.Current <- None
-    if kept.IsNone && Apart && not LowerCache.Enabled && seeds.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
+    if kept.IsNone && Apart && seeds.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
         lowerAhead ()
 
     if not input.TopLevel.IsEmpty then
@@ -745,6 +756,6 @@ let lowerModuleKept (sources: ProgramSource list) (program: obj) (input: LowerIn
             match again with
             | Some lowered -> lowered
             // What an abandoned build numbered is not what a whole build numbers.
-            | None -> lowering None sources [] program { input with TypeIds = CoreIrTypeIds.TypeIds() } named ignore
+            | None -> lowering None sources (seeds ()) program { input with TypeIds = CoreIrTypeIds.TypeIds() } named ignore
         keeps |> Option.iter (fun kept -> System.Threading.Volatile.Write(&last, kept))
         lowered
