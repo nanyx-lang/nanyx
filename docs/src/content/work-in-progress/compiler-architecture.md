@@ -1691,6 +1691,34 @@ would be a table nothing reads.
 N5.1 and N5.2 are each compared with what is there over the suite before they replace it, as every step of this
 page is. They are the largest change to the backend since the core IR, and no step of them makes a build quicker
 until N5.2 is whole, which was measured on 28 December ([above](#the-unit-as-an-answer-in-steps)).
+#### N5.2, as it is taken
+
+On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
+way to keep work, which a person can read and test, in place of the seven there are. So each part of it is merged
+when it makes the code simpler or leaves it no worse, whether or not it makes a build quicker, and what it replaces
+is deleted in the same change ([rule 8](#the-rules)).
+
+What it is also for was measured that day. An edit to a one-line script, in a new process, takes 1.2 s in a
+released compiler, and a third of that is the standard library read and gathered a whole module at a time: the
+program's root reaches every module its imports reach, reads each one's check whole, and gathers them all, to use
+a handful of functions. Answers a definition at a time, shipped with the compiler, are what mend that, and no
+smaller change does without being a second mechanism.
+
+N5.2 has four parts. Each leaves the compiler working, and each but the first deletes something.
+
+| Part | What is done | Done when |
+|---|---|---|
+| N5.2.1 The backend's engine | The backend asks an engine of its own process. Its first input is a unit: a source module's definitions as the program holds them, known by its check. Its first question is what a unit shows lowering (N5.1), worked out from the unit and the program's layouts. Lowering's reads of another unit's definition, by name, are reads of that answer. | The reads by name of another unit's definition are gone from what a kept lowering reads again: it reads one answer for each unit it named. An edit to a body changes no unit's answer. |
+| N5.2.2 `Prepared` | The tables lowering reads by node, the types of a unit's nodes, its calls' callees and instances, are a unit's answer, made from the unit and not cut from the program's. | Over the suite they hold what the program's held for the unit's nodes. The program's tables by node are no longer built. |
+| N5.2.3 `Lowered` | A unit's functions are its answer: its definitions, and the specialisations, lifted functions and wrappers its own code asks for, each named by what it is of and at what. The most specialisations a definition has is counted within a unit in a development build. The numbers `Type` values stand for, and the order the functions are written in, are given by a pass over the units' answers, which keeps one function of each name. | `LowerCache`, `LowerReads`, the lowering kept between builds (`CoreIrLowerModule.Kept`) and the lowering ahead of a function's turn (N4.1) are gone: the units are asked for together (`Engine.AskAll`), which lowers them on every thread. A budget: an edit to a body lowers one unit. |
+| N5.2.4 The program's own unit | The start function, the definitions a test build's root makes, and the names the compiler calls are a unit of the program's own, lowered at each build. | No function is lowered outside a unit. |
+
+A unit is known by its check, and a check by a number of the process's until N5.5, where it is a fingerprint of the
+text its files had and of what its imports showed. Until then the backend's engine keeps nothing on disk.
+
+What a build makes changes at N5.2.3, so it is compared by what programs do and not by their bytes: the order of
+the functions follows the units and not the order they were first asked for in, a definition may have more
+specialisations than it had, and two units' copies of one specialisation are one at the link.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
