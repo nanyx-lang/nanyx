@@ -1642,9 +1642,11 @@ them.
 
 What is left short of the store, each found by measuring and none yet built:
 
-- **Each file's declaration on disk.** Reading manifests and packages, 0.4 s, parses every file of the package for
-  the module it declares and the defs it marks, though its check is read from disk. Kept beside the checks, by the
-  text's hash: about 0.3 s.
+- **Each file's declaration on disk**, tried and not kept. Reading manifests and packages, 0.4 s, parses every file
+  of the package for the module it declares and the defs it marks, though its check is read from disk. With the
+  declarations kept beside the checks, that reading is 0.33 s, and parsing, which was nothing, is 0.1 s: a test
+  build reads each file's syntax again for the tests it lists and the examples in its doc comments, and the parse
+  the declarations made was the one it used. So nothing is gained until what a test build lists is kept too.
 - **A program's root on disk.** The root of a program holds the bodies of what it reaches, so its check is made in
   every process: 0.5 s of a `nanyx check` of 1.5 s, and 0.2 s of a test build, whose root is made up. Checked in
   two parts as the tests' root is (step R2), its own part can be a file.
