@@ -1691,7 +1691,67 @@ would be a table nothing reads.
 N5.1 and N5.2 are each compared with what is there over the suite before they replace it, as every step of this
 page is. They are the largest change to the backend since the core IR, and no step of them makes a build quicker
 until N5.2 is whole, which was measured on 28 December ([above](#the-unit-as-an-answer-in-steps)).
-#### N5.2, as it is taken
+
+#### N5 by definition: a change proposed on 1 January 2027
+
+**This is proposed, and nothing of it is built.** If it is not agreed, N5.2 goes on as it is written below, and
+this section is deleted.
+
+The proposal is that the backend's answers are keyed by the definition, as the checker's are to be
+([stage 6](#the-order-of-work)), and not by the unit. A unit is then what is stored together and linked, and no
+longer what is worked out together.
+
+**Why it was the unit.** On 26 and 27 December, telling each function of a program to stand was built twice and
+saved little: lowering after an edit went from 0.15 s to 0.11 s, with some twenty passes to pay the same each.
+Running every pass over one module's functions took 2 to 5 ms, against about 500 ms over the program's
+([Stage 4, as it is taken](#stage-4-as-it-is-taken)). So a coarse unit compiled whole was taken over a fine one
+proved unchanged.
+
+**What was measured on 1 January.** What that spike paid for was not the engine. It read again every key each
+function had read, some 50,000 node ids a build, and lifting gave a third of the program's definitions new ids at
+each build, which it no longer does. The engine was measured alone, with a model of the backend: 2,400 definitions,
+twenty questions in a chain for each, every answer reading a summary of six other definitions, 50,400 answers.
+
+| | Time | Answers worked out |
+|---|---|---|
+| A build with nothing kept | 150 ms over what the passes take, about 3 µs an answer | 48,000 |
+| A build after no change | 0.3 ms | 0 |
+| A build after an edit to one body | 0.3 ms | 20 |
+| A build after an edit to one signature | 0.6 ms | 140 |
+
+The engine tells 50,400 answers to stand in a third of a millisecond, because an answer that read nothing changed
+is not looked at again. So the cost that chose the unit is not there when the engine keeps the answers.
+
+**What was not measured, and may cost.** The model is the engine's bookkeeping and no real pass.
+
+- **An answer's fingerprint.** An answer is fingerprinted by writing it out. With answers of 20 KB the build with
+  nothing kept took 850 ms and not 150, all of it writing and hashing. A function after each of twenty passes is
+  such an answer. So an answer that is only read by the next pass is fingerprinted from what it read, as `Lowered`
+  was already to be, and only what another definition reads, or the store keeps, is written out. An edit that
+  changes a body and not what it lowers to then runs every pass over that one function, and no further.
+- **A definition's own fingerprint.** A module checked again gives every one of its definitions new nodes, so a
+  definition is known to be the one it was only by what it holds: its code and the types of its nodes, written
+  without places or ids. That is written and hashed for each definition of a module checked again. Its cost is
+  not known, and it is paid on every edit for the module edited. Checking by definition removes it, since a
+  definition not checked again is then the object it was.
+
+**What it changes in N5.2.** What is merged stays: the backend's engine (N5.2.1) and a module lowered again when
+it is checked again (N5.2.2's first part). The steps after are keyed otherwise:
+
+| Step | What is done | Done when |
+|---|---|---|
+| D1 A definition as an input | A definition is told to the backend's engine with a fingerprint of what it holds. What a unit shows lowering (N5.2.1) is asked by definition. This is also where the second cost above is measured, before anything is built on it. | An edit to one body changes one definition's input, and what no definition shows. The cost of the fingerprints after an edit is written here. |
+| D2 `Prepared` | The tables lowering reads by node are a definition's answer, for its own nodes and those of the lambdas lifted out of it. | Over the suite they hold what the program's held. The program's tables by node are no longer built. |
+| D3 `Lowered` | A function is an answer, keyed by the definition it is of and the types it is at. It reads `Prepared` of its definition and what the definitions it names show. | `LowerCache`, `LowerReads`, the lowering kept between builds and the lowering ahead of a function's turn are gone. A budget: an edit to a body lowers that definition's functions. |
+| D4 The passes and the text | `Optimised` and `Emitted` for a function. | `InlineCache`, `FunctionMemo` and `EmitCache` are gone. |
+| D5 The link, and D6 on disk | As N5.4 and N5.5. Answers are stored a unit's together. | As N5.4 and N5.5. |
+
+**What is still open, and is the same question at either grain.** The passes that read more than one function:
+who owns each parameter is found over a cycle of calls, which the engine answers as a group
+([Groups](#groups)); inlining reads a callee's body, so a function's `Optimised` reads another's; splitting tag
+returns reads every caller. The numbers given in order, of types and table slots, stay the link's. Whether a
+development build may again inline across modules, which step 4.1 stopped for the unit's sake, is asked again
+once D4 is measured.#### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
 way to keep work, which a person can read and test, in place of the seven there are. So each part of it is merged
