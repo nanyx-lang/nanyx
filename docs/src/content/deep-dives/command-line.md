@@ -358,6 +358,10 @@ they require, and so on. A module the server didn't check again keeps its nodes'
 touch reads the same nodes. A module it did check again, the edited file and those that had to be checked with it, has
 new definitions, new objects whose nodes have new ids, and each of its functions is lowered again, whatever the edit:
 a function reads its own code first, and code is the same only where it is the same objects (`LowerReads.replayed`).
+A function that lowers to the function it was, at the places it was, is given back as the object the cache had
+(`LowerCache.recording`), so the passes after lowering, which keep what they make by the object, go over the
+functions the edit changed and no other. Code that moved, below an edit that added a line, is another function,
+since its places changed.
 A module is the least an edit lowers again, as a unit is in the design this is a step towards
 ([The compiler's architecture](../work-in-progress/compiler-architecture#n52-as-it-is-taken)).
 What lowering reads of another definition is written down by the answer and not by the definition, where the answer
