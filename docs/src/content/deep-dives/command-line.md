@@ -367,6 +367,15 @@ is less than it: whether a name is a definition's, and a function's or a value's
 (`ModuleLowering.ShapeOf`), the type variables it names, and those of the values it prints. An edit to a body then
 leaves the functions that call it as they were. Inlining, likewise, reads a callee only where it may inline it
 (`InlineCache`), not one in a cycle or of another module.
+What a function reads by name of a definition of another module is one read more: of what that module's unit shows
+lowering (`UnitShown`), which is an answer of the backend's engine (`UnitEngine.fs`). A unit is a source module's
+definitions as the program holds them, with the functions lifted out of them. It is given to the engine known by its
+check, and what it shows, the shape, type, context parameters and foreign declaration of each of its definitions, is
+worked out from its own definitions and the program's layouts. The process keeps the engine of its last build for the
+next, so a build after an edit works out the units that were checked again, one for an edit to a body, and a function
+that named a definition of another unit reads that unit's answer again and nothing of the program's tables
+(`Features/Core/UnitEngineTests.fs`). It is the first of the backend's work kept by the engine and not by a cache of
+its own ([The compiler's architecture](../work-in-progress/compiler-architecture#n52-as-it-is-taken)).
 Lowering also asks for the functions it calls and numbers the types its `Type` values stand for, and those are written
 down in order. The next compile asks for the same functions again, in order, reads the rest again, and uses the
 function if every answer is the same. What every lowering reads of the module as a whole, its contexts' layouts and

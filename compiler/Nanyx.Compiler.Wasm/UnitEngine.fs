@@ -102,11 +102,14 @@ type Asked() =
 /// What the last build asked, for the next to take: none once a build has taken it, until that build keeps its own.
 let mutable private last: Asked = null
 
-/// What a build asks: the last build's, which is then this build's alone, or a new one.
+/// What a build asks: the last build's, which is then this build's alone, or a new one, as it is in a process that
+/// keeps none.
 let take () : Asked =
-    match Interlocked.Exchange(&last, null) with
-    | null -> Asked()
-    | kept -> kept
+    if not Enabled then Asked()
+    else
+        match Interlocked.Exchange(&last, null) with
+        | null -> Asked()
+        | kept -> kept
 
 /// Keeps what a build asked for the next build, in a process that keeps its builds.
 let keep (asked: Asked) = if Enabled then Volatile.Write(&last, asked)
