@@ -4,8 +4,9 @@
 ///
 /// Lowering a function reads the typed module through tables that write each read down (see `LowerReads`): its
 /// definition and others', the types of their nodes, the contexts they require, and so on. A module that a build doesn't
-/// check again keeps its nodes' ids, so a definition it didn't touch reads the same nodes; one it did gives the same code
-/// at the same places new ids, which a replay pairs with the old (see `LowerReads.replayed`). Lowering also asks for the
+/// check again keeps its definitions, the same objects, whose nodes have the ids they had, so a function of it reads
+/// the same nodes; one it did check again gives new ones, and its functions are lowered again, whatever the edit (see
+/// `LowerReads.replayed`). Lowering also asks for the
 /// functions it calls, by the specialisation each needs, and numbers the types its `Type` values stand for; those are
 /// written down in order. The cache keeps each function with what its lowering read. A later build that lowers the
 /// same function asks for the same functions again, in order, as the lowering would have, and reads the rest again; if
@@ -78,10 +79,17 @@ let tryReplay (key: Key) (replay: Read list -> Read list option) : Entry option 
 /// Whether the cache has a lowering of `key`, which may or may not read now as it read then.
 let has (key: Key) = entries.ContainsKey key
 
-/// `lower ()`, with the reads it makes written down and kept in the cache with the function it gives.
+/// `lower ()`, with the reads it makes written down and kept in the cache with the function it gives: the object the
+/// cache had, where it lowered to the function it was, at the places it was. A module checked again is lowered again, whatever the edit,
+/// and the passes after lowering keep what they made of a function by the object (see `FunctionMemo`), so they go
+/// over the functions an edit changed and no other of its module.
 let recording (key: Key) (lower: unit -> Function) : Entry =
     let reads = Reads()
-    let lowered = Recording.During(reads, lower)
+    let lowered =
+        let lowered = Recording.During(reads, lower)
+        match entries.TryGetValue key with
+        | true, was when was.Lowered = lowered && FunctionSnapshots.placesOf was.Lowered = FunctionSnapshots.placesOf lowered -> was.Lowered
+        | _ -> lowered
     let entry = { Reads = reads.ToList(); Lowered = lowered; Used = Volatile.Read &build }
     entries[key] <- entry
     entry

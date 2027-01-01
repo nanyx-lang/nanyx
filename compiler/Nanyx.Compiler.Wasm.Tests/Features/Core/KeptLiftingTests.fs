@@ -40,18 +40,3 @@ let ``Kept lifting - a program compiled after another is the program compiled fi
     let first = transpileWat (program "")
     transpileWat other |> ignore
     Assert.Equal(first, transpileWat (program ""))
-
-[<Fact>]
-let ``Kept lifting - the lambdas of definitions taken as they were are not walked to see that they are the same`` () =
-    // Each build makes the value that holds a lifted lambda anew, around the lambda lifting kept: only the program's own
-    // code, which is checked again, is compared and walked side by side by the cache of the lowering.
-    let options = { WasmOptions.Default with Places = true }
-    LowerCache.Enabled <- true
-    try
-        transpileWatWith options (program "") |> ignore
-        let walked = LowerReads.Walked
-        transpileWatWith options (program "-- a comment at the end\n") |> ignore
-        // `describe`, its lambda, and `main`.
-        Assert.Equal(3, LowerReads.Walked - walked)
-    finally
-        LowerCache.Enabled <- false

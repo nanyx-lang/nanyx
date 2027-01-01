@@ -355,13 +355,15 @@ another.
 And they keep each function's lowering to the core IR (`LowerCache.fs`). Lowering reads the typed module through
 tables that write each read down (`LowerReads.fs`): its definition and others', the types of their nodes, the contexts
 they require, and so on. A module the server didn't check again keeps its nodes' ids, so a definition an edit didn't
-touch reads the same nodes. A module it did check again, the edited file and those that had to be checked with it, has new ids for
-the same code, so the next compile pairs them: when a definition's read finds the same code at the same places, its
-nodes' ids then and now are paired as the two are walked side by side, and a later read by one of the old ids reads by
-the new (`LowerReads.replayed`). The pairing is shared by every function a compile replays (`LowerReads.Pairings`), so
-each definition read anew is compared and walked side by side once, however many functions read it. Code that moved,
-below an edit that added a line, is lowered again, since its places changed; and a read by an id that nothing paired
-must find a node the build has, or the function is lowered again.
+touch reads the same nodes. A module it did check again, the edited file and those that had to be checked with it, has
+new definitions, new objects whose nodes have new ids, and each of its functions is lowered again, whatever the edit:
+a function reads its own code first, and code is the same only where it is the same objects (`LowerReads.replayed`).
+A function that lowers to the function it was, at the places it was, is given back as the object the cache had
+(`LowerCache.recording`), so the passes after lowering, which keep what they make by the object, go over the
+functions the edit changed and no other. Code that moved, below an edit that added a line, is another function,
+since its places changed.
+A module is the least an edit lowers again, as a unit is in the design this is a step towards
+([The compiler's architecture](../work-in-progress/compiler-architecture#n52-as-it-is-taken)).
 What lowering reads of another definition is written down by the answer and not by the definition, where the answer
 is less than it: whether a name is a definition's, and a function's or a value's, with its parameters' names
 (`ModuleLowering.ShapeOf`), the type variables it names, and those of the values it prints. An edit to a body then
@@ -383,9 +385,8 @@ its units of measure among it, empties the cache when it changes; the units are 
 their names, which lowering never reads, and which a module checked again numbers anew, so that an edit of the file
 that declares a package's units, which every file imports, doesn't empty it. The start function and `__describe` are
 lowered afresh. On examples/thaw under
-`nanyx test --watch`, after a one-line edit of `game.nyx` 253 of 257 functions come from the cache, against 184
-before the ids were paired, and lowering takes about 22 ms rather than 27; most of what is left is the module as a
-whole, its lambdas lifted and its contexts laid out, and replaying the reads.
+`nanyx test --watch`, after a one-line edit of `game.nyx`, a module of 580 lines, lowering takes 10 to 20 ms; most of
+it is the module as a whole, its lambdas lifted and its contexts laid out, and replaying the reads.
 
 A build's lowering is kept whole as well (`CoreIrLowerModule.Kept`): every function it was asked for, with what
 each asked for in turn, the names taken, and how many functions each definition has. The next build of the program
