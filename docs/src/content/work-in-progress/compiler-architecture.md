@@ -1738,9 +1738,10 @@ N5.2.2 is taken in three parts, which is a change to this plan made on 1 January
   (`Features/Core/EditWorkTests.fs`) are as they were. That every read by a node comes after a read of the code
   the node is in, which is what makes a read by an id of the old code harmless, was counted over the backend's
   tests: 46.7 million reads, and none came first but the start function's, which is lowered at every build. Under
-  `nanyx test --watch` an edit takes what it took, within what the measure tells apart: 0.17 to 0.21 s on
-  examples/thaw after an edit to its module of 580 lines, where it took 0.21 to 0.23 s, and 0.19 s on the program of
-  10,000 lines, where it took 0.18 s. A script of one large file is the case it costs: every function of the file is
+  `nanyx test --watch` an edit to the program of 10,000 lines takes 0.17 s, as it did. On examples/thaw, after an
+  edit to its module of 580 lines, the backend takes 0.05 to 0.06 s where it took 0.04 to 0.05 s, which is its 60
+  functions lowered again, and the edit as a whole 0.17 to 0.25 s over five runs where it took 0.21 to 0.23 s over
+  two, which the measure does not tell apart. A script of one large file is the case it costs: every function of the file is
   lowered after each edit to it, though the passes after are not run over them.
 - **The tables by node, cut by unit.** `Prepared` is the engine's question, answered by cutting the program's tables
   to the unit's nodes. A function's reads by node are one read of its unit's answer.
