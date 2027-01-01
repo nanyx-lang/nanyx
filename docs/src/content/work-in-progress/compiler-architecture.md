@@ -1620,6 +1620,43 @@ lowered before its turn, and that its turn can tell whether it was lowered as th
 - **N4.2b The other passes**: reference counting, the reuse passes and splitting tag returns, 0.4 s between them,
   are a function at a time but for the facts of the whole program they read, which are worked out first.
 - **N4.3 Units, names and summaries**, the step's own words, with N5.
+#### Where it stands on 1 January 2027
+
+N1 to N4.2 are done but for what each says it left. On the program of 10,000 lines, 24 processors, a build the
+compiler's own build makes, which times as the released one does:
+
+| | 30 December | 1 January |
+|---|---|---|
+| `nanyx test` in a new process, nothing of the program's on disk but its checks | 10.6 s | 4.5 s |
+| the same with nothing changed since the last run | 2.0 s | 0.36 s, or 0.68 s with each test's trace kept |
+| the first build under `nanyx test --watch` | about 6 s | 4.7 s |
+| an edit to a body under `nanyx test --watch` | 0.20 to 0.22 s | 0.14 to 0.22 s |
+| `nanyx check` in a new process | 2.0 s | 1.5 s |
+
+Of the 4.5 s, generating WebAssembly is 3.0 s, checking 0.7 s, reading manifests and packages 0.4 s, and running
+the tests 0.2 s. What a build still waits for on one thread, none of it more than 0.2 s: laying out the module to
+lower, the types of inlined definitions, reference counting, the module's tables, the support functions, the
+runtime's helpers, and the reads each function's turn makes again. The steps on many threads, writing each
+function's text above all, take from 0.35 to 0.75 s from one run to the next, by whether the collector runs during
+them.
+
+What is left short of the store, each found by measuring and none yet built:
+
+- **Each file's declaration on disk.** Reading manifests and packages, 0.4 s, parses every file of the package for
+  the module it declares and the defs it marks, though its check is read from disk. Kept beside the checks, by the
+  text's hash: about 0.3 s.
+- **A program's root on disk.** The root of a program holds the bodies of what it reaches, so its check is made in
+  every process: 0.5 s of a `nanyx check` of 1.5 s, and 0.2 s of a test build, whose root is made up. Checked in
+  two parts as the tests' root is (step R2), its own part can be a file.
+- **The collector.** With the collector's adaptation off and a youngest generation of 64 MB, the build in a new
+  process is 4.46 s where it is 4.85 s, and `nanyx check` 1.34 s where it is 1.54 s, for 400 MB more memory at its
+  peak. Neither alone does it. The size can only be given in the environment, before the process starts, so it is
+  not the compiler's to set for a command run from a terminal; it is for the compile server and `--watch`, which
+  are started by the compiler, and there an edit gains nothing by it.
+- **The first build of a process that keeps its builds** is still a second slower than it need be: such a process
+  starts with its code compiled quickly, not well (`LongLived`).
+
+None of these changes what a new process does after an edit, which is most of a build again: N5.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
