@@ -1620,6 +1620,77 @@ lowered before its turn, and that its turn can tell whether it was lowered as th
 - **N4.2b The other passes**: reference counting, the reuse passes and splitting tag returns, 0.4 s between them,
   are a function at a time but for the facts of the whole program they read, which are worked out first.
 - **N4.3 Units, names and summaries**, the step's own words, with N5.
+#### Where it stands on 1 January 2027
+
+N1 to N4.2 are done but for what each says it left. On the program of 10,000 lines, 24 processors, a build the
+compiler's own build makes, which times as the released one does:
+
+| | 30 December | 1 January |
+|---|---|---|
+| `nanyx test` in a new process, nothing of the program's on disk but its checks | 10.6 s | 4.5 s |
+| the same with nothing changed since the last run | 2.0 s | 0.36 s, or 0.68 s with each test's trace kept |
+| the first build under `nanyx test --watch` | about 6 s | 4.7 s |
+| an edit to a body under `nanyx test --watch` | 0.20 to 0.22 s | 0.14 to 0.22 s |
+| `nanyx check` in a new process | 2.0 s | 1.5 s |
+
+Of the 4.5 s, generating WebAssembly is 3.0 s, checking 0.7 s, reading manifests and packages 0.4 s, and running
+the tests 0.2 s. What a build still waits for on one thread, none of it more than 0.2 s: laying out the module to
+lower, the types of inlined definitions, reference counting, the module's tables, the support functions, the
+runtime's helpers, and the reads each function's turn makes again. The steps on many threads, writing each
+function's text above all, take from 0.35 to 0.75 s from one run to the next, by whether the collector runs during
+them.
+
+What is left short of the store, each found by measuring and none yet built:
+
+- **Each file's declaration on disk**, tried and not kept. Reading manifests and packages, 0.4 s, parses every file
+  of the package for the module it declares and the defs it marks, though its check is read from disk. With the
+  declarations kept beside the checks, that reading is 0.33 s, and parsing, which was nothing, is 0.1 s: a test
+  build reads each file's syntax again for the tests it lists and the examples in its doc comments, and the parse
+  the declarations made was the one it used. So nothing is gained until what a test build lists is kept too.
+- **A program's root on disk**, looked at and left. The root of a program holds the bodies of what it reaches, so
+  its check is made in every process: 0.5 s of a `nanyx check` of 1.5 s, and 0.2 s of a test build, whose root is
+  made up. The tests' root is checked in two parts (step R2), and its own part could be a file; but the other
+  part, gathering the program onto it, is the 240 lines at the end of the check that close over everything the
+  check worked out, which a root read from a file has not got. Making it a function of the root's own check and
+  the modules is step 2.5's work (`Checked` asked through the engine), and is not worth doing once apart from it.
+- **The collector.** With the collector's adaptation off and a youngest generation of 64 MB, the build in a new
+  process is 4.46 s where it is 4.85 s, and `nanyx check` 1.34 s where it is 1.54 s, for 400 MB more memory at its
+  peak. Neither alone does it. The size can only be given in the environment, before the process starts, so it is
+  not the compiler's to set for a command run from a terminal; it is for the compile server and `--watch`, which
+  are started by the compiler, and there an edit gains nothing by it.
+- **The first build of a process that keeps its builds** is still a second slower than it need be: such a process
+  starts with its code compiled quickly, not well (`LongLived`).
+
+None of these changes what a new process does after an edit, which is most of a build again: N5.
+
+#### N5 as it is taken
+
+The store is designed ([The store](#the-store)) and built (`Store`, in `Nanyx.Engine`). What it has nothing to
+hold yet is the backend's work, which is kept by the objects of one process and told to stand by reading again what
+each function read (`LowerCache`, `InlineCache`, `EmitCache`, the assembler's bodies). So N5 is the steps that were
+put off while an edit in one process was made quick, in the order they were written in, and the store last:
+
+| Step | What is done | Done when |
+|---|---|---|
+| N5.1 What a unit shows lowering | [Step 4.3.3.2](#the-unit-as-an-answer-in-steps): what each unit shows the others for lowering, a line or two for each definition, worked out from the unit's check alone. | Over the suite, each read of another unit's definition has the answer the program's table gave. An edit to a body changes no unit's. |
+| N5.2 A unit's tables, and its functions as an answer | Steps 4.3.3.3 and 4.3.3.4, merged together as they were found to need to be: `Prepared` and `Lowered` are the engine's questions. A specialisation is named by what it is of and at what, which lowering ahead already takes it to be (N4.1), and the most a definition has is counted within a unit in a development build. | `LowerCache` and `LowerReads` are gone. An edit to a body lowers one unit. |
+| N5.3 The passes and the text by unit | `Optimised` and `Emitted` for a unit, reading the summaries of the units it calls into: what inlining may take from another unit is what that unit shows. | `InlineCache` and `EmitCache` are gone. |
+| N5.4 The link | [Step 4.4](#stage-4-as-it-is-taken): the units' functions numbered and joined, and bytes with no text between (N3.4). | No build reads again what a function read to tell that it stands. |
+| N5.5 On disk | The engine's answers of a build written to the store as a segment, a module's check known by its fingerprint and not by a number of the process's, and `CheckedModuleFiles` deleted. | The first build of a program in a new process, after an edit to a body, checks, lowers, optimises and writes one unit. |
+
+**N5.1 is measured, and is true as the code stands** (1 January 2027). What another unit reads of a definition by
+name is its type, its shape, whether it is foreign, the contexts its annotation requires, the keys of their
+members, the contexts the checker found it to declare, and the members it takes as parameters. The first three
+are the definition's own. The rest are worked out by functions given every definition of the program, so each was
+worked out again for each unit from that unit's definitions alone, with the types of that unit's definitions alone,
+and compared: over the 3,102 programs of the suite that are made of modules, 596,074 definitions, none differed.
+What they read beyond their unit is the program's and no other unit's: the layouts of its contexts and the
+definitions of its types. So what a unit shows lowering is a function of the unit and those, and nothing has to be
+cut from the program's tables to have it. It is built with N5.2, which is the first thing to use it: alone it
+would be a table nothing reads.
+N5.1 and N5.2 are each compared with what is there over the suite before they replace it, as every step of this
+page is. They are the largest change to the backend since the core IR, and no step of them makes a build quicker
+until N5.2 is whole, which was measured on 28 December ([above](#the-unit-as-an-answer-in-steps)).
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
