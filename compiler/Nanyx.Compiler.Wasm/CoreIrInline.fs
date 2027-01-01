@@ -413,6 +413,19 @@ let private unitsOf (functions: Function list) : Dictionary<string, string> =
 let private withTemporaries =
     FunctionMemo.Memo(fun f -> { f with Body = CoreIrSimplify.withTemporaries f.Body })
 
+/// Whether a build that keeps nothing inlines into its functions ahead of their turn, several at once (see
+/// `inlineCalls`): off only for a test that compares the two ways.
+let mutable internal Apart = true
+
+/// How many functions were taken as they were inlined into ahead of their turn, and how many inlined into ahead
+/// were not, for the tests.
+let mutable internal TakenAhead = 0
+let mutable internal NotTaken = 0
+
+/// The fewest functions worth inlining into ahead of their turn, and the fewest worth starting threads for at once.
+let private fewestApart = 64
+let private fewestAtOnce = 8
+
 /// `functions` with calls inlined into each. The start function, `start`, is never inlined itself, and nor are the
 /// functions in `kept`: a cached value's (see `CoreIrCachedValues`), which a call reads rather than computes.
 ///
@@ -452,10 +465,23 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
           Units = (if withinModules then unitsOf functions else Dictionary<string, string>())
           Shown = HashSet<string>(if withinModules then functions |> List.filter (fun f -> (written.Of f).Shown) |> List.map _.Name else [])
           Prepare = fun name -> preparing.Value name }
+    // What inlining into each function ahead of its turn gave (see `inlineAhead`): the function inlined into, what
+    // the inlining read, and the result.
+    let ahead = Dictionary<string, Function * InlineCache.Read list * Function>()
     let rec inlineInto (name: string) =
         if inlined.Add name then
             let f = current.[name]
-            current.[name] <- InlineCache.inlined moduleRead f (inlinedInto f)
+            current.[name] <-
+                match ahead.TryGetValue name with
+                // Taken where the module answers now what it answered then, read again in the same order, which
+                // asks for the same functions to be inlined into first and places the same ones.
+                | true, (lowered, reads, result) when obj.ReferenceEquals(lowered, f) && InlineCache.readsAgain moduleRead name reads ->
+                    System.Threading.Interlocked.Increment &TakenAhead |> ignore
+                    InlineCache.keep f reads result
+                    result
+                | found, _ ->
+                    if found then System.Threading.Interlocked.Increment &NotTaken |> ignore
+                    InlineCache.inlined moduleRead f (inlinedInto f)
     // `f` with calls inlined into it, reading the module through `reads`.
     and inlinedInto (f: Function) (reads: InlineCache.Reads) =
         let inliner = Inliner(reads, f)
@@ -484,6 +510,74 @@ let inlineCalls (withinModules: bool) (start: string option) (exported: string l
                 for callee in calleesFirst wanted callEdges [ name ] do
                     inlineInto callee
     preparing.Value <- prepare
+
+    // A build that keeps nothing inlines into its functions ahead of their turn, several at once. A function is
+    // inlined into once those it calls are, so the functions are taken a depth of the call graph at a time: those
+    // that call nothing that is not yet inlined into, together, each reading the module as the depths before left it,
+    // with nothing placed but what it places itself, and what it reads written down. Its turn comes as it always did
+    // (see `inlineInto`), and takes the result where the module then answers each read as it was answered here:
+    // otherwise the function is inlined into in its turn, as where a function it inlines was placed by another
+    // first. A function in a cycle of calls is never inlined, so none waits for one.
+    let inlineAhead () =
+        let within =
+            match start with
+            | None -> HashSet<string>(byName.Keys)
+            | Some start ->
+                // What the start function and the exports refer to, however far, before anything is inlined: more
+                // than they reach once it is.
+                let reached = HashSet<string>()
+                let pending = Stack<string>(start :: exported)
+                while pending.Count > 0 do
+                    let name = pending.Pop()
+                    if edges.ContainsKey name && reached.Add name then
+                        edges.[name] |> List.iter pending.Push
+                reached
+        let waitsFor (name: string) =
+            callEdges.[name] |> List.filter (fun callee -> callee <> name && within.Contains callee && not (cyclic.Contains callee)) |> List.distinct
+        let waiting = Dictionary<string, int>()
+        let callers = Dictionary<string, ResizeArray<string>>()
+        for name in within do
+            let callees = waitsFor name
+            waiting.[name] <- callees.Length
+            for callee in callees do
+                match callers.TryGetValue callee with
+                | true, found -> found.Add name
+                | false, _ -> callers.[callee] <- ResizeArray [ name ]
+        let state = Dictionary<string, Function>(current)
+        let mutable depth = [| for name in within do if waiting.[name] = 0 then name |]
+        while depth.Length > 0 do
+            let results: (InlineCache.Read list * Function) option array = Array.create depth.Length None
+            let one (index: int) =
+                try
+                    let f = state.[depth.[index]]
+                    let reads = ResizeArray<InlineCache.Read>()
+                    let alone = { moduleRead with Functions = state; Placed = HashSet<string>(); Prepare = ignore }
+                    let result = inlinedInto f (InlineCache.Reads.Recording(alone, f.Name, reads))
+                    results.[index] <- Some(List.ofSeq reads, result)
+                // What can't be inlined into here is inlined into, and reported, in its turn.
+                with _ -> ()
+            if depth.Length < fewestAtOnce then
+                for index in 0 .. depth.Length - 1 do
+                    one index
+            else Nanyx.LargeStack.forEachIndex depth.Length one
+            let next = ResizeArray<string>()
+            depth |> Array.iteri (fun index name ->
+                match results.[index] with
+                | Some(reads, result) ->
+                    ahead.[name] <- (state.[name], reads, result)
+                    state.[name] <- result
+                    match callers.TryGetValue name with
+                    | true, found ->
+                        for caller in found do
+                            waiting.[caller] <- waiting.[caller] - 1
+                            if waiting.[caller] = 0 then next.Add caller
+                    | false, _ -> ()
+                // Those that call it wait for nothing more: they are inlined into in their turn.
+                | None -> ())
+            depth <- next.ToArray()
+    // A process that keeps what inlining made takes most functions from what it kept, once it has kept any.
+    if Apart && (not InlineCache.Enabled || InlineCache.isEmpty ()) && functions.Length >= fewestApart && System.Environment.ProcessorCount >= 2 then
+        inlineAhead ()
 
     match start with
     | None ->

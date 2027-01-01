@@ -143,3 +143,17 @@ let ``The first build of a process that keeps its builds is the build of one tha
     // Each function lowered ahead was found in the cache of the lowering in its turn.
     if System.Environment.ProcessorCount >= 2 then
         Assert.True(LowerCache.Hits >= found + 100, $"{LowerCache.Hits - found} functions were found as they were lowered ahead")
+
+// Calls are inlined into a program's functions ahead of their turn too, a depth of the call graph at a time
+// (`CoreIrInline.inlineCalls`), and each is taken in its turn where the module answers what it answered then.
+
+[<Fact>]
+let ``Functions inlined into ahead of their turn are the functions inlined into in it`` () =
+    let source = generic 100
+    let taken = CoreIrInline.TakenAhead
+    let apart = testBuild source
+    if System.Environment.ProcessorCount >= 2 then
+        Assert.True(CoreIrInline.TakenAhead >= taken + 100, $"{CoreIrInline.TakenAhead - taken} functions were taken as they were inlined into ahead")
+    CoreIrInline.Apart <- false
+    let alone = try testBuild source finally CoreIrInline.Apart <- true
+    Assert.Equal<byte array>(alone, apart)

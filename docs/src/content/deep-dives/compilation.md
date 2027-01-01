@@ -358,6 +358,21 @@ of the module as a whole is read by one thread at a time (`ModuleLowering`), and
 is each thread's own (`CoreIr.Places`). The functions are those lowered one after another
 (`Features/Core/ParallelEmitTests.fs`). On the program of 10,000 lines lowering takes 0.24 s where it took 0.73 s.
 
+### Inlining ahead of a function's turn
+
+Inlining goes through the functions callees first, and reads the module as it goes: a callee as it is by then,
+whether a function is in a cycle of calls, is called once, or was inlined somewhere already, which it also marks.
+That last is what the order decides. So, as with lowering, the order is kept and the work done ahead of it
+(`CoreIrInline.inlineCalls`, `inlineAhead`): the functions are taken a depth of the call graph at a time, those that
+call nothing not yet inlined into, several at once, each reading the module as the depths before left it, with
+nothing placed but what it places itself, and each read written down as the cache of the inlining writes them
+(`InlineCache.Read`). A function in a cycle is never inlined, so none waits for one. Then the functions are gone
+through as before, and a function's turn takes what was made ahead where the module answers each read as it was
+answered then (`InlineCache.readsAgain`), which is how a process that keeps its builds tells that a function kept
+from another build still stands; otherwise it is inlined into in its turn. On the program of 10,000 lines 2,323 of
+2,431 functions are taken, and inlining takes about 0.33 s where it took 0.49 s. A process that keeps its builds
+does this for its first build, and keeps what it takes.
+
 ### The first build of a process that keeps its builds
 
 A process that keeps its builds, `--watch` and the compile server, has nothing kept for its first build of a
