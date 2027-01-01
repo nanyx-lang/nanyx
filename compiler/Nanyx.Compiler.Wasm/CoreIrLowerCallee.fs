@@ -12,10 +12,6 @@ open Transpiler.Wasm.LowerReads
 open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
-/// What a definition is to a function that names it: a function, with the names of its parameters, or a value.
-type internal DefinitionShape =
-    | FunctionOf of parameters: string list
-    | ValueDefinition
 
 /// What lowering each function of a module reads of the module as a whole: built once for the module and passed to the
 /// lowering of each function and specialisation, rather than built again for each (#3747).
@@ -100,6 +96,12 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// parameters' names, or a value. Written down by that, and not by the definition: an edit to its body leaves it,
     /// and the functions that call it, as they were.
     member _.ShapeOf(name: string) : DefinitionShape option =
+        // Another unit's definition is read from what its unit shows, and written down as a read of that.
+        match input.ShownBy name with
+        | Some(unit, shown) when unit <> Recording.Unit ->
+            Recording.Note(shownTable, box unit, box shown)
+            shown.Shapes |> Map.tryFind name
+        | _ ->
         let found =
           lock kept <| fun () ->
             match shapes.TryGetValue name with

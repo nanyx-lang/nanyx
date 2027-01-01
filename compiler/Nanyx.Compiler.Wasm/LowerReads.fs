@@ -44,12 +44,25 @@ type Recording private () =
         | null -> ()
         | reads -> reads.AddEach { Table = table; Key = key; Answer = answer }
 
+    [<System.ThreadStatic; DefaultValue>]
+    static val mutable private unit: string
+
+    /// The unit of the function being lowered on this thread (see `Table.ShownBy`), or null for one that is no
+    /// unit's.
+    static member Unit
+        with get () = Recording.unit
+        and set (value: string) = Recording.unit <- value
+
     /// `f ()`, with the reads it makes on this thread written down in `reads`, or with none written down if `reads` is
     /// null.
     static member During(reads: Reads, f: unit -> 'T) : 'T =
         let outer = Recording.reads
         Recording.reads <- reads
         try f () finally Recording.reads <- outer
+
+/// The name a read of what a unit shows lowering is written down by: its key is the unit, and its answer what the
+/// unit shows, one value (see `CoreIrLowerInput.UnitShown`).
+let shownTable = "Shown"
 
 /// A table of the typed module's, by key, whose reads are written down (see `Recording`).
 [<Sealed; AllowNullLiteral>]
@@ -70,10 +83,21 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
     /// The table's name, which a read of it is written down by.
     member _.Name = name
 
-    member _.TryFind(key: 'K) : 'V option =
-        let answer = find key
-        Recording.Note(name, box key, Table<'K, 'V>.Answer answer)
-        answer
+    /// For a table of what definitions show other units: the unit a key is of, what that unit shows, as one value,
+    /// and the answer it has there; none for a key that is no unit's. A read of another unit's key is written down
+    /// as a read of what the unit shows, once for the unit however many of its keys are read, and not by the key
+    /// (see `shownTable`, and step N5.2.1, in The compiler's architecture).
+    member val ShownBy: ('K -> (string * obj * 'V option) option) option = None with get, set
+
+    member this.TryFind(key: 'K) : 'V option =
+        match this.ShownBy |> Option.bind (fun shownBy -> shownBy key) with
+        | Some(unit, shown, answer) when unit <> Recording.Unit ->
+            Recording.Note(shownTable, box unit, shown)
+            answer
+        | _ ->
+            let answer = find key
+            Recording.Note(name, box key, Table<'K, 'V>.Answer answer)
+            answer
 
     member this.Item
         with get (key: 'K) : 'V =
