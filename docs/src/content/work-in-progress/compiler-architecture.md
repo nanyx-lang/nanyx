@@ -286,6 +286,12 @@ kept `Checked` answer of everything that names it stands, having been asked noth
 when a type does change, only the definitions that name that definition are checked again, not everything that
 imports its module.
 
+A fingerprint is of the answer written out, and writing an answer out may cost as much as working it out. So it is
+worked out the first time it is needed and not before: when the answer is worked out again and something that read
+it is looked at, which is the third step, or when the answer is kept in the store. What read an answer writes down
+the fingerprint it had without having it worked out, and an answer that is the same object then and now has the
+fingerprint it had. An answer nothing works out again, in a process that keeps no store, is never written out
+(`Features/Engine/LazyFingerprintTests.fs`).
 Looking costs something too. The first step, followed from a command's question, reaches most of what the store
 holds, and each look is a comparison whatever it finds. Four things keep that small:
 
@@ -1692,12 +1698,12 @@ N5.1 and N5.2 are each compared with what is there over the suite before they re
 page is. They are the largest change to the backend since the core IR, and no step of them makes a build quicker
 until N5.2 is whole, which was measured on 28 December ([above](#the-unit-as-an-answer-in-steps)).
 
-#### N5 by definition: a change proposed on 1 January 2027
+#### N5 by definition: agreed on 1 January 2027
 
-**This is proposed, and nothing of it is built.** If it is not agreed, N5.2 goes on as it is written below, and
-this section is deleted.
+This was agreed on 1 January 2027, and takes the place of what N5.2 says below of the steps after the first part
+of N5.2.2.
 
-The proposal is that the backend's answers are keyed by the definition, as the checker's are to be
+The backend's answers are keyed by the definition, as the checker's are to be
 ([stage 6](#the-order-of-work)), and not by the unit. A unit is then what is stored together and linked, and no
 longer what is worked out together.
 
@@ -1722,18 +1728,25 @@ twenty questions in a chain for each, every answer reading a summary of six othe
 The engine tells 50,400 answers to stand in a third of a millisecond, because an answer that read nothing changed
 is not looked at again. So the cost that chose the unit is not there when the engine keeps the answers.
 
-**What was not measured, and may cost.** The model is the engine's bookkeeping and no real pass.
+**The two costs the model left out**, as they were then measured. The model is the engine's bookkeeping and no
+real pass.
 
-- **An answer's fingerprint.** An answer is fingerprinted by writing it out. With answers of 20 KB the build with
-  nothing kept took 850 ms and not 150, all of it writing and hashing. A function after each of twenty passes is
-  such an answer. So an answer that is only read by the next pass is fingerprinted from what it read, as `Lowered`
-  was already to be, and only what another definition reads, or the store keeps, is written out. An edit that
-  changes a body and not what it lowers to then runs every pass over that one function, and no further.
+- **An answer's fingerprint.** An answer was fingerprinted by writing it out when it was worked out. With answers
+  of 20 KB the build with nothing kept took 850 ms and not 150, all of it writing and hashing, and a function after
+  each of twenty passes is such an answer. **Settled, and built:** the engine works a fingerprint out the first
+  time it is needed, which is when an answer that was read is worked out again and what read it is looked at, or
+  when the answer is kept in a store. What read an answer writes down the fingerprint it had without having it
+  worked out, and one that is the same object then and now is the same. In the model a build with nothing kept
+  writes out none of its 48,000 answers, and an edit to a body writes out the twenty it works out again, as they
+  were and as they are.
 - **A definition's own fingerprint.** A module checked again gives every one of its definitions new nodes, so a
   definition is known to be the one it was only by what it holds: its code and the types of its nodes, written
-  without places or ids. That is written and hashed for each definition of a module checked again. Its cost is
-  not known, and it is paid on every edit for the module edited. Checking by definition removes it, since a
-  definition not checked again is then the object it was.
+  without places or ids. **Measured** on the program of 10,000 lines: its 1,972 definitions are 2.5 MB of code
+  and 4.6 MB of what is known of their nodes, and are written and hashed in 480 ms on one thread and 170 to 320 ms
+  on all of them; the 12 of one module, 88 KB, in 5 ms. So it is paid for the module an edit checks again, about
+  what lowering the module costs, and never for a program: a definition told to the engine for the first time has
+  no fingerprint worked out (`Engine.SetUnread`), and one of a module no build checked again is not told again.
+  Checking by definition removes what is left, since a definition not checked again is then the object it was.
 
 **What it changes in N5.2.** What is merged stays: the backend's engine (N5.2.1) and a module lowered again when
 it is checked again (N5.2.2's first part). The steps after are keyed otherwise:
@@ -2261,11 +2274,11 @@ the store.
   paid by a new install's first command, and again after each new build of the compiler. With Winch it is several
   times less than with Cranelift. Shipping the module compiled, for each platform a release is built for, would
   take it away, if Wasmtime takes code compiled on another machine of the same kind.
-- **A fingerprint without the bytes.** An answer's fingerprint is of its bytes, so every answer is written out to be
-  fingerprinted, the typed bodies and the core IR among them, in a process that never saves them too. Either the
-  answers are flat enough that the bytes are the answer as it is held in memory, or a fingerprint is made by
-  walking the answer and its bytes are written only on a save. To be measured once `Checked` and `Lowered` are
-  questions.
+- **A fingerprint without the bytes.** An answer's fingerprint is of its bytes. A process that keeps no store no
+  longer writes an answer out unless it is worked out again and something read it
+  ([N5 by definition](#n5-by-definition-agreed-on-1-january-2027)). One that keeps a store still writes every
+  answer out when it is worked out. Whether that is done after the build, or the answers are flat enough that the
+  bytes are the answer as it is held in memory, is to be measured when the backend's answers are stored (D6).
 - **What a command costs before it asks anything.** A command that finds its work kept takes 57 ms for a one-line
   script and 64 ms for 10,000 lines today, on the machine the releases are timed on: the process's start and the
   reading of its files together. So the process's start is no more than that, and a build ahead of time to native
