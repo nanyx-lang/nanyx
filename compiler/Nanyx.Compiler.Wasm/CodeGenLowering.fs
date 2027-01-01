@@ -286,8 +286,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                        Definitions = definitions
                        Types = Map.ofList (of' typesOf source.Key)
                        Externs = Map.ofList (of' externsOf source.Key)
-                       Declared = declaredContextsOf typed definitions
-                       Program = program }: UnitEngine.UnitGiven))
+                       Declared = declaredContextsOf typed definitions }: UnitEngine.UnitGiven))
                 |> UnitEngine.shownOf asked program)
     UnitEngine.keep asked
     let shownBy (name: string) =

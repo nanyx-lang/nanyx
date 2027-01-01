@@ -44,13 +44,11 @@ type UnitGiven =
       /// Those of its definitions that are foreign.
       Externs: Map<string, Extern>
       /// The contexts the checker found each of its functions to declare.
-      Declared: Map<string, Ty list>
-      Program: ProgramGiven }
+      Declared: Map<string, Ty list> }
 
 /// What the unit `given` shows the units that name its definitions (see `UnitShown`): worked out from its own
-/// definitions and the program's layouts, and from no other unit's.
-let private shownBy (given: UnitGiven) : UnitShown =
-    let program = given.Program
+/// definitions and the layouts of `program`, and from no other unit's.
+let private shownBy (program: ProgramGiven) (given: UnitGiven) : UnitShown =
     let contextTypes =
         given.Definitions
         |> List.choose (fun (name, written, value) ->
@@ -84,20 +82,26 @@ let private shownForm: Form<UnitShown> =
     { Bytes = fun shown -> Canonical.bytes typeof<UnitShown> (box shown)
       OfBytes = fun _ -> failwith "what a unit shows lowering is not kept on disk" }
 
-/// What a unit shows lowering.
-let private shown = Question<string, UnitShown>("ShownForLowering", Key.text, shownForm, fun asker key -> shownBy (asker.Read(unit', key)))
 
 /// Whether the engine of a build is kept for the next build of the process: on in a process that builds the same
 /// program again and again (see `CodeGen.cacheBetweenBuilds`).
 let mutable Enabled = false
 
-/// What a build asks: its engine, and the program's layouts as the build last given them had them, with the number
-/// they are known by, which is another once they are others.
+/// What a build asks: its engine, the program as the build now asking has it, while it asks, and the program's layouts as the build
+/// last given them had them, with the number they are known by, which is another once they are others.
+///
+/// The program is the build's and not a unit's, so no unit is given it: a unit that stands would keep the program
+/// of the build that last worked it out. What of it an answer follows from, its layouts, is in the unit's stamp.
 [<Sealed; AllowNullLiteral>]
-type Asked() =
+type Asked() as this =
     member val Engine = Engine()
+    member val Program: ProgramGiven option = None with get, set
     member val Layouts: obj = null with get, set
     member val LayoutsNumber = 0 with get, set
+    /// What a unit shows lowering.
+    member val Shown =
+        Question<string, UnitShown>("ShownForLowering", Key.text, shownForm, fun asker key ->
+            shownBy (Option.get this.Program) (asker.Read(unit', key)))
 
 /// What the last build asked, for the next to take: none once a build has taken it, until that build keeps its own.
 let mutable private last: Asked = null
@@ -128,12 +132,13 @@ let shownOf (asked: Asked) (program: ProgramGiven) (units: (int64 * UnitGiven) l
     if isNull asked.Layouts || not (asked.Layouts.Equals layouts) then
         asked.Layouts <- layouts
         asked.LayoutsNumber <- asked.LayoutsNumber + 1
-    let engine = asked.Engine
+    asked.Program <- Some program
+    let engine, shown = asked.Engine, asked.Shown
     for check, given in units do
         let names = given.Definitions |> List.map (fun (name, _, _) -> name) |> String.concat "\n"
         engine.Set(unit', given.Key, { given with Stamp = $"{check}\n{asked.LayoutsNumber}\n{names}" })
     let before = engine.TimesAnswered shown.Name
-    let answers = engine.AskAll(shown, units |> List.map (fun (_, given) -> given.Key))
+    let answers = try engine.AskAll(shown, units |> List.map (fun (_, given) -> given.Key)) finally asked.Program <- None
     Interlocked.Add(&ShownWorkedOut, engine.TimesAnswered shown.Name - before) |> ignore
     let byKey = System.Collections.Generic.Dictionary<string, UnitShown>()
     units |> List.iteri (fun index (_, given) -> byKey[given.Key] <- answers[index])
