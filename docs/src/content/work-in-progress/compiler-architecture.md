@@ -1678,6 +1678,16 @@ put off while an edit in one process was made quick, in the order they were writ
 | N5.4 The link | [Step 4.4](#stage-4-as-it-is-taken): the units' functions numbered and joined, and bytes with no text between (N3.4). | No build reads again what a function read to tell that it stands. |
 | N5.5 On disk | The engine's answers of a build written to the store as a segment, a module's check known by its fingerprint and not by a number of the process's, and `CheckedModuleFiles` deleted. | The first build of a program in a new process, after an edit to a body, checks, lowers, optimises and writes one unit. |
 
+**N5.1 is measured, and is true as the code stands** (1 January 2027). What another unit reads of a definition by
+name is its type, its shape, whether it is foreign, the contexts its annotation requires, the keys of their
+members, the contexts the checker found it to declare, and the members it takes as parameters. The first three
+are the definition's own. The rest are worked out by functions given every definition of the program, so each was
+worked out again for each unit from that unit's definitions alone, with the types of that unit's definitions alone,
+and compared: over the 3,102 programs of the suite that are made of modules, 596,074 definitions, none differed.
+What they read beyond their unit is the program's and no other unit's: the layouts of its contexts and the
+definitions of its types. So what a unit shows lowering is a function of the unit and those, and nothing has to be
+cut from the program's tables to have it. It is built with N5.2, which is the first thing to use it: alone it
+would be a table nothing reads.
 N5.1 and N5.2 are each compared with what is there over the suite before they replace it, as every step of this
 page is. They are the largest change to the backend since the core IR, and no step of them makes a build quicker
 until N5.2 is whole, which was measured on 28 December ([above](#the-unit-as-an-answer-in-steps)).
