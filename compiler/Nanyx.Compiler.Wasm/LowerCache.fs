@@ -4,8 +4,9 @@
 ///
 /// Lowering a function reads the typed module through tables that write each read down (see `LowerReads`): its
 /// definition and others', the types of their nodes, the contexts they require, and so on. A module that a build doesn't
-/// check again keeps its nodes' ids, so a definition it didn't touch reads the same nodes; one it did gives the same code
-/// at the same places new ids, which a replay pairs with the old (see `LowerReads.replayed`). Lowering also asks for the
+/// check again keeps its definitions, the same objects, whose nodes have the ids they had, so a function of it reads
+/// the same nodes; one it did check again gives new ones, and its functions are lowered again, whatever the edit (see
+/// `LowerReads.replayed`). Lowering also asks for the
 /// functions it calls, by the specialisation each needs, and numbers the types its `Type` values stand for; those are
 /// written down in order. The cache keeps each function with what its lowering read. A later build that lowers the
 /// same function asks for the same functions again, in order, as the lowering would have, and reads the rest again; if

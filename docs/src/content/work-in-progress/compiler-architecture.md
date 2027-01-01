@@ -1726,6 +1726,21 @@ about 17.6 million reads in the backend's tests, and none differed. On the progr
 takes 0.04 to 0.06 s in a build with nothing kept, and about 0.01 s after an edit, where one unit is worked out.
 What N5.2.1 does not yet do is lower fewer functions after an edit: a function's lowering still reads its own unit's
 tables by node, which N5.2.2 makes an answer.
+
+N5.2.2 is taken in three parts, which is a change to this plan made on 1 January 2027, with its first part:
+
+- **A module checked again is lowered again. Done.** A kept lowering told a function of a module checked again to
+  stand by pairing the ids its nodes had with those they have now, walking the old code and the new side by side,
+  and reading again by the new ids: 170 lines, found by reflection over the keys of the reads. A unit is lowered
+  whole when its check is another, so that is what an edit now does, and the pairing is deleted. Under
+  `nanyx test --watch` an edit takes what it took, within what the measure tells apart: 0.17 to 0.21 s on
+  examples/thaw after an edit to its module of 580 lines, where it took 0.21 to 0.23 s, and 0.19 s on the program of
+  10,000 lines, where it took 0.18 s. A script of one large file is the case it costs: every function of the file is
+  lowered after each edit to it.
+- **The tables by node, cut by unit.** `Prepared` is the engine's question, answered by cutting the program's tables
+  to the unit's nodes. A function's reads by node are one read of its unit's answer.
+- **The tables by node, made from the unit.** Each module's own are handed to the backend with its check, the passes
+  that make them run over a unit, and the program's are no longer built.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import
