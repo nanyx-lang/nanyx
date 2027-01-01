@@ -56,16 +56,16 @@ let ``Lower cache - a program that asks the library for other specialisations is
     Assert.Equal(afresh, cached)
 
 [<Fact>]
-let ``Lower cache - a program checked again with no edit to its code has each of its functions from the cache`` () =
-    // Its nodes have new ids, which the cache pairs with those it read by, walking the definitions side by side.
+let ``Lower cache - a program checked again with no edit to its code has its own functions lowered again`` () =
+    // Its code is new objects, whose nodes have new ids: a module checked again is lowered again, whatever the edit
+    // (see step N5.2.2, in The compiler's architecture).
     let original = ownFunctions "n + 1"
-    let cached, afresh, hits, misses = cachedAndAfreshCounting original (original + "\n-- a comment at the end\n")
-    Assert.True(hits > 0, "No function came from the cache")
-    Assert.Equal(0, misses)
+    let cached, afresh, _, misses = cachedAndAfreshCounting original (original + "\n-- a comment at the end\n")
+    Assert.True(misses > 0, "A function of a program checked again came from the cache")
     Assert.Equal(afresh, cached)
 
 [<Fact>]
-let ``Lower cache - a program that declares a unit, checked again with no edit to its code, keeps its functions in the cache`` () =
+let ``Lower cache - a program that declares a unit, checked again with no edit to its code, keeps the library's functions in the cache`` () =
     // The units are what every lowering reads of the module as a whole: a check that numbers its unit's symbol anew must
     // not empty the cache.
     let original =
@@ -75,20 +75,11 @@ let ``Lower cache - a program that declares a unit, checked again with no edit t
 
 def double = { n: int -> n * 2 }
 
-def main = { -> println("<{double(3)}> {2.5px}") }
+def main = { -> println("<{[1, 2] \ list.map(double)}> {2.5px}") }
 """
-    let cached, afresh, hits, misses = cachedAndAfreshCounting original (original + "\n-- a comment at the end\n")
+    let cached, afresh, hits, _ = cachedAndAfreshCounting original (original + "\n-- a comment at the end\n")
     Assert.True(hits > 0, "No function came from the cache")
-    Assert.Equal(0, misses)
     Assert.Equal(afresh, cached)
-
-[<Fact>]
-let ``Lower cache - an edit to a function lowers it again, with what it calls, and leaves those above it in the cache`` () =
-    let cached, afresh, hits, misses = cachedAndAfreshCounting (ownFunctions "n + 1") (ownFunctions "n + 100")
-    Assert.True(hits > 0, "No function came from the cache")
-    Assert.True(misses > 0, "The edited function came from the cache")
-    Assert.Equal(afresh, cached)
-
 [<Fact>]
 let ``Lower cache - a function an edit above it moved is lowered again, at its new place`` () =
     let original = ownFunctions "n + 1"
