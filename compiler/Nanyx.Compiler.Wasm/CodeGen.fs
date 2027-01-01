@@ -358,6 +358,7 @@ let cacheBetweenBuilds () =
     InlineCache.Enabled <- true
     EmitCache.Enabled <- true
     LastBuild.Enabled <- true
+    UnitEngine.Enabled <- true
 
 /// `typed` as WebAssembly text, and the functions it was compiled into.
 let transpileTypedModuleWithReport (typed: TypedModule) : string * BackendReport =

@@ -1719,6 +1719,13 @@ text its files had and of what its imports showed. Until then the backend's engi
 What a build makes changes at N5.2.3, so it is compared by what programs do and not by their bytes: the order of
 the functions follows the units and not the order they were first asked for in, a definition may have more
 specialisations than it had, and two units' copies of one specialisation are one at the link.
+
+N5.2.1 is done ([Command line](../deep-dives/command-line), `UnitEngine.fs`). Each read it now answers was compared
+over the suite with what the program's table gave, with `NANYX_SHOWN_CHECK` set on a branch that is not merged:
+about 17.6 million reads in the backend's tests, and none differed. On the program of 10,000 lines the question
+takes 0.04 to 0.06 s in a build with nothing kept, and about 0.01 s after an edit, where one unit is worked out.
+What N5.2.1 does not yet do is lower fewer functions after an edit: a function's lowering still reads its own unit's
+tables by node, which N5.2.2 makes an answer.
 ## Stages 1 and 2, in steps
 
 Stage 1 was to give every definition its name and have the backend use it, before stage 2 changed what an import

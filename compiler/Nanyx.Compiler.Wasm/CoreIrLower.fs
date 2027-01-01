@@ -139,13 +139,13 @@ type internal FunctionLowering(input: LowerInput, definitions: LowerReads.Table<
 
     let isFunction (name: string) =
         match moduleLowering.ShapeOf name with
-        | Some (CoreIrLowerCallee.FunctionOf _) -> true
-        | Some CoreIrLowerCallee.ValueDefinition -> false
+        | Some (FunctionOf _) -> true
+        | Some ValueDefinition -> false
         | None -> raise (System.Collections.Generic.KeyNotFoundException $"Definitions has no '{name}'")
 
     let parameterNames (name: string) =
         match moduleLowering.ShapeOf name with
-        | Some (CoreIrLowerCallee.FunctionOf parameters) -> parameters
+        | Some (FunctionOf parameters) -> parameters
         | _ -> []
 
     // Which function each call calls, at the function's type arguments as they are where it is asked.

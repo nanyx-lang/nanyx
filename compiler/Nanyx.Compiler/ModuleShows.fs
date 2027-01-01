@@ -73,6 +73,43 @@ and internal ShownAgain =
       Shows: Shown
       Sources: Map<string, ModuleOrigin> }
 
+/// A value written as the bytes an answer's fingerprint is of (see The engine, in The compiler's architecture): the
+/// same for two values that differ only in what a check hands out, so that what two checks of one text make is
+/// written alike.
+module Canonical =
+    /// A value as it is written to be told from another: with no place in a file, a syntax node without its number,
+    /// and each type variable numbered by where the writing first meets it. A check gives a node and a variable the
+    /// next number it has, so two checks of one text number them apart.
+    let private placeless () : obj -> obj =
+        let variables = System.Collections.Generic.Dictionary<int, int>()
+        fun value ->
+            match value with
+            | :? SourceSpan as span -> if SourceSpan.isNone span then value else box SourceSpan.none
+            | :? TyVar as variable ->
+                let number =
+                    match variables.TryGetValue variable.Id with
+                    | true, number -> number
+                    | false, _ ->
+                        let number = variables.Count
+                        variables[variable.Id] <- number
+                        number
+                box { variable with Id = number }
+            | :? TypeExpr as written -> box { written with Id = 0L }
+            | :? Expression as written -> box { written with Id = 0L }
+            | :? Pattern as written -> box { written with Id = 0L }
+            | :? Statement as written -> box { written with Id = 0L }
+            | :? TopLevelItem as written -> box { written with Id = 0L }
+            | _ -> value
+
+    /// `value`, of type `ty`, as those bytes.
+    let bytes (ty: System.Type) (value: obj) : byte array =
+        use stream = new MemoryStream()
+        (
+            use writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)
+            BinaryData.writeCanonical writer (placeless ()) ty value
+        )
+        stream.ToArray()
+
 module internal ModuleShows =
     /// `byName`, something of a module's by the names of its definitions or types, with the same under each name the
     /// module gives from its blocks (see `CheckedModule.BlockReExports`).
@@ -193,38 +230,8 @@ module internal ModuleShows =
     /// What `checkedModule` shows its importers.
     and ofChecked (checkedModule: CheckedModule) : Shown = kept.GetValue(checkedModule, fun checkedModule -> afresh checkedModule)
 
-    /// A value as it is written to be told from another: with no place in a file, a syntax node without its number,
-    /// and each type variable numbered by where the writing first meets it. A check gives a node and a variable the
-    /// next number it has, so two checks of one text number them apart.
-    let private placeless () : obj -> obj =
-        let variables = System.Collections.Generic.Dictionary<int, int>()
-        fun value ->
-            match value with
-            | :? SourceSpan as span -> if SourceSpan.isNone span then value else box SourceSpan.none
-            | :? TyVar as variable ->
-                let number =
-                    match variables.TryGetValue variable.Id with
-                    | true, number -> number
-                    | false, _ ->
-                        let number = variables.Count
-                        variables[variable.Id] <- number
-                        number
-                box { variable with Id = number }
-            | :? TypeExpr as written -> box { written with Id = 0L }
-            | :? Expression as written -> box { written with Id = 0L }
-            | :? Pattern as written -> box { written with Id = 0L }
-            | :? Statement as written -> box { written with Id = 0L }
-            | :? TopLevelItem as written -> box { written with Id = 0L }
-            | _ -> value
-
-    /// `shown` as bytes, the same for two checks that show the same thing: what its fingerprint is of.
-    let bytes (shown: Shown) : byte array =
-        use stream = new MemoryStream()
-        (
-            use writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)
-            BinaryData.writeCanonical writer (placeless ()) typeof<Shown> shown
-        )
-        stream.ToArray()
+    /// shown as bytes, the same for two checks that show the same thing: what its fingerprint is of.
+    let bytes (shown: Shown) : byte array = Canonical.bytes typeof<Shown> shown
 
     /// The fingerprint of what each checked module shows, worked out once for it.
     let private fingerprints = System.Runtime.CompilerServices.ConditionalWeakTable<Shown, obj>()
