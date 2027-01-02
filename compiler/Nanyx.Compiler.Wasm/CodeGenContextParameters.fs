@@ -88,11 +88,11 @@ let private contextMemberAliases
 /// The types of `expressions`, a definition's value and the lambdas lifted out of it with every expression within
 /// them, after the associated types the calls among them pass on to their callees (see
 /// `TypedModule.AssociatedArguments`): where `coreIrContextParameters` finds the variables a definition's body names.
-let internal bodyTypesOf (exprTypes: Map<NodeId, Ty>) (associatedArguments: Map<NodeId, Map<string, Ty>>) (expressions: Expression list) : Ty list =
+let internal bodyTypesOf (exprType: NodeId -> Ty option) (associatedArguments: NodeId -> Map<string, Ty> option) (expressions: Expression list) : Ty list =
     let passedOn =
         expressions
-        |> List.collect (fun expr -> associatedArguments |> Map.tryFind expr.Id |> Option.map (Map.values >> List.ofSeq) |> Option.defaultValue [])
-    expressions |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id) |> List.append passedOn
+        |> List.collect (fun expr -> associatedArguments expr.Id |> Option.map (Map.values >> List.ofSeq) |> Option.defaultValue [])
+    expressions |> List.choose (fun expr -> exprType expr.Id) |> List.append passedOn
 
 /// The members of the contexts `name` requires, as the core IR takes them: each with its type, from the context's
 /// definition with its parameters as the function's annotation gives them, or as the type checker found the contexts it

@@ -257,9 +257,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             match unitOfName.TryGetValue(Nanyx.MadeFunctions.definitionOf name) with
             | true, unit -> unit
             | false, _ -> null
-    // The types of a definition's body, with the lambdas lifted out of it (see `bodyTypesOf`).
-    let bodyTypes (name: string) (value: Expression) =
-        bodyTypesOf allExprTypes typed.AssociatedArguments (value :: LambdaLifting.liftedFrom liftedOrigins name |> List.collect SyntaxTree.expressionsWithin)
+    // The expressions of a definition's body, with those of the lambdas lifted out of it.
+    let bodyOf (name: string) (value: Expression) = value :: LambdaLifting.liftedFrom liftedOrigins name |> List.collect SyntaxTree.expressionsWithin
     // What each definition of a unit shows the functions that name it, which is the engine's to work out and to keep
     // (see `BackendEngine`).
     let asked = BackendEngine.take ()
@@ -285,25 +284,29 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 for name, _, _ in defs do add name
                 for name in typed.Types.Keys do add name
                 for name in externs.Keys do add name
-                // A definition but for the types of its body, which are read from it only when it is told.
-                let partOf (name: string) : BackendEngine.DefinitionGiven =
+                // What each unit's check found of its nodes, which a definition's types are read from.
+                let nodesOf = System.Collections.Generic.Dictionary<string, SourceNodes>()
+                for source in typed.Sources do
+                    match ProgramSources.nodesOf typed source with
+                    | Some nodes -> nodesOf.[source.Key] <- nodes
+                    | None -> raise (CoreIr.InternalError $"the check of '{source.Key}', which the program was gathered from, is not held")
+                let given (name: string) : BackendEngine.DefinitionGiven =
+                    let code = match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None
+                    let nodes = nodesOf.[unitOf name]
                     { Name = name
-                      Code = (match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None)
-                      BodyTypes = []
+                      Code = code
+                      BodyTypes =
+                        (match code with
+                         | Some(_, value) -> lazy (bodyTypesOf nodes.ExprType nodes.AssociatedArguments (bodyOf name value))
+                         | None -> Lazy<Ty list>.CreateFromValue [])
                       Type = typed.Types |> Map.tryFind name
                       Extern = externs |> Map.tryFind name
                       Declared = declaredContexts |> Map.tryFind name }
-                // Only what a definition that requires contexts shows is worked out from the types of its body.
-                let given (name: string) : BackendEngine.DefinitionGiven =
-                    let part = partOf name
-                    match part.Code with
-                    | Some(written, value) when not (extractContextTypes written value).IsEmpty -> { part with BodyTypes = bodyTypes name value }
-                    | _ -> part
                 let units =
                     typed.Sources
                     |> List.map (fun source ->
                         source.Key, source.Check, (match namesOf.TryGetValue source.Key with | true, names -> List.ofSeq names | false, _ -> []))
-                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units (partOf >> BackendEngine.MadeOf.ofGiven) given)
+                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units (given >> BackendEngine.MadeOf.ofGiven) given)
     BackendEngine.keep asked
     let shownOf (name: string) =
         match shownByName.TryGetValue name with
@@ -353,7 +356,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               ContextParameters =
                 let parameters =
                     functionContextRequirements
-                    |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts (lazy (match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with Some(_, _, value) -> bodyTypes name value | None -> [])) name)
+                    |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts (lazy (match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with Some(_, _, value) -> bodyTypesOf (fun node -> allExprTypes |> Map.tryFind node) (fun node -> typed.AssociatedArguments |> Map.tryFind node) (bodyOf name value) | None -> [])) name)
                 shownTable "ContextParameters" parameters _.ContextParameters
               ContextArguments =
                 let read =

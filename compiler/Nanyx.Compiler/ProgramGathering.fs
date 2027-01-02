@@ -165,6 +165,10 @@ type SourceNodes internal (checkedModule: CheckedModule, renames: Map<string, st
     member _.CalleeType(node: NodeId) : Ty option =
         checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
 
+    /// What the associated types of the contexts the callee of the call at `node` requires are there, by the names
+    /// the callee's signature gives them (see `TypedModule.AssociatedArguments`); none for a node that has none.
+    member _.AssociatedArguments(node: NodeId) : Map<string, Ty> option = checkedModule.OwnAssociatedArguments |> Map.tryFind node
+
 [<RequireQualifiedAccess>]
 module ProgramSources =
     /// What the check of `source`, a source module of the program `program` is the root of, found of its nodes;
