@@ -379,7 +379,10 @@ other definition. The process keeps the engine of its last build for the next, a
 definitions of the modules that were checked again, and any that is made of other objects than it was
 (`BackendEngine.MadeOf`): what a program holds of a definition can change with no check of its module, as its code
 does when another module starts to use it as a value. A definition told again is known by a fingerprint of what it
-holds, written without places and without the numbers a check hands out, which the engine works out only then. So
+holds, written without places and without the numbers a check gives its nodes, which the engine works out only then.
+Its type variables are written under the numbers the check gave them, since what it shows holds those numbers and
+its callers bind its variables by them: a module checked again that numbers a definition's variables otherwise has
+another definition. So
 after an edit to one body, the engine is told that module's definitions, finds one to be another, works out what
 that one shows, and finds it shows what it showed: nothing that named it is lowered again for it
 (`Features/Core/BackendEngineTests.fs`). The type variables a definition names, and those of the values it prints,
