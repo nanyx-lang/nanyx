@@ -108,6 +108,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
     let contextInstances = typed.ContextInstances
     let checkedTypes = typed.ExprTypes
     let allExprTypes = allExprTypesOf typed
+    let checkedNodeTypes = allExprTypes
     let externs, module' = foreignFunctions typed
     // Its coverage points, numbered before anything else is wrapped, as `coveragePoints` numbers them.
     let module', allExprTypes = Coverage.wrap (Set.ofList options.CoverageIn) allExprTypes module'
@@ -259,6 +260,40 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             | false, _ -> null
     // The expressions of a definition's body, with those of the lambdas lifted out of it.
     let bodyOf (name: string) (value: Expression) = value :: LambdaLifting.liftedFrom liftedOrigins name |> List.collect SyntaxTree.expressionsWithin
+    // What each unit's check found of its nodes (see `SourceNodes`): a function of a unit reads its nodes there, and
+    // not in the program's tables (see D2.3 of N5 by definition, in The compiler's architecture).
+    let nodesOf = System.Collections.Generic.Dictionary<string, SourceNodes>()
+    for source in typed.Sources do
+        match ProgramSources.nodesOf typed source with
+        | Some nodes -> nodesOf.[source.Key] <- nodes
+        | None -> raise (CoreIr.InternalError $"the check of '{source.Key}', which the program was gathered from, is not held")
+    // Where the call at a node finds its contexts, for the function being lowered.
+    let instancesAt (node: NodeId) =
+        match Recording.Unit with
+        | null -> contextInstances |> Map.tryFind node
+        | unit -> nodesOf.[unit].Instances node
+    // The types of the nodes the coverage and shown-value wrappers made, which no check has.
+    let madeNodeTypes =
+        if options.CoverageIn.IsEmpty && options.ShowValuesIn.IsEmpty then Map.empty
+        else allExprTypes |> Map.filter (fun node _ -> not (checkedNodeTypes.ContainsKey node))
+    // The function each wrapper calls.
+    let wrappedBy = functionWrappers |> Map.toList |> List.map (fun (function', wrapper) -> wrapper, function') |> Map.ofList
+    // The types of the closures a unit's definitions make over functions that require plain contexts, with those
+    // contexts, by the closure's node (see `carryPlainContexts`, which gives the program's table the same).
+    let carriedTypes = System.Collections.Generic.Dictionary<NodeId, Ty>()
+    for name, _, value in defs do
+        match unitOf name with
+        | null -> ()
+        | unit ->
+            let nodes = nodesOf.[unit]
+            let typeOf (node: NodeId) = madeNodeTypes |> Map.tryFind node |> Option.orElseWith (fun () -> nodes.ExprType node)
+            for node, ty in carriedPlainContexts typeDefs functionContextTypes wrappedBy typeOf value do
+                carriedTypes.[node] <- ty
+    // The type of a node of a unit, as lowering reads it.
+    let unitNodeType (unit: string) (node: NodeId) : Ty option =
+        match carriedTypes.TryGetValue node with
+        | true, ty -> Some ty
+        | false, _ -> madeNodeTypes |> Map.tryFind node |> Option.orElseWith (fun () -> nodesOf.[unit].ExprType node)
     // What each definition of a unit shows the functions that name it, which is the engine's to work out and to keep
     // (see `BackendEngine`).
     let asked = BackendEngine.take ()
@@ -284,12 +319,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 for name, _, _ in defs do add name
                 for name in typed.Types.Keys do add name
                 for name in externs.Keys do add name
-                // What each unit's check found of its nodes, which a definition's types are read from.
-                let nodesOf = System.Collections.Generic.Dictionary<string, SourceNodes>()
-                for source in typed.Sources do
-                    match ProgramSources.nodesOf typed source with
-                    | Some nodes -> nodesOf.[source.Key] <- nodes
-                    | None -> raise (CoreIr.InternalError $"the check of '{source.Key}', which the program was gathered from, is not held")
+
                 let given (name: string) : BackendEngine.DefinitionGiven =
                     let code = match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None
                     let nodes = nodesOf.[unitOf name]
@@ -319,6 +349,10 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         match shownByName.TryGetValue name with
         | true, shown -> Some shown
         | false, _ -> None
+    // A table by node, whose reads by a function of a unit are of what that unit's check gives.
+    let ofUnit (ofUnit: string -> NodeId -> 'V option) (table: Table<NodeId, 'V>) =
+        table.OfUnit <- Some ofUnit
+        table
     // A table of what definitions show other units, whose reads of another unit's definition are reads of what that
     // definition shows.
     let shownTable (name: string) (table: Map<string, 'V>) (of': CoreIrLowerInput.DefinitionShown -> 'V option) =
@@ -352,11 +386,18 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               Externs = shownTable "Externs" externs _.Extern
               ExprTypes =
                 allExprTypes
-                |> carryPlainContexts typeDefs functionContextTypes (functionWrappers |> Map.toList |> List.map (fun (function', wrapper) -> wrapper, function') |> Map.ofList) module'
+                |> carryPlainContexts typeDefs functionContextTypes wrappedBy module'
                 |> withLocalContexts
                 |> Table.ofMap "ExprTypes"
-              CalleeTypes = withInlined typed.CalleeTypes typed.InlinedCalleeTypes.Value |> Table.ofMap "CalleeTypes"
-              AssociatedArguments = typed.AssociatedArguments |> Table.ofMap "AssociatedArguments"
+                |> ofUnit unitNodeType
+              CalleeTypes =
+                withInlined typed.CalleeTypes typed.InlinedCalleeTypes.Value
+                |> Table.ofMap "CalleeTypes"
+                |> ofUnit (fun unit node -> nodesOf.[unit].CalleeType node)
+              AssociatedArguments =
+                typed.AssociatedArguments
+                |> Table.ofMap "AssociatedArguments"
+                |> ofUnit (fun unit node -> nodesOf.[unit].AssociatedArguments node)
               AssociatedContextVariables =
                 shownTable "AssociatedContextVariables" (functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts)) _.AssociatedContextVariables
               DefinitionTypes = shownTable "DefinitionTypes" typed.Types _.Type
@@ -370,15 +411,14 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     recorded "ContextArguments" (fun (name, callId, scopeKeys, passed) ->
                         try
                             Ok (contextArguments
-                                    functionContextRequirements functionContextTypes contextLayouts typeLayouts contextInstances functionWrappers
+                                    functionContextRequirements functionContextTypes contextLayouts typeLayouts instancesAt functionWrappers
                                     ambientContextMembers scopeKeys passed name callId)
                         with Failure message -> Error message)
                 fun name callId scopeKeys passed -> read (name, callId, scopeKeys, passed)
               VariableArguments =
                 let read =
                     recorded "VariableArguments" (fun (callId, subst, scopeKeys: Set<ContextMemberKey>) ->
-                        contextInstances
-                        |> Map.tryFind callId
+                        instancesAt callId
                         |> Option.defaultValue []
                         |> List.choose (function Some (InstanceForVariable(context, instance)) -> Some (context, instance) | _ -> None)
                         |> List.collect (fun (context, instance) ->
@@ -397,8 +437,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               FoundMember =
                 let read =
                     recorded "FoundMember" (fun (callId, index, memberName, scopeKeys) ->
-                        contextInstances
-                        |> Map.tryFind callId
+                        instancesAt callId
                         |> Option.bind (List.tryItem index >> Option.flatten)
                         |> Option.bind (foundMember functionWrappers scopeKeys memberName))
                 fun callId index memberName scopeKeys -> read (callId, index, memberName, scopeKeys)
@@ -409,8 +448,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               UseBindingContexts = useBindingContexts |> Table.ofMap "UseBindingContexts"
               MemberContexts = memberContextsOf typeDefs typed.References |> Table.ofMap "MemberContexts"
               BuiltInHoles =
-                contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq
-                |> TableSet.ofSet "BuiltInHoles"
+                let holes = contextInstances |> Map.filter (fun _ found -> found = [ Some InstanceBuiltIn ]) |> Map.keys |> Set.ofSeq |> TableSet.ofSet "BuiltInHoles"
+                holes.OfUnit <- Some(fun unit node -> nodesOf.[unit].Instances node = Some [ Some InstanceBuiltIn ])
+                holes
               TopLevelReferences =
                 typed.References
                 |> Map.filter (fun node _ -> not (typed.ImportReferences.ContainsKey node))

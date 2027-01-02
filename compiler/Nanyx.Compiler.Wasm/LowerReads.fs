@@ -89,13 +89,25 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
     /// tables reads it (see `shownTable`, and N5 by definition, in The compiler's architecture).
     member val ShownBy: ('K -> (string * obj * 'V option) option) option = None with get, set
 
+    /// For a table by node: what a unit's own check gives for a key, by the unit's key. A function of a unit reads
+    /// its nodes there, and not in the program's table (see D2.3 of N5 by definition, in The compiler's
+    /// architecture); a function that is no unit's reads the program's.
+    member val OfUnit: (string -> 'K -> 'V option) option = None with get, set
+
+    /// What `key` has for the function being lowered on this thread (see `OfUnit`).
+    member private this.Find(key: 'K) : 'V option =
+        match Recording.Unit, this.OfUnit with
+        | null, _
+        | _, None -> find key
+        | unit, Some ofUnit -> ofUnit unit key
+
     member this.TryFind(key: 'K) : 'V option =
         match this.ShownBy |> Option.bind (fun shownBy -> shownBy key) with
         | Some(unit, shown, answer) when unit <> Recording.Unit ->
             Recording.Note(shownTable, box key, shown)
             answer
         | _ ->
-            let answer = find key
+            let answer = this.Find key
             Recording.Note(name, box key, Table<'K, 'V>.Answer answer)
             answer
 
@@ -112,7 +124,7 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
     member _.UnrecordedKeys = map.Keys
 
     /// The answer a read of `key` has now, for a replay (see `Tables`).
-    member _.Reread(key: obj) : obj = Table<'K, 'V>.Answer(find (unbox<'K> key))
+    member this.Reread(key: obj) : obj = Table<'K, 'V>.Answer(this.Find(unbox<'K> key))
 
     /// A read's answer as it is written down: the value, or null for none.
     static member private Answer(answer: 'V option) : obj =
@@ -125,12 +137,21 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
 type TableSet<'K when 'K: comparison>(name: string, set: Set<'K>) =
     member _.Name = name
 
-    member _.Contains(key: 'K) =
-        let answer = set.Contains key
+    /// For a set of nodes: whether a unit's own check has a key in it, by the unit's key (see `Table.OfUnit`).
+    member val OfUnit: (string -> 'K -> bool) option = None with get, set
+
+    member private this.Has(key: 'K) : bool =
+        match Recording.Unit, this.OfUnit with
+        | null, _
+        | _, None -> set.Contains key
+        | unit, Some ofUnit -> ofUnit unit key
+
+    member this.Contains(key: 'K) =
+        let answer = this.Has key
         Recording.Note(name, box key, box answer)
         answer
 
-    member _.Reread(key: obj) : obj = box (set.Contains(unbox<'K> key))
+    member this.Reread(key: obj) : obj = box (this.Has(unbox<'K> key))
 
 module TableSet =
     let ofSet (name: string) (set: Set<'K>) = TableSet(name, set)

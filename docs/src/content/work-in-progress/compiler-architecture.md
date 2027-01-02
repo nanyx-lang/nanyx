@@ -1856,6 +1856,32 @@ Each answer was compared with what the program's tables gave, the engine kept fo
 process: 177,000 of what a definition names and 305,000 of what it prints, none differing. What is left of the
 done-when is the program's own definitions, a script's or a test root's, which are told to no engine yet: theirs
 are still worked out by the caller, in `ModuleLowering`'s tables, until they are told as the rest are (D3).
+
+**D2.3 is done for the functions of source modules, and is not a question.** A function of a source module reads
+by node from its module's check (`Table.OfUnit`, `SourceNodes`): the types of its nodes, its calls' callees, the
+associated types they pass on, and their instances. The program's tables are read by the functions that are no
+module's, the program's own. What was found building it changed what `Prepared` is:
+
+- **What is prepared is nearly all the check's.** Of what the backend makes of the tables before lowering reads
+  them, only one thing is made for a source module's nodes: the type of a closure over a function that requires
+  contexts without parameters is given those contexts. The contexts of local functions, the names that mean them,
+  the contexts names are members of and the references to top-level definitions are made from the root's own
+  check, and hold nothing of a source module's nodes. So a module's nodes are read from its check, with that one
+  adjustment and the nodes the wrappers made beside it.
+- **An answer can't hold a node.** A module checked again has new nodes for the same code, and an answer that
+  stands because its definition holds what it held would answer by the old ones. So what is read by node is not
+  an answer of the engine's: it is read from the check the definition being lowered is of, which the definition
+  is told with. What lowering makes of it, a function, holds no node, and is the answer (D3).
+- **A function is not always lowered by reading its own nodes alone.** A function that is passed a definition of
+  the program's own asks what that one names and prints, which is worked out from that one's nodes: they are read
+  as its own functions read them, from the program's tables. Read from the asking function's module, as they
+  first were here, 33 reads over the suite found no type where the program's table had one, and no test failed
+  for it.
+
+Every read by node of a function of a source module was compared with what the program's table gave, the engine
+kept for every build of each test process: 41.3 million reads, none differing. Two things are left for D3: a
+definition's fingerprint must cover all that lowering reads of its nodes, which it does not yet (it covers its
+code and the types of its body), and the program's own definitions are still read from the program's tables.
 #### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one

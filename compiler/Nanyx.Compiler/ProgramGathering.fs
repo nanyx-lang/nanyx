@@ -9,15 +9,20 @@ module internal CheckedTypes =
     let private resolved =
         System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>>()
 
-    /// `ty`, a type the check `from` gave one of its nodes, resolved by its substitution.
-    let resolve (from: CheckedModule) (ty: Ty) : Ty =
+    /// What resolves a type the check `from` gave one of its nodes, by its substitution: for one who resolves many,
+    /// which finds the check's table once.
+    let resolver (from: CheckedModule) : Ty -> Ty =
         let ofModule = resolved.GetValue(from, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>(HashIdentity.Reference))
-        match ofModule.TryGetValue ty with
-        | true, known -> known
-        | false, _ ->
-            let known = Unifier.apply from.Subst ty
-            ofModule.[ty] <- known
-            known
+        fun ty ->
+            match ofModule.TryGetValue ty with
+            | true, known -> known
+            | false, _ ->
+                let known = Unifier.apply from.Subst ty
+                ofModule.[ty] <- known
+                known
+
+    /// `ty`, a type the check `from` gave one of its nodes, resolved by its substitution.
+    let resolve (from: CheckedModule) (ty: Ty) : Ty = resolver from ty
 
 /// The program a module is the root of, gathered from the modules it reaches (see Stages 1 and 2, in steps, in The
 /// compiler's architecture): what each module says of itself, put together, in place of what each import carried of
@@ -155,19 +160,33 @@ module internal ProgramGathering =
 /// under another name (see `ShadowedContexts`), so a module's types are read as a program names them.
 [<Sealed>]
 type SourceNodes internal (checkedModule: CheckedModule, renames: Map<string, string>) =
-    let asTheProgramNames (ty: Ty) : Ty = if renames.IsEmpty then ty else ShadowedContexts.renameTy renames ty
+    let resolve = CheckedTypes.resolver checkedModule
+    let resolved (ty: Ty) : Ty = if renames.IsEmpty then resolve ty else ShadowedContexts.renameTy renames (resolve ty)
 
     /// The type the check gave `node`; none for a node it gave no type.
     member _.ExprType(node: NodeId) : Ty option =
-        checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+        match checkedModule.RawExprTypes.TryGetValue node with
+        | true, ty -> Some(resolved ty)
+        | false, _ -> None
 
     /// The type of the function the call or pipe at `node` calls; none for a node that is neither.
     member _.CalleeType(node: NodeId) : Ty option =
-        checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+        match checkedModule.RawCalleeTypes.TryGetValue node with
+        | true, ty -> Some(resolved ty)
+        | false, _ -> None
 
     /// What the associated types of the contexts the callee of the call at `node` requires are there, by the names
     /// the callee's signature gives them (see `TypedModule.AssociatedArguments`); none for a node that has none.
     member _.AssociatedArguments(node: NodeId) : Map<string, Ty> option = checkedModule.OwnAssociatedArguments |> Map.tryFind node
+
+    /// Where the call or pipe at `node` finds each parameterised context its callee requires (see
+    /// `TypedModule.ContextInstances`), as the program names the definitions they are made of; none for a node that
+    /// finds none. An instance made of the instances of its parts names them by numbers that are no node's, which
+    /// are asked for here as a node is.
+    member _.Instances(node: NodeId) : ContextInstance option list option =
+        ModuleLinking.ownProgramInstances checkedModule
+        |> Map.tryFind node
+        |> Option.map (fun found -> if renames.IsEmpty then found else found |> List.map (Option.map (ShadowedContexts.renameInstance renames)))
 
 [<RequireQualifiedAccess>]
 module ProgramSources =

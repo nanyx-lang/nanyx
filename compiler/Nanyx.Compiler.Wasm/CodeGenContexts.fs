@@ -60,6 +60,30 @@ let private closuresWithin (value: Expression) : (NodeId * string) list =
             | ClosureSyntax.Closure(target, _) -> Some (expr.Id, target)
             | _ -> None))
 
+/// The type of each function `value` names as a value, a closure over its wrapper, that requires contexts without
+/// parameters, by the closure's node, with those contexts (see `carryPlainContexts`). `typeOf` gives a node's type.
+let carriedPlainContexts
+    (typeDefs: Map<string, TypeDefInfo>)
+    (contextTypes: Map<string, TypeExpr list>)
+    (wrapped: Map<string, string>)
+    (typeOf: NodeId -> Ty option)
+    (value: Expression)
+    : (NodeId * Ty) list =
+    let plainContexts (name: string) =
+        contextTypes
+        |> Map.tryFind name
+        |> Option.defaultValue []
+        |> List.choose (fun context ->
+            match context.Kind with
+            | TypeName contextName when typeDefs |> Map.tryFind contextName |> Option.exists (fun info -> info.IsContext && info.Parameters.IsEmpty) ->
+                Some (TyApply(contextName, []))
+            | _ -> None)
+    closuresWithin value
+    |> List.choose (fun (node, target) ->
+        match wrapped |> Map.tryFind target |> Option.map plainContexts, typeOf node with
+        | Some (_ :: _ as plain), Some (TyFunc(input, output, own)) -> Some (node, TyFunc(input, output, own @ plain |> List.distinct))
+        | _ -> None)
+
 /// `exprTypes` with the type of each function `module'` names as a value (a closure over its wrapper: `wrapped` gives
 /// the function each wrapper calls) requiring the contexts without parameters that the function requires
 /// (`contextTypes`), as the value of a function whose type writes them already does (see
@@ -73,23 +97,12 @@ let carryPlainContexts
     (module': Module)
     (exprTypes: Map<NodeId, Ty>)
     : Map<NodeId, Ty> =
-    let plainContexts (name: string) =
-        contextTypes
-        |> Map.tryFind name
-        |> Option.defaultValue []
-        |> List.choose (fun context ->
-            match context.Kind with
-            | TypeName contextName when typeDefs |> Map.tryFind contextName |> Option.exists (fun info -> info.IsContext && info.Parameters.IsEmpty) ->
-                Some (TyApply(contextName, []))
-            | _ -> None)
     module'
     |> List.collect (function
-        | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) -> closuresWithin value
+        | Kind (Def (ValueDef(_, _, _, value))) | Kind (Expr value) ->
+            carriedPlainContexts typeDefs contextTypes wrapped (fun node -> exprTypes |> Map.tryFind node) value
         | _ -> [])
-    |> List.fold (fun (acc: Map<NodeId, Ty>) (node, target) ->
-        match wrapped |> Map.tryFind target |> Option.map plainContexts, acc |> Map.tryFind node with
-        | Some (_ :: _ as plain), Some (TyFunc(input, output, own)) -> acc |> Map.add node (TyFunc(input, output, own @ plain |> List.distinct))
-        | _ -> acc) exprTypes
+    |> List.fold (fun (acc: Map<NodeId, Ty>) (node, ty) -> acc |> Map.add node ty) exprTypes
 
 /// Each type an annotation writes, matched to the type in the same place in the type it annotates: the type
 /// variables it names, as inference may have merged a written variable with another and dropped its name, and
@@ -241,7 +254,7 @@ let contextArguments
     (contextTypes: Map<string, TypeExpr list>)
     (layouts: ContextLayouts)
     (typeLayouts: Map<string, string list>)
-    (contextInstances: Map<NodeId, ContextInstance option list>)
+    (instancesAt: NodeId -> ContextInstance option list option)
     (functionWrappers: Map<string, string>)
     (ambientMembers: Map<ContextMemberKey, string>)
     (scopeKeys: Set<ContextMemberKey>)
@@ -275,7 +288,7 @@ let contextArguments
     // ambient contexts, after the parameterised ones its type is given (see `ContextInference`): the call has found no
     // instance of those, which are found by their members' names. A member's version that waits is found by its key.
     let instances =
-        match contextInstances |> Map.tryFind callId, contextTypes |> Map.tryFind name with
+        match instancesAt callId, contextTypes |> Map.tryFind name with
         | Some found, Some types ->
             let found = if found.Length >= types.Length then List.truncate types.Length found else found @ List.replicate (types.Length - found.Length) None
             List.zip types found
