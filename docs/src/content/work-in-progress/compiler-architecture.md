@@ -1834,7 +1834,28 @@ the object the program's table has, or for 1,125 an equal one, and for none anot
 A definition is told to the backend's engine with the types of its body unread (`DefinitionGiven.BodyTypes`),
 where D1 read them from the build for each definition that requires contexts. What each definition shows was
 compared again with the program's tables, the engine kept for every build of each test process: 17.6 million
-reads, none differing. The instances and references a check found are still to be handed over the same way.
+reads, none differing. The instances a check found are handed over with what first reads them of a definition,
+`Prepared` (D2.3). A check's references are the root's alone, and no source module's are in the program's tables.
+
+**D2.1 is done for the definitions of source modules.** The type variables a definition names, and those of the
+values it prints, are its own answers (`BackendEngine`'s `NamedVariables` and `PrintedVariables`), asked by
+lowering when a call needs them and worked out from the definition: the types of its own nodes, read from its
+module's check, and what its code prints (`Prints`). What a definition prints follows from what those it calls
+print, so a round of definitions that call each other is answered together. Three things were found:
+
+- **The variables a body names are those of its own nodes, before the backend adjusts their types.** Over the
+  suite they were worked out three ways for each of 14,000 definitions asked: from the adjusted types, which is
+  what was read; from the check's types of the definition's own nodes, which gave the same for every one; and
+  with the nodes of the lambdas lifted out of it, which gave more for three.
+- **The engine is the build's until lowering ends.** Lowering asks it from every thread, so a build keeps it for
+  the next only then, where it kept it once what each definition shows was asked.
+- **A definition is asked only of definitions the engine has been told.** A call may name a local function or a
+  builtin, which prints nothing.
+
+Each answer was compared with what the program's tables gave, the engine kept for every build of each test
+process: 177,000 of what a definition names and 305,000 of what it prints, none differing. What is left of the
+done-when is the program's own definitions, a script's or a test root's, which are told to no engine yet: theirs
+are still worked out by the caller, in `ModuleLowering`'s tables, until they are told as the rest are (D3).
 #### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
