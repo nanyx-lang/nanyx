@@ -1787,6 +1787,26 @@ found building it:
 After an edit to a body the engine works out what one definition shows. After an edit that adds a definition to a
 module that two others import, it works out what the new one shows, where by unit it worked out three units.
 
+**D2, as it is taken.** Before any table was cut, each read lowering makes by a node was counted over the
+backend's tests by whose node it is: the definition's that is being lowered, another made from the same
+definition (a lambda lifted out of it, or the definition a lambda was lifted out of), another definition's, or no
+definition's, a node that is in no definition's code. 47 million reads:
+
+| Whose node | Reads | What they are |
+|---|---|---|
+| The definition's own | 46.3 million | Among them 8,000 by a pattern of a match's arm, which has the type the arm narrows to. None is by a statement or by a written type. |
+| Another made from the same definition | 320,000 | A lifted lambda and the definition it was lifted out of read each other's nodes. So what is prepared is a definition's with the functions made from it, and not each function's. |
+| Another definition's | 371,000 | Two kinds. The start function reads the program's top-level code, which is the program's own (D3). And a function that calls a definition works out, from the callee's nodes, which type variables the callee's body names and which it prints (`ModuleLowering.NamedVariables`, `PrintedVariables`): they are the callee's to answer. |
+| No definition's | 1,300 | A call that finds a derived instance reads the instances of its parts under numbers the checker made for them, which are no node's (`CoreIrLowerMembers.knownDerived`). They are reached from the call's own instance, and are prepared with it. |
+
+So D2 has four parts, each compared over the suite with what the program's tables gave before the next:
+
+| Part | What is done | Done when |
+|---|---|---|
+| D2.1 What else a definition shows | The type variables a definition's body names, and those of the values it prints, are asked of the definition, and no longer worked out by a caller from the callee's nodes. What it prints follows from what the definitions it calls print, round a cycle of calls too, so that is a group's answer ([Groups](#groups)). | No read by a node is of another definition's node but the start function's. `ModuleLowering`'s tables of them are gone. |
+| D2.2 A definition's nodes from its module's check | The checker gives, for a definition, what it found of its nodes: their types, its calls' callees, instances with those of their parts, and associated types. It is read from the check of the module the definition is of, which already resolves the types of a program's definitions one definition at a time (`InlinedTypes`), and is held by that check and by no build. | Over the suite it is what the program's tables hold for the definition's nodes. A definition is told to the engine with it, unread until it is asked for. |
+| D2.3 `Prepared` | What the backend makes of those before lowering reads them, the contexts a function value carries, a local function's contexts and the names that mean it, the contexts names are members of, is made for a definition and the functions made from it. Lowering's reads by a node go to the answer of the definition being lowered. | Every read by a node is answered so, and is what the program's table gave. |
+| D2.4 The program's tables no longer built | What reads the program's tables before lowering, the coverage and shown-value wrappers, lifting, and the checks for what can't be compiled, reads a definition's. | The program's tables by node are not built, and `InlinedTypes`' own cache of them is gone. |
 #### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
