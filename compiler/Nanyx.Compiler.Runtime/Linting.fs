@@ -64,7 +64,7 @@ module WasmLinter =
                     CrashImport.define linker reported (ref false)
                     finish <- WasmRunner.configureIo (Redirected(input, printed, errors, [])) [ "lint" ] [] store
                     store.SetEpochDeadline 1UL
-                    use _ = new Timer((fun _ -> engine.IncrementEpoch()), null, timeout, Timeout.InfiniteTimeSpan)
+                    use _ = ProgramStack.ticking engine timeout Timeout.InfiniteTimeSpan
                     try
                         match linker.Instantiate(store, module').GetAction start with
                         | null -> Error(InvalidModule $"it exports no '{start}'")
