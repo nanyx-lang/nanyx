@@ -82,7 +82,7 @@ release builds' programs slower to compile them sooner is not made.
 | Definition | A top-level `def`, type, context or unit of a module, or a definition attached to a type. The unit every stage works on. |
 | Name | A definition's one identity: its package, its module and its own name. See [Names](#names). |
 | Instance | A generic definition at particular type arguments. Its name is the definition's with those arguments. |
-| Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking, but that a development build generates code a module at a time for as long as that is the quickest way to ([Stage 4, as it is taken](#stage-4-as-it-is-taken)). |
+| Module | A unit of encapsulation and of naming, and nothing more: which names a file can see, which it shows, and the first part of its definitions' names. Not a unit of checking, of code generation or of linking. A development build generated code a module at a time from 27 December 2026; since 1 January 2027 what it works out is a definition's, and a module's answers are only stored and linked together ([N5 by definition](#n5-by-definition-agreed-on-1-january-2027)). |
 | Output module | A WebAssembly module the link writes. A unit of linking and of compiling for the machine, and nothing more. Which functions' code it holds is the link's choice, and need not follow any module of the source: the two share a word and nothing else. |
 | Signature | What code outside a definition can depend on: its type, and the contexts it requires. Nothing of its body. |
 | Question | A function from a key to an answer, which reads other questions' answers and nothing else. Each stage is one. |
@@ -611,18 +611,24 @@ These are what keep the design from eroding. A change that needs to break one ch
 1. **One way to keep work.** Nothing but the engine remembers an answer. No stage has a cache of its own.
 2. **Stages meet only through questions.** A stage does not read another's data structures, only its answers.
 3. **A module is scope and nothing else.** After `Declared`, no question has a module for its key, and no answer is
-   a module's. An output module is the link's, and is no module of the source ([Linking](#linking)). Two answers
+   a module's. An output module is the link's, and is no module of the source ([Linking](#linking)). Two things
    break this for now, each named where it is made and each to go: what a module shows
-   ([Step 2.5, in steps](#step-25-in-steps)), and a development build's unit of generated code
-   ([Stage 4, as it is taken](#stage-4-as-it-is-taken)).
+   ([Step 2.5, in steps](#step-25-in-steps)), and, in the backend, what is still kept a module at a time while
+   its answers are made a definition's: a module checked again is lowered again whole, and the kept lowering
+   goes by the modules an edit reaches, until a function is an answer
+   ([N5 by definition](#n5-by-definition-agreed-on-1-january-2027), D3).
 4. **A question reads through the engine.** What it didn't read through the engine, the engine can't know it
    depends on, and its answer will be kept when it shouldn't be. A test's run, which uses its module through an
    asking that isn't written down, is the one exception ([Linking](#linking)).
 5. **An answer is immutable and canonical.** Mutable state lives inside the answering of one question.
 6. **One name.** Nothing is renamed, and no answer, fingerprint or stored key holds a number handed out at run time.
-   The engine may know a key by a handle of its own, inside one process.
+   The engine may know a key by a handle of its own, inside one process. Two of the backend's inputs break this
+   until its answers are stored (D6), and are in no store meanwhile: a module's check and the program's layouts
+   are each known by a number of the process's.
 7. **No whole-program pass in a development build.** If a pass needs to see every function, it is a `Summary`.
-8. **A stage that moves is deleted where it was.** The old path and the new do not both stay.
+8. **A stage that moves is deleted where it was.** The old path and the new do not both stay. One pair stays
+   until a function is an answer (D3): what a definition shows is the engine's answer where another module's
+   function reads it, and the program's table where one of its own module does.
 9. **A question reads no more than it uses.** Between a file's `Parsed` or a module's `Declared` and the questions
    that check and generate code stand the questions that cut them down to one definition. No answer holds a place
    in a file unless it asked `Start` for it.
@@ -2254,6 +2260,26 @@ the store.
   an edit can reach by imports. Each falls back to the whole build where it can't show the rest stands, and each
   was compared with the whole build over the suite and a corpus of edits before it was merged. None of it is the
   engine's yet, nor on disk.
+
+- **A build in a process that has kept nothing** ([its steps](#a-build-in-a-process-that-has-kept-nothing-in-steps),
+  N1 to N4): the tests of a build run on every thread, each in an instance of its own (`Testing.runAll`); each
+  module's check is kept on disk for the next process (`CheckedModuleFiles`); the functions' text is written,
+  read and assembled several at once (`ParallelEmit`, `WatSyntax.readPiecesApart`, `WasmBinary.bodiesApart`); and
+  the functions are lowered and inlined ahead of their turn on every thread (`CoreIrLowerModule.lowerAhead`,
+  `CoreIrInline.inlineAhead`). `nanyx test` on the 10,000-line program in a new process takes about 4.5 s where
+  it took 10.6 s. Each was compared with what it replaced over the suite. Only the checks on disk outlive the
+  process, and they are a table of their own, to go at D6.
+- **A fingerprint when it is needed** (in the engine): an answer is written out for its fingerprint the first
+  time something needs it, which is when it is worked out again and something had read it, or when it is stored
+  (`Features/Engine/LazyFingerprintTests.fs`). An input may be told without one (`Engine.SetUnread`).
+- **The backend's engine** ([N5 by definition](#n5-by-definition-agreed-on-1-january-2027), D1):
+  `BackendEngine.fs` tells an engine each definition of a program's source modules and the program's layouts, and
+  asks it what each definition shows the functions that name it. A process that builds again keeps the engine.
+  It is the backend's first answer that the engine keeps. Beside it, what the engine was last told is kept in two
+  small tables of the build's (`BackendEngine.Asked`), so that a build tells it only what may have changed.
+  Lowering, the passes and the text are still kept by the caches named in
+  [The backend's part of step 2, in steps](#the-backends-part-of-step-2-in-steps), less the pairing of node ids,
+  which is deleted.
 
 # Open questions
 
