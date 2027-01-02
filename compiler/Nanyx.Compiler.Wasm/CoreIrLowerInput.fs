@@ -68,6 +68,15 @@ type DefinitionShape =
     | FunctionOf of parameters: string list
     | ValueDefinition
 
+/// What a definition prints, with `dbg`, `assert` or a host's `shown`, as its own code says it: the type variables of
+/// the values it prints itself, the functions it makes closures over, which print what they print, and the
+/// definitions it calls, each with the type variables of what it gives it, which are printed if the callee prints
+/// (see `ModuleLowering.PrintedVariables`).
+type Prints =
+    { Direct: Set<int>
+      Closures: string list
+      Calls: (string * Set<int>) list }
+
 /// What a definition of a source module shows the functions that name it, for lowering: what one reads of it without
 /// reading its body (see N5 by definition, in The compiler's architecture). It is an answer of the engine's for the
 /// definition (see `BackendEngine`): a function of another unit that read it stands for as long as the definition
@@ -186,7 +195,12 @@ type LowerInput =
       /// made, or a root's own.
       UnitOf: string -> string
       /// What the definition of this name shows, as it shows it now; none for a name that is no unit's definition.
-      ShownOf: string -> DefinitionShown option }
+      ShownOf: string -> DefinitionShown option
+      /// The type variables the definition of this name names (see `ModuleLowering.NamedVariables`), and those of the
+      /// values it prints (see `ModuleLowering.PrintedVariables`), each the definition's own answer; none for a name
+      /// that is no unit's definition, whose are worked out from the program's tables.
+      NamedOf: string -> Map<string, int list> option
+      PrintedOf: string -> Set<int> option }
 
 /// Each of `input`'s tables and functions, by its name, read again for a cache of the lowering (see `LowerReads`).
 let rereads (input: LowerInput) : Tables =

@@ -39,6 +39,11 @@ type DefinitionGiven =
       /// `SourceNodes`): what is read of them is read of few definitions, and a definition is part of the
       /// fingerprint of none until it is told again.
       BodyTypes: Lazy<Ty list>
+      /// The same of its value alone, without the lambdas lifted out of it: what the variables it names are read from
+      /// (see `ModuleLowering.NamedVariables`).
+      OwnTypes: Lazy<Ty list>
+      /// What it prints, as its own code says it (see `Prints`).
+      Prints: Lazy<Prints>
       Type: Ty option
       /// Its foreign declaration, if it is foreign.
       Extern: Extern option
@@ -128,6 +133,58 @@ let private shown =
     Question<string, DefinitionShown>("ShownForLowering", Key.text, shownForm, fun asker name ->
         shownBy (asker.Read(layouts, "")) (asker.Read(definition, name)))
 
+/// The type variables a definition names (see `ModuleLowering.NamedVariables`): those of its own nodes' types, of the
+/// associated types its calls pass on, and of the members of the contexts it requires, which it shows.
+let private named =
+    let form: Form<Map<string, int list>> =
+        { Bytes = fun named -> Canonical.bytes typeof<Map<string, int list>> (box named)
+          OfBytes = fun _ -> failwith "the variables a definition names are not kept on disk" }
+    Question<string, Map<string, int list>>("NamedVariables", Key.text, form, fun asker name ->
+        let given = asker.Read(definition, name)
+        let memberTypes = (asker.Ask(shown, name)).ContextParameters |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
+        CoreIrLowerCallee.namedVariablesIn (memberTypes @ given.OwnTypes.Value))
+
+/// The type variables of the values a definition prints (see `ModuleLowering.PrintedVariables`): those it prints
+/// itself, those the functions it makes closures over print, and those of what it gives a definition that prints.
+/// A definition that calls itself through others prints what the round of them prints, so those are worked out
+/// together (see Groups, in The compiler's architecture). `isDefinition` says whether a name a call names is a
+/// definition the engine has been told: any other prints nothing.
+let private printedWhere (isDefinition: string -> bool) : Question<string, Set<int>> =
+    let form: Form<Set<int>> =
+        { Bytes = fun printed -> Canonical.bytes typeof<Set<int>> (box printed)
+          OfBytes = fun _ -> failwith "the variables a definition prints are not kept on disk" }
+    let question: Question<string, Set<int>> ref = ref Unchecked.defaultof<_>
+    // What `prints` comes to, given what each definition it names prints.
+    let printedBy (of': string -> Set<int>) (prints: Prints) : Set<int> =
+        Set.unionMany
+            [ yield prints.Direct
+              for target in prints.Closures do
+                  if isDefinition target then yield of' target
+              for callee, given in prints.Calls do
+                  if isDefinition callee && not (of' callee).IsEmpty then yield given ]
+    let alone (asker: Asker) (name: string) =
+        printedBy (fun other -> asker.Ask(question.Value, other)) (asker.Read(definition, name)).Prints.Value
+    // A round of definitions: each starts as printing nothing, and is worked out again until none prints more.
+    let together (asker: Asker) (names: string array) =
+        let prints = names |> Array.map (fun name -> (asker.Read(definition, name)).Prints.Value)
+        let found = Dictionary<string, Set<int>>()
+        for name in names do found[name] <- Set.empty
+        let of' (other: string) =
+            match found.TryGetValue other with
+            | true, printed -> printed
+            | false, _ -> asker.Ask(question.Value, other)
+        let mutable grew = true
+        while grew do
+            grew <- false
+            for index in 0 .. names.Length - 1 do
+                let printed = printedBy of' prints[index]
+                if printed <> found[names[index]] then
+                    found[names[index]] <- printed
+                    grew <- true
+        names |> Array.map (fun name -> found[name])
+    question.Value <- Question<string, Set<int>>("PrintedVariables", Key.text, form, alone, together)
+    question.Value
+
 /// Whether the engine of a build is kept for the next build of the process: on in a process that builds the same
 /// program again and again (see `CodeGen.cacheBetweenBuilds`).
 let mutable Enabled = false
@@ -137,13 +194,16 @@ let mutable Enabled = false
 /// definitions is told again then. So is a definition that is not made of what the one last told was (see `MadeOf`).
 [<Sealed; AllowNullLiteral>]
 type Asked() =
+    let told = Dictionary<string, MadeOf>()
     member val Engine = Engine()
+    /// What a definition prints, asked of the definitions this engine has been told.
+    member val Printed = printedWhere told.ContainsKey
     /// The program's layouts as the build before had them.
     member val Layouts: ProgramLayouts option = None with get, set
     /// The check each unit had when its definitions were last told, by the unit's key.
     member val Checks = Dictionary<string, int64>()
     /// What each definition that has been told was made of.
-    member val Told = Dictionary<string, MadeOf>()
+    member _.Told = told
 
 /// What the last build asked, for the next to take: none once a build has taken it, until that build keeps its own.
 let mutable private last: Asked = null
@@ -219,3 +279,12 @@ let shownOf
     let byName = Dictionary<string, DefinitionShown>(names.Count)
     names |> Seq.iteri (fun index name -> byName[name] <- answers[index])
     byName
+
+/// The type variables the definition `name` names, asked of `asked`; none for a name the engine has not been told,
+/// which is no unit's definition. It may be asked from any thread of the build whose engine it is.
+let namedOf (asked: Asked) (name: string) : Map<string, int list> option =
+    if asked.Told.ContainsKey name then Some(asked.Engine.Ask(named, name)) else None
+
+/// The type variables of the values the definition `name` prints, as `namedOf` gives those it names.
+let printedOf (asked: Asked) (name: string) : Set<int> option =
+    if asked.Told.ContainsKey name then Some(asked.Engine.Ask(asked.Printed, name)) else None
