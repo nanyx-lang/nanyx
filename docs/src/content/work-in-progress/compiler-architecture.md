@@ -1882,7 +1882,32 @@ Every read by node of a function of a source module was compared with what the p
 kept for every build of each test process: 41.3 million reads, none differing. Two things are left for D3: a
 definition's fingerprint must cover all that lowering reads of its nodes, which it does not yet (it covers its
 code and the types of its body), and the program's own definitions are still read from the program's tables.
-#### N5.2, as it is taken
+
+**D3, as it is taken.** D3 is taken before D2.4: once a function is an answer, lowering reads none of the
+program's tables, and what is left of D2.4 is the passes before lowering. What lowering reads was counted on the
+program of 10,000 lines, a build with nothing kept, by the table it is read from:
+
+| What is read | Reads | Of what | Where it comes from when a function is an answer |
+|---|---|---|---|
+| By a node: types, callees, associated types, instances and the rest | 134,000 | 58,000 nodes | The check of the definition being lowered (D2.3). |
+| What a definition shows, across modules | 81,000 | 1,300 definitions | The definition's answer (D1). |
+| The same within a module or of the program's own: type, shape, context parameters, foreign declaration | 51,000 | 1,300 to 1,500 definitions | The definition's answer, as across modules: one path where there are two ([rule 8](#the-rules)). |
+| Whether a name is a lifted lambda or has a wrapper, is a record's constructor, a shape's wrapper, a member nothing reads, an ambient member, a `use`'s key | 33,000 | 2,000 names | What lifting and the layouts make of the whole program: an input of the program's, as its layouts are. |
+| A definition's own code, and that of the generic one a specialisation is of | 7,400 | 2,000 definitions | The definition, which is the input. |
+| Where a definition is written | 2,200 | 1,900 definitions | The definition. |
+| What a definition names and prints | 1,400 | 100 definitions | The definition's answers (D2.1). |
+
+Beside what it reads, lowering a function does three things that follow from the order functions are lowered
+in, which an answer can't: it asks for the functions it calls and is given their names, it numbers the types its
+`Type` values stand for, and it counts a definition's specialisations against a cap.
+
+| Part | What is done | Done when |
+|---|---|---|
+| D3.1 The program's own definitions are told | A script's definitions and a test root's are told to the engine as a module's are, and read their nodes from the root's own check. What a definition shows is read of the engine by every function, its own module's too, and the program's tables of it go. | `ModuleLowering`'s tables and the program's tables by name are gone. The pair under [rule 8](#the-rules) is one path. |
+| D3.2 What the program makes of a name | Whether a function has a wrapper, which members nothing reads, the ambient members, a `use`'s keys and the records' constructors are the program's, found over all of it. They are told to the engine as one input each, and read through it. | No read of lowering is of a table the engine was not told. |
+| D3.3 A definition's fingerprint is of all lowering reads of it | Its code, and of each of its nodes the type, the callee's type, the associated types passed on and the instances, with those of their parts. | Over the suite, a definition whose fingerprint is as it was lowers to the functions it lowered to. |
+| D3.4 Names and numbers that follow from no order | A function is named by what it is of and at what, always, as lowering ahead names it (N4.1). The number a type stands for is given after lowering, by a pass over the functions in the order they are written in. The cap on a definition's specialisations is counted for the definition that asks. | A program lowered in any order of its functions is the same program. Compared by what programs do: the names and the numbers change. |
+| D3.5 `Lowered` | A function is the engine's answer, keyed by the definition it is of, the types it is at and how it is asked for. It reads its definition, what the definitions it names show, and the program's inputs, and gives the function with the functions it asks for. The functions of a build are asked for together. | `LowerCache`, `LowerReads`, the kept lowering (`CoreIrLowerModule.Kept`) and the lowering ahead of a function's turn are gone. A budget: an edit to a body lowers that definition's functions. |#### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
 way to keep work, which a person can read and test, in place of the seven there are. So each part of it is merged
