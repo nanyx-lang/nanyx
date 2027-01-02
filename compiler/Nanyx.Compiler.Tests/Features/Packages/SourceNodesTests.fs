@@ -86,3 +86,28 @@ let ``A source this process made no check for has no nodes`` () =
     let readBack = { typed.Sources.Head with Key = typed.Sources.Head.Key }
     Assert.True((ProgramSources.nodesOf typed typed.Sources.Head).IsSome)
     Assert.True((ProgramSources.nodesOf typed readBack).IsNone)
+
+[<Fact>]
+let ``A call's instances are those the program's table holds for it`` () =
+    use package = package ()
+    let typed = program package
+    // `println("{total(…)}")` in main is the root's own. The library's definitions the program reaches find instances:
+    // each is asked of the module it is in.
+    let compared =
+        typed.Sources
+        |> List.sumBy (fun source ->
+            let nodes = (ProgramSources.nodesOf typed source).Value
+            typed.Module
+            |> List.sumBy (fun item ->
+                match item.Kind with
+                | Def (ValueDef(_, name, _, value)) when source.Definitions.Contains name ->
+                    SyntaxTree.expressionsWithin value
+                    |> List.sumBy (fun expr ->
+                        match nodes.Instances expr.Id, typed.ContextInstances |> Map.tryFind expr.Id with
+                        | Some ofCheck, Some ofProgram ->
+                            Assert.Equal<ContextInstance option list>(ofProgram, ofCheck)
+                            1
+                        | None, None -> 0
+                        | ofCheck, ofProgram -> failwith $"'{name}' has a call with {ofCheck} in its check and {ofProgram} in the program")
+                | _ -> 0))
+    Assert.True(compared > 0, "No call of a source module's found an instance")
