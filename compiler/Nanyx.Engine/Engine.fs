@@ -76,6 +76,12 @@ type internal Counts(name: string) =
     member _.Take() = Interlocked.Increment &fromStore |> ignore
     member _.Look() = Interlocked.Increment &looked |> ignore
 
+/// The fingerprint of an answer, or of an input's value, worked out the first time it is needed. Writing an answer
+/// out to fingerprint it may cost as much as working it out, and it is needed only to tell whether an answer worked
+/// out again is the one it was, or to keep it in a store: an answer nothing works out again never has one. Once it is
+/// worked out it lets go of the answer it is of.
+type internal Print = Lazy<Fingerprint>
+
 /// What is known of an answer, or of an input's value, at one time: its fingerprint, what working it out read, in the
 /// order it read it, each with the fingerprint it had, and the answer, if it is `Loaded`: one taken from the store is
 /// known by its fingerprint until it is asked for. It is never changed. A newer one takes its place, so a reader that
@@ -85,8 +91,10 @@ type internal Counts(name: string) =
 /// looked up. One taken from the store has what it read by name, `Stored`, and no `Read`, until it is first looked
 /// at: the names are found then, once.
 [<Sealed; AllowNullLiteral>]
-type internal Held(fingerprint: Fingerprint, read: struct (Kept * Fingerprint)[], stored: struct (AnswerId * Fingerprint)[], answer: obj, loaded: bool) =
-    member _.Fingerprint = fingerprint
+type internal Held(print: Print, read: struct (Kept * Print)[], stored: struct (AnswerId * Fingerprint)[], answer: obj, loaded: bool) =
+    member _.Fingerprint = print.Value
+    /// Its fingerprint, which a reader writes down without having it worked out.
+    member _.Print = print
     member _.Read = read
     member _.Stored = stored
     member _.Answer = answer
@@ -95,7 +103,7 @@ type internal Held(fingerprint: Fingerprint, read: struct (Kept * Fingerprint)[]
 /// What the engine keeps of one question's answer, or of one input's value, and the handle it knows it by: a key is
 /// written out as text once, for `Id`, when the engine first meets it, and after that the engine goes by this. It
 /// never leaves the process: an answer, a fingerprint and the store hold names.
-and [<AllowNullLiteral>] internal Kept(id: AnswerId, isInput: bool, counts: Counts, refresh: Asker -> Fingerprint) =
+and [<AllowNullLiteral>] internal Kept(id: AnswerId, isInput: bool, counts: Counts, refresh: Asker -> Print) =
     let mutable held: Held = null
     let mutable stands = false
     let mutable owner = 0L
@@ -126,7 +134,7 @@ and [<AllowNullLiteral>] internal Kept(id: AnswerId, isInput: bool, counts: Coun
     member _.Owner
         with get () = Volatile.Read &owner
         and set (value: int64) = Volatile.Write(&owner, value)
-    /// Finds the answer as it is now, working it out if it must, and gives its fingerprint.
+    /// Finds the answer as it is now, working it out if it must, and gives its fingerprint, not yet worked out.
     member _.Refresh(asker: Asker) = refresh asker
 
 /// A stage of the compiler: a function from a key to an answer that reads inputs and other questions' answers, through
@@ -155,7 +163,7 @@ and [<Sealed>] Question<'key, 'answer>
 /// which is what the answer is then known to depend on. It is handed to the work and not found on the thread, so
 /// work that moves to another thread, as the checker does for its stack, still asks through it.
 and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[], parent: Asker, task: int64, started: int64, frame: obj, isGroup: bool) =
-    let read = ResizeArray<struct (Kept * Fingerprint)>()
+    let read = ResizeArray<struct (Kept * Print)>()
 
     member internal _.Parent = parent
     /// How many times an input's value had changed when the command's asking this is part of began (see
@@ -169,7 +177,7 @@ and [<Sealed; AllowNullLiteral>] Asker internal (engine: Engine, ids: AnswerId[]
     /// Whether it works out a group's answers together.
     member internal _.IsGroup = isGroup
 
-    member internal _.Note(asked: Kept, fingerprint: Fingerprint) = lock read (fun () -> read.Add(struct (asked, fingerprint)))
+    member internal _.Note(asked: Kept, print: Print) = lock read (fun () -> read.Add(struct (asked, print)))
     member internal _.Noted() = lock read (fun () -> read.ToArray())
 
     /// The answer to `question` for `key`, kept if it stands and worked out if not.
@@ -375,8 +383,19 @@ and [<Sealed>] Engine(store: Store) =
                 // said to stand before it finds whether a change overtook it (see `Overtaken`): so either it sees
                 // this count moved, or the walk below finds it standing among the readers.
                 Interlocked.Increment &changes |> ignore
-                kept.Held <- Held(fingerprint, [||], null, box value, true)
+                kept.Held <- Held(Print.CreateFromValue fingerprint, [||], null, box value, true)
                 this.Unsettle kept)
+
+    /// Makes `value` the value of `input` for `key`, as `Set` does, without working its fingerprint out: for a value
+    /// whose fingerprint costs much, told by one who knows it may have changed. What read the value there was is no
+    /// longer known to stand, and is looked at when it is next asked for, which is when the two fingerprints are
+    /// worked out and compared. A value told for the first time, that nothing read another value of, never has one.
+    member this.SetUnread(input: Input<'key, 'value>, key: 'key, value: 'value) =
+        let kept = this.Told(input, key)
+        lock kept.Gate (fun () ->
+            Interlocked.Increment &changes |> ignore
+            kept.Held <- Held(lazy (input.Fingerprint value), [||], null, box value, true)
+            this.Unsettle kept)
     /// Loads the value of `input` for `key` again, as it may have changed.
     member this.Reload(input: Input<'key, 'value>, key: 'key) = this.Set(input, key, input.Load key)
 
@@ -408,7 +427,7 @@ and [<Sealed>] Engine(store: Store) =
 
     /// Writes down that `reader`, an answer, read each of `read`, and no longer reads what it `read before` and
     /// doesn't now: what `Unsettle` goes by.
-    member private _.Reads(reader: Kept, before: struct (Kept * Fingerprint)[], read: struct (Kept * Fingerprint)[]) =
+    member private _.Reads(reader: Kept, before: struct (Kept * Print)[], read: struct (Kept * Print)[]) =
         for struct (asked, _) in read do asked.Readers[reader] <- 0uy
         if not (isNull before) && not (obj.ReferenceEquals(before, read)) then
             for struct (asked, _) in before do
@@ -453,8 +472,8 @@ and [<Sealed>] Engine(store: Store) =
                             lock kept.Gate (fun () ->
                                 if isNull kept.Held then
                                     let value = input.Load key
-                                    kept.Held <- Held(input.Fingerprint value, [||], null, box value, true))
-                        kept.Held.Fingerprint))
+                                    kept.Held <- Held(Print.CreateFromValue(input.Fingerprint value), [||], null, box value, true))
+                        kept.Held.Print))
             byKey.TryAdd(ValueTuple<'key> key, kept) |> ignore
             kept
 
@@ -466,7 +485,7 @@ and [<Sealed>] Engine(store: Store) =
         | false, _ ->
             this.Knows question
             let id = question.Id key
-            let kept = entries.GetOrAdd(id, fun _ -> Kept(id, false, countsOf question.Name, fun asker -> (this.Ensure(asker, question, key, entries[id], false)).Fingerprint))
+            let kept = entries.GetOrAdd(id, fun _ -> Kept(id, false, countsOf question.Name, fun asker -> (this.Ensure(asker, question, key, entries[id], false)).Print))
             byKey.TryAdd(ValueTuple<'key> key, kept) |> ignore
             kept
 
@@ -486,7 +505,7 @@ and [<Sealed>] Engine(store: Store) =
         let kept = this.Told(input, key)
         kept.Refresh asker |> ignore
         let held = kept.Held
-        asker.Note(kept, held.Fingerprint)
+        asker.Note(kept, held.Print)
         unbox<'value> held.Answer
 
     /// What the engine keeps of the thing a stored answer read as `id`. Null for a thing of a kind the engine doesn't
@@ -530,7 +549,7 @@ and [<Sealed>] Engine(store: Store) =
                         kept.Sought <- true
                         if not (isNull store) && isNull kept.Held then
                             match store.Answer id with
-                            | ValueSome stored -> kept.Held <- Held(stored.Fingerprint, null, stored.Read, null, false)
+                            | ValueSome stored -> kept.Held <- Held(Print.CreateFromValue stored.Fingerprint, null, stored.Read, null, false)
                             | ValueNone -> ()
                     let mutable held = kept.Held
                     // What it read is looked at through an asker of its own, whose notes are thrown away. Each thing is
@@ -542,23 +561,36 @@ and [<Sealed>] Engine(store: Store) =
                         let checker = Asker(this, [| id |], asker, asker.Task, asker.Started, frame, false)
                         let read =
                             match held.Read with
-                            | null -> held.Stored |> Array.map (fun (struct (named, fingerprint)) -> struct (this.Named named, fingerprint))
+                            | null -> held.Stored |> Array.map (fun (struct (named, fingerprint)) -> struct (this.Named named, Print.CreateFromValue fingerprint))
                             | read -> read
-                        let stands = read |> Array.forall (fun (struct (asked, fingerprint)) -> not (isNull asked) && asked.Refresh checker = fingerprint)
+                        // Each thing as it is now. One that is as it was read has the fingerprint it had, and neither is
+                        // worked out; one worked out again since is the one it was if the two come out the same.
+                        let now = Array.zeroCreate<Print> read.Length
+                        let mutable stands = true
+                        let mutable index = 0
+                        while stands && index < read.Length do
+                            let struct (asked, print) = read[index]
+                            if isNull asked then stands <- false
+                            else
+                                now[index] <- asked.Refresh checker
+                                stands <- obj.ReferenceEquals(now[index], print) || now[index].Value = print.Value
+                            index <- index + 1
                         if stands then
-                            if isNull held.Read then
-                                held <- Held(held.Fingerprint, read, null, held.Answer, held.Loaded)
+                            // Written down as having read each thing as it is now, so that what it read before is let go.
+                            if isNull held.Read || not (Array.forall2 (fun (struct (_, print)) current -> obj.ReferenceEquals(print, current)) read now) then
+                                let read = Array.map2 (fun (struct (asked, _)) current -> struct (asked, current)) read now
+                                held <- Held(held.Print, read, null, held.Answer, held.Loaded)
                                 kept.Held <- held
                             // One found to stand by a look is written down as a reader of what it read, as one worked
                             // out is: an answer taken from the store has no readers written down until it is looked at.
-                            this.Reads(kept, null, read)
+                            this.Reads(kept, null, held.Read)
                         stands
                     let mutable stands = not (isNull held) && (kept.Stands || looked ())
                     if stands && wanted && not held.Loaded then
                         // It stands and was never read from the store. If its bytes are gone, it is worked out again.
                         match store.Blob held.Fingerprint with
                         | ValueSome bytes ->
-                            held <- Held(held.Fingerprint, held.Read, held.Stored, box (question.Form.OfBytes bytes), true)
+                            held <- Held(held.Print, held.Read, held.Stored, box (question.Form.OfBytes bytes), true)
                             kept.Held <- held
                             kept.Counts.Take()
                         | ValueNone -> stands <- false
@@ -580,15 +612,18 @@ and [<Sealed>] Engine(store: Store) =
             leave kept
 
     /// Makes `answer`, which read `read`, what is known of `question` as `id`, here and in the store.
-    member private this.Keep(question: Question<'key, 'answer>, id: AnswerId, kept: Kept, answer: 'answer, read: struct (Kept * Fingerprint)[]) =
+    member private this.Keep(question: Question<'key, 'answer>, id: AnswerId, kept: Kept, answer: 'answer, read: struct (Kept * Print)[]) =
         kept.Counts.Answer()
-        let bytes = question.Form.Bytes answer
-        let fingerprint = Fingerprint.ofBytes (ReadOnlySpan bytes)
         this.Reads(kept, (match kept.Held with null -> null | before -> before.Read), read)
-        kept.Held <- Held(fingerprint, read, null, box answer, true)
-        // The store holds names, never the engine's handles.
-        if not (isNull store) then
-            store.Keep(id, { Fingerprint = fingerprint; Read = read |> Array.map (fun (struct (asked, had)) -> struct (asked.Id, had)) }, bytes)
+        if isNull store then
+            // Written out, for its fingerprint, only if something that read the answer before this one is looked at.
+            kept.Held <- Held(lazy (Fingerprint.ofBytes (ReadOnlySpan(question.Form.Bytes answer))), read, null, box answer, true)
+        else
+            let bytes = question.Form.Bytes answer
+            let fingerprint = Fingerprint.ofBytes (ReadOnlySpan bytes)
+            kept.Held <- Held(Print.CreateFromValue fingerprint, read, null, box answer, true)
+            // The store holds names, never the engine's handles.
+            store.Keep(id, { Fingerprint = fingerprint; Read = read |> Array.map (fun (struct (asked, had)) -> struct (asked.Id, had.Value)) }, bytes)
 
     /// Works out the answers `ids` of `question` together, with `work`, for the working out `frame` stands for, which
     /// holds the gate of `held`. Each is kept with what the work read, which is the same for all of them.
@@ -628,5 +663,5 @@ and [<Sealed>] Engine(store: Store) =
         let held = ensure ()
         // An answer that was worked out while an input changed is not given: it may be of what is no longer there.
         if this.GivesUp && this.Overtaken asker then raise AskingGivenUp
-        asker.Note(kept, held.Fingerprint)
+        asker.Note(kept, held.Print)
         unbox<'answer> held.Answer

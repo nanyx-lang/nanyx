@@ -159,6 +159,7 @@
     <Compile Include="Features\Engine\GiveUpTests.fs" />
     <Compile Include="Features\Engine\GroupTests.fs" />
     <Compile Include="Features\Engine\KeyHandleTests.fs" />
+    <Compile Include="Features\Engine\LazyFingerprintTests.fs" />
     <Compile Include="Features\Engine\NameTests.fs" />
     <Compile Include="Features\Engine\StoreTests.fs" />
     <Compile Include="Features\Equality\EqualityTests.fs" />
