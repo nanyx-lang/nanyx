@@ -34,10 +34,11 @@ type DefinitionGiven =
     { Name: string
       /// The type written for it, and its value; none for one with no value in the program, as a foreign one has.
       Code: (TypeExpr option * Expression) option
-      /// For one that requires contexts, whose members' types may be read from them: the types of the expressions
-      /// of its value and of the lambdas lifted out of it, and the associated types its calls pass on (see
-      /// `bodyTypesOf`). None for any other.
-      BodyTypes: Ty list
+      /// The types of the expressions of its value and of the lambdas lifted out of it, and the associated types its
+      /// calls pass on (see `bodyTypesOf`), read from its module's check the first time they are asked for (see
+      /// `SourceNodes`): what is read of them is read of few definitions, and a definition is part of the
+      /// fingerprint of none until it is told again.
+      BodyTypes: Lazy<Ty list>
       Type: Ty option
       /// Its foreign declaration, if it is foreign.
       Extern: Extern option
@@ -97,7 +98,7 @@ let private shownBy (layouts: ProgramLayouts) (given: DefinitionGiven) : Definit
                     definitions layouts.ContextLayouts contextTypes layouts.TypeLayouts requirements layouts.TypeDefs
                     (given.Type |> Option.map (fun ty -> Map.ofList [ name, ty ]) |> Option.defaultValue Map.empty)
                     (given.Declared |> Option.map (fun declared -> Map.ofList [ name, declared ]) |> Option.defaultValue Map.empty)
-                    (lazy given.BodyTypes) name)
+                    given.BodyTypes name)
         else None
       AssociatedContextVariables = if contexts.IsEmpty then None else Some(associatedContextVariables layouts.TypeDefs contexts)
       Extern = given.Extern }

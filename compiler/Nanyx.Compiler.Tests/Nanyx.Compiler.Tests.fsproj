@@ -308,6 +308,7 @@
     <Compile Include="Features\Packages\SemanticVersioningTests.fs" />
     <Compile Include="Features\Packages\DefaultVersioningTests.fs" />
     <Compile Include="Features\Packages\ShippedPackageTests.fs" />
+    <Compile Include="Features\Packages\SourceNodesTests.fs" />
     <Compile Include="Features\Packages\SeededPackageTests.fs" />
     <Compile Include="Features\Packages\VersionResolutionTests.fs" />
     <Compile Include="Features\Pipes\PipeChainTests.fs" />

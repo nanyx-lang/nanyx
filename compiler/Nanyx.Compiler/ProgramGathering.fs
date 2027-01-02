@@ -2,6 +2,23 @@ namespace NyxCompiler
 
 open Parser.Program
 
+/// The types a module's check gave its nodes, resolved: each by the module's own substitution, once, however many
+/// programs reach the module and however many builds compile them.
+module internal CheckedTypes =
+    /// What each type a module's check gave a node resolves to, by the type itself, for as long as the check is kept.
+    let private resolved =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>>()
+
+    /// `ty`, a type the check `from` gave one of its nodes, resolved by its substitution.
+    let resolve (from: CheckedModule) (ty: Ty) : Ty =
+        let ofModule = resolved.GetValue(from, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>(HashIdentity.Reference))
+        match ofModule.TryGetValue ty with
+        | true, known -> known
+        | false, _ ->
+            let known = Unifier.apply from.Subst ty
+            ofModule.[ty] <- known
+            known
+
 /// The program a module is the root of, gathered from the modules it reaches (see Stages 1 and 2, in steps, in The
 /// compiler's architecture): what each module says of itself, put together, in place of what each import carried of
 /// the modules behind it.
@@ -28,6 +45,17 @@ module internal ProgramGathering =
     /// is the same.
     let private keptSources = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, ProgramSource>()
 
+    /// The check each `ProgramSource` this process made was made for, by the source itself, the object: what is read
+    /// of a source's nodes is read from its check (see `ProgramSources`). A source is data, which is written to
+    /// files, and a check is not.
+    let private checks = System.Runtime.CompilerServices.ConditionalWeakTable<ProgramSource, CheckedModule>()
+
+    /// The check `source` was made for; none for a source this process didn't make, as one read back from a file.
+    let checkOf (source: ProgramSource) : CheckedModule option =
+        match checks.TryGetValue source with
+        | true, checkedModule -> Some checkedModule
+        | false, _ -> None
+
     /// The number of the last check a `ProgramSource` was made for.
     let private lastCheck = ref 0L
 
@@ -43,10 +71,13 @@ module internal ProgramGathering =
                     for further in checkedModule.Imports do visit further
                     reached.Add(
                         keptSources.GetValue(checkedModule, fun _ ->
-                            { Key = imported
-                              Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
-                              Imports = checkedModule.Imports
-                              Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule) }))
+                            let source =
+                                { Key = imported
+                                  Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
+                                  Imports = checkedModule.Imports
+                                  Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule) }
+                            checks.Add(source, checkedModule)
+                            source))
                 | None -> ()
         for imported in imports do visit imported
         List.ofSeq reached
@@ -115,6 +146,38 @@ module internal ProgramGathering =
     let byNode (own: CheckedModule -> Map<NodeId, 'value>) (reached: CheckedModule list) : Map<NodeId, 'value> =
         reached |> List.fold (fun gathered checkedModule -> gathered |> ImportMerging.addEntries (own checkedModule)) Map.empty
 
+/// What the check of a program's source module found of the module's nodes, for the backend, which compiles a
+/// program a definition at a time (see N5 by definition, in The compiler's architecture). It is read from the
+/// check, which the process keeps while the module is as it was, and is nothing of a build: each type is resolved
+/// the first time it is asked for, and is the same object however many builds ask.
+///
+/// A program that gives a name to a context of its own that one of the module's contexts has reads the module's
+/// under another name (see `ShadowedContexts`), so a module's types are read as a program names them.
+[<Sealed>]
+type SourceNodes internal (checkedModule: CheckedModule, renames: Map<string, string>) =
+    let asTheProgramNames (ty: Ty) : Ty = if renames.IsEmpty then ty else ShadowedContexts.renameTy renames ty
+
+    /// The type the check gave `node`; none for a node it gave no type.
+    member _.ExprType(node: NodeId) : Ty option =
+        checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+
+    /// The type of the function the call or pipe at `node` calls; none for a node that is neither.
+    member _.CalleeType(node: NodeId) : Ty option =
+        checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+
+    /// What the associated types of the contexts the callee of the call at `node` requires are there, by the names
+    /// the callee's signature gives them (see `TypedModule.AssociatedArguments`); none for a node that has none.
+    member _.AssociatedArguments(node: NodeId) : Map<string, Ty> option = checkedModule.OwnAssociatedArguments |> Map.tryFind node
+
+[<RequireQualifiedAccess>]
+module ProgramSources =
+    /// What the check of `source`, a source module of the program `program` is the root of, found of its nodes;
+    /// none for a source whose check this process doesn't hold, as one read back from a file.
+    let nodesOf (program: TypedModule) (source: ProgramSource) : SourceNodes option =
+        ProgramGathering.checkOf source
+        |> Option.map (fun checkedModule ->
+            let home (name: string) = program.TypeDefs |> Map.tryFind name |> Option.map _.Home
+            SourceNodes(checkedModule, ShadowedContexts.renamesOf home checkedModule.Typed.TypeDefs))
 /// A checked module as the root of a program, which is what the backend compiles.
 [<RequireQualifiedAccess>]
 module RootProgram =
