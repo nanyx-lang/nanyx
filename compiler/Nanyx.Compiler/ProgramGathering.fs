@@ -150,23 +150,30 @@ module internal ProgramGathering =
 /// program a definition at a time (see N5 by definition, in The compiler's architecture). It is read from the
 /// check, which the process keeps while the module is as it was, and is nothing of a build: each type is resolved
 /// the first time it is asked for, and is the same object however many builds ask.
+///
+/// A program that gives a name to a context of its own that one of the module's contexts has reads the module's
+/// under another name (see `ShadowedContexts`), so a module's types are read as a program names them.
+[<Sealed>]
+type SourceNodes internal (checkedModule: CheckedModule, renames: Map<string, string>) =
+    let asTheProgramNames (ty: Ty) : Ty = if renames.IsEmpty then ty else ShadowedContexts.renameTy renames ty
+
+    /// The type the check gave `node`; none for a node it gave no type.
+    member _.ExprType(node: NodeId) : Ty option =
+        checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+
+    /// The type of the function the call or pipe at `node` calls; none for a node that is neither.
+    member _.CalleeType(node: NodeId) : Ty option =
+        checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule >> asTheProgramNames)
+
 [<RequireQualifiedAccess>]
 module ProgramSources =
-    /// Whether this process holds the check `source` was made for: it does for a source of a program it gathered,
-    /// and not for one read back from a file.
-    let isHeld (source: ProgramSource) : bool = (ProgramGathering.checkOf source).IsSome
-
-    /// The type the check gave `node`, a node of `source`'s module; none for a node it gave no type, or a source
-    /// whose check is not held.
-    let exprType (source: ProgramSource) (node: NodeId) : Ty option =
+    /// What the check of `source`, a source module of the program `program` is the root of, found of its nodes;
+    /// none for a source whose check this process doesn't hold, as one read back from a file.
+    let nodesOf (program: TypedModule) (source: ProgramSource) : SourceNodes option =
         ProgramGathering.checkOf source
-        |> Option.bind (fun checkedModule -> checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule))
-
-    /// The type of the function the call or pipe at `node` calls, as `exprType` gives a node's type.
-    let calleeType (source: ProgramSource) (node: NodeId) : Ty option =
-        ProgramGathering.checkOf source
-        |> Option.bind (fun checkedModule -> checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule))
-
+        |> Option.map (fun checkedModule ->
+            let home (name: string) = program.TypeDefs |> Map.tryFind name |> Option.map _.Home
+            SourceNodes(checkedModule, ShadowedContexts.renamesOf home checkedModule.Typed.TypeDefs))
 /// A checked module as the root of a program, which is what the backend compiles.
 [<RequireQualifiedAccess>]
 module RootProgram =
