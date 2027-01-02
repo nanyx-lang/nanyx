@@ -50,6 +50,13 @@ module internal ShadowedContexts =
             | _ -> typeExpr
 
     /// `expr` with each context `renames` names, in the types it writes, under its new name.
+    /// `instance`, where a call finds a context, with each context `renames` names under its new name.
+    let rec renameInstance (renames: Map<string, string>) (instance: ContextInstance) : ContextInstance =
+        match instance with
+        | InstanceInScope(written, provider) -> InstanceInScope(renameTypeExpr renames written, provider)
+        | InstanceForVariable(context, inner) -> InstanceForVariable(renameTy renames context, renameInstance renames inner)
+        | other -> other
+
     let renameInExpression (renames: Map<string, string>) (expr: Expression) : Expression =
         if renames.IsEmpty then expr
         else
@@ -200,11 +207,7 @@ module internal ShadowedContexts =
                     match nodeRenames.TryGetValue node with
                     | true, renames -> rename renames value
                     | false, _ -> value)
-            let rec renameInstance renames instance =
-                match instance with
-                | InstanceInScope(written, provider) -> InstanceInScope(renameTypeExpr renames written, provider)
-                | InstanceForVariable(context, inner) -> InstanceForVariable(renameTy renames context, renameInstance renames inner)
-                | other -> other
+
             { typed with
                 Module = module'
                 Types =

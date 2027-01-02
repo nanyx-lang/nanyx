@@ -169,6 +169,15 @@ type SourceNodes internal (checkedModule: CheckedModule, renames: Map<string, st
     /// the callee's signature gives them (see `TypedModule.AssociatedArguments`); none for a node that has none.
     member _.AssociatedArguments(node: NodeId) : Map<string, Ty> option = checkedModule.OwnAssociatedArguments |> Map.tryFind node
 
+    /// Where the call or pipe at `node` finds each parameterised context its callee requires (see
+    /// `TypedModule.ContextInstances`), as the program names the definitions they are made of; none for a node that
+    /// finds none. An instance made of the instances of its parts names them by numbers that are no node's, which
+    /// are asked for here as a node is.
+    member _.Instances(node: NodeId) : ContextInstance option list option =
+        ModuleLinking.ownProgramInstances checkedModule
+        |> Map.tryFind node
+        |> Option.map (fun found -> if renames.IsEmpty then found else found |> List.map (Option.map (ShadowedContexts.renameInstance renames)))
+
 [<RequireQualifiedAccess>]
 module ProgramSources =
     /// What the check of `source`, a source module of the program `program` is the root of, found of its nodes;
