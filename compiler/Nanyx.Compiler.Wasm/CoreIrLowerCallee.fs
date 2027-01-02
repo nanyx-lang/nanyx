@@ -96,12 +96,12 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// parameters' names, or a value. Written down by that, and not by the definition: an edit to its body leaves it,
     /// and the functions that call it, as they were.
     member _.ShapeOf(name: string) : DefinitionShape option =
-        // Another unit's definition is read from what its unit shows, and written down as a read of that.
-        match input.ShownBy name with
-        | Some(unit, shown) when unit <> Recording.Unit ->
-            Recording.Note(shownTable, box unit, box shown)
-            shown.Shapes |> Map.tryFind name
-        | _ ->
+        // Another unit's definition is read from what it shows, and written down as a read of that.
+        match (match input.UnitOf name with null -> None | unit when unit = Recording.Unit -> None | _ -> input.ShownOf name) with
+        | Some shown ->
+            Recording.Note(shownTable, box name, box shown)
+            shown.Shape
+        | None ->
         let found =
           lock kept <| fun () ->
             match shapes.TryGetValue name with

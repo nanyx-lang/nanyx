@@ -277,10 +277,7 @@ let private lowering
     let requestSpan (entry: Asked<'T>) = if isNull entry then None else entry.RequestedAt
     // The unit a function is lowered in: its definition's, or for a function lifted out of a definition or wrapped
     // around it, that definition's; null for one that is no unit's.
-    let unitOf (name: string) : string =
-        match input.ShownBy name |> Option.orElseWith (fun () -> input.ShownBy(Nanyx.MadeFunctions.definitionOf name)) with
-        | Some(unit, _) -> unit
-        | None -> null
+    let unitOf (name: string) : string = input.UnitOf name
     // The functions lowered ahead of their turn, by key (see `lowerAhead`, below).
     let ahead = System.Collections.Concurrent.ConcurrentDictionary<SpecKey, Ahead>()
 
@@ -374,7 +371,7 @@ let private lowering
                 let specKey, bindings, lowering, span = unbox<SpecKey * Map<int, Ty> * Lowering * SourceSpan option> read
                 box (requestWith true span specKey bindings lowering).Name)
         current <- entry
-        // What it reads of another unit's definitions is read from what that unit shows (see `Table.ShownBy`).
+        // What it reads of another unit's definitions is read from what each shows (see `Table.ShownBy`).
         Recording.Unit <- unitOf key.Definition
         // A lowering that stopped part way left the place it was at (see `CoreIr.Places`), which is no place of this
         // function's: what it makes outside any expression has none, whichever function was lowered before it.

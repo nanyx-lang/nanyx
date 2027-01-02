@@ -85,9 +85,19 @@ let private contextMemberAliases
         | [ (_, key) ] when List.contains key keys && not (ContextMemberKey.hasPlainNamed memberName keys) -> Some (memberName, key)
         | _ -> None)
 
+/// The types of `expressions`, a definition's value and the lambdas lifted out of it with every expression within
+/// them, after the associated types the calls among them pass on to their callees (see
+/// `TypedModule.AssociatedArguments`): where `coreIrContextParameters` finds the variables a definition's body names.
+let internal bodyTypesOf (exprTypes: Map<NodeId, Ty>) (associatedArguments: Map<NodeId, Map<string, Ty>>) (expressions: Expression list) : Ty list =
+    let passedOn =
+        expressions
+        |> List.collect (fun expr -> associatedArguments |> Map.tryFind expr.Id |> Option.map (Map.values >> List.ofSeq) |> Option.defaultValue [])
+    expressions |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id) |> List.append passedOn
+
 /// The members of the contexts `name` requires, as the core IR takes them: each with its type, from the context's
 /// definition with its parameters as the function's annotation gives them, or as the type checker found the contexts it
-/// declares (see `declaredContextArgument`), where that can be worked out.
+/// declares (see `declaredContextArgument`), where that can be worked out. `bodyTypes` is the types of its body (see
+/// `bodyTypesOf`), which are read only where its signature leaves an associated type out.
 let internal coreIrContextParameters
     (defs: (string * TypeExpr option * Expression) list)
     (contextLayouts: ContextLayouts)
@@ -97,9 +107,7 @@ let internal coreIrContextParameters
     (typeDefs: Map<string, TypeDefInfo>)
     (definitionTypes: Map<string, Ty>)
     (declaredContexts: Map<string, Ty list>)
-    (exprTypes: Map<NodeId, Ty>)
-    (associatedArguments: Map<NodeId, Map<string, Ty>>)
-    (liftedFrom: string -> Expression list)
+    (bodyTypes: Lazy<Ty list>)
     (name: string) =
     // The function's own type variables, by the names its annotation gives them. A context's associated type may be
     // written only in the contexts, `elem` in `[Iter(c)] c -> int`; one its parameters or result write is that one.
@@ -131,19 +139,7 @@ let internal coreIrContextParameters
     // The variables its body's types name, by name, and those of the lambdas lifted out of it, where a member may be
     // called, as `each` is in a `memory` block. The associated types a call in it passes on to its callee are among
     // them: `cursor` in `[Iterable(c)] c -> ()`, whose body has no value of it but calls `loop`, which steps one.
-    let bodyVars =
-        lazy (
-            match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with
-            | Some (_, _, value) ->
-                let expressions = value :: liftedFrom name |> List.collect SyntaxTree.expressionsWithin
-                let passedOn =
-                    expressions
-                    |> List.collect (fun expr -> associatedArguments |> Map.tryFind expr.Id |> Option.map (Map.values >> List.ofSeq) |> Option.defaultValue [])
-                expressions
-                |> List.choose (fun expr -> exprTypes |> Map.tryFind expr.Id)
-                |> List.append passedOn
-                |> List.collect namedVars
-            | None -> [])
+    let bodyVars = lazy (bodyTypes.Value |> List.collect namedVars)
     let contextTypes = functionContextTypes |> Map.tryFind name |> Option.defaultValue []
     // The names of the associated types its contexts write, which another of its contexts may name too, as
     // `ToString(elem)` does in `[Iterable(c), ToString(elem)] c -> ()`.

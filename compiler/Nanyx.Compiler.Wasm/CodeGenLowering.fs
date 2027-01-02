@@ -245,8 +245,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         |> Map.ofList
 
     // The units of the program, each a source module's definitions as the program holds them with the functions made
-    // from them, and what each shows lowering, which is the engine's to work out and to keep (see `UnitEngine`). A
-    // name the program holds from no module, its root's own, is no unit's.
+    // from them. A name the program holds from no module, its root's own, is no unit's.
     let unitOfName = System.Collections.Generic.Dictionary<string, string>()
     for source in typed.Sources do
         for name in source.Definitions do
@@ -258,51 +257,58 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
             match unitOfName.TryGetValue(Nanyx.MadeFunctions.definitionOf name) with
             | true, unit -> unit
             | false, _ -> null
-    let asked = UnitEngine.take ()
-    let shownByUnit =
-        if typed.Sources.IsEmpty then System.Collections.Generic.Dictionary<string, CoreIrLowerInput.UnitShown>()
+    // The types of a definition's body, with the lambdas lifted out of it (see `bodyTypesOf`).
+    let bodyTypes (name: string) (value: Expression) =
+        bodyTypesOf allExprTypes typed.AssociatedArguments (value :: LambdaLifting.liftedFrom liftedOrigins name |> List.collect SyntaxTree.expressionsWithin)
+    // What each definition of a unit shows the functions that name it, which is the engine's to work out and to keep
+    // (see `BackendEngine`).
+    let asked = BackendEngine.take ()
+    let shownByName =
+        if typed.Sources.IsEmpty then System.Collections.Generic.Dictionary<string, CoreIrLowerInput.DefinitionShown>()
         else
-            Nanyx.Phases.step "what each unit shows lowering" (fun () ->
-                let program: UnitEngine.ProgramGiven =
-                    { ContextLayouts = contextLayouts
-                      TypeLayouts = typeLayouts
-                      TypeDefs = typeDefs
-                      ExprTypes = allExprTypes
-                      AssociatedArguments = typed.AssociatedArguments
-                      LiftedFrom = LambdaLifting.liftedFrom liftedOrigins }
-                let definitionsOf = defs |> List.groupBy (fun (name, _, _) -> unitOf name) |> dict
-                let typesOf = typed.Types |> Map.toList |> List.groupBy (fun (name, _) -> unitOf name) |> dict
-                let externsOf = externs |> Map.toList |> List.groupBy (fun (name, _) -> unitOf name) |> dict
-                let of' (byUnit: System.Collections.Generic.IDictionary<string, 'a list>) (unit: string) =
-                    match byUnit.TryGetValue unit with
-                    | true, found -> found
-                    | false, _ -> []
-                typed.Sources
-                |> List.map (fun source ->
-                    let definitions = of' definitionsOf source.Key
-                    source.Check,
-                    ({ Stamp = ""
-                       Key = source.Key
-                       Definitions = definitions
-                       Types = Map.ofList (of' typesOf source.Key)
-                       Externs = Map.ofList (of' externsOf source.Key)
-                       Declared = declaredContextsOf typed definitions }: UnitEngine.UnitGiven))
-                |> UnitEngine.shownOf asked program)
-    UnitEngine.keep asked
-    let shownBy (name: string) =
-        match unitOf name with
-        | null -> None
-        | unit ->
-            match shownByUnit.TryGetValue unit with
-            | true, shown -> Some(unit, shown)
-            | false, _ -> None
+            Nanyx.Phases.step "what each definition shows lowering" (fun () ->
+                let codeOf = System.Collections.Generic.Dictionary<string, TypeExpr option * Expression>()
+                for name, written, value in defs do
+                    codeOf.[name] <- (written, value)
+                // The names of each unit: its definitions, the functions made from them, and those with a type or a
+                // foreign declaration and no value.
+                let namesOf = System.Collections.Generic.Dictionary<string, ResizeArray<string>>()
+                let seen = System.Collections.Generic.HashSet<string>()
+                let add (name: string) =
+                    match unitOf name with
+                    | null -> ()
+                    | unit when seen.Add name ->
+                        match namesOf.TryGetValue unit with
+                        | true, names -> names.Add name
+                        | false, _ -> namesOf.[unit] <- ResizeArray [ name ]
+                    | _ -> ()
+                for name, _, _ in defs do add name
+                for name in typed.Types.Keys do add name
+                for name in externs.Keys do add name
+                let given (name: string) : BackendEngine.DefinitionGiven =
+                    let code = match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None
+                    { Name = name
+                      Code = code
+                      BodyTypes = (match code with Some(_, value) -> bodyTypes name value | None -> [])
+                      Type = typed.Types |> Map.tryFind name
+                      Extern = externs |> Map.tryFind name
+                      Declared = declaredContexts |> Map.tryFind name }
+                let units =
+                    typed.Sources
+                    |> List.map (fun source ->
+                        source.Key, source.Check, (match namesOf.TryGetValue source.Key with | true, names -> List.ofSeq names | false, _ -> []))
+                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units given)
+    BackendEngine.keep asked
+    let shownOf (name: string) =
+        match shownByName.TryGetValue name with
+        | true, shown -> Some shown
+        | false, _ -> None
     // A table of what definitions show other units, whose reads of another unit's definition are reads of what that
-    // unit shows.
-    let shownTable (name: string) (table: Map<string, 'V>) (of': CoreIrLowerInput.UnitShown -> Map<string, 'V>) =
+    // definition shows.
+    let shownTable (name: string) (table: Map<string, 'V>) (of': CoreIrLowerInput.DefinitionShown -> 'V option) =
         let table = Table.ofMap name table
-        table.ShownBy <- Some(fun key -> shownBy key |> Option.map (fun (unit, shown) -> unit, box shown, of' shown |> Map.tryFind key))
+        table.ShownBy <- Some(fun key -> match unitOf key with null -> None | unit -> shownOf key |> Option.map (fun shown -> unit, box shown, of' shown))
         table
-
     // Every definition that is not generic, the start function, and the specialisations and lifted functions they
     // need. Each is emitted once, after the passes that optimise it (see `CodeGen.transpileTypedModuleWithOptions`): the
     // emitter fails only on a bug in the compiler, which that emit reports at the definition, so a function isn't
@@ -327,7 +333,7 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     |> Option.map (fun span -> name, span))
                 |> Map.ofList
                 |> Table.ofMap "DefinitionSpans"
-              Externs = shownTable "Externs" externs _.Externs
+              Externs = shownTable "Externs" externs _.Extern
               ExprTypes =
                 allExprTypes
                 |> carryPlainContexts typeDefs functionContextTypes (functionWrappers |> Map.toList |> List.map (fun (function', wrapper) -> wrapper, function') |> Map.ofList) module'
@@ -337,11 +343,11 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               AssociatedArguments = typed.AssociatedArguments |> Table.ofMap "AssociatedArguments"
               AssociatedContextVariables =
                 shownTable "AssociatedContextVariables" (functionContextTypes |> Map.map (fun _ contexts -> CodeGenContexts.associatedContextVariables typeDefs contexts)) _.AssociatedContextVariables
-              DefinitionTypes = shownTable "DefinitionTypes" typed.Types _.Types
+              DefinitionTypes = shownTable "DefinitionTypes" typed.Types _.Type
               ContextParameters =
                 let parameters =
                     functionContextRequirements
-                    |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts allExprTypes typed.AssociatedArguments (LambdaLifting.liftedFrom liftedOrigins) name)
+                    |> Map.map (fun name _ -> coreIrContextParameters defs contextLayouts functionContextTypes typeLayouts functionContextRequirements typeDefs typed.Types declaredContexts (lazy (match defs |> List.tryFind (fun (defName, _, _) -> defName = name) with Some(_, _, value) -> bodyTypes name value | None -> [])) name)
                 shownTable "ContextParameters" parameters _.ContextParameters
               ContextArguments =
                 let read =
@@ -429,8 +435,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               DimensionPrinters = dimensionPrinters |> Table.ofMap "DimensionPrinters"
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions"
-              ShownBy = shownBy
-              ShownOf = fun unit -> match shownByUnit.TryGetValue unit with | true, shown -> Some shown | false, _ -> None }
+              UnitOf = unitOf
+              ShownOf = shownOf }
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
         // What lowering reads that is made from the whole program, and so can change for a function of a module no
         // build checked again: its settings, the functions with a wrapper, which lifting makes where anything in the

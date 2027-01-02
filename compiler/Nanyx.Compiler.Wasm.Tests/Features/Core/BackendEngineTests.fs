@@ -1,0 +1,94 @@
+[<Xunit.Collection(TranspilerWasmProcessState.collection)>]
+module TranspilerWasmTests.Features.Core.BackendEngine
+
+open Xunit
+open Transpiler.Wasm
+open TranspilerWasmTestHelpers
+
+// The backend asks an engine what each definition of a program's source modules shows the functions that name it
+// (see `BackendEngine`, and N5 by definition, in The compiler's architecture), and a process that keeps its builds
+// keeps the engine. A build that follows another tells it again the definitions of the modules that were checked
+// again, and it works out again what those show that are not as they were: a definition is known by what it holds,
+// not by the check it came from. The counts are a budget, as the engine's are (see Guards, in The compiler's
+// architecture): a change that makes an edit work out more, or less, changes them in the same pull request, and
+// says why.
+/// A module of shapes: `area` is `area`'s body.
+let private shapes (area: string) = $"export module shapes\n\nexport def area: int, int -> int = {{ w, h -> {area} }}\n"
+
+/// A module that imports `shapes`.
+let private prices = "export module prices\n\nimport shapes as (area)\n\nexport def cost: int, int -> int = { w, h -> area(w, h) * 3 }\n"
+
+/// A module that imports neither.
+let private labels = "export module labels\n\nexport def label: int -> string = { n -> \"#{n}\" }\n"
+
+/// The package's tests, which import all three.
+let private tests =
+    "module shop.tests\n\nimport shapes as (area)\nimport prices as (cost)\nimport labels as (label)\n\n@test\ndef `areas` = {\n  assert(area(2, 3) == 6)\n  assert(cost(2, 3) == 18)\n  assert(label(4) == \"#4\")\n}\n"
+
+let private package =
+    [ "src/shapes.nyx", shapes "w * h"
+      "src/prices.nyx", prices
+      "src/labels.nyx", labels
+      "tests/shop_tests.nyx", tests ]
+
+/// Builds the test build of a package after each of `steps`, the files written before the build, in a process that
+/// keeps its builds, and gives for each how many definitions' answers were worked out. Each build is the one made with
+/// nothing kept.
+let private workedOutInTurn (steps: (string * string) list list) : int list =
+    use directory = testedPackage "tests/**/*.nyx" []
+    BackendEngine.forget ()
+    BackendEngine.Enabled <- true
+    try
+        steps
+        |> List.map (fun files ->
+            for path, text in files do
+                directory.Write path text
+            let before = BackendEngine.ShownWorkedOut
+            let wasm, errors = testBuildOf directory
+            let workedOut = BackendEngine.ShownWorkedOut - before
+            Assert.Empty errors
+            // The same program, asked of an engine that has answered nothing.
+            BackendEngine.Enabled <- false
+            let whole = try fst (testBuildOf directory) finally BackendEngine.Enabled <- true
+            Assert.Equal<byte array>(whole, wasm)
+            workedOut)
+    finally
+        BackendEngine.Enabled <- false
+        BackendEngine.forget ()
+
+[<Fact>]
+let ``Backend engine - a build that changes nothing works out what no definition shows`` () =
+    match workedOutInTurn [ package; []; [] ] with
+    | [ first; unchanged; again ] ->
+        // The first build of a process has no answer kept: the package's definitions, and the library's it reaches.
+        Assert.True(first > 4, $"{first} definitions' answers were worked out")
+        Assert.Equal(0, unchanged)
+        Assert.Equal(0, again)
+    | other -> Assert.Fail $"%A{other}"
+
+[<Fact>]
+let ``Backend engine - a build after an edit to a body works out what that definition shows, and no other`` () =
+    match workedOutInTurn [ package; [ "src/shapes.nyx", shapes "h * w" ]; [ "src/shapes.nyx", shapes "h * w" ] ] with
+    | [ _; edited; same ] ->
+        // `area`, whose body is another. It shows what it showed, so what read that stands.
+        Assert.Equal(1, edited)
+        // The file written again as it was is not checked again.
+        Assert.Equal(0, same)
+    | other -> Assert.Fail $"%A{other}"
+
+[<Fact>]
+let ``Backend engine - a definition of a module checked again that is as it was shows what it showed, unasked`` () =
+    let more = shapes "w * h" + "\nexport def square: int -> int = { side -> area(side, side) }\n"
+    match workedOutInTurn [ package; [ "src/shapes.nyx", more ] ] with
+    // `square`, which the program didn't have. `shapes` was checked again, and `prices` and the tests, which import
+    // it, with it: their definitions are told again, and each is found to hold what it held.
+    | [ _; edited ] -> Assert.Equal(1, edited)
+    | other -> Assert.Fail $"%A{other}"
+
+[<Fact>]
+let ``Backend engine - an edit to what a definition shows works out what it shows, and not what its callers show`` () =
+    let renamed = "export module shapes\n\nexport def area: int, int -> int = { width, height -> width * height }\n"
+    match workedOutInTurn [ package; [ "src/shapes.nyx", renamed ] ] with
+    // `area` shows other names for its parameters. `cost`, which calls it, is as it was.
+    | [ _; edited ] -> Assert.Equal(1, edited)
+    | other -> Assert.Fail $"%A{other}"
