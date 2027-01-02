@@ -45,6 +45,17 @@ module internal ProgramGathering =
     /// is the same.
     let private keptSources = System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, ProgramSource>()
 
+    /// The check each `ProgramSource` this process made was made for, by the source itself, the object: what is read
+    /// of a source's nodes is read from its check (see `ProgramSources`). A source is data, which is written to
+    /// files, and a check is not.
+    let private checks = System.Runtime.CompilerServices.ConditionalWeakTable<ProgramSource, CheckedModule>()
+
+    /// The check `source` was made for; none for a source this process didn't make, as one read back from a file.
+    let checkOf (source: ProgramSource) : CheckedModule option =
+        match checks.TryGetValue source with
+        | true, checkedModule -> Some checkedModule
+        | false, _ -> None
+
     /// The number of the last check a `ProgramSource` was made for.
     let private lastCheck = ref 0L
 
@@ -60,12 +71,13 @@ module internal ProgramGathering =
                     for further in checkedModule.Imports do visit further
                     reached.Add(
                         keptSources.GetValue(checkedModule, fun _ ->
-                            { Key = imported
-                              Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
-                              Imports = checkedModule.Imports
-                              Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule)
-                              ExprType = fun node -> checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule)
-                              CalleeType = fun node -> checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule) }))
+                            let source =
+                                { Key = imported
+                                  Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
+                                  Imports = checkedModule.Imports
+                                  Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule) }
+                            checks.Add(source, checkedModule)
+                            source))
                 | None -> ()
         for imported in imports do visit imported
         List.ofSeq reached
@@ -133,6 +145,27 @@ module internal ProgramGathering =
     /// What the modules of `reached` each say of their own nodes, by `own`, as one table. No node is two modules'.
     let byNode (own: CheckedModule -> Map<NodeId, 'value>) (reached: CheckedModule list) : Map<NodeId, 'value> =
         reached |> List.fold (fun gathered checkedModule -> gathered |> ImportMerging.addEntries (own checkedModule)) Map.empty
+
+/// What the check of a program's source module found of the module's nodes, for the backend, which compiles a
+/// program a definition at a time (see N5 by definition, in The compiler's architecture). It is read from the
+/// check, which the process keeps while the module is as it was, and is nothing of a build: each type is resolved
+/// the first time it is asked for, and is the same object however many builds ask.
+[<RequireQualifiedAccess>]
+module ProgramSources =
+    /// Whether this process holds the check `source` was made for: it does for a source of a program it gathered,
+    /// and not for one read back from a file.
+    let isHeld (source: ProgramSource) : bool = (ProgramGathering.checkOf source).IsSome
+
+    /// The type the check gave `node`, a node of `source`'s module; none for a node it gave no type, or a source
+    /// whose check is not held.
+    let exprType (source: ProgramSource) (node: NodeId) : Ty option =
+        ProgramGathering.checkOf source
+        |> Option.bind (fun checkedModule -> checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule))
+
+    /// The type of the function the call or pipe at `node` calls, as `exprType` gives a node's type.
+    let calleeType (source: ProgramSource) (node: NodeId) : Ty option =
+        ProgramGathering.checkOf source
+        |> Option.bind (fun checkedModule -> checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule))
 
 /// A checked module as the root of a program, which is what the backend compiles.
 [<RequireQualifiedAccess>]

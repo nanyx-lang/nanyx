@@ -818,13 +818,7 @@ type ProgramSource =
       /// The modules it merged, by their keys, in the order it merged them.
       Imports: string list
       /// The names the program holds the module's definitions under.
-      Definitions: Set<string>
-      /// The type the module's check gave one of its nodes, resolved the first time it is asked for, and the same
-      /// object for as long as the check is kept; none for a node the check gave no type. It is read from the check,
-      /// and holds nothing of a build.
-      ExprType: NodeId -> Ty option
-      /// The type of the function the call or pipe at one of the module's nodes calls, as `ExprType` gives a node's.
-      CalleeType: NodeId -> Ty option }
+      Definitions: Set<string> }
 
     override this.Equals(other) =
         match other with
