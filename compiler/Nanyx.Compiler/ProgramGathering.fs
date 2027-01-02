@@ -2,6 +2,23 @@ namespace NyxCompiler
 
 open Parser.Program
 
+/// The types a module's check gave its nodes, resolved: each by the module's own substitution, once, however many
+/// programs reach the module and however many builds compile them.
+module internal CheckedTypes =
+    /// What each type a module's check gave a node resolves to, by the type itself, for as long as the check is kept.
+    let private resolved =
+        System.Runtime.CompilerServices.ConditionalWeakTable<CheckedModule, System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>>()
+
+    /// `ty`, a type the check `from` gave one of its nodes, resolved by its substitution.
+    let resolve (from: CheckedModule) (ty: Ty) : Ty =
+        let ofModule = resolved.GetValue(from, fun _ -> System.Collections.Concurrent.ConcurrentDictionary<Ty, Ty>(HashIdentity.Reference))
+        match ofModule.TryGetValue ty with
+        | true, known -> known
+        | false, _ ->
+            let known = Unifier.apply from.Subst ty
+            ofModule.[ty] <- known
+            known
+
 /// The program a module is the root of, gathered from the modules it reaches (see Stages 1 and 2, in steps, in The
 /// compiler's architecture): what each module says of itself, put together, in place of what each import carried of
 /// the modules behind it.
@@ -46,7 +63,9 @@ module internal ProgramGathering =
                             { Key = imported
                               Check = System.Threading.Interlocked.Increment(&lastCheck.contents)
                               Imports = checkedModule.Imports
-                              Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule) }))
+                              Definitions = Set.ofSeq (ModuleLinking.ownProgramNames checkedModule)
+                              ExprType = fun node -> checkedModule.RawExprTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule)
+                              CalleeType = fun node -> checkedModule.RawCalleeTypes |> Map.tryFind node |> Option.map (CheckedTypes.resolve checkedModule) }))
                 | None -> ()
         for imported in imports do visit imported
         List.ofSeq reached
