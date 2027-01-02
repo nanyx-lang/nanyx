@@ -139,3 +139,16 @@ let ``Backend engine - definitions that call each other in a round say together 
         // `pong`, whose body is another: it shows what it showed.
         Assert.Equal(1, edited)
     | other -> Assert.Fail $"%A{other}"
+[<Fact>]
+let ``Backend engine - a generic definition whose module is checked again is read as the check has it now`` () =
+    // A check numbers a definition's type variables, and a module checked again may number them otherwise: here a
+    // generic definition is written before `pick`. What `pick` shows names its variables by those numbers, as the
+    // functions that call it do, so it is what the new check gives and not what the check before gave.
+    let picks (before: string) =
+        $"export module picks\n\n{before}export def pick: a, a, bool -> a = {{ x, y, first -> if first then x else y }}\n"
+    let tests =
+        "module picks.tests\n\nimport picks as (pick)\n\n@test\ndef `picks` = {\n  assert(pick(1, 2, true) == 1)\n  assert(pick(\"a\", \"b\", false) == \"b\")\n}\n"
+    let other = "export def other: b, c -> b = { kept, dropped -> kept }\n\n"
+    match workedOutInTurn [ [ "src/picks.nyx", picks ""; "tests/picks_tests.nyx", tests ]; [ "src/picks.nyx", picks other ] ] with
+    | [ _; edited ] -> Assert.True(edited >= 1, $"{edited} definitions' answers were worked out")
+    | other -> Assert.Fail $"%A{other}"

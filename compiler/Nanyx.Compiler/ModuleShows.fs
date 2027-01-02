@@ -101,14 +101,33 @@ module Canonical =
             | :? TopLevelItem as written -> box { written with Id = 0L }
             | _ -> value
 
-    /// `value`, of type `ty`, as those bytes.
-    let bytes (ty: System.Type) (value: obj) : byte array =
+    /// A value as `placeless` writes it, but with each type variable under the number its check gave it.
+    let private placelessNumbered (value: obj) : obj =
+        match value with
+        | :? SourceSpan as span -> if SourceSpan.isNone span then value else box SourceSpan.none
+        | :? TypeExpr as written -> box { written with Id = 0L }
+        | :? Expression as written -> box { written with Id = 0L }
+        | :? Pattern as written -> box { written with Id = 0L }
+        | :? Statement as written -> box { written with Id = 0L }
+        | :? TopLevelItem as written -> box { written with Id = 0L }
+        | _ -> value
+
+    let private written (replace: obj -> obj) (ty: System.Type) (value: obj) : byte array =
         use stream = new MemoryStream()
         (
             use writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)
-            BinaryData.writeCanonical writer (placeless ()) ty value
+            BinaryData.writeCanonical writer replace ty value
         )
         stream.ToArray()
+
+    /// `value`, of type `ty`, as those bytes.
+    let bytes (ty: System.Type) (value: obj) : byte array = written (placeless ()) ty value
+
+    /// `value`, of type `ty`, as `bytes` writes it but for its type variables, each written under the number its
+    /// check gave it: for a value whose readers name its type variables by those numbers, as the functions that
+    /// call a generic definition name the definition's. Two checks that number a definition's variables apart then
+    /// write it apart, and what stood on the one does not stand on the other.
+    let bytesWithVariables (ty: System.Type) (value: obj) : byte array = written placelessNumbered ty value
 
 module internal ModuleShows =
     /// `byName`, something of a module's by the names of its definitions or types, with the same under each name the

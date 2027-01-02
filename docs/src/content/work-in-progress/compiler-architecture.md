@@ -1793,6 +1793,18 @@ found building it:
 After an edit to a body the engine works out what one definition shows. After an edit that adds a definition to a
 module that two others import, it works out what the new one shows, where by unit it worked out three units.
 
+**A fault in D1, found and mended on 2 January.** A definition's fingerprint was of the definition written with
+its type variables numbered in the order they are met, so that two checks of one text write it alike. But what a
+definition shows holds the numbers its check gave its variables, and the functions that call it bind its
+variables by them. A module checked again may number a definition's variables otherwise, as it does when a
+generic definition is written above it: the definition then had the fingerprint it had, what it showed stood with
+the old numbers, and its callers were lowered against them. A build in a process that keeps its builds was not
+the build made with nothing kept (`Backend engine - a generic definition whose module is checked again is read as
+the check has it now`). A definition and its answers are now written with their variables under the check's
+numbers (`Canonical.bytesWithVariables`). It was found by comparing what the program's own definitions show with
+the program's tables, the engine kept across programs: two scripts had a definition of one name, numbered apart.
+No comparison before it had a module checked again that numbered a definition otherwise.
+
 **D2, as it is taken.** Before any table was cut, each read lowering makes by a node was counted over the
 backend's tests by whose node it is: the definition's that is being lowered, another made from the same
 definition (a lambda lifted out of it, or the definition a lambda was lifted out of), another definition's, or no

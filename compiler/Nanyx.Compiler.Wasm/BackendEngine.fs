@@ -113,19 +113,22 @@ let private layouts =
     Input<string, ProgramLayouts>("Layouts", Key.text, (fun layouts -> Fingerprint.ofText (string layouts.Number)), fun _ -> failwith "the program's layouts were not given")
 
 /// A definition, by its name. It is told to the engine before it is asked of, and never loaded. Its fingerprint is
-/// of what it holds, written without places and without the numbers a check hands out (see `Canonical`), so a
-/// definition of a module checked again that is as it was has the fingerprint it had. It is worked out only to tell
-/// that (see `Engine.SetUnread`).
+/// of what it holds, written without places and without the numbers a check gives its nodes, so a definition of a
+/// module checked again that is as it was has the fingerprint it had. Its type variables are written under the
+/// numbers its check gave them (see `Canonical.bytesWithVariables`): what a definition shows, names and prints
+/// holds those numbers, and the functions that call it bind its variables by them, so a definition numbered
+/// otherwise is another, and so are its answers. The fingerprint is worked out only to tell that (see
+/// `Engine.SetUnread`).
 let private definition =
     Input<string, DefinitionGiven>(
         "Definition", Key.text,
-        (fun given -> Fingerprint.ofBytes (System.ReadOnlySpan(Canonical.bytes typeof<DefinitionGiven> (box given)))),
+        (fun given -> Fingerprint.ofBytes (System.ReadOnlySpan(Canonical.bytesWithVariables typeof<DefinitionGiven> (box given)))),
         fun name -> failwith $"the definition '{name}' was not given")
 
 /// What a definition shows is written as its canonical bytes, which its fingerprint is of. It is not read back: the
 /// backend's engine keeps nothing on disk yet.
 let private shownForm: Form<DefinitionShown> =
-    { Bytes = fun shown -> Canonical.bytes typeof<DefinitionShown> (box shown)
+    { Bytes = fun shown -> Canonical.bytesWithVariables typeof<DefinitionShown> (box shown)
       OfBytes = fun _ -> failwith "what a definition shows is not kept on disk" }
 
 /// What a definition shows the functions that name it.
@@ -137,7 +140,7 @@ let private shown =
 /// associated types its calls pass on, and of the members of the contexts it requires, which it shows.
 let private named =
     let form: Form<Map<string, int list>> =
-        { Bytes = fun named -> Canonical.bytes typeof<Map<string, int list>> (box named)
+        { Bytes = fun named -> Canonical.bytesWithVariables typeof<Map<string, int list>> (box named)
           OfBytes = fun _ -> failwith "the variables a definition names are not kept on disk" }
     Question<string, Map<string, int list>>("NamedVariables", Key.text, form, fun asker name ->
         let given = asker.Read(definition, name)
@@ -151,7 +154,7 @@ let private named =
 /// definition the engine has been told: any other prints nothing.
 let private printedWhere (isDefinition: string -> bool) : Question<string, Set<int>> =
     let form: Form<Set<int>> =
-        { Bytes = fun printed -> Canonical.bytes typeof<Set<int>> (box printed)
+        { Bytes = fun printed -> Canonical.bytesWithVariables typeof<Set<int>> (box printed)
           OfBytes = fun _ -> failwith "the variables a definition prints are not kept on disk" }
     let question: Question<string, Set<int>> ref = ref Unchecked.defaultof<_>
     // What `prints` comes to, given what each definition it names prints.
