@@ -435,7 +435,9 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       TypeIds = CoreIrTypeIds.TypeIds()
       TypeDefinitions = Table.ofMap "TypeDefinitions" Map.empty
       UnitOf = fun _ -> null
-      ShownOf = fun _ -> None }
+      ShownOf = fun _ -> None
+      NamedOf = fun _ -> None
+      PrintedOf = fun _ -> None }
 
 [<Fact>]
 let ``Every intermediate value in the core IR is named`` () =

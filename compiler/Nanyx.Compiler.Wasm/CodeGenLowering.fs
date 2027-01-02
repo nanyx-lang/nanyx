@@ -299,6 +299,14 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                         (match code with
                          | Some(_, value) -> lazy (bodyTypesOf nodes.ExprType nodes.AssociatedArguments (bodyOf name value))
                          | None -> Lazy<Ty list>.CreateFromValue [])
+                      OwnTypes =
+                        (match code with
+                         | Some(_, value) -> lazy (bodyTypesOf nodes.ExprType nodes.AssociatedArguments (SyntaxTree.expressionsWithin value))
+                         | None -> Lazy<Ty list>.CreateFromValue [])
+                      Prints =
+                        (match code with
+                         | Some(_, value) -> lazy (CoreIrLowerCallee.printsOf nodes.ExprType value)
+                         | None -> Lazy<CoreIrLowerInput.Prints>.CreateFromValue { Direct = Set.empty; Closures = []; Calls = [] })
                       Type = typed.Types |> Map.tryFind name
                       Extern = externs |> Map.tryFind name
                       Declared = declaredContexts |> Map.tryFind name }
@@ -307,7 +315,6 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     |> List.map (fun source ->
                         source.Key, source.Check, (match namesOf.TryGetValue source.Key with | true, names -> List.ofSeq names | false, _ -> []))
                 BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units (given >> BackendEngine.MadeOf.ofGiven) given)
-    BackendEngine.keep asked
     let shownOf (name: string) =
         match shownByName.TryGetValue name with
         | true, shown -> Some shown
@@ -445,7 +452,9 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
               TypeIds = CoreIrTypeIds.TypeIds()
               TypeDefinitions = typeDefs |> Table.ofMap "TypeDefinitions"
               UnitOf = unitOf
-              ShownOf = shownOf }
+              ShownOf = shownOf
+              NamedOf = BackendEngine.namedOf asked
+              PrintedOf = BackendEngine.printedOf asked }
         LowerCache.startBuild (box (CoreIrLowerInput.settings input))
         // What lowering reads that is made from the whole program, and so can change for a function of a module no
         // build checked again: its settings, the functions with a wrapper, which lifting makes where anything in the
@@ -455,7 +464,10 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
         let program = box (CoreIrLowerInput.settings input, functionWrappers, unreadLambdas, ambientContextMembers, dimensionPrinters)
         try Nanyx.Phases.step "lowering each definition" (fun () -> CoreIrLowerModule.lowerModuleKept typed.Sources program input CoreIrReach.namesOf)
         // What the passes after the lowering make has no place, even after a lowering that stopped part way.
-        finally CoreIr.Places.Current <- None
+        finally
+            CoreIr.Places.Current <- None
+            // The engine is the build's until lowering has asked it all it asks, and the next build's after.
+            BackendEngine.keep asked
 
     // The first thing that cannot be compiled is reported where it is written.
     match lowered.Failures with

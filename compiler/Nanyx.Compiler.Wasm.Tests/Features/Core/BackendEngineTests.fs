@@ -125,3 +125,17 @@ let ``Backend engine - an edit to what a definition shows works out what it show
     // `area` shows other names for its parameters. `cost`, which calls it, is as it was.
     | [ _; edited ] -> Assert.Equal(1, edited)
     | other -> Assert.Fail $"%A{other}"
+[<Fact>]
+let ``Backend engine - definitions that call each other in a round say together what they print`` () =
+    // `ping` and `pong` call each other, and `pong` prints what it is given: each prints what the round prints, which
+    // the engine works out for the two together. The build is the one made with nothing kept, after an edit too.
+    let rounds (printed: string) =
+        "export module rounds\n\nexport def ping: [ToString(a)] a, int -> int = { x, n -> if n > 0 then pong(x, n - 1) else 0 }\n\n"
+        + $"export def pong: [ToString(a)] a, int -> int = {{ x, n ->\n  dbg({printed})\n  ping(x, n) + 1\n}}\n"
+    let tests = "module rounds.tests\n\nimport rounds as (ping)\n\n@test\ndef `rounds` = {\n  assert(ping(\"a\", 2) == 2)\n  assert(ping(7, 1) == 1)\n}\n"
+    match workedOutInTurn [ [ "src/rounds.nyx", rounds "x"; "tests/rounds_tests.nyx", tests ]; [ "src/rounds.nyx", rounds "(x, n)" ] ] with
+    | [ first; edited ] ->
+        Assert.True(first > 2, $"{first} definitions' answers were worked out")
+        // `pong`, whose body is another: it shows what it showed.
+        Assert.Equal(1, edited)
+    | other -> Assert.Fail $"%A{other}"

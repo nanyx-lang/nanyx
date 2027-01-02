@@ -382,7 +382,9 @@ does when another module starts to use it as a value. A definition told again is
 holds, written without places and without the numbers a check hands out, which the engine works out only then. So
 after an edit to one body, the engine is told that module's definitions, finds one to be another, works out what
 that one shows, and finds it shows what it showed: nothing that named it is lowered again for it
-(`Features/Core/BackendEngineTests.fs`). It is the first of the backend's work kept by the engine and not by a cache
+(`Features/Core/BackendEngineTests.fs`). The type variables a definition names, and those of the values it prints,
+are its answers too, asked by lowering when a call needs them: a round of definitions that call each other say
+together what they print. It is the first of the backend's work kept by the engine and not by a cache
 of its own
 ([The compiler's architecture](../work-in-progress/compiler-architecture#n5-by-definition-agreed-on-1-january-2027)).
 Lowering also asks for the functions it calls and numbers the types its `Type` values stand for, and those are written

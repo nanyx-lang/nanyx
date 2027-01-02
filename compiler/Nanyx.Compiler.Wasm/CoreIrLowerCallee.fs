@@ -13,6 +13,39 @@ open Transpiler.Wasm.CoreIrLowerKnown
 open Transpiler.Wasm.CoreIrLowerScope
 
 
+/// The type variables `types` name, by name, each with the ids it is named under: those of a definition's nodes, of
+/// the associated types its calls pass on and of the members of the contexts it requires (see
+/// `ModuleLowering.NamedVariables`).
+let namedVariablesIn (types: Ty list) : Map<string, int list> =
+    let rec named (ty: Ty) =
+        match ty with
+        | TyVar { Id = id; Name = Some varName } -> [ varName, id ]
+        | _ -> Ty.children ty |> List.collect named
+    types
+    |> List.collect named
+    |> List.distinct
+    |> List.groupBy fst
+    |> List.map (fun (varName, ids) -> varName, List.map snd ids)
+    |> Map.ofList
+
+/// What `value`, a definition's, prints, as its own code says it (see `Prints`), with `typeOf` giving the type of each
+/// of its nodes.
+let printsOf (typeOf: NodeId -> Ty option) (value: Expression) : Prints =
+    let variablesOf (expr: Expression) = typeOf expr.Id |> Option.map (freeVars >> Set.ofList) |> Option.defaultValue Set.empty
+    let direct = ResizeArray<Set<int>>()
+    let closures = ResizeArray<string>()
+    let calls = ResizeArray<string * Set<int>>()
+    for expr in SyntaxTree.expressionsWithin value do
+        match expr.Kind with
+        | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown || callee = Intrinsics.shown -> direct.Add(variablesOf value)
+        | AssertSyntax.Checked(_, _, compared, values) ->
+            let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
+            direct.Add(sides @ List.map snd values |> List.map variablesOf |> Set.unionMany)
+        | ClosureSyntax.Closure(target, _) -> closures.Add target
+        | FunctionCall(callee, _, args) -> calls.Add((callee, SyntaxTree.flattenCallArgs args |> List.map variablesOf |> Set.unionMany))
+        | _ -> ()
+    { Direct = Set.unionMany direct; Closures = List.ofSeq closures; Calls = List.ofSeq calls }
+
 /// What lowering each function of a module reads of the module as a whole: built once for the module and passed to the
 /// lowering of each function and specialisation, rather than built again for each (#3747).
 type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expression>) =
@@ -29,26 +62,22 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     let unwritten (read: unit -> 'T) : 'T = Recording.During(null, read)
 
     let rec printed (visiting: Set<string>) (name: string) : Set<int> =
+        // A unit's definition answers for itself (see `LowerInput.PrintedOf`).
+        match input.PrintedOf name with
+        | Some found -> found
+        | None ->
         match printedVariables.TryGetValue name with
         | true, found -> found
         | _ when visiting.Contains name || not (definitions.ContainsKey name) -> Set.empty
         | _ ->
             let visiting = visiting.Add name
-            let variablesOf (expr: Expression) =
-                input.ExprTypes |> Table.tryFind expr.Id |> Option.map (freeVars >> Set.ofList) |> Option.defaultValue Set.empty
+            let prints = printsOf (fun node -> input.ExprTypes |> Table.tryFind node) definitions.[name]
             let found =
-                SyntaxTree.expressionsWithin definitions.[name]
-                |> List.map (fun expr ->
-                    match expr.Kind with
-                    | FunctionCall(callee, _, [ value ]) when callee = DbgSyntax.builtIn || callee = DbgSyntax.shown || callee = Intrinsics.shown -> variablesOf value
-                    | AssertSyntax.Checked(_, _, compared, values) ->
-                        let sides = compared |> Option.map (fun (actual, expected) -> [ actual; expected ]) |> Option.defaultValue []
-                        sides @ List.map snd values |> List.map variablesOf |> Set.unionMany
-                    | ClosureSyntax.Closure(target, _) -> printed visiting target
-                    | FunctionCall(callee, _, args) when not (printed visiting callee).IsEmpty ->
-                        SyntaxTree.flattenCallArgs args |> List.map variablesOf |> Set.unionMany
-                    | _ -> Set.empty)
-                |> Set.unionMany
+                Set.unionMany
+                    [ yield prints.Direct
+                      for target in prints.Closures -> printed visiting target
+                      for callee, given in prints.Calls do
+                          if not (printed visiting callee).IsEmpty then yield given ]
             printedVariables[name] <- found
             found
 
@@ -61,14 +90,14 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// passes on: `fraction` in `{ b, e -> b ** e }`, which `__pow` divides with.
     member _.NamedVariables(name: string) : Map<string, int list> =
         let found =
+          // A unit's definition answers for itself (see `LowerInput.NamedOf`).
+          match input.NamedOf name with
+          | Some found -> found
+          | None ->
           lock kept <| fun () ->
             match namedVariables.TryGetValue name with
             | true, found -> found
             | _ ->
-                let rec named (ty: Ty) =
-                    match ty with
-                    | TyVar { Id = id; Name = Some varName } -> [ varName, id ]
-                    | _ -> Ty.children ty |> List.collect named
                 let memberTys =
                     input.ContextParameters |> Table.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
                 let found =
@@ -81,11 +110,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
                         |> List.choose (fun expr -> input.ExprTypes |> Table.tryFind expr.Id)
                         |> List.append passedOn
                         |> List.append memberTys
-                        |> List.collect named
-                        |> List.distinct
-                        |> List.groupBy fst
-                        |> List.map (fun (varName, ids) -> varName, List.map snd ids)
-                        |> Map.ofList)
+                        |> namedVariablesIn)
                 namedVariables[name] <- found
                 found
         // Written down by its answer, which lowering reads, whichever function's lowering worked it out (see `LowerReads`).
