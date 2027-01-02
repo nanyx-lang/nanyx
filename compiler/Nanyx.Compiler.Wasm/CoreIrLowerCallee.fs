@@ -61,6 +61,14 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
     /// while the answer stays (see Narrow reads, in The compiler's architecture).
     let unwritten (read: unit -> 'T) : 'T = Recording.During(null, read)
 
+    /// `read ()`, which reads the nodes of the definition `name`, read as a function of that definition reads them:
+    /// from its unit's check, or from the program's tables for one that is no unit's (see `Table.OfUnit`), whichever
+    /// function's lowering asks.
+    let asOf (name: string) (read: unit -> 'T) : 'T =
+        let asking = Recording.Unit
+        Recording.Unit <- input.UnitOf name
+        try read () finally Recording.Unit <- asking
+
     let rec printed (visiting: Set<string>) (name: string) : Set<int> =
         // A unit's definition answers for itself (see `LowerInput.PrintedOf`).
         match input.PrintedOf name with
@@ -71,7 +79,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
         | _ when visiting.Contains name || not (definitions.ContainsKey name) -> Set.empty
         | _ ->
             let visiting = visiting.Add name
-            let prints = printsOf (fun node -> input.ExprTypes |> Table.tryFind node) definitions.[name]
+            let prints = asOf name (fun () -> printsOf (fun node -> input.ExprTypes |> Table.tryFind node) definitions.[name])
             let found =
                 Set.unionMany
                     [ yield prints.Direct
@@ -102,6 +110,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
                     input.ContextParameters |> Table.tryFind name |> Option.map fst |> Option.defaultValue [] |> List.choose _.Type
                 let found =
                     unwritten (fun () ->
+                      asOf name (fun () ->
                         let expressions = SyntaxTree.expressionsWithin definitions.[name]
                         let passedOn =
                             expressions
@@ -110,7 +119,7 @@ type internal ModuleLowering(input: LowerInput, definitions: Table<string, Expre
                         |> List.choose (fun expr -> input.ExprTypes |> Table.tryFind expr.Id)
                         |> List.append passedOn
                         |> List.append memberTys
-                        |> namedVariablesIn)
+                        |> namedVariablesIn))
                 namedVariables[name] <- found
                 found
         // Written down by its answer, which lowering reads, whichever function's lowering worked it out (see `LowerReads`).
