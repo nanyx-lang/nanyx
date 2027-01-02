@@ -285,20 +285,22 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                 for name, _, _ in defs do add name
                 for name in typed.Types.Keys do add name
                 for name in externs.Keys do add name
-                let given (name: string) : BackendEngine.DefinitionGiven =
-                    let code = match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None
+                // A definition but for the types of its body, which are read from it only when it is told.
+                let partOf (name: string) : BackendEngine.DefinitionGiven =
                     { Name = name
-                      Code = code
-                      BodyTypes = (match code with Some(_, value) -> bodyTypes name value | None -> [])
+                      Code = (match codeOf.TryGetValue name with | true, code -> Some code | false, _ -> None)
+                      BodyTypes = []
                       Type = typed.Types |> Map.tryFind name
                       Extern = externs |> Map.tryFind name
                       Declared = declaredContexts |> Map.tryFind name }
+                let given (name: string) : BackendEngine.DefinitionGiven =
+                    let part = partOf name
+                    { part with BodyTypes = (match part.Code with Some(_, value) -> bodyTypes name value | None -> []) }
                 let units =
                     typed.Sources
                     |> List.map (fun source ->
                         source.Key, source.Check, (match namesOf.TryGetValue source.Key with | true, names -> List.ofSeq names | false, _ -> []))
-                let valueOf (name: string) = match codeOf.TryGetValue name with | true, (_, value) -> box value | false, _ -> null
-                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units valueOf given)
+                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units (partOf >> BackendEngine.MadeOf.ofGiven) given)
     BackendEngine.keep asked
     let shownOf (name: string) =
         match shownByName.TryGetValue name with

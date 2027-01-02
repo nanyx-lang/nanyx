@@ -66,6 +66,39 @@ let ``Backend engine - a build that changes nothing works out what no definition
         Assert.Equal(0, again)
     | other -> Assert.Fail $"%A{other}"
 
+/// How many definitions the engine is told building a package, and then building it again with `files` written, in a
+/// process that keeps its builds.
+let private toldInTurn (files: (string * string) list) : int * int =
+    use directory = testedPackage "tests/**/*.nyx" []
+    BackendEngine.forget ()
+    BackendEngine.Enabled <- true
+    try
+        for path, text in package do
+            directory.Write path text
+        let before = BackendEngine.DefinitionsTold
+        Assert.Empty(snd (testBuildOf directory))
+        let first = BackendEngine.DefinitionsTold
+        for path, text in files do
+            directory.Write path text
+        Assert.Empty(snd (testBuildOf directory))
+        first - before, BackendEngine.DefinitionsTold - first
+    finally
+        BackendEngine.Enabled <- false
+        BackendEngine.forget ()
+
+[<Fact>]
+let ``Backend engine - a build that changes nothing tells the engine no definition again`` () =
+    let first, unchanged = toldInTurn []
+    Assert.True(first > 4, $"{first} definitions were told")
+    Assert.Equal(0, unchanged)
+
+[<Fact>]
+let ``Backend engine - a build after an edit tells the engine the definitions of the modules checked again`` () =
+    // `area` of `shapes`. `prices` and the tests, which import it, are not checked again after an edit to a body, and
+    // no definition of the library is told again.
+    let _, edited = toldInTurn [ "src/shapes.nyx", shapes "h * w" ]
+    Assert.Equal(1, edited)
+
 [<Fact>]
 let ``Backend engine - a build after an edit to a body works out what that definition shows, and no other`` () =
     match workedOutInTurn [ package; [ "src/shapes.nyx", shapes "h * w" ]; [ "src/shapes.nyx", shapes "h * w" ] ] with
