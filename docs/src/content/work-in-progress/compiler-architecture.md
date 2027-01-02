@@ -1764,7 +1764,30 @@ who owns each parameter is found over a cycle of calls, which the engine answers
 ([Groups](#groups)); inlining reads a callee's body, so a function's `Optimised` reads another's; splitting tag
 returns reads every caller. The numbers given in order, of types and table slots, stay the link's. Whether a
 development build may again inline across modules, which step 4.1 stopped for the unit's sake, is asked again
-once D4 is measured.#### N5.2, as it is taken
+once D4 is measured.
+
+**D1 is done** (`BackendEngine.fs`, [Command line](../deep-dives/command-line)). A definition is an input of the
+backend's engine, and what it shows is asked by definition, where it was asked by unit (N5.2.1). Three things were
+found building it:
+
+- **A definition changes with no check of its module.** What the program holds of one follows from the rest of
+  the program too: its code from which functions are used as values, which lifting reads, and whether it is
+  foreign from what the program is built as. A process that builds more than one program, as the compile server
+  does, met both. So a definition is told again when it is made of other objects than the one last told, and not
+  only when its module is checked again.
+- **Reading every definition from the build costs** 60 to 150 ms on the program of 10,000 lines where it is done
+  on one thread, nearly all of it the types of each body. They are read only for a definition that requires
+  contexts, which is the only one they are read of, and each definition on a thread of its own. The question
+  then takes 0.04 to 0.05 s in a build with nothing kept, as it did by unit, and about 0.01 s after an edit.
+- **The comparison was made harder than the suite makes it.** Every read answered from what a definition shows was
+  compared with what the program's table gave, with the engine kept for every build of each test process, so that
+  each program was built on the answers of the programs before it: about 17.6 million reads, and none differed.
+  Run so before the second fix above, 147 did.
+
+After an edit to a body the engine works out what one definition shows. After an edit that adds a definition to a
+module that two others import, it works out what the new one shows, where by unit it worked out three units.
+
+#### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
 way to keep work, which a person can read and test, in place of the seven there are. So each part of it is merged
@@ -1793,7 +1816,7 @@ What a build makes changes at N5.2.3, so it is compared by what programs do and 
 the functions follows the units and not the order they were first asked for in, a definition may have more
 specialisations than it had, and two units' copies of one specialisation are one at the link.
 
-N5.2.1 is done ([Command line](../deep-dives/command-line), `UnitEngine.fs`). Each read it now answers was compared
+N5.2.1 is done ([Command line](../deep-dives/command-line), `UnitEngine.fs` then, `BackendEngine.fs` since D1). Each read it now answers was compared
 over the suite with what the program's table gave, with `NANYX_SHOWN_CHECK` set on a branch that is not merged:
 about 17.6 million reads in the backend's tests, and none differed. On the program of 10,000 lines the question
 takes 0.04 to 0.06 s in a build with nothing kept, and about 0.01 s after an edit, where one unit is worked out.

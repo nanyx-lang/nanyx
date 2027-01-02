@@ -434,7 +434,7 @@ let private lowerInput (typed: TypedModule) : CoreIrLowerInput.LowerInput =
       DimensionPrinters = Table.ofMap "DimensionPrinters" Map.empty
       TypeIds = CoreIrTypeIds.TypeIds()
       TypeDefinitions = Table.ofMap "TypeDefinitions" Map.empty
-      ShownBy = fun _ -> None
+      UnitOf = fun _ -> null
       ShownOf = fun _ -> None }
 
 [<Fact>]

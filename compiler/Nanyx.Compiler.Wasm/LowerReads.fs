@@ -60,8 +60,8 @@ type Recording private () =
         Recording.reads <- reads
         try f () finally Recording.reads <- outer
 
-/// The name a read of what a unit shows lowering is written down by: its key is the unit, and its answer what the
-/// unit shows, one value (see `CoreIrLowerInput.UnitShown`).
+/// The name a read of what a definition of another unit shows is written down by: its key is the definition's name,
+/// and its answer what the definition shows, one value (see `CoreIrLowerInput.DefinitionShown`).
 let shownTable = "Shown"
 
 /// A table of the typed module's, by key, whose reads are written down (see `Recording`).
@@ -83,16 +83,16 @@ type Table<'K, 'V when 'K: comparison>(name: string, map: Map<'K, 'V>) =
     /// The table's name, which a read of it is written down by.
     member _.Name = name
 
-    /// For a table of what definitions show other units: the unit a key is of, what that unit shows, as one value,
-    /// and the answer it has there; none for a key that is no unit's. A read of another unit's key is written down
-    /// as a read of what the unit shows, once for the unit however many of its keys are read, and not by the key
-    /// (see `shownTable`, and step N5.2.1, in The compiler's architecture).
+    /// For a table of what definitions show other units: the unit a key is of, what the definition of that key
+    /// shows, as one value, and the answer it has there; none for a key that is no unit's. A read of another unit's
+    /// key is written down as a read of what the definition shows, once for the definition whichever of these
+    /// tables reads it (see `shownTable`, and N5 by definition, in The compiler's architecture).
     member val ShownBy: ('K -> (string * obj * 'V option) option) option = None with get, set
 
     member this.TryFind(key: 'K) : 'V option =
         match this.ShownBy |> Option.bind (fun shownBy -> shownBy key) with
         | Some(unit, shown, answer) when unit <> Recording.Unit ->
-            Recording.Note(shownTable, box unit, shown)
+            Recording.Note(shownTable, box key, shown)
             answer
         | _ ->
             let answer = find key

@@ -40,7 +40,7 @@
     <Compile Include="Features\Core\FunctionMemoTests.fs" />
     <Compile Include="Features\Core\KeptTailTests.fs" />
     <Compile Include="Features\Core\KeptLoweringTests.fs" />
-    <Compile Include="Features\Core\UnitEngineTests.fs" />
+    <Compile Include="Features\Core\BackendEngineTests.fs" />
     <Compile Include="Features\Core\ParallelEmitTests.fs" />
     <Compile Include="Features\Core\KeptAddressResultsTests.fs" />
     <Compile Include="Features\Core\AllocatorTests.fs" />

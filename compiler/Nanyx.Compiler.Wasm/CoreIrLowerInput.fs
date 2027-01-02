@@ -68,16 +68,21 @@ type DefinitionShape =
     | FunctionOf of parameters: string list
     | ValueDefinition
 
-/// What a unit, a source module's definitions as a program holds them (see Stage 4, in The compiler's architecture),
-/// shows the units that name its definitions, for lowering: of each definition, what a function that names it reads
-/// of it without reading its body. It is one answer of the engine's for the unit (see `UnitEngine`): a function of
-/// another unit that read any of it stands for as long as the unit shows the same, whichever definition it read.
-type UnitShown =
-    { Shapes: Map<string, DefinitionShape>
-      Types: Map<string, Ty>
-      ContextParameters: Map<string, ContextParameter list * Map<string, ContextMemberKey>>
-      AssociatedContextVariables: Map<string, string list>
-      Externs: Map<string, NyxCompiler.Extern> }
+/// What a definition of a source module shows the functions that name it, for lowering: what one reads of it without
+/// reading its body (see N5 by definition, in The compiler's architecture). It is an answer of the engine's for the
+/// definition (see `BackendEngine`): a function of another unit that read it stands for as long as the definition
+/// shows the same, whatever an edit does to its body or to the definitions beside it.
+type DefinitionShown =
+    { /// What it is: a function or a value; none for one with no value in the program, as a foreign one has.
+      Shape: DefinitionShape option
+      Type: Ty option
+      /// The members of the contexts it requires, as it takes them, and the other names it calls them by; none for
+      /// one that requires no contexts.
+      ContextParameters: (ContextParameter list * Map<string, ContextMemberKey>) option
+      /// The names its signature gives the associated contexts of those it requires.
+      AssociatedContextVariables: string list option
+      /// Its foreign declaration, if it is foreign.
+      Extern: NyxCompiler.Extern option }
 
 /// What the lowering reads from the typed module.
 type LowerInput =
@@ -176,11 +181,12 @@ type LowerInput =
       /// The type definitions in scope, by name: what a type's description says of it besides its structure, its doc
       /// comment and the attributes on its fields (see `CoreIrLowerTypeMatch`).
       TypeDefinitions: Table<string, TypeDefInfo>
-      /// The unit the definition of this name is of, by the unit's key, with what that unit shows; none for a name
-      /// that is no unit's definition: one the compiler made, or a root's own.
-      ShownBy: string -> (string * UnitShown) option
-      /// What the unit of this key shows, as it shows it now; none for a key that is no unit's.
-      ShownOf: string -> UnitShown option }
+      /// The unit the definition of this name is of, by the unit's key: its module's, or for a function lifted out of
+      /// a definition or wrapped around one, that definition's. Null for a name that is no unit's: one the compiler
+      /// made, or a root's own.
+      UnitOf: string -> string
+      /// What the definition of this name shows, as it shows it now; none for a name that is no unit's definition.
+      ShownOf: string -> DefinitionShown option }
 
 /// Each of `input`'s tables and functions, by its name, read again for a cache of the lowering (see `LowerReads`).
 let rereads (input: LowerInput) : Tables =
@@ -221,7 +227,7 @@ let rereads (input: LowerInput) : Tables =
           table input.NamedTypes
           table input.DimensionPrinters
           table input.TypeDefinitions
-          shownTable, (fun unit -> match input.ShownOf(unbox<string> unit) with Some shown -> box shown | None -> null) ]
+          shownTable, (fun name -> match input.ShownOf(unbox<string> name) with Some shown -> box shown | None -> null) ]
 
 /// What lowering any function reads of `input` as a whole, which a cache of the lowering keeps nothing past a change to.
 let settings (input: LowerInput) = input.ContextLayouts, input.Dbg, input.Probes, input.Units
