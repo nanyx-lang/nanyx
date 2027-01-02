@@ -297,7 +297,8 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                     typed.Sources
                     |> List.map (fun source ->
                         source.Key, source.Check, (match namesOf.TryGetValue source.Key with | true, names -> List.ofSeq names | false, _ -> []))
-                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units given)
+                let valueOf (name: string) = match codeOf.TryGetValue name with | true, (_, value) -> box value | false, _ -> null
+                BackendEngine.shownOf asked (contextLayouts, typeLayouts, typeDefs) units valueOf given)
     BackendEngine.keep asked
     let shownOf (name: string) =
         match shownByName.TryGetValue name with

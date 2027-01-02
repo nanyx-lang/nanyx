@@ -98,7 +98,9 @@ let mutable Enabled = false
 
 /// What a build asks: its engine, and what the engine was last told, so that a build tells it only what may have
 /// changed. A unit is known by its check, which is another number once its module is checked again, and each of its
-/// definitions is told again then.
+/// definitions is told again then. So is a definition whose code is not the object last told: what a program holds
+/// of a definition follows from more than its module's check, as from which of the program's functions are used as
+/// values, which lifting reads.
 [<Sealed; AllowNullLiteral>]
 type Asked() =
     member val Engine = Engine()
@@ -106,8 +108,8 @@ type Asked() =
     member val Layouts: ProgramLayouts option = None with get, set
     /// The check each unit had when its definitions were last told, by the unit's key.
     member val Checks = Dictionary<string, int64>()
-    /// The definitions that have been told.
-    member val Told = HashSet<string>()
+    /// The code of each definition that has been told, as it was told: its value, or null for one with none.
+    member val Told = Dictionary<string, obj>()
 
 /// What the last build asked, for the next to take: none once a build has taken it, until that build keeps its own.
 let mutable private last: Asked = null
@@ -132,12 +134,13 @@ let mutable ShownWorkedOut = 0
 
 /// What each definition of `units` shows, by its name, asked of `asked`. Each unit comes with its key, its check's
 /// number and the names of its definitions; `given` gives a definition as it is now, and is asked for those of a
-/// unit checked again and for those the engine has not been told of. The answers that do not stand are worked out,
-/// several at once.
+/// unit checked again, for those whose code is not the object the engine was told, and for those it has not been
+/// told of. The answers that do not stand are worked out, several at once.
 let shownOf
     (asked: Asked)
     (contextLayouts: ContextLayouts, typeLayouts: Map<string, string list>, typeDefs: Map<string, TypeDefInfo>)
     (units: (string * int64 * string list) list)
+    (codeOf: string -> obj)
     (given: string -> DefinitionGiven)
     : Dictionary<string, DefinitionShown> =
     let engine = asked.Engine
@@ -160,8 +163,14 @@ let shownOf
         asked.Checks[key] <- check
         for name in definitions do
             names.Add name
-            // In this order: a name not told before is told whether or not its unit was checked again.
-            if asked.Told.Add name || again then engine.SetUnread(definition, name, given name)
+            let toldAs =
+                match asked.Told.TryGetValue name with
+                | true, code -> ValueSome code
+                | false, _ -> ValueNone
+            if again || toldAs.IsNone || not (obj.ReferenceEquals(toldAs.Value, codeOf name)) then
+                let given = given name
+                asked.Told[name] <- (match given.Code with Some(_, value) -> box value | None -> null)
+                engine.SetUnread(definition, name, given)
     let before = engine.TimesAnswered shown.Name
     let answers = engine.AskAll(shown, names)
     Interlocked.Add(&ShownWorkedOut, engine.TimesAnswered shown.Name - before) |> ignore
