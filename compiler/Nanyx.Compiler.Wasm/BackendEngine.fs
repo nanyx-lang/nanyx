@@ -34,8 +34,9 @@ type DefinitionGiven =
     { Name: string
       /// The type written for it, and its value; none for one with no value in the program, as a foreign one has.
       Code: (TypeExpr option * Expression) option
-      /// The types of the expressions of its value and of the lambdas lifted out of it, and the associated types its
-      /// calls pass on (see `bodyTypesOf`).
+      /// For one that requires contexts, whose members' types may be read from them: the types of the expressions
+      /// of its value and of the lambdas lifted out of it, and the associated types its calls pass on (see
+      /// `bodyTypesOf`). None for any other.
       BodyTypes: Ty list
       Type: Ty option
       /// Its foreign declaration, if it is foreign.
@@ -189,6 +190,7 @@ let shownOf
     asked.Layouts <- Some current
     engine.Set(layouts, "", current)
     let names = ResizeArray<string>()
+    let toTell = ResizeArray<string>()
     for key, check, definitions in units do
         let again =
             match asked.Checks.TryGetValue key with
@@ -204,8 +206,12 @@ let shownOf
                 | false, _ -> false
             if not told then
                 asked.Told[name] <- made
-                engine.SetUnread(definition, name, given name)
-                Interlocked.Increment &DefinitionsTold |> ignore
+                toTell.Add name
+    // Each is read from the build on a thread of its own: a build with nothing kept is told every definition.
+    let told = toTell.ToArray() |> Array.Parallel.map given
+    for given in told do
+        engine.SetUnread(definition, given.Name, given)
+    Interlocked.Add(&DefinitionsTold, told.Length) |> ignore
     let before = engine.TimesAnswered shown.Name
     let answers = engine.AskAll(shown, names)
     Interlocked.Add(&ShownWorkedOut, engine.TimesAnswered shown.Name - before) |> ignore

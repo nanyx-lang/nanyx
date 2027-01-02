@@ -293,9 +293,12 @@ let internal lowerTypedModule (options: WasmOptions) (typed: TypedModule) : Lowe
                       Type = typed.Types |> Map.tryFind name
                       Extern = externs |> Map.tryFind name
                       Declared = declaredContexts |> Map.tryFind name }
+                // Only what a definition that requires contexts shows is worked out from the types of its body.
                 let given (name: string) : BackendEngine.DefinitionGiven =
                     let part = partOf name
-                    { part with BodyTypes = (match part.Code with Some(_, value) -> bodyTypes name value | None -> []) }
+                    match part.Code with
+                    | Some(written, value) when not (extractContextTypes written value).IsEmpty -> { part with BodyTypes = bodyTypes name value }
+                    | _ -> part
                 let units =
                     typed.Sources
                     |> List.map (fun source ->
