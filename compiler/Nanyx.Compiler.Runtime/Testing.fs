@@ -352,7 +352,7 @@ module WasmTester =
             // A test under the debugger is never stopped for running long: its one epoch comes when the run is stopped.
             let epochs = if listener.IsSome then 1UL else epochsIn timeout
             // The engine's epoch advances while the tests run, and each is stopped once it has had its epochs.
-            use _ = if listener.IsSome then null else new Timer((fun _ -> engine.IncrementEpoch()), null, epoch, epoch)
+            use _ = if listener.IsSome then null else ProgramStack.ticking engine epoch epoch
             // Every test running is interrupted, as one that runs too long is: none has more epochs than these left.
             use _ = stop.Register(fun () -> for _ in 1UL .. epochs do engine.IncrementEpoch())
             let runs = ResizeArray()

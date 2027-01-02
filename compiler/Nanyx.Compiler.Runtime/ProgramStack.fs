@@ -66,6 +66,17 @@ module ProgramStack =
     /// as a linter's is, or whose running is what is measured, as a profiled program's is.
     let optimisingEngine (configure: Config -> Config) : Engine = new Engine(configure (configured (new Config())))
 
+    /// Moves `engine`'s epoch on after `due`, and then every `period`, until it is disposed of, which waits for a tick
+    /// under way to end. A timer's tick runs on a thread of the pool, and a timer disposed of does not wait for one
+    /// that has begun: it would go on to move the epoch of an engine that has been disposed of since, which ends the
+    /// process.
+    let ticking (engine: Engine) (due: System.TimeSpan) (period: System.TimeSpan) : System.IDisposable =
+        let timer = new System.Threading.Timer((fun _ -> engine.IncrementEpoch()), null, due, period)
+        { new System.IDisposable with
+            member _.Dispose() =
+                use ended = new System.Threading.ManualResetEvent(false)
+                if timer.Dispose ended then ended.WaitOne() |> ignore }
+
     /// Runs `action`, which runs a program, on a thread with a stack of `threadStack` bytes, waiting for it, and gives
     /// its result or raises what it raised.
     let run (action: unit -> 'T) : 'T = Nanyx.LargeStack.runWithStack threadStack action
