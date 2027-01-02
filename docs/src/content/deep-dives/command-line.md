@@ -372,7 +372,8 @@ leaves the functions that call it as they were. Inlining, likewise, reads a call
 What a function reads by name of a definition of another module is one read more: of what that definition shows
 (`DefinitionShown`), which is an answer of the backend's engine (`BackendEngine.fs`). Each definition of a source
 module, and each function lifted out of one, is given to the engine as an input: its code, its type, its foreign
-declaration and the contexts the checker found it to declare. What it shows, its shape, its type, the members of
+declaration and the contexts the checker found it to declare, with the types of its body, which are read from its
+module's check the first time they are asked for and not from the build (`ProgramSources.nodesOf`). What it shows, its shape, its type, the members of
 the contexts it requires and its foreign declaration, is worked out from that and the program's layouts, and from no
 other definition. The process keeps the engine of its last build for the next, and a build tells it again only the
 definitions of the modules that were checked again, and any that is made of other objects than it was

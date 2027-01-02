@@ -1807,6 +1807,28 @@ So D2 has four parts, each compared over the suite with what the program's table
 | D2.2 A definition's nodes from its module's check | The checker gives, for a definition, what it found of its nodes: their types, its calls' callees, instances with those of their parts, and associated types. It is read from the check of the module the definition is of, which already resolves the types of a program's definitions one definition at a time (`InlinedTypes`), and is held by that check and by no build. | Over the suite it is what the program's tables hold for the definition's nodes. A definition is told to the engine with it, unread until it is asked for. |
 | D2.3 `Prepared` | What the backend makes of those before lowering reads them, the contexts a function value carries, a local function's contexts and the names that mean it, the contexts names are members of, is made for a definition and the functions made from it. Lowering's reads by a node go to the answer of the definition being lowered. | Every read by a node is answered so, and is what the program's table gave. |
 | D2.4 The program's tables no longer built | What reads the program's tables before lowering, the coverage and shown-value wrappers, lifting, and the checks for what can't be compiled, reads a definition's. | The program's tables by node are not built, and `InlinedTypes`' own cache of them is gone. |
+
+D2.2 is taken before D2.1, which needs it: the variables a definition's body names are asked of any definition a
+call names, and the types of a body can't be read from a build for every definition, as D1 found, nor kept by a
+definition that stands, which would keep the build. They are read from the module's check.
+
+**D2.2, the types: done.** `ProgramSources.nodesOf` gives what the check of a program's source module found of
+its nodes (`SourceNodes`): a node's type, the type of the function a call calls, and the associated types a call
+passes on, each type resolved the first time it is asked for. Over the suite, 17.2 million of the nodes of the
+definitions programs hold from their source modules were each compared with the program's tables: each type is
+the object the program's table has, or for 1,125 an equal one, and for none another. Two things were found:
+
+- **A program names a module's contexts.** A program with a context of its own named as one of a module's reads
+  the module's under another name (`ShadowedContexts`), in the types of the module's nodes too. So a module's
+  nodes are read as a program names them, which `nodesOf` is given the program for. Without it 24 types differed,
+  all in a host's `run` and `provide`.
+- **The coverage and shown-value wrappers make nodes** no check has: 211 of them had a type in the program's
+  tables and none in a check. They are of D2.4.
+
+A definition is told to the backend's engine with the types of its body unread (`DefinitionGiven.BodyTypes`),
+where D1 read them from the build for each definition that requires contexts. What each definition shows was
+compared again with the program's tables, the engine kept for every build of each test process: 17.6 million
+reads, none differing. The instances and references a check found are still to be handed over the same way.
 #### N5.2, as it is taken
 
 On 1 January 2027 the store was chosen over stopping where the times stood, and for another reason than time: one
